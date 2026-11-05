@@ -1,0 +1,53 @@
+# Private configuration and local environments
+.env
+.env.*
+!.env.example
+.venv/
+venv/
+
+# Rebuildable runtime artifacts
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+.DS_Store
+build/
+dist/
+*.egg-info/
+
+# Data stays local; the immutable legacy duplicate-check baseline is required.
+/data/*
+!/data/sirens/
+/data/sirens/*
+!/data/sirens/all_accidents.json
+
+# Law/news/search implementations remain local during their redesign.
+/app/rag/*
+!/app/rag/__init__.py
+!/app/rag/sirens/
+/app/rag/sirens/*
+!/app/rag/sirens/__init__.py
+!/app/rag/sirens/loader.py
+/app/db/load_existing.py
+/scripts/laws/
+/scripts/evaluation/
+/evaluation/
+/docs/
+
+# Publish the standalone offline collector tests only.
+/tests/*
+!/tests/__init__.py
+!/tests/__main__.py
+!/tests/unit/
+!/tests/fixtures/
+/tests/unit/*
+!/tests/unit/__init__.py
+!/tests/unit/test_kosha_collection.py
+/tests/fixtures/*
+!/tests/fixtures/kosha/
+/tests/fixtures/kosha/*
+!/tests/fixtures/kosha/list.json
+!/tests/fixtures/kosha/new-files.json

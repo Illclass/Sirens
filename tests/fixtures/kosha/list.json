@@ -1,0 +1,121 @@
+{
+  "result": "success",
+  "message": "중대재해 사이렌 목록 데이터가 조회되었습니다.",
+  "payload": {
+    "imprtnDsstrSirnList": [
+      {
+        "rnum": 1,
+        "imprtnDsstrSirnNo": 918,
+        "imprtnDsstrSirnNm": "(261030)중대재해 발생 알림(3)",
+        "inqCnt": 1709,
+        "atcflSrvrStrgDtlPathAddr": "/k2b24/file/C/CSA/CSAD/2026/10/30",
+        "atcflSrvrFileNm": "2f922b78-d66d-4438-949e-234549608ef667231653.png",
+        "frstRegDt": "2026.10.30",
+        "thmbAtcflNo": "CSA2026103014492648886653",
+        "atcflNo": null,
+        "atcflNoCnt": 0,
+        "innerRnum": 1,
+        "totalCount": 909
+      },
+      {
+        "rnum": 2,
+        "imprtnDsstrSirnNo": 917,
+        "imprtnDsstrSirnNm": "(261030)중대재해 발생 알림(2)",
+        "inqCnt": 1116,
+        "atcflSrvrStrgDtlPathAddr": "/k2b24/file/C/CSA/CSAD/2026/10/30",
+        "atcflSrvrFileNm": "57999f34-e8f2-4c15-b8f7-dbd5d6523a0510825989.png",
+        "frstRegDt": "2026.10.30",
+        "thmbAtcflNo": "CSA2026103014483957572980",
+        "atcflNo": null,
+        "atcflNoCnt": 0,
+        "innerRnum": 2,
+        "totalCount": 909
+      },
+      {
+        "rnum": 3,
+        "imprtnDsstrSirnNo": 916,
+        "imprtnDsstrSirnNm": "(261030)중대재해 발생 알림(1)",
+        "inqCnt": 1232,
+        "atcflSrvrStrgDtlPathAddr": "/k2b24/file/C/CSA/CSAD/2026/10/30",
+        "atcflSrvrFileNm": "593b4120-9c32-4adb-aea5-77a8e55223f573901353.png",
+        "frstRegDt": "2026.10.30",
+        "thmbAtcflNo": "CSA2026103014474860785176",
+        "atcflNo": null,
+        "atcflNoCnt": 0,
+        "innerRnum": 3,
+        "totalCount": 909
+      },
+      {
+        "rnum": 4,
+        "imprtnDsstrSirnNo": 915,
+        "imprtnDsstrSirnNm": "(261028)중대재해 발생 알림(1)",
+        "inqCnt": 687,
+        "atcflSrvrStrgDtlPathAddr": "/k2b24/file/C/CSA/CSAD/2026/10/30",
+        "atcflSrvrFileNm": "4e5bd9a6-3e2c-46ec-aebc-8a49a6804b2a23202847.png",
+        "frstRegDt": "2026.10.30",
+        "thmbAtcflNo": "CSA2026103014464797620516",
+        "atcflNo": null,
+        "atcflNoCnt": 0,
+        "innerRnum": 4,
+        "totalCount": 909
+      },
+      {
+        "rnum": 5,
+        "imprtnDsstrSirnNo": 914,
+        "imprtnDsstrSirnNm": "(261027)중대재해 발생 알림(4)",
+        "inqCnt": 1927,
+        "atcflSrvrStrgDtlPathAddr": "/k2b24/file/C/CSA/CSAD/2026/10/27",
+        "atcflSrvrFileNm": "9acf2012-c9b1-44a7-93a1-6efc87991f7077946169.png",
+        "frstRegDt": "2026.10.27",
+        "thmbAtcflNo": "CSA2026102717013719306676",
+        "atcflNo": null,
+        "atcflNoCnt": 0,
+        "innerRnum": 5,
+        "totalCount": 909
+      },
+      {
+        "rnum": 6,
+        "imprtnDsstrSirnNo": 913,
+        "imprtnDsstrSirnNm": "(261027)중대재해 발생 알림(3)",
+        "inqCnt": 1592,
+        "atcflSrvrStrgDtlPathAddr": "/k2b24/file/C/CSA/CSAD/2026/10/27",
+        "atcflSrvrFileNm": "07bddaf3-61d3-4e69-8b4f-1af675bb761797333720.png",
+        "frstRegDt": "2026.10.27",
+        "thmbAtcflNo": "CSA2026102717004769294202",
+        "atcflNo": null,
+        "atcflNoCnt": 0,
+        "innerRnum": 6,
+        "totalCount": 909
+      },
+      {
+        "rnum": 7,
+        "imprtnDsstrSirnNo": 912,
+        "imprtnDsstrSirnNm": "(261027)중대재해 발생 알림(2)",
+        "inqCnt": 1998,
+        "atcflSrvrStrgDtlPathAddr": "/k2b24/file/C/CSA/CSAD/2026/10/27",
+        "atcflSrvrFileNm": "73e1b31d-da88-4f51-a191-b5d4c90d8ee322194069.png",
+        "frstRegDt": "2026.10.27",
+        "thmbAtcflNo": "CSA2026102715534589263324",
+        "atcflNo": null,
+        "atcflNoCnt": 0,
+        "innerRnum": 7,
+        "totalCount": 909
+      },
+      {
+        "rnum": 8,
+        "imprtnDsstrSirnNo": 911,
+        "imprtnDsstrSirnNm": "(261027)중대재해 발생 알림(1)",
+        "inqCnt": 940,
+        "atcflSrvrStrgDtlPathAddr": "/k2b24/file/C/CSA/CSAD/2026/10/27",
+        "atcflSrvrFileNm": "b61bc4c3-8dc0-4a3e-801c-bee054eb16b697892421.png",
+        "frstRegDt": "2026.10.27",
+        "thmbAtcflNo": "CSA2026102715530276119394",
+        "atcflNo": null,
+        "atcflNoCnt": 0,
+        "innerRnum": 8,
+        "totalCount": 909
+      }
+    ],
+    "totalCount": 909
+  }
+}
