@@ -44,9 +44,10 @@ dependencies {
     // 4. API 문서화 (Swagger - SpringDoc OpenAPI)
     implementation 'org.springdoc:springdoc-openapi-starter-webmvc-ui:2.5.0'
 
-    // 5. K8s 헬스체크 & Prometheus 모니터링 연동
+    // 5. K8s 헬스체크 & Prometheus 모니터링 & Loki JSON 로깅 연동
     implementation 'org.springframework.boot:spring-boot-starter-actuator'
     runtimeOnly 'io.micrometer:micrometer-registry-prometheus'
+    implementation 'net.logstash.logback:logstash-logback-encoder:8.0'
 
     // 6. AWS S3 연동 및 이메일(SES SMTP) 발송
     implementation platform('software.amazon.awssdk:bom:2.25.0')
