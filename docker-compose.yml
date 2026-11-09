@@ -4,17 +4,17 @@ services:
     container_name: safesiren-postgres
     restart: unless-stopped
     ports:
-      - "${DB_PORT}:5432"
+      - "5432:5432"
     environment:
-      POSTGRES_DB: ${DB_NAME}
-      POSTGRES_USER: ${DB_USERNAME}
-      POSTGRES_PASSWORD: ${DB_PASSWORD}
+      POSTGRES_DB: safesiren
+      POSTGRES_USER: ${SPRING_DATASOURCE_USERNAME}
+      POSTGRES_PASSWORD: ${SPRING_DATASOURCE_PASSWORD}
       TZ: Asia/Seoul
     volumes:
       - postgres_data:/var/lib/postgresql/data
       - ./docker/init-db.sql:/docker-entrypoint-initdb.d/init-db.sql:ro
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${DB_USERNAME} -d ${DB_NAME}"]
+      test: ["CMD-SHELL", "pg_isready -U ${SPRING_DATASOURCE_USERNAME} -d safesiren"]
       interval: 5s
       timeout: 5s
       retries: 5
@@ -55,8 +55,7 @@ services:
       - .env
     environment:
       TZ: Asia/Seoul
-      DB_HOST: postgres
-      DB_PORT: 5432
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/safesiren
       REDIS_HOST: redis
       REDIS_PORT: 6379
     depends_on:
@@ -68,4 +67,3 @@ services:
 volumes:
   postgres_data:
   redis_data:
-

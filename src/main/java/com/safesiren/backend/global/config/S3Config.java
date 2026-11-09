@@ -10,7 +10,7 @@ import software.amazon.awssdk.services.s3.S3Client;
 @Configuration
 public class S3Config {
 
-    @Value("${cloud.aws.region:ap-northeast-2}")
+    @Value("${cloud.aws.region}")
     private String region;
 
     @Bean

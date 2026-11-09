@@ -1,5 +1,8 @@
 server:
   port: ${SERVER_PORT}
+  tomcat:
+    threads:
+      max: 50
 
 spring:
   application:
@@ -11,9 +14,9 @@ spring:
 
   # PostgreSQL 설정 (로컬 Docker -> 추후 AWS RDS 전환 시 환경변수만 변경)
   datasource:
-    url: jdbc:postgresql://${DB_HOST}:${DB_PORT}/${DB_NAME}
-    username: ${DB_USERNAME}
-    password: ${DB_PASSWORD}
+    url: ${SPRING_DATASOURCE_URL}
+    username: ${SPRING_DATASOURCE_USERNAME}
+    password: ${SPRING_DATASOURCE_PASSWORD}
     driver-class-name: org.postgresql.Driver
 
   jpa:
@@ -60,9 +63,9 @@ jwt:
 # AWS S3 설정
 cloud:
   aws:
-    region: ${AWS_REGION:ap-northeast-2}
+    region: ${AWS_REGION}
     s3:
-      bucket: ${AWS_S3_BUCKET:}
+      bucket: ${S3_BUCKET}
 
 # Swagger (Springdoc) 설정
 springdoc:
