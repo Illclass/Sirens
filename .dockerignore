@@ -10,5 +10,4 @@ dist-ssr
 .env
 .env.*
 docker-compose.yml
-docker
 
