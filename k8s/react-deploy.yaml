@@ -1,0 +1,68 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: react-deploy
+  namespace: u2-3
+  labels:
+    app: react
+spec:
+  replicas: 1 # 테스트 환경에서는 1개로 설정, 운영 환경에서는 2개 이상으로 설정
+  selector:
+    matchLabels:
+      app: react
+
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 0
+      maxUnavailable: 1
+  
+  template: 
+    metadata:
+      labels:
+        app: react
+    spec:
+      containers:
+        - name: react
+          image: harbor.skala-us.com/u2-3/react:latest
+          imagePullPolicy: Always
+          ports:
+            - containerPort: 80
+          
+          resources:
+            requests:
+              memory: "64Mi"
+              cpu: "30m"
+            limits:
+              memory: "128Mi"
+              cpu: "80m"
+          
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: 80
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: 80
+            initialDelaySeconds: 15
+            periodSeconds: 20
+---
+
+apiVersion: v1
+kind: Service
+metadata:
+  name: react-svc
+  namespace: u2-3
+spec:
+  type: ClusterIP
+  
+  selector:
+    app: react
+  ports:
+    - protocol: TCP
+      port: 80
+      targetPort: 80
