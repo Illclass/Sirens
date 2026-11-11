@@ -9,7 +9,7 @@ metadata:
   labels:
     app: spring
 spec:
-  replicas: 1 # 테스트 시 1개, 운영/시연 시 2개로 변경
+  replicas: 2 # 운영 환경 2중화 (고가용성) 설정
   selector:
     matchLabels:
       app: spring
