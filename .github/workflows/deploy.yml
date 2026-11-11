@@ -1,12 +1,14 @@
 name: Build and Deploy React Frontend
 
-# chore/init-setup 및 main 브랜치에 코드가 Push될 때 자동 빌드 및 배포
+# main 브랜치에 코드가 Push될 때 자동 빌드 및 배포 (문서 및 워크플로우 제외)
 on:
   workflow_dispatch:
   push:
     branches:
-      - chore/init-setup
       - main
+    paths-ignore:
+      - '**.md'
+      - '.github/**'
   
 jobs:
   build-and-push:
