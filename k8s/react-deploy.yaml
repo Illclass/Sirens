@@ -6,7 +6,7 @@ metadata:
   labels:
     app: react
 spec:
-  replicas: 2 # 운영 환경 2중화 (고가용성) 설정
+  replicas: 1 # 리소스 절약 및 기본 1대 운영 설정
   selector:
     matchLabels:
       app: react
