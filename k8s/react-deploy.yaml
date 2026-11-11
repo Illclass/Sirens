@@ -6,7 +6,7 @@ metadata:
   labels:
     app: react
 spec:
-  replicas: 1 # 테스트 환경에서는 1개로 설정, 운영 환경에서는 2개 이상으로 설정
+  replicas: 2 # 운영 환경 2중화 (고가용성) 설정
   selector:
     matchLabels:
       app: react
