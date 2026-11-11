@@ -1,12 +1,12 @@
 name: Build and Deploy React Frontend
 
-# main 브랜치에 코드가 Push(또는 PR 병합)될 때 자동 실행
+# chore/init-setup 및 main 브랜치에 코드가 Push될 때 자동 빌드 및 배포
 on:
   workflow_dispatch:
-    # 2) 나중에 자동 배포를 켜고 싶을 때만 아래 3줄의 주석(#)을 풀면 됨!
-  # push:
-  #   branches:
-  #     - main
+  push:
+    branches:
+      - chore/init-setup
+      - main
   
 jobs:
   build-and-push:
