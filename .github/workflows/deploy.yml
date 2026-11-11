@@ -1,13 +1,12 @@
 name: Build and Deploy Spring Boot Backend
 
+# chore/init-setup 및 main 브랜치에 코드가 Push될 때 자동 빌드 및 배포
 on:
-  # 1) 평소에는 꺼두고, GitHub Actions 탭에서 [Run workflow] 버튼을 누를 때만 수동 실행
   workflow_dispatch:
-
-  # 2) 나중에 자동 배포를 켤 때만 아래 3줄의 주석(#) 해제
-  # push:
-  #   branches:
-  #     - main
+  push:
+    branches:
+      - chore/init-setup
+      - main
 
 jobs:
   build-and-push:
