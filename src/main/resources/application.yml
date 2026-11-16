@@ -69,11 +69,11 @@ cloud:
 # Swagger (Springdoc) 설정
 springdoc:
   swagger-ui:
-    path: /swagger-ui.html
+    path: /api/swagger-ui.html
     operations-sorter: alpha
     tags-sorter: alpha
   api-docs:
-    path: /v3/api-docs
+    path: /api/v3/api-docs
 
 # Actuator / Prometheus 모니터링 설정
 management:
