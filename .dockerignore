@@ -1,7 +1,6 @@
 .git
 .gitignore
 node_modules
-dist
 dist-ssr
 .idea
 .vscode
@@ -10,4 +9,3 @@ dist-ssr
 .env
 .env.*
 docker-compose.yml
-

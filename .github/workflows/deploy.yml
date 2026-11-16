@@ -1,6 +1,5 @@
 name: Build and Deploy React Frontend
 
-# main 브랜치에 코드가 Push될 때 자동 빌드 및 배포 (문서 및 워크플로우 제외)
 on:
   workflow_dispatch:
   push:
@@ -9,42 +8,59 @@ on:
     paths-ignore:
       - '**.md'
       - '.github/**'
-  
+
 jobs:
+  # 1단계: TypeScript 타입 검사 및 dist 정적 파일 생성 (CI)
   test:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
-      
+
       - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
           node-version: '22'
           cache: 'npm'
 
-      - name: Install dependencies and verify build
+      - name: Install dependencies and build dist
         run: |
           npm install
           npm run build
 
+      # 만들어진 dist 폴더를 2단계(build-and-push) 컴퓨터로 전달
+      - name: Upload dist folder
+        uses: actions/upload-artifact@v4
+        with:
+          name: frontend-dist
+          path: dist/
+          retention-days: 1
+
+  # 2단계: dist 폴더만 복사해 초고속 Docker 이미지 빌드 & Harbor 푸시 (CI)
   build-and-push:
     needs: test
     runs-on: ubuntu-latest
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
-      
+
+      # 1단계에서 만든 dist 폴더 내려받기
+      - name: Download dist folder
+        uses: actions/download-artifact@v4
+        with:
+          name: frontend-dist
+          path: dist
+
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
-      
+
       - name: Login to Harbor Registry
         uses: docker/login-action@v3
         with:
           registry: harbor.skala-us.com
           username: ${{ secrets.HARBOR_USERNAME }}
           password: ${{ secrets.HARBOR_PASSWORD }}
-      
+
       - name: Build and push Docker image
         uses: docker/build-push-action@v6
         with:
@@ -54,7 +70,8 @@ jobs:
           tags: |
             harbor.skala-us.com/u2-3/react:latest
             harbor.skala-us.com/u2-3/react:${{ github.sha }}
-  
+
+  # 3단계: ArgoCD 롤링 배포 및 클러스터 Healthy 대기 (CD)
   deploy:
     needs: build-and-push
     runs-on: ubuntu-latest
