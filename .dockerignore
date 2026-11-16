@@ -1,7 +1,9 @@
 .git
 .gitignore
 .gradle
-build
+build/*
+!build/libs/
+!build/libs/*.jar
 out
 .idea
 .vscode
@@ -10,4 +12,3 @@ out
 .env.*
 docker-compose.yml
 docker
-
