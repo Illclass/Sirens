@@ -86,11 +86,14 @@ kind: Service
 metadata:
   name: spring-svc
   namespace: u2-3
+  labels:
+    app: spring
 spec:
   type: ClusterIP
   selector:
     app: spring
   ports:
-    - protocol: TCP
+    - name: http
+      protocol: TCP
       port: 8080
       targetPort: 8080
