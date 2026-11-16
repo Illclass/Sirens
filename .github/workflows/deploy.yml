@@ -1,6 +1,5 @@
 name: Build and Deploy Spring Boot Backend
 
-# main 브랜치에 코드가 Push될 때 자동 빌드 및 배포 (문서 및 워크플로우 제외)
 on:
   workflow_dispatch:
   push:
@@ -11,18 +10,38 @@ on:
       - '.github/**'
 
 jobs:
-  build-and-push:
+  # 1단계: 단위 테스트 검증 (CI)
+  test:
     runs-on: ubuntu-latest
     steps:
-      # 1. GitHub 저장소의 백엔드 코드 내려받기
       - name: Checkout code
         uses: actions/checkout@v4
 
-      # 2. linux/amd64 아키텍처 빌드를 위한 Docker Buildx 세팅
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          java-version: '21'
+          distribution: 'temurin'
+          cache: 'gradle'
+
+      - name: Run Gradle Tests
+        env:
+          SPRING_PROFILES_ACTIVE: test
+        run: |
+          chmod +x ./gradlew
+          ./gradlew test --no-daemon
+
+  # 2단계: Docker 이미지 빌드 및 Harbor 푸시 (CI)
+  build-and-push:
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
 
-      # 3. 우리 팀 Harbor 레지스트리 로그인 (GitHub Secrets 사용)
       - name: Login to Harbor Registry
         uses: docker/login-action@v3
         with:
@@ -30,7 +49,6 @@ jobs:
           username: ${{ secrets.HARBOR_USERNAME }}
           password: ${{ secrets.HARBOR_PASSWORD }}
 
-      # 4. backend/Dockerfile로 이미지 빌드 후 Harbor에 Push (spring-deploy.yaml과 일치!)
       - name: Build and push Docker image
         uses: docker/build-push-action@v6
         with:
@@ -41,10 +59,15 @@ jobs:
             harbor.skala-us.com/u2-3/backend:latest
             harbor.skala-us.com/u2-3/backend:${{ github.sha }}
 
-      # 5. ArgoCD에 신호를 보내 spring-deploy 파드를 무중단 롤링 재시작
-      - name: Trigger ArgoCD Rolling Restart
+  # 3단계: ArgoCD 롤링 배포 및 클러스터 Healthy 대기 (CD)
+  deploy:
+    needs: build-and-push
+    runs-on: ubuntu-latest
+    steps:
+      - name: Trigger ArgoCD Rolling Restart and Wait for Health
         run: |
           curl -sSL -o argocd https://github.com/argoproj/argo-cd/releases/latest/download/argocd-linux-amd64
           chmod +x argocd
           ./argocd app sync u2-3-safesiren --server argocd.skala-us.com --grpc-web --auth-token "${{ secrets.ARGOCD_CI_TOKEN }}"
           ./argocd app actions run u2-3-safesiren restart --kind Deployment --resource-name spring-deploy --server argocd.skala-us.com --grpc-web --auth-token "${{ secrets.ARGOCD_CI_TOKEN }}"
+          ./argocd app wait u2-3-safesiren --server argocd.skala-us.com --grpc-web --auth-token "${{ secrets.ARGOCD_CI_TOKEN }}" --health --timeout 180
