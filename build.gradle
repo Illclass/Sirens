@@ -48,11 +48,13 @@ dependencies {
     implementation 'org.springframework.boot:spring-boot-starter-actuator'
     runtimeOnly 'io.micrometer:micrometer-registry-prometheus'
     implementation 'net.logstash.logback:logstash-logback-encoder:8.0'
+    implementation 'org.springframework.boot:spring-boot-starter-aop'
 
-    // 6. AWS S3 연동 
+    // 6. AWS S3 연동 및 이메일(Gmail SMTP) 발송
     implementation platform('software.amazon.awssdk:bom:2.25.0')
     implementation 'software.amazon.awssdk:s3'
     runtimeOnly 'software.amazon.awssdk:sts'
+    implementation 'org.springframework.boot:spring-boot-starter-mail'
 
     // 7. 테스트
     testImplementation 'org.springframework.boot:spring-boot-starter-test'
