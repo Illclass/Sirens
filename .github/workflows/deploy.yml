@@ -6,10 +6,9 @@ on:
   push:
     branches:
       - main
-      - chore/init-setup
     paths-ignore:
       - '**.md'
-      # - '.github/**'
+      - '.github/**'
 
 jobs:
   build-and-push:
