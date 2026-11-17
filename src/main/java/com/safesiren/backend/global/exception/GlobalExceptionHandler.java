@@ -15,6 +15,7 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(BusinessException.class)
     public ResponseEntity<ErrorResponse> handleBusiness(BusinessException e) {
         ErrorCode code = e.getErrorCode();
+        log.warn("[{}] {}", code.name(), code.getMessage());   // ← 이 줄만 추가
         return ResponseEntity.status(code.getStatus()).body(ErrorResponse.of(code));
     }
 
@@ -23,6 +24,7 @@ public class GlobalExceptionHandler {
         List<ErrorResponse.FieldError> fields = e.getBindingResult().getFieldErrors().stream()
                 .map(f -> new ErrorResponse.FieldError(f.getField(), f.getDefaultMessage()))
                 .toList();
+        log.warn("[COMMON_VALIDATION] {}", fields);             // ← 이 줄만 추가
         return ResponseEntity.badRequest().body(ErrorResponse.of(ErrorCode.COMMON_VALIDATION, fields));
     }
 
@@ -39,3 +41,5 @@ public class GlobalExceptionHandler {
                 .body(ErrorResponse.of(ErrorCode.COMMON_NOT_FOUND));
     }
 }
+  
+
