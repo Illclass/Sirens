@@ -35,13 +35,18 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
         if (header != null && header.startsWith("Bearer ")) {
             try {
                 Claims claims = jwtProvider.parse(header.substring(7)); // "Bearer " 이후가 토큰
-                Long userId = Long.valueOf(claims.getSubject());
-                String role = claims.get("role", String.class);
 
-                // principal = userId, 권한 = ROLE_USER / ROLE_PLANNER
-                var auth = new UsernamePasswordAuthenticationToken(
-                        userId, null, List.of(new SimpleGrantedAuthority("ROLE_" + role)));
-                SecurityContextHolder.getContext().setAuthentication(auth);
+                // Access 토큰만 인증에 사용한다 (Refresh 토큰으로는 일반 API 호출 불가)
+                if (JwtProvider.TYPE_ACCESS.equals(claims.get("type", String.class))) {
+                    Long userId = Long.valueOf(claims.getSubject());
+                    String role = claims.get("role", String.class);
+
+                    // principal = userId, 권한 = ROLE_USER / ROLE_PLANNER
+                    var auth = new UsernamePasswordAuthenticationToken(
+                            userId, null, List.of(new SimpleGrantedAuthority("ROLE_" + role)));
+                    SecurityContextHolder.getContext().setAuthentication(auth);
+                }
+
             } catch (JwtException | IllegalArgumentException ignored) {
                 // 만료/위조 토큰: 인증 없이 통과시킴 → 보호된 API 는 401 이 된다
             }

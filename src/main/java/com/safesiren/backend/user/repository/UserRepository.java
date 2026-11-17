@@ -5,10 +5,12 @@ import org.springframework.data.jpa.repository.JpaRepository;
 import java.util.Optional;
 import com.safesiren.backend.user.entity.UserStatus;
 import java.util.List;
+import org.springframework.data.jpa.repository.EntityGraph;
 
 public interface UserRepository extends JpaRepository<User, Long> {
 
-    // AUTH-01 로그인: 탈퇴 계정은 제외 (AUTH_LOGIN_FAILED 처리)
+    // AUTH-01 로그인: 탈퇴 계정은 제외. 응답에 팀 정보가 필요하므로 team 을 한 번에 조회
+    @EntityGraph(attributePaths = "team")
     Optional<User> findByEmailAndDeletedAtIsNull(String email);
 
     // 회원가입/이메일 중복 확인

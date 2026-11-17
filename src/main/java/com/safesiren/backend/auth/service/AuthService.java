@@ -84,6 +84,11 @@ public class AuthService {
             throw new BusinessException(ErrorCode.AUTH_REFRESH_EXPIRED);
         }
 
+        // Refresh 토큰이 아니면(예: Access 토큰) Redis 를 건드리지 않고 바로 거부
+        if (!JwtProvider.TYPE_REFRESH.equals(claims.get("type", String.class))) {
+            throw new BusinessException(ErrorCode.AUTH_REFRESH_EXPIRED);
+        }
+
         Long userId = Long.valueOf(claims.getSubject());
 
         // 이미 폐기됐거나 교체된 토큰 → 탈취 의심: 이 사용자의 Refresh 키를 제거 (명세)

@@ -27,19 +27,23 @@ public class JwtProvider {
         this.refreshExpirationMs = refreshExpirationMs;
     }
 
+    public static final String TYPE_ACCESS = "ACCESS";
+    public static final String TYPE_REFRESH = "REFRESH";
+
     public String createAccessToken(Long userId, String role) {
-        return build(userId, role, accessExpirationMs);
+        return build(userId, role, accessExpirationMs, TYPE_ACCESS);
     }
 
     public String createRefreshToken(Long userId, String role) {
-        return build(userId, role, refreshExpirationMs);
+        return build(userId, role, refreshExpirationMs, TYPE_REFRESH);
     }
 
-    private String build(Long userId, String role, long expMs) {
+    private String build(Long userId, String role, long expMs, String type) {
         Date now = new Date();
         return Jwts.builder()
                 .subject(String.valueOf(userId))
                 .claim("role", role)
+                .claim("type", type) // 토큰 종류: ACCESS / REFRESH
                 .issuedAt(now)
                 .expiration(new Date(now.getTime() + expMs))
                 .signWith(key)
