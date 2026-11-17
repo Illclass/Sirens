@@ -3,7 +3,7 @@ package com.safesiren.backend.user.entity;
 import com.safesiren.backend.global.common.BaseTimeEntity;
 import com.safesiren.backend.team.entity.Team;
 import jakarta.persistence.*;
-import java.time.LocalDateTime;
+import java.time.OffsetDateTime;
 import lombok.AccessLevel;
 import lombok.Builder;
 import lombok.Getter;
@@ -45,13 +45,13 @@ public class User extends BaseTimeEntity {
     private UserStatus status = UserStatus.ACTIVE;
 
     @Column(name = "suspended_at")
-    private LocalDateTime suspendedAt;
+    private OffsetDateTime suspendedAt;
 
     @Column(name = "last_login_at")
-    private LocalDateTime lastLoginAt;
+    private OffsetDateTime lastLoginAt;
 
     @Column(name = "deleted_at")
-    private LocalDateTime deletedAt;
+    private OffsetDateTime deletedAt;
 
     @Builder
     public User(Team team, String email, String passwordHash, String name, String profileImageUrl) {
@@ -64,7 +64,7 @@ public class User extends BaseTimeEntity {
 
     /** 로그인 성공 시 마지막 로그인 시각을 갱신한다. */
     public void updateLastLogin() {
-        this.lastLoginAt = LocalDateTime.now();
+        this.lastLoginAt = OffsetDateTime.now();
     }
 
 }
