@@ -17,6 +17,7 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
+import com.safesiren.backend.auth.dto.TokenResponse;
 
 /** 인증 API 진입점. 요청/응답 변환만 하고 실제 로직은 AuthService 에 맡긴다. */
 @RestController
@@ -32,14 +33,25 @@ public class AuthController {
     /** AUTH-01 로그인: Access 는 본문, Refresh 는 HttpOnly 쿠키로 내려준다. */
     @PostMapping("/login")
     public ResponseEntity<ApiResponse<LoginResponse>> login(@Valid @RequestBody LoginRequest req) {
-        return withRefreshCookie(authService.login(req));
+        var result = authService.login(req);
+        return ResponseEntity.ok()
+                .header(HttpHeaders.SET_COOKIE, refreshCookie(result.refreshToken()).toString())
+                .body(ApiResponse.of(result.body()));
     }
 
-    /** AUTH-02 토큰 재발급: 쿠키의 Refresh 토큰으로 새 토큰 쌍 발급 */
+    /** AUTH-02 토큰 재발급: 쿠키의 Refresh 토큰으로 새 Access + 새 Refresh 발급 */
     @PostMapping("/refresh")
-    public ResponseEntity<ApiResponse<LoginResponse>> refresh(
+    public ResponseEntity<ApiResponse<TokenResponse>> refresh(
             @CookieValue(name = REFRESH_COOKIE, required = false) String refreshToken) {
-        return withRefreshCookie(authService.refresh(refreshToken));
+        var result = authService.refresh(refreshToken);
+        return ResponseEntity.ok()
+                .header(HttpHeaders.SET_COOKIE, refreshCookie(result.refreshToken()).toString())
+                .body(ApiResponse.of(result.body()));
+    }
+
+    /** Refresh 쿠키 (유효기간 = Refresh 토큰 유효기간 14일) */
+    private ResponseCookie refreshCookie(String token) {
+        return cookie(token, Duration.ofMillis(jwtProvider.getRefreshExpirationMs()));
     }
 
     /** AUTH-03 로그아웃: Redis 의 Refresh 삭제 + 브라우저 쿠키 만료(maxAge 0). 응답은 204 */
@@ -49,15 +61,6 @@ public class AuthController {
         return ResponseEntity.noContent()
                 .header(HttpHeaders.SET_COOKIE, cookie("", Duration.ZERO).toString())
                 .build();
-    }
-
-    /** 200 응답 + Refresh 쿠키 설정 + Access 토큰 본문 */
-    private ResponseEntity<ApiResponse<LoginResponse>> withRefreshCookie(AuthService.TokenPair tokens) {
-        ResponseCookie cookie = cookie(tokens.refreshToken(),
-                Duration.ofMillis(jwtProvider.getRefreshExpirationMs()));
-        return ResponseEntity.ok()
-                .header(HttpHeaders.SET_COOKIE, cookie.toString())
-                .body(ApiResponse.of(new LoginResponse(tokens.accessToken())));
     }
 
     /** 명세의 쿠키 규칙: HttpOnly; Secure; SameSite=Strict; Path=/api/auth */
