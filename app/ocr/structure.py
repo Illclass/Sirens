@@ -8,7 +8,7 @@ from app.paths import DATA_DIR, ENV_FILE
 from dotenv import load_dotenv
 from openai import OpenAI
 from pydantic import BaseModel, Field, field_validator
-from app.ocr.facts import DescriptionFacts, QuotedValue, validated_facts
+from app.ocr.validation import DescriptionFacts, QuotedValue, validated_facts
 
 
 
@@ -121,7 +121,7 @@ OCR 결과를 분석하여 지정된 JSON 스키마로 변환하세요.
 def extract_ocr_text(raw: dict) -> str:
     from app.ocr.local import ENGINE
     if raw.get("engine") == ENGINE:
-        from app.ocr.layout import validated_document
+        from app.ocr.validation import validated_document
         return validated_document(raw)["text"]
     texts = []
 
@@ -182,7 +182,7 @@ def structure_ocr(raw: dict) -> SirenData:
 
     from app.ocr.local import ENGINE
     if raw.get("engine") == ENGINE:
-        from app.ocr.layout import validated_document
+        from app.ocr.validation import validated_document
         expected_dates = validated_document(raw)["dates"]
         for key, expected in expected_dates.items():
             if getattr(result, key) != expected:

@@ -8,7 +8,7 @@ from app.paths import DATA_DIR
 from app.collectors.kosha import get_downloaded_images
 from app.ocr.local import ENGINE, prepare_local_ocr, run_local_ocr
 from app.ocr.structure import structure_ocr
-from app.ocr.records import RecordNormalizer
+from app.ocr.validation import RecordNormalizer
 
 # 이미지 폴더
 IMAGE_DIR = DATA_DIR / "sirens/downloaded_cards"

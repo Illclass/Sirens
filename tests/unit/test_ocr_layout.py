@@ -6,7 +6,7 @@ from unittest.mock import Mock, patch
 from PIL import Image
 from pydantic import ValidationError
 
-from app.ocr.layout import prepare_document, validated_document
+from app.ocr.validation import prepare_document, validated_document
 from app.ocr.local import ENGINE, prepare_local_ocr, recognize_date_crops
 from app.ocr.structure import SirenData, extract_ocr_text, structure_ocr
 

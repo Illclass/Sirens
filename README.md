@@ -10,8 +10,10 @@ Sirens/
 │   ├── paths.py                  # 프로젝트·데이터·환경설정 경로
 │   ├── collectors/               # KOSHA 수집·중복 조회·수집 상태
 │   ├── ocr/                      # 로컬 OCR·영역/날짜 검증·GPT·JSON 저장
-│   │   ├── facts.py              # 지역·기인물과 본문 근거 검증
-│   │   └── records.py            # 기존 필드를 보존하는 공통 JSON 형식
+│   │   ├── local.py              # 로컬 OCR·크롭 재인식
+│   │   ├── validation.py         # 영역·날짜·본문 근거 검증 및 JSON 필드 정리
+│   │   ├── structure.py          # GPT 사고 정보 구조화·오탈자 보정
+│   │   └── pipeline.py           # OCR 단계 연결·원시/최종 JSON 저장
 │   ├── rag/                      # 법령·뉴스·사이렌 검색 초안 보존
 │   └── db/                       # 변환·신규 적재·원문/첨부 연결·스키마 검사
 │       └── loader.py             # 임베딩 CLI가 사용하는 JSON 로더
@@ -22,9 +24,7 @@ Sirens/
 │   │   ├── run.py                # 수집 → OCR/GPT → 임베딩 → DB 적재
 │   │   ├── collect.py            # 수집만 실행
 │   │   ├── embed.py              # 임베딩 함수·신규 JSON 임베딩 CLI
-│   │   ├── migrate.py            # 기존 DB를 보존하는 스키마 변경·연결
-│   │   ├── enrich.py             # 기존 JSON·DB의 빈 지역·기인물 보충
-│   │   └── normalize_json.py     # 기존 JSON 백업·공통 형식 보충
+│   │   └── migrate.py            # 기존 DB를 보존하는 초기 스키마 전환
 │   └── checks/local_ocr.py        # OCR 모델 준비·단건 OCR 실행
 ├── sql/
 │   ├── schema.sql                # 신규 DB용 전체 ERD
@@ -39,6 +39,7 @@ Sirens/
 │       ├── raw_local/            # 로컬 OCR 캐시
 │       └── structured/           # 개별 최종 JSON
 ├── archive/                      # 로컬 보관 전용, Git 제외
+│   ├── maintenance/              # 완료한 과거 JSON·DB 보정 및 검증 코드
 │   ├── tests/
 │   │   ├── checks/               # 완료한 DB·JSON 검증 스크립트
 │   │   └── legacy/               # 과거 기능의 테스트
@@ -128,35 +129,13 @@ OPENAI_API_KEY=
 
 기존 필드와 값을 보존하고 `지역`, `기인물`, `수집정보`, `게시판링크`, `원본이미지`, `사고이미지`를 유지합니다. 수집 기록과 같은 사고의 기존 JSON·실제 파일로 확인되는 값만 보충하고, 모르는 값은 null 또는 빈 객체로 둡니다. 기존 경로 값은 파일이 현재 없어도 덮어쓰지 않습니다.
 
-```bash
-# 변경 예정만 확인
-.venv/bin/python -B -m scripts.sirens.normalize_json
-
-# 원본 전체를 백업하고 새 형식으로 보충
-.venv/bin/python -B -m scripts.sirens.normalize_json --apply
-```
-
-새 JSON 백업은 `data/sirens/json_backups/<실행시각>/`에 생성됩니다. 완료된 과거 백업은 `archive/backups/json/`에 보관합니다. 형식 보충은 OCR·GPT·임베딩을 재실행하지 않습니다.
+기존 JSON의 일괄 형식 변경은 완료했습니다. 해당 도구는 `archive/maintenance/scripts/sirens/normalize_json.py`에 보관하며 신규 파이프라인에서는 호출하지 않습니다. 원본 백업은 `archive/backups/json/`에 유지합니다.
 
 ### 지역·기인물 보충
 
 신규 GPT 구조화는 사고 내용에 직접 관여한 기계·설비·구조물·도구·물질과 발생 지역을 추출합니다. 값과 역할을 확인할 수 있는 본문 근거를 같은 요청에서 받고, 값과 근거가 실제 최종 내용의 연속된 문자열인지 검사합니다. 근거는 검증에만 쓰고 최종 JSON에는 기존 지역·기인물 필드만 저장합니다. 원문에 없는 행정구역이나 물체는 확장·생성하지 않습니다.
 
-```bash
-# 빈 필드 수와 캐시된 결과의 반영 예정만 확인 (API 호출 없음)
-.venv/bin/python -B -m scripts.sirens.enrich
-
-# 본문 추출 결과를 캐시에 준비, 기존 JSON·DB는 유지
-.venv/bin/python -B -m scripts.sirens.enrich --extract-only
-
-# 빈 결과만 한 번 더 본문 근거로 검토
-.venv/bin/python -B -m scripts.sirens.enrich --extract-only --retry-missing
-
-# 본문에서 확인된 값으로 빈 지역·기인물만 보충
-.venv/bin/python -B -m scripts.sirens.enrich --apply
-```
-
-추출 캐시는 `data/sirens/collection/facts_cache.json`에 보관하며 같은 본문은 다시 요청하지 않습니다. 적용 전 원본 JSON은 `archive/backups/json/facts_<실행시각>/`, 기존 사고·검색 조각·벡터는 `archive/backups/db/facts_<실행시각>.json.gz`에 백업합니다. DB는 기존 UUID의 두 컬럼만 조건부 UPDATE하고, 행 수·기존 필드·검색 조각·벡터 보존을 확인합니다. 기존의 채워진 값은 유지하며, 근거가 없거나 대상을 판단할 수 없는 빈 값은 그대로 둡니다. OCR·사고 본문 구조화·임베딩·신규 INSERT는 실행하지 않습니다.
+기존 JSON·DB의 빈 필드를 일괄 보충하는 작업은 완료했습니다. 전용 도구 `enrich.py`, 예전 일괄 적재 도구 `load_existing.py`, 완료한 검증 스크립트는 `archive/maintenance/`에 보관합니다. 신규 데이터의 지역·기인물 추출과 근거 검증은 `app/ocr/structure.py`와 `app/ocr/validation.py`에서 계속 수행합니다.
 
 ## 테스트와 커밋 범위
 

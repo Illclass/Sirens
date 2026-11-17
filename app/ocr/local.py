@@ -92,7 +92,7 @@ def run_local_ocr(image_path: str | Path) -> dict:
 def prepare_local_ocr(raw: dict, image_path: str | Path, *, recover_dates: bool = True, recover_text: bool = True) -> dict:
     """Sort regions, recover mandatory dates, and try to repair prose by rereading."""
     from copy import deepcopy
-    from app.ocr.layout import prepare_document
+    from app.ocr.validation import prepare_document
 
     if raw.get("engine") != ENGINE or len(raw.get("images", [])) != 1:
         raise ValueError("성공한 단일 로컬 OCR 결과가 필요합니다.")

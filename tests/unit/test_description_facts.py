@@ -2,12 +2,11 @@
 import unittest
 from unittest.mock import Mock, patch
 
-from app.ocr.facts import (
+from app.ocr.validation import (
     DescriptionFacts, FactBatch, FactItem, QuotedValue, extract_facts_batch,
     facts_key, validated_facts,
 )
 from app.ocr.structure import GroundedSirenData, structure_ocr
-from scripts.sirens.enrich import fill_blanks, verify_record
 
 
 TEXT = "경기 고양시 소재 건물에서 사다리를 이용해 내려오던 중 떨어져 사망."
@@ -33,22 +32,6 @@ class DescriptionFactsTests(unittest.TestCase):
     def test_ambiguous_or_unmentioned_objects_remain_null(self):
         empty = facts(region=None, cause=None, quote=None)
         self.assertEqual(validated_facts("작업 중 떨어져 사망", empty), {"지역": None, "기인물": None})
-
-    def test_fills_only_blanks_and_preserves_body_vector_and_existing_region(self):
-        old = {"id": "fixed", "내용": TEXT, "지역": "기존 지역", "기인물": "  ", "예방대책": ["그대로"]}
-        new = fill_blanks(old, validated_facts(TEXT, facts()))
-        verify_record(old, new)
-        self.assertEqual(new["지역"], "기존 지역")
-        self.assertEqual(new["기인물"], "사다리")
-        self.assertEqual(old["기인물"], "  ")
-        db = {"id": "fixed", "description": TEXT, "embedding": "[0.1,0.2]", "region": None, "cause_object": None}
-        result = fill_blanks(db, validated_facts(TEXT, facts()), database=True)
-        verify_record(db, result, database=True)
-        self.assertEqual(result["embedding"], db["embedding"])
-        with self.assertRaises(ValueError):
-            verify_record(db, {**result, "embedding": "[0.3]"}, database=True)
-        with self.assertRaises(ValueError):
-            verify_record(db, {**result, "cause_object": "지게차"}, database=True)
 
     def test_batch_key_mismatch_and_duplicate_keys_are_rejected(self):
         key = facts_key(TEXT)
@@ -97,46 +80,3 @@ class DescriptionFactsTests(unittest.TestCase):
         text = "경기 여주시 소재 생수 제조 사업장"
         result = validated_facts(text, facts(region="경기 여주", cause=None, quote=text))
         self.assertEqual(result["지역"], "경기 여주시")
-
-    def test_commit_failure_restores_json_bytes_from_backup(self):
-        import json
-        import tempfile
-        from contextlib import contextmanager
-        from pathlib import Path
-        from scripts.sirens import enrich
-
-        class Connection:
-            def __enter__(self):
-                return self
-
-            def __exit__(self, *args):
-                pass
-
-            @contextmanager
-            def transaction(self):
-                yield
-                raise RuntimeError("검증용 커밋 실패")
-
-            def execute(self, *args):
-                return Mock(fetchall=lambda: [])
-
-        with tempfile.TemporaryDirectory() as temporary:
-            root = Path(temporary)
-            data = root / "data"
-            path = data / "sirens/all_accidents.json"
-            path.parent.mkdir(parents=True)
-            old = {"id": "same", "내용": TEXT, "지역": None, "기인물": None}
-            raw = json.dumps([old], ensure_ascii=False).encode()
-            path.write_bytes(raw)
-            new = {**old, "지역": "경기 고양시", "기인물": "사다리"}
-            before = {"same": {"id": "same", "description": TEXT, "region": None, "cause_object": None}}
-            after = {"same": {**before["same"], "region": "경기 고양시", "cause_object": "사다리"}}
-            with patch.object(enrich, "DATA_DIR", data), patch.object(enrich, "PROJECT_ROOT", root), \
-                 patch.object(enrich.psycopg, "connect", return_value=Connection()), \
-                 patch.object(enrich, "snapshot", side_effect=[before, after]), \
-                 patch.object(enrich, "table_counts", return_value={"sirens": 1}), \
-                 patch.object(enrich, "fill_database", return_value=1), \
-                 patch.dict("os.environ", {"DATABASE_URL": "offline"}):
-                with self.assertRaisesRegex(RuntimeError, "커밋 실패"):
-                    enrich.apply_updates({path: raw}, {path: [old]}, before, {path: [new]}, after)
-            self.assertEqual(path.read_bytes(), raw)
