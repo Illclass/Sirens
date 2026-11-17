@@ -8,7 +8,7 @@ from unittest.mock import patch
 
 import numpy as np
 
-from app.collectors.kosha import CollectionResult
+from app.collectors.kosha.collector import CollectionResult
 from app.db import insert
 from app.ocr import pipeline
 from app.ocr.local import ENGINE
@@ -331,6 +331,14 @@ class PipelineTests(unittest.TestCase):
                 max_pages=2,
                 max_ocr=1,
             )
+
+    def test_cli_default_has_three_pages_without_download_or_ocr_limit(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            with patch.object(run, "LOCK_PATH", Path(temporary) / "pipeline.lock"), \
+                 patch.object(run, "check_database_schema"), \
+                 patch.object(run, "run_pipeline", return_value={"status": "success"}) as execute:
+                self.assertEqual(run.main([]), 0)
+        execute.assert_called_once_with(max_downloads=None, max_pages=3, max_ocr=None)
 
     def test_interrupted_json_publish_preserves_previous_file(self):
         with tempfile.TemporaryDirectory() as temporary:

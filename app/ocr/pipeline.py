@@ -5,7 +5,7 @@ import uuid
 from pathlib import Path
 
 from app.paths import DATA_DIR
-from app.collectors.kosha import get_downloaded_images
+from app.collectors.kosha.collector import get_downloaded_images
 from app.ocr.local import ENGINE, prepare_local_ocr, run_local_ocr
 from app.ocr.structure import structure_ocr
 from app.ocr.validation import RecordNormalizer

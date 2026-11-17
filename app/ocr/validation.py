@@ -11,7 +11,7 @@ from statistics import median
 
 from pydantic import BaseModel, Field
 
-from app.collectors.kosha_client import BOARD_URL
+from app.collectors.kosha.client import BOARD_URL
 from app.paths import DATA_DIR
 
 

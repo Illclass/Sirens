@@ -6,7 +6,7 @@ import unicodedata
 from pathlib import Path
 
 from app.paths import DATA_DIR
-from app.collectors.kosha_existing import attachment_key
+from app.collectors.kosha.existing import attachment_key
 
 
 def read_json(path: Path, default):

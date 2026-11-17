@@ -9,9 +9,9 @@ from pathlib import Path
 from zoneinfo import ZoneInfo
 
 from app.paths import DATA_DIR
-from app.collectors.kosha_client import CollectionError, KoshaClient, image_url
-from app.collectors.kosha_existing import ExistingIndex, normalized_name, read_db_snapshot
-from app.collectors.kosha_state import locked_state, read_state, save_state
+from app.collectors.kosha.client import CollectionError, KoshaClient, image_url
+from app.collectors.kosha.existing import ExistingIndex, normalized_name, read_db_snapshot
+from app.collectors.kosha.state import locked_state, read_state, save_state
 
 IMAGE_DIR = DATA_DIR / 'sirens/downloaded_cards'
 STATE_PATH = DATA_DIR / 'sirens/collection/state.json'
@@ -160,7 +160,9 @@ def _scan(client, state, since, until, max_pages, result, persist):
             retried.add(str(post['imprtnDsstrSirnNo']))
             _lookup_post(post, state, client, result, persist)
     seen = set()
-    for page in range(1, max_pages + 1):
+    page = 1
+    while max_pages is None or page <= max_pages:
+        previous_count = len(seen)
         rows, total = client.list_posts(page, since, until)
         if not rows and total > len(seen):
             raise CollectionError('incomplete_post_page')
@@ -180,6 +182,10 @@ def _scan(client, state, since, until, max_pages, result, persist):
                 _lookup_post(post, state, client, result, persist)
         if len(seen) >= total:
             return True
+        # 페이지가 반복돼도 무제한 조회가 끝없이 이어지지 않게 확인합니다.
+        if len(seen) == previous_count:
+            raise CollectionError('incomplete_post_page')
+        page += 1
     result.has_more = True
     result.errors.append({'code': 'page_budget_reached'})
     return False
@@ -272,7 +278,7 @@ def _process(client, state, state_path, image_dir, index, db_ready, max_download
             record.update(status='blocked', reason='db_duplicate_check_unavailable')
             save_state(state_path, state)
             continue
-        if attempts >= max_downloads:
+        if max_downloads is not None and attempts >= max_downloads:
             record.update(status='pending', reason='download_budget_reached')
             result.has_more = True
             save_state(state_path, state)
@@ -306,13 +312,16 @@ def _process(client, state, state_path, image_dir, index, db_ready, max_download
 
 def collect_sirens(*, client=None, image_dir=IMAGE_DIR, state_path=STATE_PATH,
                    existing_json=EXISTING_JSON, db_reader=read_db_snapshot,
-                   max_downloads=10, max_pages=3, now=None) -> CollectionResult:
+                   max_downloads=None, max_pages=3, now=None) -> CollectionResult:
     """Collect only images; return new completed records for later OCR/DB stages.
 
     Persistent pending/failed records are retried independently of the date cursor.
     DB failure permits discovery but blocks any new download.
     """
-    if type(max_downloads) is not int or max_downloads < 0 or not 1 <= max_pages <= 100:
+    if (
+        max_downloads is not None and (type(max_downloads) is not int or max_downloads < 0)
+        or max_pages is not None and (type(max_pages) is not int or not 1 <= max_pages <= 100)
+    ):
         raise ValueError('수집 예산을 확인하세요.')
     client = client or KoshaClient()
     now = now or (lambda: datetime.now(ZoneInfo('Asia/Seoul')))

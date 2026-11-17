@@ -1,56 +1,131 @@
-# Sirens — 중대재해 사이렌 적재 파이프라인
+# SafeSiren — 담당자별 산업안전 정보 분석·전파 플랫폼
 
-KOSHA 사이렌 이미지를 수집하고 로컬 한국어 PaddleOCR PP-OCRv5로 읽은 뒤, GPT-4o-mini로 구조화하고 BGE-M3 임베딩과 함께 PostgreSQL에 저장합니다. OCR·임베딩은 로컬 모델을 사용하고 GPT 구조화는 OpenAI API를 호출합니다.
+수집한 산업안전 정보를 담당자의 업무 역할·사업장·관심 키워드와 연결해, 필요한 정보와 예상 업무 영향·확인 사항을 개인별 보고서로 제공하는 프로젝트입니다. 보고서를 게시하고 메일로 알리는 흐름을 목표로 합니다. RAG는 관련 사고·법령 근거를 검색하는 도구로 사용합니다.
+
+현재 자동화된 범위는 KOSHA 사이렌 수집 → 로컬 한국어 PaddleOCR PP-OCRv5 → GPT-4o-mini 구조화 → BGE-M3 임베딩 → PostgreSQL 적재입니다. OCR·임베딩은 로컬 모델을 사용하고 GPT 구조화는 OpenAI API를 호출합니다.
+
+고용노동부 수집·청킹·임베딩·전체 실행 파일은 빈 파일만 준비했습니다. 법령·뉴스·검색 코드는 기존 초안으로 보존하며, 개인별 보고서 생성·게시·메일 발송은 아직 구현하지 않았습니다.
 
 ## 폴더 구조
 
 ```text
 Sirens/
 ├── app/
-│   ├── paths.py                  # 프로젝트·데이터·환경설정 경로
-│   ├── collectors/               # KOSHA 수집·중복 조회·수집 상태
-│   ├── ocr/                      # 로컬 OCR·영역/날짜 검증·GPT·JSON 저장
-│   │   ├── local.py              # 로컬 OCR·크롭 재인식
-│   │   ├── validation.py         # 영역·날짜·본문 근거 검증 및 JSON 필드 정리
-│   │   ├── structure.py          # GPT 사고 정보 구조화·오탈자 보정
-│   │   └── pipeline.py           # OCR 단계 연결·원시/최종 JSON 저장
-│   ├── rag/                      # 법령·뉴스·사이렌 검색 초안 보존
-│   └── db/                       # 변환·신규 적재·원문/첨부 연결·스키마 검사
-│       └── loader.py             # 임베딩 CLI가 사용하는 JSON 로더
+│   ├── paths.py                         # 프로젝트·데이터·환경설정 경로
+│   ├── collectors/
+│   │   ├── kosha/
+│   │   │   ├── collector.py             # 실제 사이렌 수집 로직
+│   │   │   ├── client.py                # 웹 요청·첨부 다운로드
+│   │   │   ├── existing.py              # 기존 JSON·DB 중복 확인
+│   │   │   └── state.py                 # 수집 상태·잠금·재시작
+│   │   └── moel/                        # 아래 파일은 모두 빈 파일
+│   │       ├── client.py                # 공통 요청·재시도·다운로드용
+│   │       ├── state.py                 # 수집 상태·중복 관리용
+│   │       ├── press.py                 # 보도자료 수집용
+│   │       ├── revision.py              # 최근 제·개정 법령 수집용
+│   │       ├── legislation.py           # 입법·행정예고 수집용
+│   │       ├── instruction.py           # 훈령·예규·고시 수집용
+│   │       └── disaster.py              # 재해조사보고서 수집용
+│   ├── ocr/
+│   │   ├── local.py                     # 로컬 OCR·크롭 재인식
+│   │   ├── validation.py                # 영역·날짜·본문 근거 검증·JSON 필드 정리
+│   │   ├── structure.py                 # GPT 구조화·오탈자 보정
+│   │   └── pipeline.py                  # OCR 단계 연결·원시/최종 JSON 저장
+│   ├── db/
+│   │   ├── insert.py                    # 신규 사고 임베딩·통합 DB 적재
+│   │   ├── transform.py                 # 사이렌 JSON → DB 컬럼 변환
+│   │   ├── links.py                     # 콘텐츠·원문·첨부·검색 조각 연결
+│   │   ├── evidence.py                  # 수집 기록·로컬 파일에서 출처 확인
+│   │   ├── schema.py                    # 필수 테이블·벡터 차원 확인
+│   │   └── loader.py                    # 임베딩 CLI용 JSON 로더
+│   └── rag/                             # 검색·뉴스 처리 초안
+│       ├── pipeline.py
+│       ├── ranking.py
+│       ├── sirens/
+│       │   ├── loader.py
+│       │   ├── bm25_retriever.py
+│       │   ├── vector_retriever.py
+│       │   └── hybrid_retriever.py
+│       ├── laws/
+│       │   └── retriever.py
+│       └── news/
+│           ├── retriever.py
+│           ├── query_generator.py
+│           ├── filter.py
+│           └── pipeline.py
 ├── scripts/
-│   ├── laws/                     # 법령 수집·청킹·비교·임베딩 초안
-│   ├── evaluation/               # 기존 평가 코드 보존
 │   ├── sirens/
-│   │   ├── run.py                # 수집 → OCR/GPT → 임베딩 → DB 적재
-│   │   ├── collect.py            # 수집만 실행
-│   │   ├── embed.py              # 임베딩 함수·신규 JSON 임베딩 CLI
-│   │   └── migrate.py            # 기존 DB를 보존하는 초기 스키마 전환
-│   └── checks/local_ocr.py        # OCR 모델 준비·단건 OCR 실행
+│   │   ├── collect.py                   # 수집만 실행
+│   │   ├── run.py                       # 수집 → OCR/GPT → 임베딩 → DB 적재
+│   │   ├── embed.py                     # 사이렌 임베딩 함수·CLI
+│   │   └── migrate.py                   # 초기 DB 스키마 전환
+│   ├── moel/                            # 아래 파일은 모두 빈 파일
+│   │   ├── collect.py                   # 수집 실행용
+│   │   ├── chunk.py                     # MOEL 문서 청킹용
+│   │   ├── embed.py                     # MOEL 청크 임베딩용
+│   │   └── run.py                       # MOEL 전체 처리 실행용
+│   ├── laws/                            # 기존 법령 처리 코드
+│   │   ├── collect.py
+│   │   ├── chunk.py
+│   │   ├── compare.py
+│   │   └── embed.py
+│   ├── checks/
+│   │   └── local_ocr.py                 # OCR 모델 준비·단건 OCR 실행
+│   └── evaluation/
+│       └── evaluate.py                  # 기존 검색 평가 코드
+├── data/                                # 로컬 데이터, 기준 JSON만 Git 포함
+│   ├── models/ocr/                      # OCR 모델 가중치
+│   ├── sirens/
+│   │   ├── all_accidents.json           # 기존 890건·중복 확인 기준
+│   │   ├── collection/state.json        # 사이렌 수집 상태
+│   │   ├── downloaded_cards/            # 원본 이미지
+│   │   ├── raw_local/                   # 로컬 OCR 결과
+│   │   └── structured/                  # 최종 개별 JSON
+│   ├── moel/                            # 로컬에 빈 구조만 준비
+│   │   ├── collection/state.json        # 빈 파일, 상태 형식 미정
+│   │   ├── raw/
+│   │   ├── attachments/
+│   │   └── structured/
+│   ├── laws/                            # 법령 XML
+│   ├── chunked_laws/                    # 법령 청크
+│   └── embeddings/                      # 기존 법령 벡터·메타데이터
 ├── sql/
-│   ├── schema.sql                # 신규 DB용 전체 ERD
-│   └── migrations/               # 기존 DB에 적용할 추가 SQL
-├── tests/                        # 현재 사이렌 코드의 오프라인 테스트·표본
-├── data/                         # 실행 데이터 (기준 JSON만 Git 포함)
-│   ├── models/ocr/                # PP-OCRv5 가중치
-│   └── sirens/
-│       ├── all_accidents.json    # 기존 890건·UUID·출처 중복 기준
-│       ├── collection/           # 수집 상태·잠금
-│       ├── downloaded_cards/     # 원본 이미지
-│       ├── raw_local/            # 로컬 OCR 캐시
-│       └── structured/           # 개별 최종 JSON
-├── archive/                      # 로컬 보관 전용, Git 제외
-│   ├── maintenance/              # 완료한 과거 JSON·DB 보정 및 검증 코드
-│   ├── tests/
-│   │   ├── checks/               # 완료한 DB·JSON 검증 스크립트
-│   │   └── legacy/               # 과거 기능의 테스트
+│   ├── schema.sql
+│   └── migrations/
+│       └── 001_sirens_content.sql
+├── tests/
+│   ├── __main__.py                      # 외부 네트워크 차단 테스트 실행기
+│   ├── unit/
+│   │   ├── test_kosha_collection.py
+│   │   ├── test_local_ocr.py
+│   │   ├── test_ocr_layout.py
+│   │   ├── test_description_facts.py
+│   │   ├── test_siren_pipeline.py
+│   │   └── test_erd_ingestion.py
+│   └── fixtures/kosha/
+│       ├── list.json
+│       └── new-files.json
+├── archive/                             # 로컬 보관, Git 제외
+│   ├── maintenance/                     # 완료한 과거 보정·검증 코드
+│   ├── tests/                           # 과거·보정 전용 테스트
 │   └── backups/
-│       ├── json/                 # 수정 전 JSON·해시 목록
-│       └── db/                   # 스키마 변경 전 DB·벡터 백업
+│       ├── code/
+│       ├── json/
+│       └── db/
+├── .env                                 # 실제 인증정보, Git 제외
 ├── .env.example
 ├── .gitignore
 ├── requirements.txt
 └── README.md
 ```
+
+트리에서는 패키지별 `__init__.py`와 가상환경·Git 내부 파일·캐시·개별 데이터 파일을 생략했습니다.
+
+MOEL 영역은 폴더와 빈 파일만 준비한 상태입니다. 수집·정규화·적재 로직은 아직 구현하지 않았습니다. 기존 KOSHA 코드는 기관별 패키지로 옮기고 import 경로만 변경했습니다.
+
+MOEL의 데이터 디렉터리와 빈 `state.json`은 로컬에만 생성했으며 Git에서 제외합니다. 새 클론에서는 필요할 때 같은 경로를 생성해야 합니다. 빈 `state.json`에는 아직 JSON 데이터나 상태 스키마를 작성하지 않았습니다.
+
+`collect.py`는 수집만 실행하는 CLI이며 실제 KOSHA 수집 로직은 `app/collectors/kosha/collector.py`에 있습니다. `scripts/sirens/run.py`는 이 수집 로직을 직접 호출해 OCR·구조화·임베딩·적재로 연결합니다.
 
 현재 테스트는 실행기와 표본 경로를 유지하기 위해 `tests/`에 둡니다. 과거 테스트·검증 스크립트는 당시 경로와 기능을 전제로 하는 보관 자료이며 현재 테스트 실행에 포함하지 않습니다. `scripts/checks/local_ocr.py`는 검증 결과 파일이 아니라 모델 준비에 필요한 실행 도구이므로 유지합니다.
 
@@ -111,7 +186,7 @@ OPENAI_API_KEY=
 프로젝트 루트에서 실행합니다.
 
 ```bash
-# 기본: 신규 다운로드 10장, 목록 3페이지, 수집된 미처리 건 구조화·적재
+# 기본: 목록 최대 3페이지 조회, 신규 이미지 개수 제한 없이 수집 후 구조화·적재
 .venv/bin/python -B -m scripts.sirens.run
 
 # 처리량 제한

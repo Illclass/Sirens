@@ -6,7 +6,7 @@ import tempfile
 from contextlib import contextmanager
 from pathlib import Path
 
-from app.collectors.kosha_client import CollectionError
+from app.collectors.kosha.client import CollectionError
 
 
 @contextmanager

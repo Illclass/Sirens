@@ -8,7 +8,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
 from app.paths import ENV_FILE
-from app.collectors.kosha_client import CollectionError
+from app.collectors.kosha.client import CollectionError
 
 
 def normalized_name(value: str) -> str:

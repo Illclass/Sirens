@@ -5,7 +5,7 @@ import json
 from contextlib import contextmanager
 
 from app.paths import DATA_DIR
-from app.collectors.kosha import collect_sirens
+from app.collectors.kosha.collector import collect_sirens
 from app.ocr.pipeline import main as run_ocr
 from app.db.insert import main as run_insert
 from app.db.schema import check_database_schema
@@ -33,8 +33,8 @@ def pipeline_lock():
 
 def run_pipeline(
     *,
-    max_downloads: int = 10,
-    max_pages: int = 3,
+    max_downloads: int | None = None,
+    max_pages: int | None = 3,
     max_ocr: int | None = None,
 ) -> dict:
     # 1. 신규 이미지를 수집하고 DB 중복 확인 상태를 검사합니다.
@@ -97,8 +97,8 @@ def main(argv=None) -> int:
     parser.add_argument(
         "--max-downloads",
         type=nonnegative_integer,
-        default=10,
-        help="이번 실행의 신규 이미지 다운로드 한도 (기본 10장)",
+        default=None,
+        help="이번 실행의 신규 이미지 다운로드 한도 (기본 제한 없음, 조회만: 0)",
     )
     parser.add_argument(
         "--max-pages",
@@ -113,7 +113,7 @@ def main(argv=None) -> int:
     )
     args = parser.parse_args(argv)
 
-    if not 1 <= args.max_pages <= 100:
+    if args.max_pages is not None and not 1 <= args.max_pages <= 100:
         parser.error("목록 조회 한도는 1~100페이지여야 합니다.")
 
     try:

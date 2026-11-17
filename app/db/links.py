@@ -7,7 +7,7 @@ from zoneinfo import ZoneInfo
 
 from psycopg.types.json import Jsonb
 
-from app.collectors.kosha_client import BOARD_URL
+from app.collectors.kosha.client import BOARD_URL
 from app.db.evidence import EvidenceIndex
 
 

@@ -11,10 +11,10 @@ from zoneinfo import ZoneInfo
 import requests
 from PIL import Image
 
-from app.collectors.kosha import collect_sirens, get_downloaded_images, resolve_filename
-from app.collectors.kosha_client import CollectionError, KoshaClient
-from app.collectors.kosha_existing import attachment_key, read_db_snapshot
-from app.collectors.kosha_state import locked_state, read_state, save_state
+from app.collectors.kosha.collector import collect_sirens, get_downloaded_images, resolve_filename
+from app.collectors.kosha.client import CollectionError, KoshaClient
+from app.collectors.kosha.existing import attachment_key, read_db_snapshot
+from app.collectors.kosha.state import locked_state, read_state, save_state
 from app.paths import PROJECT_ROOT
 
 FIXTURES = PROJECT_ROOT / 'tests/fixtures/kosha'
@@ -239,7 +239,7 @@ class CollectionTests(unittest.TestCase):
         self.assertEqual(self.client.requests_made, 0)
 
     def test_interruption_after_image_publish_recovers_without_redownload(self):
-        from app.collectors import kosha
+        from app.collectors.kosha import collector as kosha
         original_save = kosha.save_state
         def interrupted(path, state):
             if any(r['status']=='downloaded' for r in state['images'].values()):
@@ -255,7 +255,7 @@ class CollectionTests(unittest.TestCase):
     def test_atomic_metadata_failure_preserves_previous_json_and_writer_lock(self):
         self.collect()
         before = self.state.read_bytes()
-        with patch('app.collectors.kosha_state.os.replace', side_effect=OSError('disk failure')):
+        with patch('app.collectors.kosha.state.os.replace', side_effect=OSError('disk failure')):
             result = self.collect()
         self.assertEqual(result.status, 'failed')
         self.assertEqual(before, self.state.read_bytes())
@@ -269,6 +269,45 @@ class CollectionTests(unittest.TestCase):
         self.assertTrue(result.has_more)
         self.assertNotIn('watermark_date', read_state(self.state))
         self.assertEqual(self.client.download_calls, [])
+
+    def test_default_collects_over_ten_images_within_page_limit(self):
+        self.client.posts = []
+        self.client.files = {}
+        for index in range(13):
+            group = f'TEST_GROUP_{index}'
+            self.client.posts.append(dict(
+                POST, imprtnDsstrSirnNo=1000 + index, thmbAtcflNo=group, atcflNo=None,
+            ))
+            self.client.files[group] = [dict(
+                FILE, atcflNo=group, atcflSz=len(self.client.bytes),
+                orgnlAtchFileNm=f'(261030)중대재해 발생 알림(3)_건설{index + 1:03}.png',
+            )]
+
+        result = self.collect()
+        self.assertEqual(result.status, 'success')
+        self.assertEqual(result.discovered_posts, 13)
+        self.assertEqual(len(self.client.ranges), 2)
+        self.assertEqual(len(result.downloaded), 13)
+        self.assertFalse(result.has_more)
+        self.assertEqual(result.held, [])
+        self.assertEqual(read_state(self.state)['watermark_date'], NOW.date().isoformat())
+        self.assertEqual(len(self.collect().downloaded), 0)
+        self.assertEqual(len(self.client.download_calls), 13)
+
+    def test_default_scan_stops_after_three_pages(self):
+        self.client.posts = [dict(POST, imprtnDsstrSirnNo=1000 + i) for i in range(26)]
+        result = self.collect(max_downloads=0)
+        self.assertEqual(len(self.client.ranges), 3)
+        self.assertEqual(result.discovered_posts, 24)
+        self.assertTrue(result.has_more)
+        self.assertNotIn('watermark_date', read_state(self.state))
+
+    def test_unlimited_scan_stops_if_the_server_repeats_a_page(self):
+        self.client.list_posts = Mock(return_value=([POST], 2))
+        result = self.collect(max_downloads=0, max_pages=None)
+        self.assertIn({'code': 'incomplete_post_page'}, result.errors)
+        self.assertEqual(self.client.list_posts.call_count, 2)
+        self.assertNotIn('watermark_date', read_state(self.state))
 
 
 class ClientTests(unittest.TestCase):
