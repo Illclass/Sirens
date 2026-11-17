@@ -1,11 +1,11 @@
-# Private configuration and local environments
+# 인증정보와 로컬 실행 환경
 .env
 .env.*
 !.env.example
 .venv/
 venv/
 
-# Rebuildable runtime artifacts
+# 실행 중 다시 생성되는 캐시
 __pycache__/
 *.py[cod]
 .pytest_cache/
@@ -18,36 +18,11 @@ build/
 dist/
 *.egg-info/
 
-# Data stays local; the immutable legacy duplicate-check baseline is required.
+# 모델·원본 이미지·수집 상태·로컬 결과는 커밋하지 않습니다.
 /data/*
 !/data/sirens/
 /data/sirens/*
 !/data/sirens/all_accidents.json
 
-# Law/news/search implementations remain local during their redesign.
-/app/rag/*
-!/app/rag/__init__.py
-!/app/rag/sirens/
-/app/rag/sirens/*
-!/app/rag/sirens/__init__.py
-!/app/rag/sirens/loader.py
-/app/db/load_existing.py
-/scripts/laws/
-/scripts/evaluation/
-/evaluation/
-/docs/
-
-# Publish the standalone offline collector tests only.
-/tests/*
-!/tests/__init__.py
-!/tests/__main__.py
-!/tests/unit/
-!/tests/fixtures/
-/tests/unit/*
-!/tests/unit/__init__.py
-!/tests/unit/test_kosha_collection.py
-/tests/fixtures/*
-!/tests/fixtures/kosha/
-/tests/fixtures/kosha/*
-!/tests/fixtures/kosha/list.json
-!/tests/fixtures/kosha/new-files.json
+# 과거 테스트와 JSON·DB 백업은 로컬 보관만 합니다.
+/archive/

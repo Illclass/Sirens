@@ -1,0 +1,350 @@
+import json
+import tempfile
+import unittest
+import uuid
+from contextlib import nullcontext
+from pathlib import Path
+from unittest.mock import patch
+
+import numpy as np
+
+from app.collectors.kosha import CollectionResult
+from app.db import insert
+from app.ocr import pipeline
+from app.ocr.local import ENGINE
+from app.ocr.structure import SirenData
+from scripts.sirens import run
+
+
+def accident(title="검증 사고", source="https://example.test/card.png"):
+    return {
+        "id": str(uuid.uuid5(uuid.NAMESPACE_URL, source)),
+        "제목": title,
+        "업종": "건설업",
+        "재해유형": "떨어짐",
+        "사고날짜": "2026-11-04",
+        "사고시간": "14:24",
+        "배포날짜": "2026-11-05",
+        "배포시간": "17:00",
+        "내용": "'26년 11월 4일(수) 14:24경 작업 중 떨어져 사망",
+        "예방대책": ["안전난간을 설치합니다.", "안전대를 착용합니다."],
+        "이미지링크": source,
+    }
+
+
+class Cursor:
+    def __init__(self, *, row=None, rows=None, rowcount=0):
+        self.row = row
+        self.rows = rows or []
+        self.rowcount = rowcount
+
+    def fetchone(self):
+        return self.row
+
+    def fetchall(self):
+        return self.rows
+
+
+class Database:
+    """실제 DB 없이 트랜잭션과 중복 조회를 검증합니다."""
+    def __init__(self):
+        self.records = {}
+        self.pending = {}
+        self.types = [(1, "떨어짐")]
+        self.fail_on_insert = None
+        self.insert_attempts = 0
+
+    def __enter__(self):
+        self.pending = {}
+        return self
+
+    def __exit__(self, error_type, error, traceback):
+        if error_type is None:
+            self.commit()
+        else:
+            self.pending.clear()
+
+    def execute(self, sql, parameters=()):
+        statement = " ".join(sql.split())
+
+        if statement.startswith("SELECT pg_advisory_xact_lock"):
+            return Cursor()
+
+        if statement.startswith("SELECT 1 FROM public.sirens"):
+            record_id, source, title = parameters
+
+            for record in [*self.records.values(), *self.pending.values()]:
+                if (
+                    record["id"] == record_id
+                    or record["source"] == source
+                    or record["title"] == title
+                ):
+                    return Cursor(row=(1,))
+
+            return Cursor()
+
+        if statement.startswith("SELECT id, name FROM public.accident_types"):
+            return Cursor(rows=self.types)
+
+        if statement.startswith("INSERT INTO public.sirens"):
+            self.insert_attempts += 1
+
+            if self.insert_attempts == self.fail_on_insert:
+                raise RuntimeError("검증용 INSERT 실패")
+
+            record_id = parameters[0]
+
+            if record_id in self.records or record_id in self.pending:
+                return Cursor(rowcount=0)
+
+            self.pending[record_id] = {
+                "id": record_id,
+                "title": parameters[1],
+                "source": parameters[10],
+                "vector": parameters[12],
+            }
+
+            return Cursor(rowcount=1)
+
+        raise AssertionError(f"예상하지 못한 SQL: {statement}")
+
+    def commit(self):
+        self.records.update(self.pending)
+        self.pending.clear()
+
+    def transaction(self):
+        return nullcontext()
+
+
+class Writer:
+    def __init__(self, connection):
+        self.connection = connection
+
+    def create_content(self, accident):
+        return 1
+
+    def link_record(self, accident, **kwargs):
+        pass
+
+    def link_existing(self, accident):
+        return False
+
+
+class DatabaseInsertTests(unittest.TestCase):
+    def setUp(self):
+        self.temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temporary.cleanup)
+        self.directory = Path(self.temporary.name)
+        self.database = Database()
+
+        patches = [
+            patch.object(insert, "STRUCTURED_DIR", self.directory),
+            patch.object(insert, "register_vector"),
+            patch.object(insert, "require_schema_ready"),
+            patch.object(insert, "LinkWriter", Writer),
+            patch.object(insert.psycopg, "connect", return_value=self.database),
+            patch.dict("os.environ", {"DATABASE_URL": "offline-test"}),
+        ]
+
+        for active_patch in patches:
+            active_patch.start()
+            self.addCleanup(active_patch.stop)
+
+    def write_accident(self, filename, data):
+        (self.directory / filename).write_text(
+            json.dumps(data, ensure_ascii=False),
+            encoding="utf-8",
+        )
+
+    def test_new_record_is_embedded_once_and_duplicates_are_not_reinserted(self):
+        data = accident()
+        self.write_accident("first.json", data)
+        self.write_accident("duplicate.json", data)
+
+        with patch.object(
+            insert,
+            "embed_new_accidents",
+            return_value=np.zeros((1, 1024)),
+        ) as embed:
+            first = insert.main()
+            second = insert.main()
+
+        self.assertEqual(first["inserted"], 1)
+        self.assertEqual(first["duplicates"], 1)
+        self.assertEqual(second["inserted"], 0)
+        self.assertEqual(second["duplicates"], 2)
+        self.assertEqual(len(self.database.records), 1)
+        embed.assert_called_once()
+
+    def test_invalid_vector_count_or_dimension_or_nan_never_reaches_insert(self):
+        self.write_accident("first.json", accident())
+
+        for vectors in [
+            np.zeros((0, 1024)),
+            np.zeros((1, 768)),
+            np.full((1, 1024), np.nan),
+        ]:
+            with self.subTest(shape=vectors.shape):
+                with patch.object(insert, "embed_new_accidents", return_value=vectors):
+                    with self.assertRaises(ValueError):
+                        insert.main()
+
+        self.assertEqual(self.database.insert_attempts, 0)
+        self.assertEqual(self.database.records, {})
+
+    def test_unregistered_type_is_detected_before_embedding(self):
+        self.write_accident("first.json", accident())
+        self.database.types = []
+
+        with patch.object(insert, "embed_new_accidents") as embed:
+            with self.assertRaisesRegex(ValueError, "등록되지 않은 재해유형"):
+                insert.main()
+
+            embed.assert_not_called()
+
+    def test_insert_failure_rolls_back_the_whole_batch(self):
+        self.write_accident("first.json", accident())
+        self.write_accident(
+            "second.json",
+            accident("다른 사고", "https://example.test/second.png"),
+        )
+        self.database.fail_on_insert = 2
+
+        with patch.object(insert, "embed_new_accidents", return_value=np.zeros((2, 1024))):
+            with self.assertRaisesRegex(RuntimeError, "INSERT 실패"):
+                insert.main()
+
+        self.assertEqual(self.database.records, {})
+        self.assertEqual(self.database.pending, {})
+
+
+class PipelineTests(unittest.TestCase):
+    def test_failed_structure_reuses_ocr_then_resumes_through_embedding_and_db(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            image = root / "card.png"
+            image.touch()
+            output = root / "structured"
+            raw_directory = root / "raw_local"
+            database = Database()
+            data = accident("card")
+            structured = SirenData.model_validate(data)
+
+            downloaded = [{
+                "local_image_path": str(image),
+                "source_image_url": data["이미지링크"],
+            }]
+
+            collection = CollectionResult(db_status="read_only_ok")
+            raw = {"engine": ENGINE, "images": []}
+
+            with patch.object(run, "collect_sirens", return_value=collection), \
+                 patch.object(pipeline, "get_downloaded_images", return_value=downloaded), \
+                 patch.object(pipeline, "OUTPUT_DIR", output), \
+                 patch.object(pipeline, "RAW_DIR", raw_directory), \
+                 patch.object(pipeline, "run_local_ocr", return_value=raw) as ocr, \
+                 patch.object(pipeline, "prepare_local_ocr", side_effect=lambda raw, image: raw), \
+                 patch.object(pipeline, "structure_ocr") as structure, \
+                 patch.object(insert, "STRUCTURED_DIR", output), \
+                 patch.object(insert, "register_vector"), \
+                 patch.object(insert, "require_schema_ready"), \
+                 patch.object(insert, "LinkWriter", Writer), \
+                 patch.object(insert.psycopg, "connect", return_value=database), \
+                 patch.object(insert, "embed_new_accidents", return_value=np.zeros((1, 1024))) as embed, \
+                 patch.dict("os.environ", {"DATABASE_URL": "offline-test"}):
+
+                # 1. 구조화 실패는 완료로 표시하지 않고 OCR 캐시를 남깁니다.
+                structure.side_effect = ValueError("날짜 판독 실패")
+                failed = run.run_pipeline(max_downloads=1, max_ocr=1)
+
+                self.assertEqual(failed["status"], "partial")
+                self.assertEqual(failed["database"]["inserted"], 0)
+                self.assertTrue((raw_directory / "card.json").exists())
+
+                # 2. 재실행하면 OCR을 반복하지 않고 DB까지 이어갑니다.
+                structure.side_effect = None
+                structure.return_value = structured
+                resumed = run.run_pipeline(max_downloads=1, max_ocr=1)
+                repeated = run.run_pipeline(max_downloads=1, max_ocr=1)
+
+                self.assertEqual(resumed["database"]["inserted"], 1)
+                self.assertEqual(repeated["database"]["inserted"], 0)
+                self.assertEqual(len(database.records), 1)
+                ocr.assert_called_once()
+                embed.assert_called_once()
+
+    def test_unavailable_db_stops_before_paid_processing(self):
+        collection = CollectionResult(status="failed", db_status="unavailable")
+
+        with patch.object(run, "collect_sirens", return_value=collection), \
+             patch.object(run, "run_ocr") as ocr, \
+             patch.object(run, "run_insert") as database:
+
+            with self.assertRaisesRegex(RuntimeError, "DB 중복 확인"):
+                run.run_pipeline()
+
+            ocr.assert_not_called()
+            database.assert_not_called()
+
+    def test_ocr_limit_keeps_remaining_images_pending(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            downloaded = [{"local_image_path": str(root / "card.png")}]
+
+            with patch.object(pipeline, "get_downloaded_images", return_value=downloaded), \
+                 patch.object(pipeline, "OUTPUT_DIR", root / "structured"), \
+                 patch.object(pipeline, "RAW_DIR", root / "raw_local"), \
+                 patch.object(pipeline, "run_local_ocr") as ocr:
+
+                result = pipeline.main(max_images=0)
+
+            self.assertEqual(result["processed"], 0)
+            self.assertEqual(result["deferred"], 1)
+            ocr.assert_not_called()
+
+    def test_parallel_pipeline_run_is_rejected_and_lock_is_released(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            with patch.object(run, "LOCK_PATH", Path(temporary) / "pipeline.lock"):
+                with run.pipeline_lock():
+                    with self.assertRaisesRegex(RuntimeError, "이미 실행"):
+                        with run.pipeline_lock():
+                            self.fail("동시 실행이 허용됐습니다.")
+
+                with run.pipeline_lock():
+                    pass
+
+    def test_cli_forwards_budgets_and_returns_failure_for_partial_result(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            with patch.object(run, "LOCK_PATH", Path(temporary) / "pipeline.lock"), \
+                 patch.object(run, "check_database_schema"), \
+                 patch.object(run, "run_pipeline", return_value={"status": "partial"}) as execute:
+
+                exit_code = run.main([
+                    "--max-downloads", "1",
+                    "--max-pages", "2",
+                    "--max-ocr", "1",
+                ])
+
+            self.assertEqual(exit_code, 1)
+            execute.assert_called_once_with(
+                max_downloads=1,
+                max_pages=2,
+                max_ocr=1,
+            )
+
+    def test_interrupted_json_publish_preserves_previous_file(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            path = root / "cached.json"
+            path.write_text('{"previous": true}', encoding="utf-8")
+
+            with patch.object(pipeline.os, "replace", side_effect=OSError):
+                with self.assertRaises(OSError):
+                    pipeline.save_json(path, {"new": True})
+
+            self.assertEqual(json.loads(path.read_text()), {"previous": True})
+            self.assertEqual(list(root.glob("*.tmp")), [])
+
+
+if __name__ == "__main__":
+    unittest.main()

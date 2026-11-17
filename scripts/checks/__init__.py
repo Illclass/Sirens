@@ -1,1 +1,1 @@
-"""Single-image CLOVA OCR manual check."""
+"""Single-image OCR checks and local model preparation."""

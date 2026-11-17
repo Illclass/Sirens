@@ -6,7 +6,7 @@ from pathlib import Path
 
 import numpy as np
 
-from app.rag.sirens.loader import load_sirens
+from app.db.loader import load_sirens
 
 
 def embed_sirens(input_path: Path, output_dir: Path):

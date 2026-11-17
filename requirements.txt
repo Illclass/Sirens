@@ -3,8 +3,10 @@ requests==2.34.2
 python-dotenv==1.2.4
 openai==3.41.0
 pydantic==2.14.1
-numpy==2.4.6
+numpy==2.3.5
 sentence-transformers==6.2.0
 Pillow==13.0.0
 psycopg[binary]==3.3.7
 pgvector==0.5.1
+paddleocr==3.6.0
+paddlepaddle==3.3.0

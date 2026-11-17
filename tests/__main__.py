@@ -19,9 +19,12 @@ with patch.object(socket.socket, "connect", blocked), \
      patch.object(socket, "create_connection", blocked), \
      patch("dotenv.load_dotenv", return_value=False), \
      patch("requests.sessions.Session.send", side_effect=blocked):
-    suite = unittest.defaultTestLoader.discover(
-        str(PROJECT_ROOT / "tests"), top_level_dir=str(PROJECT_ROOT),
-    )
+    if sys.argv[1:]:
+        suite = unittest.defaultTestLoader.loadTestsFromNames(sys.argv[1:])
+    else:
+        suite = unittest.defaultTestLoader.discover(
+            str(PROJECT_ROOT / "tests"), top_level_dir=str(PROJECT_ROOT),
+        )
     result = unittest.TextTestRunner(verbosity=2).run(suite)
 if attempts:
     print(f"Blocked network attempts: {len(attempts)}", file=sys.stderr)
