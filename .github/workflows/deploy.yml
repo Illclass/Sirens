@@ -1,0 +1,88 @@
+name: Build and Deploy Spring Boot Backend
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+    paths-ignore:
+      - '**.md'
+      - '.github/**'
+
+jobs:
+  # 1단계: 단위 테스트 검증 및 실행용 JAR 생성 (CI)
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          java-version: '21'
+          distribution: 'temurin'
+          cache: 'gradle'
+
+      - name: Run Gradle Tests and Build JAR
+        env:
+          SPRING_PROFILES_ACTIVE: test
+        run: |
+          chmod +x ./gradlew
+          ./gradlew test bootJar --no-daemon
+
+      # 만들어진 JAR 파일을 2단계(build-and-push) 컴퓨터로 전달
+      - name: Upload built JAR
+        uses: actions/upload-artifact@v4
+        with:
+          name: backend-jar
+          path: build/libs/*.jar
+          retention-days: 1
+
+  # 2단계: JAR 파일만 복사해 초고속 Docker 이미지 빌드 & Harbor 푸시 (CI)
+  build-and-push:
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      # 1단계에서 만든 JAR 파일 내려받기
+      - name: Download built JAR
+        uses: actions/download-artifact@v4
+        with:
+          name: backend-jar
+          path: build/libs
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Login to Harbor Registry
+        uses: docker/login-action@v3
+        with:
+          registry: harbor.skala-us.com
+          username: ${{ secrets.HARBOR_USERNAME }}
+          password: ${{ secrets.HARBOR_PASSWORD }}
+
+      - name: Build and push Docker image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: true
+          platforms: linux/amd64
+          tags: |
+            harbor.skala-us.com/u2-3/backend:latest
+            harbor.skala-us.com/u2-3/backend:${{ github.sha }}
+
+  # 3단계: ArgoCD 롤링 배포 및 클러스터 Healthy 대기 (CD)
+  deploy:
+    needs: build-and-push
+    runs-on: ubuntu-latest
+    steps:
+      - name: Trigger ArgoCD Rolling Restart and Wait for Health
+        run: |
+          curl -sSL -o argocd https://github.com/argoproj/argo-cd/releases/latest/download/argocd-linux-amd64
+          chmod +x argocd
+          ./argocd app sync u2-3-safesiren --server argocd.skala-us.com --grpc-web --auth-token "${{ secrets.ARGOCD_CI_TOKEN }}"
+          ./argocd app actions run u2-3-safesiren restart --kind Deployment --resource-name spring-deploy --server argocd.skala-us.com --grpc-web --auth-token "${{ secrets.ARGOCD_CI_TOKEN }}"
+          ./argocd app wait u2-3-safesiren --server argocd.skala-us.com --grpc-web --auth-token "${{ secrets.ARGOCD_CI_TOKEN }}" --health --timeout 180
