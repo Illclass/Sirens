@@ -20,7 +20,7 @@ import org.springframework.web.bind.annotation.RestController;
 
 /** 인증 API 진입점. 요청/응답 변환만 하고 실제 로직은 AuthService 에 맡긴다. */
 @RestController
-@RequestMapping("/api/auth")
+@RequestMapping("/auth")
 @RequiredArgsConstructor
 public class AuthController {
 
