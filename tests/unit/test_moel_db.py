@@ -1,7 +1,7 @@
 from copy import deepcopy
 from datetime import datetime
 import unittest
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 from uuid import uuid4
 
 from app.db import moel
@@ -18,6 +18,21 @@ def attachment():
 
 
 class MoelDatabaseTests(unittest.TestCase):
+    def test_hwp_and_hwpx_are_skipped_without_chunks(self):
+        for filename in ("자료.hwp", "자료.HWPX"):
+            with self.subTest(filename=filename):
+                cur = MagicMock()
+                result = moel.upsert_chunks(cur, 1, 2, 3, {"original_filename": filename})
+                self.assertEqual(result, {})
+                cur.execute.assert_called_once()
+                self.assertIn("processing_status = 'skipped'", cur.execute.call_args.args[0])
+                self.assertEqual(cur.execute.call_args.args[1], (3,))
+
+    def test_unprocessed_pdf_is_not_skipped(self):
+        cur = MagicMock()
+        self.assertEqual(moel.upsert_chunks(cur, 1, 2, 3, {"original_filename": "자료.pdf"}), {})
+        cur.execute.assert_not_called()
+
     def test_valid_attachment_and_unprocessed_metadata(self):
         moel.validate_attachment(attachment())
         moel.validate_attachment({"external_file_key": "1", "source_url": "url"})

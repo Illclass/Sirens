@@ -3,6 +3,7 @@ import json
 import math
 import os
 from datetime import date, datetime, time
+from pathlib import Path
 from uuid import UUID, uuid5
 from zoneinfo import ZoneInfo
 
@@ -195,6 +196,15 @@ def upsert_attachment(cur, document_id, content_id, attachment):
 
 
 def upsert_chunks(cur, document_id, content_id, attachment_id, attachment):
+    if Path(attachment.get("original_filename") or "").suffix.lower() in (".hwp", ".hwpx"):
+        cur.execute(
+            """
+            UPDATE document_attachment SET processing_status = 'skipped',
+                retry_count = 0, retry_at = NULL, last_error = NULL WHERE attachment_id = %s
+            """,
+            (attachment_id,),
+        )
+        return {}
     chunks = attachment.get("chunks")
     if chunks is None:
         return {}
@@ -301,7 +311,7 @@ def save_moel_document(feed, article, attachments, connection=None):
                 """
                 UPDATE source_document SET processing_status = CASE
                     WHEN EXISTS (SELECT 1 FROM document_attachment
-                                 WHERE document_id = %s AND processing_status <> 'processed')
+                                 WHERE document_id = %s AND processing_status NOT IN ('processed', 'skipped'))
                     THEN 'partial' ELSE 'processed' END,
                     retry_count = 0, retry_at = NULL, last_error = NULL
                 WHERE document_id = %s
