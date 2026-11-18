@@ -3,6 +3,7 @@ import io
 import json
 import tempfile
 import unittest
+import zipfile
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
@@ -224,6 +225,56 @@ class MoelCollectionTests(unittest.TestCase):
 
         path.write_bytes(pdf_bytes)
         self.assertTrue(client.is_valid_file(path))
+
+    def test_mislabeled_hwp_is_saved_and_reused_with_actual_extension(self):
+        source = article()
+        source["attachments"] = [{"external_file_key": "1", "original_filename": "안내.hwpx", "source_url": "url"}]
+        response = MagicMock()
+        response.__enter__.return_value = response
+        content = bytes.fromhex("D0CF11E0A1B11AE1") + b"HWP fixture"
+        response.iter_content.return_value = [content]
+        with patch.object(client.session, "get", return_value=response) as get:
+            first = collect.process_article(source)
+            self.assertEqual(first["status"], "completed")
+            self.assertEqual(first["files"][0]["path"], "attachments/101/1.hwp")
+            self.assertEqual((self.attachments / "101/1.hwp").read_bytes(), content)
+            self.assertFalse((self.attachments / "101/1.hwpx").exists())
+            self.assertEqual(collect.process_article(source)["status"], "completed")
+            self.assertEqual(get.call_count, 1)
+        self.assertEqual(json.loads((self.raw / "101.json").read_text())["attachments"][0]["original_filename"], "안내.hwpx")
+
+    def test_reverse_mismatch_and_interrupted_download_recover(self):
+        buffer = io.BytesIO()
+        with zipfile.ZipFile(buffer, "w") as archive:
+            archive.writestr("mimetype", "application/hwp+zip")
+        content = buffer.getvalue()
+        path = self.attachments / "101/1.hwp"
+        response = MagicMock()
+        response.__enter__.return_value = response
+
+        def interrupted():
+            yield content[:8]
+            raise OSError("연결 중단")
+
+        response.iter_content.side_effect = [interrupted(), [content]]
+        with patch.object(client.session, "get", return_value=response) as get:
+            with self.assertRaises(OSError):
+                client.download_file("url", path)
+            self.assertFalse(list(path.parent.glob("*.part")))
+            self.assertFalse(path.exists())
+            self.assertEqual(client.download_file("url", path), path.with_suffix(".hwpx"))
+            self.assertEqual(client.download_file("url", path), path.with_suffix(".hwpx"))
+            self.assertEqual(get.call_count, 2)
+
+    def test_html_response_is_not_accepted_as_hwp(self):
+        response = MagicMock()
+        response.__enter__.return_value = response
+        response.iter_content.return_value = [b"<html>server error</html>"]
+        path = self.attachments / "101/1.hwpx"
+        with patch.object(client.session, "get", return_value=response):
+            with self.assertRaises(ValueError):
+                client.download_file("url", path)
+        self.assertEqual(list(path.parent.iterdir()), [])
 
     def test_corrupt_file_is_preserved_and_download_retry_recovers(self):
         source = article()

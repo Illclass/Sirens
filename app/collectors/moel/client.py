@@ -76,19 +76,26 @@ def is_valid_file(path: Path, ext: str | None = None) -> bool:
 def download_file(url: str, save_path: Path) -> Path:
     save_path.parent.mkdir(parents=True, exist_ok=True)
 
-    if save_path.exists():
-        if is_valid_file(save_path):
-            return save_path
+    candidates = [save_path]
+    if save_path.suffix.lower() in (".hwp", ".hwpx"):
+        other_ext = ".hwp" if save_path.suffix.lower() == ".hwpx" else ".hwpx"
+        candidates.append(save_path.with_suffix(other_ext))
+
+    for candidate in candidates:
+        if not candidate.exists():
+            continue
+        if is_valid_file(candidate):
+            return candidate
 
         # 손상된 원본은 별도 보존하고 같은 경로로 다시 받습니다.
         with tempfile.NamedTemporaryFile(
-            dir=save_path.parent, prefix=save_path.name + ".",
+            dir=candidate.parent, prefix=candidate.name + ".",
             suffix=".corrupt", delete=False,
         ) as f:
             backup_path = Path(f.name)
 
         try:
-            os.replace(save_path, backup_path)
+            os.replace(candidate, backup_path)
 
         except BaseException:
             backup_path.unlink(missing_ok=True)
@@ -114,7 +121,10 @@ def download_file(url: str, save_path: Path) -> Path:
                 os.fsync(f.fileno())
 
         if not is_valid_file(temp_path, save_path.suffix):
-            raise ValueError(f"파일 형식 검증 실패: {url}")
+            if len(candidates) == 2 and is_valid_file(temp_path, candidates[1].suffix):
+                save_path = candidates[1]
+            else:
+                raise ValueError(f"파일 형식 검증 실패: {url}")
 
         try:
             os.link(temp_path, save_path)

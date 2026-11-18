@@ -184,11 +184,11 @@ def process_article(article: dict):
             save_path = ATTACHMENTS / document_id / f"{file_key}{ext}"
 
             try:
-                download_file(attachment["source_url"], save_path)
+                saved_path = download_file(attachment["source_url"], save_path)
 
                 record["files"].append({
                     "external_file_key": file_key,
-                    "path": str(save_path.relative_to(ROOT)),
+                    "path": str(saved_path.relative_to(ROOT)),
                     "status": "completed",
                 })
 

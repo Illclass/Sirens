@@ -38,10 +38,23 @@ def prepare_attachment(article, attachment):
     item = dict(attachment)
     ext = Path(item["original_filename"]).suffix.lower()
     source = DATA_DIR / "attachments" / document_id / f"{file_id}{ext}"
+    state_path = DATA_DIR / "collection/state.json"
+    if state_path.exists():
+        state = json.loads(state_path.read_text(encoding="utf-8"))
+        saved = [f for f in state.get(document_id, {}).get("files", [])
+                 if f.get("external_file_key") == file_id and f.get("status") == "completed"]
+        if len(saved) > 1:
+            raise ValueError("수집 상태에 첨부파일 경로가 중복됐습니다.")
+        if saved:
+            source = (ROOT / saved[0]["path"]).resolve()
+            allowed = (".hwp", ".hwpx") if ext in (".hwp", ".hwpx") else (ext,)
+            if (source.parent != (DATA_DIR / "attachments" / document_id).resolve()
+                    or source.stem != file_id or source.suffix.lower() not in allowed):
+                raise ValueError("수집 상태의 첨부파일 경로가 올바르지 않습니다.")
     if source.is_file():
         item.update(storage_url=str(source.resolve()),
                     sha256=hashlib.sha256(source.read_bytes()).hexdigest(),
-                    mime_type=mimetypes.guess_type(item["original_filename"])[0])
+                    mime_type=mimetypes.guess_type(source.name)[0])
     # HWP/HWPX는 원본 메타데이터만 등록하고 DB에서 skipped로 처리합니다.
     if ext != ".pdf":
         return item

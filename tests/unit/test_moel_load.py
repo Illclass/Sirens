@@ -117,3 +117,22 @@ class MoelLoadTests(unittest.TestCase):
     def test_non_pdf_is_metadata_only(self):
         item = load.prepare_attachment(self.raw, dict(external_file_key="202", original_filename="file.hwp", source_url="url"))
         self.assertNotIn("chunks", item)
+
+    def test_actual_hwp_path_from_collection_state_is_used(self):
+        path = self.data / "attachments/101/202.hwp"
+        path.write_bytes(bytes.fromhex("D0CF11E0A1B11AE1") + b"fixture")
+        self.write("collection/state.json", {"101": {"files": [{
+            "external_file_key": "202", "status": "completed", "path": str(path.relative_to(self.root)),
+        }]}})
+        item = load.prepare_attachment(self.raw, dict(external_file_key="202", original_filename="file.hwpx", source_url="url"))
+        self.assertEqual(item["original_filename"], "file.hwpx")
+        self.assertEqual(item["storage_url"], str(path.resolve()))
+        self.assertEqual(len(item["sha256"]), 64)
+        self.assertNotIn("chunks", item)
+
+    def test_state_path_outside_attachment_directory_is_rejected(self):
+        self.write("collection/state.json", {"101": {"files": [{
+            "external_file_key": "202", "status": "completed", "path": "other/202.hwp",
+        }]}})
+        with self.assertRaisesRegex(ValueError, "경로"):
+            load.prepare_attachment(self.raw, dict(external_file_key="202", original_filename="file.hwpx", source_url="url"))
