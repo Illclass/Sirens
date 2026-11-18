@@ -6,6 +6,8 @@ import unittest
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
+import pymupdf
+
 from app.collectors.moel import client, press, state
 from scripts.moel import collect
 
@@ -186,6 +188,9 @@ class MoelCollectionTests(unittest.TestCase):
             for value in ["1", "2"]
         ]
         calls = []
+        with pymupdf.open() as document:
+            document.new_page()
+            pdf_bytes = document.tobytes()
 
         def download(url, **kwargs):
             calls.append(url)
@@ -193,7 +198,7 @@ class MoelCollectionTests(unittest.TestCase):
             response.__enter__.return_value = response
             if url == "2" and calls.count("2") == 1:
                 response.raise_for_status.side_effect = OSError("연결 중단")
-            response.iter_content.return_value = [b"%PDF-1.7\n", b"content"]
+            response.iter_content.return_value = [pdf_bytes]
             return response
 
         with patch.object(client.session, "get", side_effect=download):
@@ -203,6 +208,62 @@ class MoelCollectionTests(unittest.TestCase):
             self.assertEqual(saved, (self.attachments / "101/1.pdf").read_bytes())
         self.assertEqual(calls, ["1", "2", "2"])
         self.assertFalse(list(self.attachments.rglob("*.part")))
+
+    def test_pdf_validation_rejects_truncation_and_invalid_structure(self):
+        path = self.attachments / "file.pdf"
+        path.parent.mkdir(parents=True)
+        with pymupdf.open() as document:
+            document.new_page()
+            pdf_bytes = document.tobytes()
+
+        for content in [b"%PDF-1.7\ncut off", pdf_bytes[:-20],
+                        b"%PDF-1.7\ninvalid structure\n%%EOF"]:
+            with self.subTest(content=content[:30]):
+                path.write_bytes(content)
+                self.assertFalse(client.is_valid_file(path))
+
+        path.write_bytes(pdf_bytes)
+        self.assertTrue(client.is_valid_file(path))
+
+    def test_corrupt_file_is_preserved_and_download_retry_recovers(self):
+        source = article()
+        source["attachments"] = [{
+            "external_file_key": "1",
+            "original_filename": "안내.pdf",
+            "source_url": "https://example.com/1.pdf",
+        }]
+        path = self.attachments / "101/1.pdf"
+        path.parent.mkdir(parents=True)
+        damaged = b"%PDF-1.7\ncut off"
+        path.write_bytes(damaged)
+
+        with pymupdf.open() as document:
+            document.new_page()
+            pdf_bytes = document.tobytes()
+
+        def response(content):
+            result = MagicMock()
+            result.__enter__.return_value = result
+            result.iter_content.return_value = [content]
+            return result
+
+        with patch.object(client.session, "get", side_effect=[
+            OSError("연결 중단"), response(damaged), response(pdf_bytes),
+        ]) as get:
+            for _ in range(2):
+                self.assertEqual(collect.process_article(source)["status"], "failed")
+                self.assertFalse(path.exists())
+                self.assertFalse(list(path.parent.glob("*.part")))
+
+            self.assertEqual(collect.process_article(source)["status"], "completed")
+            self.assertEqual(path.read_bytes(), pdf_bytes)
+            self.assertEqual(collect.process_article(source)["status"], "completed")
+            self.assertEqual(get.call_count, 3)
+
+        backups = list(path.parent.glob("*.corrupt"))
+        self.assertEqual(len(backups), 1)
+        self.assertEqual(backups[0].read_bytes(), damaged)
+        self.assertFalse(list(path.parent.glob("*.part")))
 
     def test_old_failure_outside_list_is_retried(self):
         state.save_state(self.state_path, {

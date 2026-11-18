@@ -3,6 +3,7 @@ import os
 import tempfile
 import zipfile
 
+import pymupdf
 import requests
 from requests.adapters import HTTPAdapter
 from urllib3.util.retry import Retry
@@ -40,7 +41,26 @@ def is_valid_file(path: Path, ext: str | None = None) -> bool:
         header = f.read(8)
 
     if ext == ".pdf":
-        return header.startswith(b"%PDF")
+        if not header.startswith(b"%PDF"):
+            return False
+
+        with path.open("rb") as f:
+            f.seek(max(0, path.stat().st_size - 1024))
+            if not f.read().rstrip().endswith(b"%%EOF"):
+                return False
+
+        try:
+            with pymupdf.open(path, filetype="pdf") as document:
+                if document.is_repaired or document.needs_pass or not document.page_count:
+                    return False
+
+                for page_number in range(document.page_count):
+                    document.load_page(page_number)
+
+            return True
+
+        except (RuntimeError, ValueError):
+            return False
 
     if ext == ".hwpx":
         return zipfile.is_zipfile(path)
@@ -60,9 +80,19 @@ def download_file(url: str, save_path: Path) -> Path:
         if is_valid_file(save_path):
             return save_path
 
-        raise ValueError(
-            f"기존 파일 검증 실패, 덮어쓰지 않음: {save_path}"
-        )
+        # 손상된 원본은 별도 보존하고 같은 경로로 다시 받습니다.
+        with tempfile.NamedTemporaryFile(
+            dir=save_path.parent, prefix=save_path.name + ".",
+            suffix=".corrupt", delete=False,
+        ) as f:
+            backup_path = Path(f.name)
+
+        try:
+            os.replace(save_path, backup_path)
+
+        except BaseException:
+            backup_path.unlink(missing_ok=True)
+            raise
 
     # 실행마다 다른 임시 파일을 써서 다른 작업의 다운로드를 건드리지 않습니다.
     with tempfile.NamedTemporaryFile(
