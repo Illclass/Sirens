@@ -6,6 +6,8 @@ from app.collectors.moel.client import fetch_html
 
 
 URL = "https://www.moel.go.kr/news/enews/report/enewsList.do"
+INITIAL_PAGES = 10
+MIN_PAGES = 2
 
 
 def get_id(url: str, key: str):
@@ -114,10 +116,10 @@ def collect_press_detail(detail_url: str, title=None, date=None):
 def iter_press_pages(known_ids=None, max_pages=None):
     known_ids = set(known_ids or [])
 
-    # 첫 수집은 최근 세 페이지부터 시작합니다.
-    # 이후에는 이전 수집 지점에 닿을 때까지 새 게시물을 확인합니다.
+    # 첫 수집은 최근 열 페이지부터 시작합니다.
+    # 이후에는 최소 두 페이지를 확인하고 이전 수집 지점까지 내려갑니다.
     if max_pages is None and not known_ids:
-        max_pages = 3
+        max_pages = INITIAL_PAGES
 
     page = 1
     seen_ids = set()
@@ -165,7 +167,7 @@ def iter_press_pages(known_ids=None, max_pages=None):
 
         yield articles, failures
 
-        if page_ids and page_ids.issubset(known_ids):
+        if page >= MIN_PAGES and page_ids and page_ids.issubset(known_ids):
             return
 
         next_pages = []

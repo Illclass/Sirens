@@ -349,12 +349,98 @@ class MoelCollectionTests(unittest.TestCase):
         self.assertEqual(failures, [])
         self.assertEqual(fetch.call_count, 4)
 
-    def test_bootstrap_stops_at_three_pages(self):
-        pages = [listing([str(110 - page)], page + 1) for page in range(1, 4)]
+    def test_bootstrap_stops_at_ten_pages(self):
+        pages = [listing([str(110 - page)], page + 1) for page in range(1, 11)]
         with patch.object(press, "fetch_html", side_effect=pages) as fetch:
             with patch.object(press, "collect_press_detail", return_value=article()):
                 press.collect_press_list()
+        self.assertEqual(fetch.call_count, 10)
+
+    def test_known_first_page_still_checks_second_page(self):
+        pages = [listing(["104", "103"], 2), listing(["102", "101"], 3)]
+        with patch.object(press, "fetch_html", side_effect=pages) as fetch:
+            with patch.object(press, "collect_press_detail", return_value=article()):
+                articles, failures = press.collect_press_list({"104", "103", "102", "101"})
+        self.assertEqual(fetch.call_count, 2)
+        self.assertEqual(len(articles), 4)
+        self.assertEqual(failures, [])
+
+    def test_new_post_on_second_page_continues_to_known_page(self):
+        pages = [
+            listing(["104", "103"], 2),
+            listing(["102", "101"], 3),
+            listing(["100", "99"], 4),
+        ]
+        with patch.object(press, "fetch_html", side_effect=pages) as fetch:
+            with patch.object(press, "collect_press_detail", return_value=article()):
+                articles, failures = press.collect_press_list({"104", "103", "101", "100", "99"})
         self.assertEqual(fetch.call_count, 3)
+        self.assertEqual(len(articles), 6)
+        self.assertEqual(failures, [])
+
+    def test_incremental_scan_can_continue_beyond_ten_pages(self):
+        pages = [listing([str(200 - page)], page + 1) for page in range(1, 13)]
+        with patch.object(press, "fetch_html", side_effect=pages) as fetch:
+            with patch.object(press, "collect_press_detail", return_value=article()):
+                press.collect_press_list({"188"})
+        self.assertEqual(fetch.call_count, 12)
+
+    def test_short_board_stops_at_last_available_page(self):
+        with patch.object(press, "fetch_html", return_value=listing(["101"])) as fetch:
+            with patch.object(press, "collect_press_detail", return_value=article()):
+                press.collect_press_list({"101"})
+        self.assertEqual(fetch.call_count, 1)
+
+    def test_bootstrap_interruption_retries_all_ten_pages(self):
+        pages = [listing([str(200 - page)], page + 1) for page in range(1, 11)]
+
+        def detail(url, title, date):
+            return article(press.get_id(url, "news_seq"))
+
+        with patch.object(press, "collect_press_detail", side_effect=detail):
+            with patch.object(press, "fetch_html", side_effect=pages[:3] + [OSError("목록 중단")]):
+                with contextlib.redirect_stdout(io.StringIO()):
+                    self.assertEqual(collect.main(), 1)
+            interrupted = state.load_state(self.state_path)
+            self.assertEqual(interrupted["_scan"]["known_ids"], [])
+            self.assertEqual(len(list(self.raw.glob("*.json"))), 3)
+            before = self.snapshot()
+
+            with patch.object(press, "fetch_html", side_effect=pages) as fetch:
+                with contextlib.redirect_stdout(io.StringIO()):
+                    self.assertEqual(collect.main(), 0)
+            self.assertEqual(fetch.call_count, 10)
+            self.assertEqual(len(list(self.raw.glob("*.json"))), 10)
+            for path, content in before.items():
+                self.assertEqual((self.raw / path).read_bytes(), content)
+            self.assertNotIn("_scan", state.load_state(self.state_path))
+
+            with patch.object(press, "fetch_html", side_effect=pages[:2]) as fetch:
+                with contextlib.redirect_stdout(io.StringIO()):
+                    self.assertEqual(collect.main(), 0)
+            self.assertEqual(fetch.call_count, 2)
+            self.assertEqual(len(list(self.raw.glob("*.json"))), 10)
+
+    def test_incremental_interruption_preserves_boundary_for_retry(self):
+        state.save_state(self.state_path, {"190": {"status": "completed"}})
+        pages = [listing([str(200 - page)], page + 1) for page in range(1, 11)]
+
+        def detail(url, title, date):
+            return article(press.get_id(url, "news_seq"))
+
+        with patch.object(press, "collect_press_detail", side_effect=detail):
+            with patch.object(press, "fetch_html", side_effect=pages[:3] + [OSError("목록 중단")]):
+                with contextlib.redirect_stdout(io.StringIO()):
+                    self.assertEqual(collect.main(), 1)
+            self.assertEqual(state.load_state(self.state_path)["_scan"]["known_ids"], ["190"])
+            with patch.object(press, "fetch_html", side_effect=pages) as fetch:
+                with contextlib.redirect_stdout(io.StringIO()):
+                    self.assertEqual(collect.main(), 0)
+            self.assertEqual(fetch.call_count, 10)
+        current = state.load_state(self.state_path)
+        self.assertNotIn("_scan", current)
+        self.assertNotIn("_list_error", current)
+        self.assertEqual(current["191"]["status"], "completed")
 
     def test_detail_retry_reads_title_and_date_without_list(self):
         metadata = (
