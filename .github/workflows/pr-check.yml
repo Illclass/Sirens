@@ -1,11 +1,6 @@
 name: Spring Boot PR Check
 
-on:
-  pull_request:
-    branches:
-      - main
-    paths-ignore:
-      - '**.md'
+on: [pull_request]
 
 jobs:
   pr-test:
