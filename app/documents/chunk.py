@@ -159,6 +159,7 @@ def build_chunk(
         "text": text,
         "page_start": pages[0],
         "page_end": pages[-1],
+        "page_numbers": pages,
         "source_element_ids": element_ids,
         "external_id": article_id,
         "attachment_file_id": attachment_id,
@@ -167,11 +168,8 @@ def build_chunk(
         "source_url": metadata.get("source_url"),
         "section": section or None,
         "section_element_ids": list(metadata.get("_section_ids", [])),
-        "page_image_paths": [
-            metadata["_page_images"][page]
-            for page in pages
-            if metadata.get("_page_images", {}).get(page)
-        ],
+        "source_file": metadata.get("_source_file"),
+        "pdf_url": metadata.get("_pdf_url"),
         "chunk_version": CHUNK_VERSION,
         "input_hash": source_hash,
     }
@@ -195,10 +193,13 @@ def chunk_document(
     metadata["date"] = metadata.get("date") or metadata.get("published_date")
 
     source_hash = input_hash(document, metadata)
-    metadata["_page_images"] = {
-        page["page_number"]: page.get("page_image_path")
-        for page in document["pages"]
-    }
+    metadata["_source_file"] = document.get("source_file")
+    metadata["_pdf_url"] = metadata.get("pdf_url") or next(
+        (attachment.get("source_url")
+         for attachment in metadata.get("attachments", [])
+         if str(attachment.get("external_file_key"))
+         == str(metadata["attachment_file_id"])), None,
+    )
     chunks = []
     excluded_elements = []
     pending = []
@@ -321,6 +322,8 @@ def chunk_document(
     return {
         "external_id": metadata["external_id"],
         "attachment_file_id": metadata["attachment_file_id"],
+        "source_file": metadata["_source_file"],
+        "pdf_url": metadata["_pdf_url"],
         "chunk_version": CHUNK_VERSION,
         "input_hash": source_hash,
         "chunk_count": len(chunks),

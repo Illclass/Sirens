@@ -6,7 +6,6 @@ from pathlib import Path
 from app.documents.pdf import extract_pdf
 from app.documents.layout import analyze_layout
 from app.documents.normalize import normalize_document
-from app.documents.images import extract_images, render_visual_page
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -15,7 +14,7 @@ ATTACHMENTS_DIR = DATA_DIR / "attachments"
 
 
 def process_pdf(pdf_path: str | Path) -> Path:
-    """PDF를 분석하고 이미지와 구조화 JSON을 저장"""
+    """원본 PDF를 분석하고 구조화 JSON을 저장"""
 
     pdf_path = Path(pdf_path).resolve()
 
@@ -33,18 +32,12 @@ def process_pdf(pdf_path: str | Path) -> Path:
     article_id = relative_path.parts[0]
     file_id = pdf_path.stem
 
-    image_dir = DATA_DIR / "images" / article_id / file_id
     json_path = (
         DATA_DIR / "structured" / article_id / f"{file_id}.json"
     )
 
-    # 기존 구조화 결과를 유지하고 페이지 이미지 경로만 보충
+    # 기존 구조화 결과는 그대로 재사용
     if json_path.exists():
-        with json_path.open(encoding="utf-8") as file:
-            document = json.load(file)
-
-        save_page_images(pdf_path, document, image_dir)
-        save_document(json_path, document)
         return json_path
 
     # 1. PDF 추출
@@ -56,35 +49,16 @@ def process_pdf(pdf_path: str | Path) -> Path:
     # 3. 정규화
     document = normalize_document(layout_data)
 
-    # 4. 이미지 원본 추출
-    document = extract_images(
-        pdf_path,
-        document,
-        image_dir,
-    )
-
-    save_page_images(pdf_path, document, image_dir)
-
-    # 5. 문서 식별 정보 추가
+    # 4. 문서 식별 정보 추가
     document["external_id"] = article_id
     document["attachment_file_id"] = file_id
 
-    # 6. JSON 저장
+    # 5. JSON 저장
     json_path.parent.mkdir(parents=True, exist_ok=True)
 
     save_document(json_path, document)
 
     return json_path
-
-
-def save_page_images(pdf_path: Path, document: dict, image_dir: Path):
-    """분할 이미지와 도형을 포함한 페이지 전체 저장"""
-
-    for page in document["pages"]:
-        image_path = render_visual_page(
-            pdf_path, page["page_number"], image_dir,
-        )
-        page["page_image_path"] = str(image_path)
 
 
 def save_document(json_path: Path, document: dict):

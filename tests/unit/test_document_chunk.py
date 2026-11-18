@@ -15,6 +15,7 @@ def document(elements):
     return {
         "external_id": "101",
         "attachment_file_id": "201",
+        "source_file": "/attachments/101/201.pdf",
         "pages": [{
             "page_number": 1,
             "page_image_path": "/images/page_1_full.png",
@@ -50,7 +51,13 @@ class DocumentChunkTests(unittest.TestCase):
             element("문서 제목", "heading_candidate"),
             element("실제 본문입니다.", name="p1_e1"),
         ])
-        metadata = {"title": "문서 제목", "published_date": "2026-11-18"}
+        metadata = {
+            "title": "문서 제목", "published_date": "2026-11-18",
+            "attachments": [
+                {"external_file_key": "200", "source_url": "https://example.com/200.hwpx"},
+                {"external_file_key": "201", "source_url": "https://example.com/201.pdf"},
+            ],
+        }
         before = deepcopy((source, metadata))
         result = chunk_document(source, metadata)
         chunk = result["chunks"][0]
@@ -59,9 +66,28 @@ class DocumentChunkTests(unittest.TestCase):
         self.assertEqual(chunk["content"], "실제 본문입니다.")
         self.assertIsNone(chunk["section"])
         self.assertEqual(chunk["date"], "2026-11-18")
-        self.assertEqual(chunk["page_image_paths"], ["/images/page_1_full.png"])
+        self.assertNotIn("page_image_paths", chunk)
+        self.assertEqual(chunk["source_file"], "/attachments/101/201.pdf")
+        self.assertEqual(chunk["pdf_url"], "https://example.com/201.pdf")
+        self.assertEqual(chunk["page_numbers"], [1])
         self.assertEqual((source, metadata), before)
         self.assertEqual(result, chunk_document(source, metadata))
+
+    def test_pdf_reference_keeps_exact_pages_without_legacy_images(self):
+        source = document([element("첫 페이지 내용")])
+        source["pages"].append({
+            "page_number": 3,
+            "page_image_path": "/images/page_3_full.png",
+            "elements": [element("셋째 페이지 내용", name="p3_e0")],
+        })
+        chunk = chunk_document(source)["chunks"][0]
+
+        self.assertEqual(chunk["page_start"], 1)
+        self.assertEqual(chunk["page_end"], 3)
+        self.assertEqual(chunk["page_numbers"], [1, 3])
+        self.assertEqual(chunk["source_file"], source["source_file"])
+        self.assertNotIn("page_image_paths", chunk)
+        self.assertNotIn("/images/", str(chunk))
 
     def test_attachment_index_is_not_a_section_or_search_chunk(self):
         index = "붙임 1. 행사 개요\n2. 기관 소개"
