@@ -1,5 +1,6 @@
 
 import argparse
+import hashlib
 import json
 from pathlib import Path
 
@@ -31,14 +32,24 @@ def process_pdf(pdf_path: str | Path) -> Path:
 
     article_id = relative_path.parts[0]
     file_id = pdf_path.stem
+    source_hash = hashlib.sha256(pdf_path.read_bytes()).hexdigest()
 
     json_path = (
         DATA_DIR / "structured" / article_id / f"{file_id}.json"
     )
 
-    # 기존 구조화 결과는 그대로 재사용
+    # 같은 원본의 정상 결과만 재사용하고 손상·변경된 결과는 다시 처리합니다.
     if json_path.exists():
-        return json_path
+        try:
+            saved = json.loads(json_path.read_text(encoding="utf-8"))
+            if (saved.get("source_sha256") == source_hash
+                    and saved.get("source_file") == str(pdf_path)
+                    and saved.get("pages")
+                    and saved.get("external_id") == article_id
+                    and saved.get("attachment_file_id") == file_id):
+                return json_path
+        except (ValueError, AttributeError):
+            pass
 
     # 1. PDF 추출
     pdf_data = extract_pdf(pdf_path)
@@ -52,6 +63,7 @@ def process_pdf(pdf_path: str | Path) -> Path:
     # 4. 문서 식별 정보 추가
     document["external_id"] = article_id
     document["attachment_file_id"] = file_id
+    document["source_sha256"] = source_hash
 
     # 5. JSON 저장
     json_path.parent.mkdir(parents=True, exist_ok=True)
