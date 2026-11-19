@@ -79,6 +79,32 @@ class MoelEmbedTests(unittest.TestCase):
         self.assertEqual([(r["chunk_id"], r["embedding"][0]) for r in rows],
                          [("a", 1.0), ("b", 2.0)])
 
+    def test_large_document_batches_keep_ids_and_sum_usage(self):
+        def response(**kwargs):
+            value = 1.0 if kwargs["input"] == ["first"] else 2.0
+            return SimpleNamespace(data=[SimpleNamespace(index=0, embedding=[value] * embed.DIMENSIONS)],
+                                   usage=SimpleNamespace(total_tokens=2))
+        self.create.side_effect = response
+        with patch.object(embed, "MAX_BATCH_BYTES", 5):
+            self.run_embed()
+        saved = json.loads(self.output.read_text())
+        self.assertEqual([(r["chunk_id"], r["embedding"][0]) for r in saved["embeddings"]],
+                         [("a", 1.0), ("b", 2.0)])
+        self.assertEqual(saved["usage"]["total_tokens"], 4)
+        self.assertEqual(self.create.call_count, 2)
+
+    def test_failed_later_batch_leaves_no_partial_output(self):
+        self.create.side_effect = [
+            SimpleNamespace(data=[SimpleNamespace(index=0, embedding=[1.0] * embed.DIMENSIONS)],
+                            usage=SimpleNamespace(total_tokens=1)),
+            RuntimeError("second batch failed"),
+        ]
+        with patch.object(embed, "MAX_BATCH_BYTES", 5):
+            with self.assertRaises(RuntimeError):
+                self.run_embed()
+        self.assertFalse(self.output.exists())
+        self.assertFalse(list(self.root.glob("*.tmp")))
+
     def test_invalid_indices_leave_no_output_and_retry_succeeds(self):
         for indices in [[0, 0], [-1, 0], [0, 2]]:
             with self.subTest(indices=indices):

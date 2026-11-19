@@ -11,6 +11,8 @@ load_dotenv()
 
 MODEL = "text-embedding-3-small"
 DIMENSIONS = 1536
+MAX_BATCH_BYTES = 200_000
+MAX_BATCH_INPUTS = 2048
 
 ROOT = Path(__file__).resolve().parents[2]
 INPUT = ROOT / "data/moel/chunks/20266/20261101187.json"
@@ -59,33 +61,37 @@ def embed_chunks(input_path: Path, output_path: Path) -> None:
 
     client = OpenAI()
 
-    response = client.embeddings.create(
-        model=MODEL,
-        input=texts,
-        dimensions=DIMENSIONS,
-    )
-
-    vectors = sorted(response.data, key=lambda item: item.index)
-
-    if len(vectors) != len(chunks):
-        raise ValueError("청크 수와 벡터 수가 일치하지 않습니다.")
-
-    if [item.index for item in vectors] != list(range(len(chunks))):
-        raise ValueError("임베딩 응답 인덱스가 올바르지 않습니다.")
-
+    # UTF-8 바이트 수를 보수적인 상한으로 사용해 큰 문서를 나눠 요청합니다.
+    batches = []
+    batch = []
+    size = 0
+    for chunk in chunks:
+        length = len(chunk["text"].encode("utf-8"))
+        if batch and (size + length > MAX_BATCH_BYTES or len(batch) >= MAX_BATCH_INPUTS):
+            batches.append(batch)
+            batch = []
+            size = 0
+        batch.append(chunk)
+        size += length
+    if batch:
+        batches.append(batch)
     results = []
-
-    for chunk, item in zip(chunks, vectors):
-        vector = item.embedding
-
-        if len(vector) != DIMENSIONS:
-            raise ValueError("임베딩 차원이 일치하지 않습니다.")
-
-        results.append({
-            "chunk_id": chunk["chunk_id"],
-            "text": chunk["text"],
-            "embedding": vector,
-        })
+    total_tokens = 0
+    for batch in batches:
+        response = client.embeddings.create(
+            model=MODEL, input=[chunk["text"] for chunk in batch], dimensions=DIMENSIONS,
+        )
+        vectors = sorted(response.data, key=lambda item: item.index)
+        if len(vectors) != len(batch):
+            raise ValueError("청크 수와 벡터 수가 일치하지 않습니다.")
+        if [item.index for item in vectors] != list(range(len(batch))):
+            raise ValueError("임베딩 응답 인덱스가 올바르지 않습니다.")
+        for chunk, item in zip(batch, vectors):
+            vector = item.embedding
+            if len(vector) != DIMENSIONS:
+                raise ValueError("임베딩 차원이 일치하지 않습니다.")
+            results.append({"chunk_id": chunk["chunk_id"], "text": chunk["text"], "embedding": vector})
+        total_tokens += response.usage.total_tokens
 
     output = {
         "model": MODEL,
@@ -93,7 +99,7 @@ def embed_chunks(input_path: Path, output_path: Path) -> None:
         "input_file_hash": input_hash,
         "chunk_count": len(results),
         "usage": {
-            "total_tokens": response.usage.total_tokens,
+            "total_tokens": total_tokens,
         },
         "embeddings": results,
     }
@@ -118,7 +124,7 @@ def embed_chunks(input_path: Path, output_path: Path) -> None:
     print("저장 완료:", output_path)
     print("임베딩 개수:", len(results))
     print("벡터 차원:", DIMENSIONS)
-    print("사용 토큰:", response.usage.total_tokens)
+    print("사용 토큰:", total_tokens)
 
 
 if __name__ == "__main__":
