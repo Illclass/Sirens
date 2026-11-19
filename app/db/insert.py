@@ -15,8 +15,8 @@ from app.db.links import LinkWriter
 from app.db.schema import MIGRATION_LOCK, require_schema_ready
 from app.db.sirens_lookup import is_duplicate, load_accident_types
 from app.sirens_processing import FailureHistory, RecordError, fingerprint, validate_attempts
-from scripts.sirens.embed import embed_new_accidents
-from app.rag.sirens.embeddings import validate_vectors
+from app.rag.sirens.embeddings import embed_new_accidents, validate_vectors
+from app.sirens_accident_types import match_accident_type
 
 
 STRUCTURED_DIR = DATA_DIR / "sirens/structured"
@@ -153,9 +153,8 @@ def main(*, max_attempts: int = 3, retry_failed: bool = False,
                         SirenData.model_validate(data)
                         if not accident["description"] or not accident["prevention_measures"]:
                             raise RecordError("missing_description_or_prevention")
-                        if accident["accident_type"] not in accident_types:
-                            raise RecordError("unregistered_accident_type")
-                        accident["accident_type_id"] = accident_types[accident["accident_type"]]
+                        matched_type = match_accident_type(accident["accident_type"], accident_types)
+                        accident["accident_type_id"] = accident_types[matched_type]
                         summary["pending"] += 1
                         stage = "embedding"
                         vectors = validate_vectors(embed_new_accidents([{

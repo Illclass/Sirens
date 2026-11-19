@@ -5,15 +5,13 @@ from pathlib import Path
 from app.paths import DATA_DIR
 from app.db.sirens_lookup import open_siren_database, is_duplicate, load_accident_types
 from app.sirens_processing import (
-    FailureHistory, RecordError, fingerprint, save_json, validate_attempts,
+    FailureHistory, fingerprint, save_json, validate_attempts,
 )
 from app.collectors.kosha.collector import get_downloaded_images
 from app.ocr.local import ENGINE, prepare_local_ocr, run_local_ocr
 from app.ocr.structure import structure_ocr
+from app.sirens_accident_types import match_accident_type
 from app.ocr.validation import RecordNormalizer
-
-# 이미지 폴더
-IMAGE_DIR = DATA_DIR / "sirens/downloaded_cards"
 
 # 결과 저장 폴더
 OUTPUT_DIR = DATA_DIR / "sirens/structured"
@@ -128,8 +126,7 @@ def main(*, max_images: int | None = None, max_attempts: int = 3,
             # 4. GPT-4o-mini 구조화
             stage = "structure"
             result = structure_ocr(raw, accident_types=accident_types)
-            if result.재해유형 not in accident_types:
-                raise RecordError("unregistered_accident_type")
+            match_accident_type(result.재해유형, accident_types)
             data = result.model_dump()
 
             # 5. 원본 URL 연결
@@ -152,7 +149,7 @@ def main(*, max_images: int | None = None, max_attempts: int = 3,
             )
 
             # 7. 구조화 JSON 저장
-            # 기존 게시판·원본·사고 이미지 필드도 신규 JSON에 계속 유지합니다.
+            # 게시판·원본 이미지 필드를 보존하고 사용하지 않는 사고이미지는 제거합니다.
             data = normalizer.normalize(data, collected=item)
             output_path = OUTPUT_DIR / f"{image_path.stem}.json"
 

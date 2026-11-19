@@ -56,3 +56,10 @@ def embed_texts(texts, *, client=None):
         vectors.extend(result)
         start = end
     return validate_vectors(vectors, len(texts))
+
+
+def embed_new_accidents(accidents):
+    return embed_texts([
+        f"재해유형: {accident['재해유형']}\n사고내용: {accident['내용']}"
+        for accident in accidents
+    ])

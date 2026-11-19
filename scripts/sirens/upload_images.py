@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 
 from app.sirens_images import process_images
+from app.sirens_processing import RecordError
 from scripts.sirens.run import pipeline_lock
 
 
@@ -23,6 +24,9 @@ def main(argv=None):
     except KeyboardInterrupt:
         print("사용자 요청으로 중단했습니다. 재실행하면 S3 객체를 확인해 재사용합니다.", flush=True)
         return 130
+    except RecordError as error:
+        print(f"이미지 처리 중단: {error}", flush=True)
+        return 1
     except Exception as error:
         print(f"이미지 처리 중단: {type(error).__name__}. 설정과 연결 상태를 확인하세요.")
         return 1

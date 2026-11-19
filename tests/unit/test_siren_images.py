@@ -13,6 +13,7 @@ from PIL import Image
 
 from app import sirens_images as images
 from app.db.links import FIELDS, LinkWriter
+from app.db.image_schema import REQUIRED_COLUMNS
 from app.db.transform import transform_siren
 from app.ocr.validation import RecordNormalizer
 from app.sirens_processing import save_json
@@ -69,6 +70,10 @@ class Database:
     def execute(self, sql, parameters=()):
         self.calls.append((sql, parameters))
         statement = " ".join(sql.split())
+        if statement.startswith("SELECT table_name, column_name FROM information_schema.columns"):
+            return Mock(fetchall=Mock(return_value=[
+                (table, column) for table, columns in REQUIRED_COLUMNS.items() for column in sorted(columns)
+            ]))
         if statement.startswith("SELECT id, source_image_url, image_key"):
             if self.before_select:
                 self.before_select()
@@ -111,7 +116,7 @@ class ImageTests(unittest.TestCase):
         return images.process_images(directory=self.directory, apply=True, store=self.store,
                                      connection=self.database, **kwargs)
 
-    def test_upload_then_json_then_db_preserves_all_other_fields_and_backup(self):
+    def test_upload_then_json_then_db_preserves_all_other_fields_without_backup(self):
         self.database.before_select = lambda: self.assertTrue(
             json.loads(self.path.read_text())[0]["원본이미지"].startswith("sirens/originals/"))
         result = self.process()
@@ -126,8 +131,7 @@ class ImageTests(unittest.TestCase):
         self.assertEqual(row["image_key"], saved["원본이미지"])
         self.assertEqual(row["storage_key"], saved["원본이미지"])
         self.assertEqual((row["embedding"], row["description"]), ([1, 2], "preserve me"))
-        backups = list((self.directory / "image_backups").glob("*.json"))
-        self.assertEqual(json.loads(backups[0].read_text()), [self.record])
+        self.assertFalse((self.directory / "image_backups").exists())
         put = self.client.puts[0]
         self.assertEqual(put["IfNoneMatch"], "*")
         self.assertEqual(put["ContentType"], "image/png")
@@ -239,7 +243,7 @@ class ImageTests(unittest.TestCase):
             result = self.process()
         self.assertEqual(result["failed"], 1)
         self.assertEqual(self.path.read_bytes(), before)
-        self.assertEqual(self.database.calls, [])
+        self.assertTrue(all(sql.lstrip().startswith("SELECT table_name") for sql, _ in self.database.calls))
 
     def test_invalid_path_and_symlink_cannot_upload_other_files(self):
         outside = self.directory / "outside.png"
@@ -269,7 +273,7 @@ class ImageTests(unittest.TestCase):
         self.store.upload(self.record, self.directory)
         next(iter(self.client.objects.values()))["Metadata"]["sha256"] = "wrong"
         self.assertEqual(self.process()["failed"], 1)
-        self.assertEqual(self.database.calls, [])
+        self.assertTrue(all(sql.lstrip().startswith("SELECT table_name") for sql, _ in self.database.calls))
 
     def test_concurrent_upload_reuses_verified_object_on_precondition_failure(self):
         contents = (self.directory / self.record["원본이미지"]).read_bytes()

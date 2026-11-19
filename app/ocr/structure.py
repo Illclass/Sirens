@@ -6,6 +6,7 @@ from pathlib import Path
 
 from app.paths import DATA_DIR, ENV_FILE
 from app.sirens_processing import RecordError
+from app.sirens_accident_types import match_accident_type
 from dotenv import load_dotenv
 from openai import OpenAI
 from pydantic import BaseModel, Field, field_validator
@@ -157,7 +158,10 @@ def structure_ocr(raw: dict, *, accident_types: list[str] | None = None) -> Sire
         "\n재해유형 허용 목록(DB 기준): "
         + json.dumps(accident_types, ensure_ascii=False)
         + "\n앞의 예시보다 이 목록이 우선합니다. 목록의 값을 정확히 사용하세요. "
-        "일치하는 분류가 없거나 불확실하면 null을 반환하고 다른 값을 만들지 마세요."
+        "원문 재해유형에 '(추정)'이 붙었다면 그 표시를 유지하세요. "
+        "'(추정)'을 제외한 기본 분류가 목록에 있어야 합니다. "
+        "사고경위의 추정 표현도 삭제하거나 확정 표현으로 바꾸지 마세요. "
+        "일치하는 기본 분류가 없거나 분류 자체를 판단할 수 없으면 null을 반환하세요."
     )
     load_dotenv(ENV_FILE)
 
@@ -184,8 +188,7 @@ def structure_ocr(raw: dict, *, accident_types: list[str] | None = None) -> Sire
     if result is None or not result.내용 or not result.예방대책:
         raise ValueError("사고경위 또는 예방대책 누락")
 
-    if result.재해유형 not in accident_types:
-        raise RecordError("unregistered_accident_type")
+    match_accident_type(result.재해유형, accident_types)
 
     # 새 데이터도 내용에 값과 근거가 실제로 있는 경우에만 저장합니다.
     facts = validated_facts(result.내용, DescriptionFacts(

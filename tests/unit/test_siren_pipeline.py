@@ -105,6 +105,8 @@ class Database:
             self.pending[record_id] = {
                 "id": record_id,
                 "title": parameters[1],
+                "accident_type_id": parameters[3],
+                "description": parameters[8],
                 "source": parameters[10],
                 "image_key": parameters[11],
                 "vector": parameters[12],
@@ -252,6 +254,32 @@ class DatabaseInsertTests(unittest.TestCase):
             self.assertEqual(result["errors"][0]["reason"], "unregistered_accident_type")
 
             embed.assert_not_called()
+
+    def test_estimated_type_matches_registered_base_and_preserves_json_and_embedding_text(self):
+        data = accident()
+        data["재해유형"] = "질식(추정)"
+        data["내용"] = "작업 중 질식으로 추정되는 사고 발생."
+        self.database.types = [(9, "질식")]
+        self.write_accident("estimated.json", data)
+        path = self.directory / "estimated.json"
+        before = path.read_bytes()
+        with patch.object(insert, "embed_new_accidents", return_value=np.zeros((1, 1536))) as embed:
+            summary = insert.main()
+        self.assertEqual((summary["inserted"], summary["failed"]), (1, 0))
+        row = self.database.records[data["id"]]
+        self.assertEqual(row["accident_type_id"], 9)
+        self.assertEqual(row["description"], data["내용"])
+        self.assertEqual(path.read_bytes(), before)
+        embed.assert_called_once_with([{"재해유형": "질식(추정)", "내용": data["내용"]}])
+
+    def test_unregistered_estimated_type_fails_before_embedding(self):
+        data = accident()
+        data["재해유형"] = "질식(추정)"
+        self.write_accident("estimated.json", data)
+        with patch.object(insert, "embed_new_accidents") as embed:
+            result = insert.main()
+        self.assertEqual(result["failed"], 1)
+        embed.assert_not_called()
 
     def test_insert_failure_preserves_committed_records_and_rolls_back_parent(self):
         self.write_accident("first.json", accident())
@@ -443,6 +471,17 @@ class OCRSafetyTests(unittest.TestCase):
         self.structure_ocr.side_effect = None
         summary = pipeline.main(max_attempts=1, max_images=1)
         self.assertEqual((summary["held"], summary["succeeded"], summary["processed"]), (1, 1, 1))
+
+    def test_estimated_type_is_saved_with_original_label_and_description(self):
+        self.database.types = [(9, "질식")]
+        self.structure_ocr.return_value = self.result.model_copy(update={
+            "재해유형": "질식(추정)", "내용": "질식이 추정되는 사고 발생.",
+        })
+        result = pipeline.main()
+        self.assertEqual((result["succeeded"], result["failed"]), (1, 0))
+        saved = json.loads((self.root / "structured/card.json").read_text())
+        self.assertEqual(saved["재해유형"], "질식(추정)")
+        self.assertEqual(saved["내용"], "질식이 추정되는 사고 발생.")
 
     def test_invalid_type_fails_only_that_image(self):
         second = self.root / "second.png"

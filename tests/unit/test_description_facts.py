@@ -82,6 +82,23 @@ class DescriptionFactsTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "unregistered_accident_type"):
                     structure_ocr(raw, accident_types=["떨어짐", "부딪힘"])
 
+    def test_structure_accepts_estimated_base_without_removing_original_uncertainty(self):
+        text = "작업 중 질식으로 추정되는 사고 발생."
+        parsed = GroundedSirenData(
+            제목=None, 업종="기타업", 재해유형="질식(추정)", 사고날짜="2026-11-17", 사고시간="09:22",
+            배포날짜="2026-11-17", 배포시간="17:00", 내용=text, 예방대책=["환기"],
+        )
+        raw = {"images": [{"name": "card", "inferResult": "SUCCESS", "fields": [{"inferText": text}]}]}
+        client = Mock()
+        client.chat.completions.parse.return_value.choices = [Mock(message=Mock(parsed=parsed))]
+        with patch("app.ocr.structure.OpenAI", return_value=client), \
+             patch.dict("os.environ", {"OPENAI_API_KEY": "offline"}):
+            result = structure_ocr(raw, accident_types=["질식"])
+        self.assertEqual(result.재해유형, "질식(추정)")
+        self.assertEqual(result.내용, text)
+        prompt = client.chat.completions.parse.call_args.kwargs["messages"][0]["content"]
+        self.assertIn("추정 표현도 삭제", prompt)
+
     def test_empty_candidates_fail_before_api_client_creation(self):
         raw = {"images": [{"name": "card", "inferResult": "SUCCESS", "fields": [{"inferText": TEXT}]}]}
         with patch("app.ocr.structure.OpenAI") as client:

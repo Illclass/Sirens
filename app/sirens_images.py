@@ -14,6 +14,7 @@ from dotenv import load_dotenv
 from PIL import Image
 
 from app.db.sirens_images import sync_image_key
+from app.db.image_schema import require_image_schema
 from app.paths import DATA_DIR, ENV_FILE
 from app.sirens_processing import RecordError, save_json
 from app.sirens_image_keys import validate_image_key
@@ -194,6 +195,17 @@ def process_images(*, directory=None, paths=None, apply=False, sync_database=Tru
 
     attempted = 0
     with ExitStack() as stack:
+        if apply and sync_database:
+            if connection is None:
+                import psycopg
+                load_dotenv(ENV_FILE)
+                if not os.getenv("DATABASE_URL"):
+                    raise RecordError("missing_database_url")
+                connection = stack.enter_context(psycopg.connect(
+                    os.environ["DATABASE_URL"], connect_timeout=5, autocommit=True,
+                ))
+            # 전체 건에 반복될 설정 오류는 S3 업로드·JSON 수정 전에 한 번만 알립니다.
+            require_image_schema(connection)
         for path in json_paths(directory, paths):
             try:
                 raw = path.read_bytes()
@@ -239,10 +251,7 @@ def process_images(*, directory=None, paths=None, apply=False, sync_database=Tru
                 continue
             if document != original:
                 try:
-                    # 각 입력의 변경 전 JSON을 보존합니다. 실제 데이터는 실행할 때만 변경됩니다.
-                    backup = directory / "image_backups" / f"{path.name}.{hashlib.sha256(raw).hexdigest()}.json"
-                    if not backup.exists():
-                        save_json(backup, original)
+                    # 임시 파일에 저장한 뒤 교체하므로 쓰기 실패 시 기존 JSON은 유지됩니다.
                     save_json(path, document)
                     summary["json_updated"] += 1
                     print(f"{path.name}: JSON 저장 완료", flush=True)
@@ -255,14 +264,6 @@ def process_images(*, directory=None, paths=None, apply=False, sync_database=Tru
                 for index, record in enumerate(ready, start=1):
                     try:
                         print(f"{path.name} DB [{index}/{len(ready)}] 이미지 키 반영 중", flush=True)
-                        if connection is None:
-                            import psycopg
-                            load_dotenv(ENV_FILE)
-                            if not os.getenv("DATABASE_URL"):
-                                raise RecordError("missing_database_url")
-                            connection = stack.enter_context(psycopg.connect(
-                                os.environ["DATABASE_URL"], connect_timeout=5, autocommit=True,
-                            ))
                         with connection.transaction():
                             result = sync_image_key(connection, record)
                         summary[f"database_{result}"] += 1

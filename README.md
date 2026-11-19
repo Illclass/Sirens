@@ -37,12 +37,13 @@ Sirens/
 │   │   ├── links.py                     # 콘텐츠·원문·첨부·검색 조각 연결
 │   │   ├── evidence.py                  # 수집 기록·로컬 파일에서 출처 확인
 │   │   ├── schema.py                    # 필수 테이블·벡터 차원 확인
-│   │   └── loader.py                    # 임베딩 CLI용 JSON 로더
+│   │   ├── sirens_images.py             # DB 이미지 키 갱신
+│   │   └── image_schema.py              # 이미지 저장 컬럼 사전 검사
 │   └── rag/                             # 검색·뉴스 처리 초안
 │       ├── pipeline.py
 │       ├── ranking.py
 │       ├── sirens/
-│       │   ├── loader.py
+│       │   ├── embeddings.py            # 적재·검색 공통 임베딩
 │       │   ├── bm25_retriever.py
 │       │   ├── vector_retriever.py
 │       │   └── hybrid_retriever.py
@@ -57,7 +58,8 @@ Sirens/
 │   ├── sirens/
 │   │   ├── collect.py                   # 수집만 실행
 │   │   ├── run.py                       # 수집 → OCR/GPT → 임베딩 → DB 적재
-│   │   ├── embed.py                     # 사이렌 임베딩 함수·CLI
+│   │   ├── upload_images.py             # 기존 원본 업로드·JSON·DB 이미지 키 반영
+│   │   ├── check_schema.py              # 이미지 저장 컬럼 읽기 전용 진단
 │   │   └── migrate.py                   # 초기 DB 스키마 전환
 │   ├── moel/                            # 아래 파일은 모두 빈 파일
 │   │   ├── collect.py                   # 수집 실행용
@@ -189,9 +191,21 @@ OCR 처리에서는 준비된 로컬 모델만 읽습니다. OCR 모델은 `PP-O
 
 원본 URL 기반 UUID5를 사용하며 OCR·LLM 호출 전에 DB의 UUID·원본 URL·제목으로 중복을 다시 확인합니다. DB 조회가 실패하면 유료 처리를 시작하지 않습니다. 구조화 프롬프트에 DB의 재해유형 목록을 전달하고, null·목록 밖의 값은 해당 건만 실패 처리합니다. 신규 사고만 임베딩하고, 사고와 연결 테이블을 한 사고 단위의 트랜잭션으로 커밋합니다. 검증·임베딩·INSERT가 실패해도 다른 사고를 계속 적재합니다. 기존 한글 구조화 JSON과 `raw_local/` OCR 캐시는 유지합니다. 전체 실행은 파일 잠금으로 동시 실행을 막습니다.
 
+재해유형은 DB 이름과 정확히 일치하는 항목을 우선합니다. 일치하지 않더라도 `질식(추정)`·`질식 (추정)`처럼 끝에 `(추정)`이 붙은 경우, 기본 분류 `질식`이 DB 목록에 있을 때만 해당 ID로 매칭합니다. JSON의 `재해유형`·사고 내용과 임베딩 입력의 추정 표현은 원문 그대로 유지합니다. 다른 괄호나 유사어는 임의로 제거·재분류하지 않습니다. 이전 실패로 보류된 건은 `--retry-failed`를 사용하면 재시도할 수 있습니다.
+
 실패 횟수·단계·사유·시각은 `data/sirens/failures/ocr.json`과 `insert.json`에 기록합니다. API·DB 예외 원문 대신 오류 코드와 예외 종류를 저장합니다. OCR·구조화 처리와 DB 적재는 각각 동일 입력이 기본 3회 실패하면 보류하며, 성공하면 이력을 지웁니다. `--max-attempts`로 한도를 바꾸고 `--retry-failed`로 보류 건을 실행당 한 번 재시도할 수 있습니다. 구조화 JSON 내용이 수정되면 적재 실패 횟수는 새 입력 기준으로 다시 계산합니다. `--max-ocr` 한도는 중복·보류 건을 제외한 처리 건수에 적용됩니다. 실패 또는 보류가 남으면 종료 코드 1을 반환하고, 처리량 제한으로 다음 실행에 미룬 건만 있으면 0을 반환합니다.
 
 사고·배포 날짜와 시각은 필수이며 날짜 영역을 다시 읽어 검증합니다. 원본 요일이 달력과 다르면 경고를 남기고 인쇄된 날짜·요일을 보존합니다. `--upload-images`를 사용하면 원본 카드를 S3에 업로드한 뒤 JSON의 `원본이미지`를 S3 객체 키로 교체하고 같은 키를 DB `sirens.image_key`에 저장합니다. JSON에 별도의 `image_url` 필드를 만들지 않습니다.
+
+### 이미지 DB 컬럼 확인
+
+SQL 파일을 바꿔도 기존 DB의 컬럼명은 자동으로 변경되지 않습니다. 다음 명령은 `DATABASE_URL`이 가리키는 DB에서 이미지 저장 관련 테이블의 컬럼명만 읽기 전용으로 조회합니다. AWS에는 접속하지 않고 DB 데이터·구조도 변경하지 않습니다. 연결 문자열·인증정보는 출력하지 않습니다.
+
+```bash
+.venv/bin/python -B -m scripts.sirens.check_schema
+```
+
+결과의 `columns`는 실제 컬럼명이고 `missing`은 코드가 필요로 하지만 없는 컬럼입니다. `sirens.image_key`, `document_attachment.storage_key`가 없고 예전 `image_url`·`storage_url`이 있다면, 대상 DB와 적용한 스키마를 대조해야 합니다. 업로드 명령의 DB 반영 모드는 이 검사를 S3 업로드와 JSON 변경 전에 실행하여 동일한 컬럼 오류가 모든 사고에서 반복되지 않게 합니다. 이 검사는 이미지 갱신에 필요한 컬럼만 검사하며 전체 파이프라인의 임베딩 차원 검사를 대신하지 않습니다.
 
 ### 원본 카드 S3 업로드
 
@@ -223,7 +237,7 @@ OCR 처리에서는 준비된 로컬 모델만 읽습니다. OCR 모델은 `PP-O
 
 실행 결과 JSON의 `uploaded`는 새 업로드, `reused`는 기존 S3 객체 재사용, `json_updated`는 변경된 파일 수입니다. `database_updated`·`database_unchanged`·`database_missing`은 각각 기존 DB 행의 갱신·동일 객체 키·UUID 미등록 건수입니다. 단독 업로드 명령은 기존 행의 이미지 키만 갱신합니다. `database_missing`이 있으면 종료 코드 1을 반환하며, 신규 structured 사고의 INSERT는 `run --upload-images`로 수행합니다. 업로드 모드에서는 S3에서 확인된 객체 키가 없는 사고를 임베딩·신규 INSERT하지 않습니다. 일반 `run`은 기존 동작을 유지하며 AWS 설정을 읽지 않습니다.
 
-JSON의 `원본이미지`가 `downloaded_cards/카드.png`에서 `sirens/originals/UUID/파일해시.png` 형태의 객체 키로 바뀝니다. 기존 S3·설정된 CloudFront URL도 같은 명령을 재실행하면 S3 객체를 확인한 뒤 키로 바뀝니다. 서명 URL은 변환 입력으로 받지 않습니다. 출처인 `이미지링크`는 보존하고 `사고이미지`는 제거합니다. 변경 전 JSON은 `data/sirens/image_backups/`에 보관합니다. S3 키는 사고 UUID·이미지 SHA-256으로 고정하며 이미 있는 객체는 메타데이터를 확인해 재사용합니다. DB 실패 후에도 JSON의 객체 키는 남으므로 재실행 시 다시 업로드하지 않습니다. 실패한 업로드는 로컬 경로를 유지하고 그 건의 DB 갱신을 건너뜁니다. JSON 저장이 실패하면 해당 파일의 DB 갱신도 하지 않습니다.
+JSON의 `원본이미지`가 `downloaded_cards/카드.png`에서 `sirens/originals/UUID/파일해시.png` 형태의 객체 키로 바뀝니다. 기존 S3·설정된 CloudFront URL도 같은 명령을 재실행하면 S3 객체를 확인한 뒤 키로 바뀝니다. 서명 URL은 변환 입력으로 받지 않습니다. 출처인 `이미지링크`는 보존하고 `사고이미지`는 제거합니다. 별도 JSON 백업은 생성하지 않으며 임시 파일에 완전히 저장한 뒤 원자적으로 교체합니다. S3 키는 사고 UUID·이미지 SHA-256으로 고정하며 이미 있는 객체는 메타데이터를 확인해 재사용합니다. DB 실패 후에도 JSON의 객체 키는 남으므로 재실행 시 다시 업로드하지 않습니다. 실패한 업로드는 로컬 경로를 유지하고 그 건의 DB 갱신을 건너뜁니다. JSON 저장이 실패하면 해당 파일의 DB 갱신도 하지 않습니다.
 
 기존 DB 행은 UUID·출처를 대조하고 `sirens.image_key`과 연결된 원본 첨부의 `storage_key`만 건별 트랜잭션으로 갱신합니다. 본문·분류·기존 임베딩·DB 구조·수집기 코드는 변경하지 않습니다. S3에는 `PutObject`·`GetObject` 권한이 필요하며, 없는 객체의 HEAD 조회를 404로 구분하려면 해당 prefix의 `ListBucket` 권한도 필요합니다.
 

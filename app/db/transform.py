@@ -1,7 +1,5 @@
-import json
 import uuid
 
-from app.paths import DATA_DIR
 from app.db.sirens_images import image_key
 
 
@@ -28,16 +26,3 @@ def transform_siren(data: dict) -> dict:
         "embedding": None,
         "collection": data.get("수집정보", {}),
     }
-
-
-if __name__ == "__main__":
-    # 테스트할 JSON 파일 하나 지정
-    json_path = next(
-        (DATA_DIR / "sirens/structured").glob("*.json")
-    )
-
-    data = json.loads(json_path.read_text(encoding="utf-8"))
-
-    converted = transform_siren(data)
-
-    print(json.dumps(converted, ensure_ascii=False, indent=2))
