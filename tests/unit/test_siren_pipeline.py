@@ -2,7 +2,7 @@ import json
 import tempfile
 import unittest
 import uuid
-from contextlib import nullcontext
+from contextlib import contextmanager
 from pathlib import Path
 from unittest.mock import patch
 
@@ -53,6 +53,10 @@ class Database:
         self.types = [(1, "떨어짐")]
         self.fail_on_insert = None
         self.insert_attempts = 0
+        self.contents = {}
+        self.pending_contents = {}
+        self.next_content_id = 1
+        self.depth = 0
 
     def __enter__(self):
         self.pending = {}
@@ -63,6 +67,7 @@ class Database:
             self.commit()
         else:
             self.pending.clear()
+            self.pending_contents.clear()
 
     def execute(self, sql, parameters=()):
         statement = " ".join(sql.split())
@@ -109,11 +114,27 @@ class Database:
         raise AssertionError(f"예상하지 못한 SQL: {statement}")
 
     def commit(self):
+        self.contents.update(self.pending_contents)
+        self.pending_contents.clear()
         self.records.update(self.pending)
         self.pending.clear()
 
+    @contextmanager
     def transaction(self):
-        return nullcontext()
+        pending = self.pending.copy()
+        contents = self.pending_contents.copy()
+        self.depth += 1
+        try:
+            yield
+        except BaseException:
+            self.pending = pending
+            self.pending_contents = contents
+            raise
+        else:
+            if self.depth == 1:
+                self.commit()
+        finally:
+            self.depth -= 1
 
 
 class Writer:
@@ -121,7 +142,10 @@ class Writer:
         self.connection = connection
 
     def create_content(self, accident):
-        return 1
+        content_id = self.connection.next_content_id
+        self.connection.next_content_id += 1
+        self.connection.pending_contents[content_id] = accident["id"]
+        return content_id
 
     def link_record(self, accident, **kwargs):
         pass
@@ -134,7 +158,8 @@ class DatabaseInsertTests(unittest.TestCase):
     def setUp(self):
         self.temporary = tempfile.TemporaryDirectory()
         self.addCleanup(self.temporary.cleanup)
-        self.directory = Path(self.temporary.name)
+        self.directory = Path(self.temporary.name) / "structured"
+        self.directory.mkdir()
         self.database = Database()
 
         patches = [
@@ -186,8 +211,7 @@ class DatabaseInsertTests(unittest.TestCase):
         ]:
             with self.subTest(shape=vectors.shape):
                 with patch.object(insert, "embed_new_accidents", return_value=vectors):
-                    with self.assertRaises(ValueError):
-                        insert.main()
+                    self.assertEqual(insert.main()["failed"], 1)
 
         self.assertEqual(self.database.insert_attempts, 0)
         self.assertEqual(self.database.records, {})
@@ -197,12 +221,13 @@ class DatabaseInsertTests(unittest.TestCase):
         self.database.types = []
 
         with patch.object(insert, "embed_new_accidents") as embed:
-            with self.assertRaisesRegex(ValueError, "등록되지 않은 재해유형"):
-                insert.main()
+            result = insert.main()
+            self.assertEqual(result["failed"], 1)
+            self.assertEqual(result["errors"][0]["reason"], "unregistered_accident_type")
 
             embed.assert_not_called()
 
-    def test_insert_failure_rolls_back_the_whole_batch(self):
+    def test_insert_failure_preserves_committed_records_and_rolls_back_parent(self):
         self.write_accident("first.json", accident())
         self.write_accident(
             "second.json",
@@ -210,12 +235,201 @@ class DatabaseInsertTests(unittest.TestCase):
         )
         self.database.fail_on_insert = 2
 
-        with patch.object(insert, "embed_new_accidents", return_value=np.zeros((2, 1024))):
-            with self.assertRaisesRegex(RuntimeError, "INSERT 실패"):
-                insert.main()
-
-        self.assertEqual(self.database.records, {})
+        self.write_accident("third.json", accident("마지막 사고", "https://example.test/third.png"))
+        with patch.object(insert, "embed_new_accidents", return_value=np.zeros((1, 1024))):
+            result = insert.main()
+        self.assertEqual((result["inserted"], result["failed"]), (2, 1))
+        self.assertEqual(len(self.database.records), 2)
+        self.assertEqual(set(self.database.contents.values()), set(self.database.records))
         self.assertEqual(self.database.pending, {})
+        self.assertEqual(self.database.pending_contents, {})
+
+    def test_invalid_types_and_malformed_json_do_not_block_valid_records(self):
+        for name, kind in [("a-null", None), ("b-unknown", "미등록유형")]:
+            data = accident(name, f"https://example.test/{name}.png")
+            data["재해유형"] = kind
+            self.write_accident(name + ".json", data)
+        (self.directory / "c-broken.json").write_text("{broken")
+        self.write_accident("d-valid.json", accident())
+        with patch.object(insert, "embed_new_accidents", return_value=np.zeros((1, 1024))) as embed:
+            result = insert.main()
+        self.assertEqual((result["inserted"], result["failed"]), (1, 3))
+        self.assertEqual(len(self.database.records), 1)
+        embed.assert_called_once()
+
+    def test_link_failure_rolls_back_siren_and_parent_then_continues(self):
+        self.write_accident("a.json", accident())
+        self.write_accident("b.json", accident("다른 사고", "https://example.test/b.png"))
+        with patch.object(Writer, "link_record", side_effect=[RuntimeError("secret=private"), None]), \
+             patch.object(insert, "embed_new_accidents", return_value=np.zeros((1, 1024))):
+            result = insert.main()
+        self.assertEqual((result["inserted"], result["failed"]), (1, 1))
+        self.assertEqual(set(self.database.contents.values()), set(self.database.records))
+        history = self.directory.parent / "failures/insert.json"
+        self.assertNotIn("secret=private", history.read_text())
+
+    def test_embedding_failure_is_isolated(self):
+        self.write_accident("a.json", accident())
+        self.write_accident("b.json", accident("다른 사고", "https://example.test/b.png"))
+        with patch.object(insert, "embed_new_accidents", side_effect=[RuntimeError("model"), np.zeros((1, 1024))]):
+            result = insert.main()
+        self.assertEqual((result["inserted"], result["failed"]), (1, 1))
+
+    def test_insert_retries_are_persistent_and_corrected_json_is_retried(self):
+        data = accident()
+        data["재해유형"] = None
+        self.write_accident("a.json", data)
+        with patch.object(insert, "embed_new_accidents", return_value=np.zeros((1, 1024))) as embed:
+            self.assertEqual(insert.main(max_attempts=1)["failed"], 1)
+            self.assertEqual(insert.main(max_attempts=1)["held"], 1)
+            embed.assert_not_called()
+            data["재해유형"] = "떨어짐"
+            self.write_accident("a.json", data)
+            self.assertEqual(insert.main(max_attempts=1)["inserted"], 1)
+        self.assertEqual(json.loads((self.directory.parent / "failures/insert.json").read_text()), {})
+
+    def test_already_inserted_record_clears_old_hold_without_embedding(self):
+        data = accident()
+        self.write_accident("a.json", data)
+        with patch.object(insert, "embed_new_accidents", side_effect=RuntimeError("model")) as embed:
+            self.assertEqual(insert.main(max_attempts=1)["failed"], 1)
+            self.database.records[data["id"]] = {
+                "id": data["id"], "source": data["이미지링크"], "title": data["제목"],
+            }
+            result = insert.main(max_attempts=1)
+        self.assertEqual((result["duplicates"], result["held"]), (1, 0))
+        embed.assert_called_once()
+        self.assertEqual(json.loads((self.directory.parent / "failures/insert.json").read_text()), {})
+
+    def test_explicit_retry_releases_insert_hold(self):
+        self.write_accident("a.json", accident())
+        with patch.object(insert, "embed_new_accidents", side_effect=RuntimeError("model")) as embed:
+            self.assertEqual(insert.main(max_attempts=1)["failed"], 1)
+            self.assertEqual(insert.main(max_attempts=1)["held"], 1)
+            self.assertEqual(insert.main(max_attempts=1, retry_failed=True)["failed"], 1)
+        self.assertEqual(embed.call_count, 2)
+
+
+class OCRSafetyTests(unittest.TestCase):
+    def setUp(self):
+        self.temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temporary.cleanup)
+        self.root = Path(self.temporary.name)
+        self.database = Database()
+        self.image = self.root / "card.png"
+        self.image.write_bytes(b"offline-image")
+        self.item = {
+            "local_image_path": str(self.image),
+            "source_image_url": "https://example.test/card.png",
+        }
+        self.raw = {"engine": ENGINE, "images": []}
+        self.result = SirenData.model_validate(accident("card"))
+        patches = {
+            "OUTPUT_DIR": self.root / "structured",
+            "RAW_DIR": self.root / "raw_local",
+        }
+        for name, value in patches.items():
+            active = patch.object(pipeline, name, value)
+            active.start()
+            self.addCleanup(active.stop)
+        for name, value in [
+            ("open_siren_database", self.database),
+            ("get_downloaded_images", [self.item]),
+            ("run_local_ocr", self.raw),
+            ("structure_ocr", self.result),
+        ]:
+            active = patch.object(pipeline, name, return_value=value)
+            setattr(self, name, active.start())
+            self.addCleanup(active.stop)
+        active = patch.object(pipeline, "prepare_local_ocr", side_effect=lambda raw, image: raw)
+        active.start()
+        self.addCleanup(active.stop)
+
+    def test_db_duplicate_by_each_identity_skips_ocr_and_llm_without_structured_cache(self):
+        for identity in ("id", "source", "title"):
+            with self.subTest(identity=identity):
+                row = {"id": str(uuid.uuid4()), "source": "other", "title": "other"}
+                values = accident("card")
+                row[identity] = {"id": values["id"], "source": self.item["source_image_url"], "title": "card"}[identity]
+                self.database.records = {row["id"]: row}
+                summary = pipeline.main()
+                self.assertEqual((summary["duplicates"], summary["skipped"]), (1, 1))
+                self.assertEqual(summary["processed"], 0)
+        self.run_local_ocr.assert_not_called()
+        self.structure_ocr.assert_not_called()
+
+    def test_db_lookup_failure_blocks_ocr_and_llm(self):
+        with patch.object(self.database, "execute", side_effect=RuntimeError("DB unavailable")):
+            with self.assertRaises(RuntimeError):
+                pipeline.main()
+        self.run_local_ocr.assert_not_called()
+        self.structure_ocr.assert_not_called()
+
+    def test_db_candidates_are_passed_to_structure(self):
+        self.database.types = [(10, "떨어짐"), (20, "부딪힘")]
+        self.assertEqual(pipeline.main()["succeeded"], 1)
+        self.structure_ocr.assert_called_once_with(self.raw, accident_types=["떨어짐", "부딪힘"])
+
+    def test_raw_cache_skips_ocr(self):
+        directory = self.root / "raw_local"
+        directory.mkdir()
+        (directory / "card.json").write_text(json.dumps(self.raw))
+        self.assertEqual(pipeline.main()["succeeded"], 1)
+        self.run_local_ocr.assert_not_called()
+        self.structure_ocr.assert_called_once()
+
+    def test_structure_failures_are_persistent_held_and_explicitly_retried(self):
+        self.structure_ocr.side_effect = RuntimeError("api_key=private")
+        self.assertEqual(pipeline.main()["failed"], 1)
+        self.assertEqual(pipeline.main()["failed"], 1)
+        self.assertEqual(pipeline.main()["failed"], 1)
+        held = pipeline.main()
+        self.assertEqual((held["failed"], held["held"]), (0, 1))
+        self.assertEqual(self.structure_ocr.call_count, 3)
+        self.run_local_ocr.assert_called_once()
+        history = self.root / "failures/ocr.json"
+        saved = json.loads(history.read_text())[self.item["source_image_url"]]
+        self.assertEqual((saved["attempts"], saved["stage"]), (3, "structure"))
+        self.assertNotIn("api_key=private", history.read_text())
+        self.structure_ocr.side_effect = None
+        self.assertEqual(pipeline.main(retry_failed=True)["succeeded"], 1)
+        self.assertEqual(json.loads(history.read_text()), {})
+
+    def test_corrupt_failure_history_does_not_reset_or_call_paid_api(self):
+        directory = self.root / "failures"
+        directory.mkdir()
+        path = directory / "ocr.json"
+        path.write_text('{"invalid": {"attempts": "three"}}')
+        with self.assertRaisesRegex(ValueError, "손상"):
+            pipeline.main()
+        self.run_local_ocr.assert_not_called()
+        self.structure_ocr.assert_not_called()
+        self.assertEqual(path.read_text(), '{"invalid": {"attempts": "three"}}')
+
+    def test_held_image_does_not_consume_processing_limit(self):
+        self.structure_ocr.side_effect = RuntimeError("invalid")
+        pipeline.main(max_attempts=1)
+        second = self.root / "second.png"
+        second.write_bytes(b"second")
+        self.get_downloaded_images.return_value = [self.item, {
+            "local_image_path": str(second), "source_image_url": "https://example.test/second.png",
+        }]
+        self.structure_ocr.side_effect = None
+        summary = pipeline.main(max_attempts=1, max_images=1)
+        self.assertEqual((summary["held"], summary["succeeded"], summary["processed"]), (1, 1, 1))
+
+    def test_invalid_type_fails_only_that_image(self):
+        second = self.root / "second.png"
+        second.write_bytes(b"second")
+        self.get_downloaded_images.return_value = [self.item, {
+            "local_image_path": str(second), "source_image_url": "https://example.test/second.png",
+        }]
+        invalid = self.result.model_copy(update={"재해유형": "미등록"})
+        self.structure_ocr.side_effect = [invalid, self.result]
+        summary = pipeline.main()
+        self.assertEqual((summary["failed"], summary["succeeded"]), (1, 1))
+        self.assertFalse((self.root / "structured/card.json").exists())
+        self.assertTrue((self.root / "structured/second.json").exists())
 
 
 class PipelineTests(unittest.TestCase):
@@ -286,6 +500,39 @@ class PipelineTests(unittest.TestCase):
             ocr.assert_not_called()
             database.assert_not_called()
 
+    def test_failed_or_held_processing_returns_exit_one_and_forwards_retry_options(self):
+        for step in ("ocr", "database"):
+            for outcome in ("failed", "held"):
+                with self.subTest(step=step, outcome=outcome), tempfile.TemporaryDirectory() as temporary:
+                    ocr = {"failed": 0, "held": 0}
+                    database = {"failed": 0, "held": 0}
+                    (ocr if step == "ocr" else database)[outcome] = 1
+                    with patch.object(run, "LOCK_PATH", Path(temporary) / "lock"), \
+                         patch.object(run, "check_database_schema"), \
+                         patch.object(run, "collect_sirens", return_value=CollectionResult(db_status="read_only_ok")), \
+                         patch.object(run, "run_ocr", return_value=ocr) as process, \
+                         patch.object(run, "run_insert", return_value=database) as store:
+                        code = run.main(["--max-attempts", "5", "--retry-failed", "--max-ocr", "1"])
+                    self.assertEqual(code, 1)
+                    process.assert_called_once_with(max_images=1, max_attempts=5, retry_failed=True)
+                    store.assert_called_once_with(max_attempts=5, retry_failed=True)
+
+    def test_collection_failure_still_processes_pending_images_and_returns_partial(self):
+        collection = CollectionResult(db_status="read_only_ok", status="failed", errors=[{"code": "network"}])
+        with patch.object(run, "collect_sirens", return_value=collection), \
+             patch.object(run, "run_ocr", return_value={"failed": 0, "held": 0}) as process, \
+             patch.object(run, "run_insert", return_value={"failed": 0, "held": 0}) as store:
+            self.assertEqual(run.run_pipeline()["status"], "partial")
+        process.assert_called_once()
+        store.assert_called_once()
+
+    def test_invalid_retry_limit_is_rejected_before_collection(self):
+        with patch.object(run, "collect_sirens") as collect:
+            with self.assertRaises(SystemExit) as error:
+                run.main(["--max-attempts", "0"])
+        self.assertEqual(error.exception.code, 2)
+        collect.assert_not_called()
+
     def test_ocr_limit_keeps_remaining_images_pending(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
@@ -330,6 +577,8 @@ class PipelineTests(unittest.TestCase):
                 max_downloads=1,
                 max_pages=2,
                 max_ocr=1,
+                max_attempts=3,
+                retry_failed=False,
             )
 
     def test_cli_default_has_three_pages_without_download_or_ocr_limit(self):
@@ -338,7 +587,7 @@ class PipelineTests(unittest.TestCase):
                  patch.object(run, "check_database_schema"), \
                  patch.object(run, "run_pipeline", return_value={"status": "success"}) as execute:
                 self.assertEqual(run.main([]), 0)
-        execute.assert_called_once_with(max_downloads=None, max_pages=3, max_ocr=None)
+        execute.assert_called_once_with(max_downloads=None, max_pages=3, max_ocr=None, max_attempts=3, retry_failed=False)
 
     def test_interrupted_json_publish_preserves_previous_file(self):
         with tempfile.TemporaryDirectory() as temporary:
@@ -346,7 +595,7 @@ class PipelineTests(unittest.TestCase):
             path = root / "cached.json"
             path.write_text('{"previous": true}', encoding="utf-8")
 
-            with patch.object(pipeline.os, "replace", side_effect=OSError):
+            with patch("app.sirens_processing.os.replace", side_effect=OSError):
                 with self.assertRaises(OSError):
                     pipeline.save_json(path, {"new": True})
 

@@ -1,10 +1,12 @@
 import json
-import os
-import tempfile
 import uuid
 from pathlib import Path
 
 from app.paths import DATA_DIR
+from app.db.sirens_lookup import open_siren_database, is_duplicate, load_accident_types
+from app.sirens_processing import (
+    FailureHistory, RecordError, fingerprint, save_json, validate_attempts,
+)
 from app.collectors.kosha.collector import get_downloaded_images
 from app.ocr.local import ENGINE, prepare_local_ocr, run_local_ocr
 from app.ocr.structure import structure_ocr
@@ -19,34 +21,9 @@ OUTPUT_DIR = DATA_DIR / "sirens/structured"
 RAW_DIR = DATA_DIR / "sirens/raw_local"
 
 
-def save_json(path: Path, data: dict):
-    """중단되더라도 미완성 JSON이 처리 완료 파일로 남지 않게 저장합니다."""
-    path.parent.mkdir(parents=True, exist_ok=True)
-
-    temporary_path = None
-
-    try:
-        with tempfile.NamedTemporaryFile(
-            mode="w",
-            encoding="utf-8",
-            dir=path.parent,
-            prefix=f".{path.stem}-",
-            suffix=".tmp",
-            delete=False,
-        ) as temporary:
-            temporary_path = Path(temporary.name)
-            json.dump(data, temporary, ensure_ascii=False, indent=2)
-            temporary.flush()
-            os.fsync(temporary.fileno())
-
-        os.replace(temporary_path, path)
-
-    finally:
-        if temporary_path is not None:
-            temporary_path.unlink(missing_ok=True)
-
-
-def main(*, max_images: int | None = None) -> dict:
+def main(*, max_images: int | None = None, max_attempts: int = 3,
+         retry_failed: bool = False) -> dict:
+    validate_attempts(max_attempts)
     if max_images is not None and (
         type(max_images) is not int or max_images < 0
     ):
@@ -72,28 +49,59 @@ def main(*, max_images: int | None = None) -> dict:
         if not output_path.exists():
             pending.append((image_path, item))
 
-    image_items = pending if max_images is None else pending[:max_images]
-
     summary = {
         "pending": len(pending),
-        "processed": len(image_items),
+        "processed": 0,
         "succeeded": 0,
         "failed": 0,
-        "deferred": len(pending) - len(image_items),
+        "deferred": 0,
+        "skipped": len(downloaded) - len(pending),
+        "duplicates": 0,
+        "held": 0,
         "errors": [],
     }
 
-    if not image_items:
+    if not pending or max_images == 0:
+        summary["deferred"] = len(pending)
         print(f"이번 실행에서 처리할 이미지가 없습니다. 대기: {len(pending)}장")
         return summary
 
-    print(f"총 {len(image_items)}장 처리 시작\n")
+    history = FailureHistory(
+        OUTPUT_DIR.parent / "failures/ocr.json", max_attempts,
+        retry_failed=retry_failed,
+    )
+    # DB 조회가 실패하면 OCR·LLM을 호출하지 않습니다. 수집 상태와 무관하게 재확인합니다.
+    image_items = []
+    with open_siren_database() as connection:
+        accident_types = list(load_accident_types(connection))
+        for image_path, item in pending:
+            source = item["source_image_url"]
+            record_id = str(uuid.uuid5(uuid.NAMESPACE_URL, source))
+            if is_duplicate(connection, record_id, source, image_path.stem):
+                summary["duplicates"] += 1
+                summary["skipped"] += 1
+                history.clear(source)
+            else:
+                image_items.append((image_path, item))
+    if image_items and not accident_types:
+        raise ValueError("DB에 등록된 재해유형 후보가 없습니다.")
+
     normalizer = RecordNormalizer()
-
-    for index, (image_path, item) in enumerate(image_items, start=1):
-        print(f"[{index}/{len(image_items)}] {image_path.name}")
-
+    for image_path, item in image_items:
+        source = item["source_image_url"]
+        version = "unreadable"
+        stage = "ocr"
         try:
+            version = fingerprint(image_path.read_bytes())
+            if history.held(source, version):
+                summary["held"] += 1
+                print(f"OCR·구조화 보류: {image_path.name} (재시도 한도 도달)")
+                continue
+            if max_images is not None and summary["processed"] >= max_images:
+                summary["deferred"] += 1
+                continue
+            summary["processed"] += 1
+            print(f"처리: {image_path.name}")
             # 3. 로컬 한국어 PP-OCRv5 (기존 CLOVA 캐시와 분리)
             raw_path = RAW_DIR / f"{image_path.stem}.json"
 
@@ -118,7 +126,10 @@ def main(*, max_images: int | None = None) -> dict:
                 print(f"  참고: {warning['message']}")
 
             # 4. GPT-4o-mini 구조화
-            result = structure_ocr(raw)
+            stage = "structure"
+            result = structure_ocr(raw, accident_types=accident_types)
+            if result.재해유형 not in accident_types:
+                raise RecordError("unregistered_accident_type")
             data = result.model_dump()
 
             # 5. 원본 URL 연결
@@ -145,28 +156,26 @@ def main(*, max_images: int | None = None) -> dict:
             data = normalizer.normalize(data, collected=item)
             output_path = OUTPUT_DIR / f"{image_path.stem}.json"
 
+            stage = "publish"
             save_json(output_path, data)
+            history.clear(source)
 
             summary["succeeded"] += 1
             print(f"  성공: {output_path.name}\n")
 
         except Exception as error:
+            if history.held(source, version):
+                summary["held"] += 1
+                continue
+            row = history.fail(source, version, stage, error)
             summary["failed"] += 1
-            summary["errors"].append({
-                "image": image_path.name,
-                "error_type": type(error).__name__,
-            })
-
-            # API 오류에는 인증정보가 포함될 수 있어 원문을 출력하지 않습니다.
-            message = str(error) if isinstance(
-                error, (ValueError, FileNotFoundError)
-            ) else "단계별 설정과 연결 상태를 확인하세요."
-
-            print(f"  실패: {type(error).__name__}: {message}\n")
+            summary["errors"].append({"image": image_path.name, **row})
+            print(f"  실패: {row['reason']} ({row['error_type']})")
 
     print("===== 처리 결과 =====")
     print(f"성공: {summary['succeeded']}장")
     print(f"실패: {summary['failed']}장")
+    print(f"중복: {summary['duplicates']}장, 보류: {summary['held']}장")
     print(f"다음 실행 대기: {summary['deferred']}장")
 
     return summary
@@ -174,4 +183,4 @@ def main(*, max_images: int | None = None) -> dict:
 
 if __name__ == "__main__":
     result = main()
-    raise SystemExit(1 if result["failed"] else 0)
+    raise SystemExit(1 if result["failed"] or result["held"] else 0)

@@ -5,6 +5,7 @@ import json
 from contextlib import contextmanager
 
 from app.paths import DATA_DIR
+from app.sirens_processing import validate_attempts
 from app.collectors.kosha.collector import collect_sirens
 from app.ocr.pipeline import main as run_ocr
 from app.db.insert import main as run_insert
@@ -36,7 +37,10 @@ def run_pipeline(
     max_downloads: int | None = None,
     max_pages: int | None = 3,
     max_ocr: int | None = None,
+    max_attempts: int = 3,
+    retry_failed: bool = False,
 ) -> dict:
+    validate_attempts(max_attempts)
     # 1. 신규 이미지를 수집하고 DB 중복 확인 상태를 검사합니다.
     collection = collect_sirens(
         max_downloads=max_downloads,
@@ -53,12 +57,15 @@ def run_pipeline(
         print("수집 중 일부 오류가 있습니다. 기존 대기 건의 처리를 이어갑니다.")
 
     # 2. 로컬 한국어 OCR과 GPT 구조화 결과를 파일로 저장합니다.
-    ocr = run_ocr(max_images=max_ocr)
+    ocr = run_ocr(max_images=max_ocr, max_attempts=max_attempts, retry_failed=retry_failed)
 
     # 3. 이번 성공 건과 이전 실행에서 남은 DB 대기 건을 함께 적재합니다.
-    database = run_insert()
+    database = run_insert(max_attempts=max_attempts, retry_failed=retry_failed)
 
-    has_errors = bool(collection.errors or collection.failed or ocr["failed"])
+    has_errors = bool(
+        collection.errors or collection.failed or ocr["failed"] or ocr["held"]
+        or database["failed"] or database["held"]
+    )
 
     summary = {
         "status": "partial" if has_errors else "success",
@@ -74,7 +81,7 @@ def run_pipeline(
     }
 
     if has_errors:
-        print("성공한 사고는 DB에 적재했습니다. 실패한 건은 다음 실행에서 재시도합니다.")
+        print("성공한 사고는 DB에 적재했습니다. 실패·보류 건은 처리 요약과 실패 이력을 확인하세요.")
     else:
         print("사이렌 배치 실행 완료")
 
@@ -111,10 +118,21 @@ def main(argv=None) -> int:
         type=nonnegative_integer,
         help="이번 실행의 OCR·구조화 한도 (기본은 미처리 전체)",
     )
+    parser.add_argument(
+        "--max-attempts", type=int, default=3,
+        help="동일 입력의 단계별 최대 실패 횟수 (기본 3회, 이후 보류)",
+    )
+    parser.add_argument(
+        "--retry-failed", action="store_true",
+        help="한도에 도달한 보류 건도 이번 실행에서 한 번 재시도",
+    )
     args = parser.parse_args(argv)
 
     if args.max_pages is not None and not 1 <= args.max_pages <= 100:
         parser.error("목록 조회 한도는 1~100페이지여야 합니다.")
+
+    if args.max_attempts < 1:
+        parser.error("재시도 한도는 1 이상의 정수여야 합니다.")
 
     try:
         with pipeline_lock():
@@ -124,6 +142,8 @@ def main(argv=None) -> int:
                 max_downloads=args.max_downloads,
                 max_pages=args.max_pages,
                 max_ocr=args.max_ocr,
+                max_attempts=args.max_attempts,
+                retry_failed=args.retry_failed,
             )
     except Exception as error:
         # DB 드라이버 오류 등에 포함될 수 있는 접속 비밀정보는 출력하지 않습니다.

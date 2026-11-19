@@ -197,7 +197,7 @@ class OCRLayoutTests(unittest.TestCase):
         raw["prepared"] = {"validation": {"valid": True}, "text": "cached"}
         with patch("app.ocr.structure.OpenAI") as client:
             with self.assertRaisesRegex(ValueError, "검수"):
-                structure_ocr(raw)
+                structure_ocr(raw, accident_types=["떨어짐"])
             client.assert_not_called()
 
     def test_structured_dates_must_equal_validated_ocr_dates(self):
@@ -206,10 +206,10 @@ class OCRLayoutTests(unittest.TestCase):
         client = Mock()
         client.chat.completions.parse.return_value = Mock(choices=[Mock(message=Mock(parsed=parsed))])
         with patch.dict("os.environ", {"OPENAI_API_KEY": "dummy"}), patch("app.ocr.structure.OpenAI", return_value=client):
-            self.assertEqual(structure_ocr(raw).제목, "test")
+            self.assertEqual(structure_ocr(raw, accident_types=["떨어짐"]).제목, "test")
             parsed.사고시간 = "10:15"
             with self.assertRaisesRegex(ValueError, "사고시간"):
-                structure_ocr(raw)
+                structure_ocr(raw, accident_types=["떨어짐"])
 
     def test_unsupported_layout_and_missing_dimensions_are_held(self):
         raw = card()

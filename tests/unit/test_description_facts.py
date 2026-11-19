@@ -58,11 +58,36 @@ class DescriptionFactsTests(unittest.TestCase):
         client.chat.completions.parse.return_value.choices = [Mock(message=Mock(parsed=parsed))]
         raw = {"images": [{"name": "card", "inferResult": "SUCCESS", "fields": [{"inferText": TEXT}]}]}
         with patch("app.ocr.structure.OpenAI", return_value=client), patch.dict("os.environ", {"OPENAI_API_KEY": "offline"}):
-            result = structure_ocr(raw)
+            result = structure_ocr(raw, accident_types=["떨어짐"])
         self.assertEqual((result.지역, result.기인물), ("경기 고양시", "사다리"))
         self.assertNotIn("지역근거", result.model_dump())
         self.assertNotIn("기인물근거", result.model_dump())
         self.assertEqual(client.chat.completions.parse.call_count, 1)
+
+    def test_prompt_uses_db_candidates_and_rejects_null_or_unknown_type(self):
+        parsed = GroundedSirenData(
+            제목=None, 업종="건설업", 재해유형="떨어짐", 사고날짜="2026-11-10", 사고시간="09:22",
+            배포날짜="2026-11-11", 배포시간="17:00", 내용=TEXT, 예방대책=["대책"],
+        )
+        raw = {"images": [{"name": "card", "inferResult": "SUCCESS", "fields": [{"inferText": TEXT}]}]}
+        client = Mock()
+        client.chat.completions.parse.return_value.choices = [Mock(message=Mock(parsed=parsed))]
+        with patch("app.ocr.structure.OpenAI", return_value=client), \
+             patch.dict("os.environ", {"OPENAI_API_KEY": "offline"}):
+            structure_ocr(raw, accident_types=["떨어짐", "부딪힘"])
+            prompt = client.chat.completions.parse.call_args.kwargs["messages"][0]["content"]
+            self.assertIn('["떨어짐", "부딪힘"]', prompt)
+            for invalid in (None, "목록밖유형"):
+                parsed.재해유형 = invalid
+                with self.assertRaisesRegex(ValueError, "unregistered_accident_type"):
+                    structure_ocr(raw, accident_types=["떨어짐", "부딪힘"])
+
+    def test_empty_candidates_fail_before_api_client_creation(self):
+        raw = {"images": [{"name": "card", "inferResult": "SUCCESS", "fields": [{"inferText": TEXT}]}]}
+        with patch("app.ocr.structure.OpenAI") as client:
+            with self.assertRaisesRegex(ValueError, "empty_accident_types"):
+                structure_ocr(raw, accident_types=[])
+        client.assert_not_called()
 
     def test_other_records_quote_cannot_fill_this_record(self):
         other = "전남 여수시에서 지게차가 전도되어 깔려 사망."

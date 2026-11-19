@@ -5,6 +5,7 @@ from datetime import date, time
 from pathlib import Path
 
 from app.paths import DATA_DIR, ENV_FILE
+from app.sirens_processing import RecordError
 from dotenv import load_dotenv
 from openai import OpenAI
 from pydantic import BaseModel, Field, field_validator
@@ -144,8 +145,20 @@ def extract_ocr_text(raw: dict) -> str:
 
 
 # 4. LLM 구조화
-def structure_ocr(raw: dict) -> SirenData:
+def structure_ocr(raw: dict, *, accident_types: list[str] | None = None) -> SirenData:
     ocr_text = extract_ocr_text(raw)
+    if accident_types is None:
+        from app.db.sirens_lookup import open_siren_database, load_accident_types
+        with open_siren_database() as connection:
+            accident_types = list(load_accident_types(connection))
+    if not accident_types:
+        raise RecordError("empty_accident_types")
+    prompt = SYSTEM_PROMPT + (
+        "\n재해유형 허용 목록(DB 기준): "
+        + json.dumps(accident_types, ensure_ascii=False)
+        + "\n앞의 예시보다 이 목록이 우선합니다. 목록의 값을 정확히 사용하세요. "
+        "일치하는 분류가 없거나 불확실하면 null을 반환하고 다른 값을 만들지 마세요."
+    )
     load_dotenv(ENV_FILE)
 
     client = OpenAI(api_key=os.environ["OPENAI_API_KEY"])
@@ -156,7 +169,7 @@ def structure_ocr(raw: dict) -> SirenData:
         messages=[
             {
                 "role": "system",
-                "content": SYSTEM_PROMPT,
+                "content": prompt,
             },
             {
                 "role": "user",
@@ -170,6 +183,9 @@ def structure_ocr(raw: dict) -> SirenData:
 
     if result is None or not result.내용 or not result.예방대책:
         raise ValueError("사고경위 또는 예방대책 누락")
+
+    if result.재해유형 not in accident_types:
+        raise RecordError("unregistered_accident_type")
 
     # 새 데이터도 내용에 값과 근거가 실제로 있는 경우에만 저장합니다.
     facts = validated_facts(result.내용, DescriptionFacts(

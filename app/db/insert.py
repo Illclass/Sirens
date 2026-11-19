@@ -1,7 +1,6 @@
 
 import json
 import os
-from pathlib import Path
 
 import numpy as np
 import psycopg
@@ -15,6 +14,8 @@ from app.db.transform import transform_siren
 from app.ocr.structure import SirenData
 from app.db.links import LinkWriter
 from app.db.schema import MIGRATION_LOCK, require_schema_ready
+from app.db.sirens_lookup import is_duplicate, load_accident_types
+from app.sirens_processing import FailureHistory, RecordError, fingerprint, validate_attempts
 from scripts.sirens.embed import embed_new_accidents
 
 
@@ -80,143 +81,109 @@ def store_new_record(connection, writer, accident, vector) -> bool:
     return True
 
 
-def main() -> dict:
+def main(*, max_attempts: int = 3, retry_failed: bool = False) -> dict:
+    validate_attempts(max_attempts)
     load_dotenv(ENV_FILE)
-
     database_url = os.getenv("DATABASE_URL")
     if not database_url:
         raise ValueError("DATABASE_URL이 설정되지 않았습니다.")
 
+    history = FailureHistory(
+        STRUCTURED_DIR.parent / "failures/insert.json", max_attempts,
+        retry_failed=retry_failed,
+    )
     summary = {
-        "scanned": 0,
-        "duplicates": 0,
-        "missing_identity": 0,
-        "pending": 0,
-        "inserted": 0,
-        "linked_existing": 0,
+        "scanned": 0, "duplicates": 0, "missing_identity": 0,
+        "pending": 0, "inserted": 0, "linked_existing": 0,
+        "failed": 0, "held": 0, "errors": [],
     }
 
     with psycopg.connect(database_url, connect_timeout=5) as conn:
         require_schema_ready(conn)
         conn.execute("SELECT pg_advisory_xact_lock(%s)", (MIGRATION_LOCK,))
         register_vector(conn)
+        accident_types = load_accident_types(conn)
         writer = LinkWriter(conn)
+        # 설정·공통 feed 등록을 확정하고 이후 사고마다 독립 트랜잭션을 엽니다.
+        conn.commit()
+        seen_ids, seen_urls, seen_titles = set(), set(), set()
 
-        pending = []
-        seen_ids = set()
-        seen_urls = set()
-        seen_titles = set()
-
-        # 1. 구조화 JSON에서 DB에 없는 사고만 선택
         for path in sorted(STRUCTURED_DIR.glob("*.json")):
             summary["scanned"] += 1
-            data = json.loads(path.read_text(encoding="utf-8"))
+            key = path.name
+            version = "unreadable"
+            stage = "validation"
+            try:
+                contents = path.read_bytes()
+                version = fingerprint(contents)
+                data = json.loads(contents)
+                if not isinstance(data, dict):
+                    raise RecordError("invalid_record_object")
+                if not data.get("id") or not data.get("이미지링크"):
+                    summary["missing_identity"] += 1
+                    raise RecordError("missing_identity")
+                accident = transform_siren(data)
 
-            if not data.get("id") or not data.get("이미지링크"):
-                summary["missing_identity"] += 1
+                if (
+                    accident["id"] in seen_ids
+                    or accident["source_image_url"] in seen_urls
+                    or accident["title"] in seen_titles
+                ):
+                    summary["duplicates"] += 1
+                    history.clear(key)
+                    continue
+
+                # SQL 오류·연결 실패도 해당 건의 트랜잭션만 되돌립니다.
+                with conn.transaction():
+                    conn.execute("SELECT pg_advisory_xact_lock(%s)", (MIGRATION_LOCK,))
+                    if is_duplicate(conn, accident["id"], accident["source_image_url"], accident["title"]):
+                        summary_linked = int(writer.link_existing(accident))
+                        inserted = False
+                    else:
+                        if history.held(key, version):
+                            summary["held"] += 1
+                            print(f"적재 보류: {path.name} (재시도 한도 도달)")
+                            continue
+                        SirenData.model_validate(data)
+                        if not accident["description"] or not accident["prevention_measures"]:
+                            raise RecordError("missing_description_or_prevention")
+                        if accident["accident_type"] not in accident_types:
+                            raise RecordError("unregistered_accident_type")
+                        accident["accident_type_id"] = accident_types[accident["accident_type"]]
+                        summary["pending"] += 1
+                        stage = "embedding"
+                        vectors = np.asarray(embed_new_accidents([{
+                            "재해유형": accident["accident_type"],
+                            "내용": accident["description"],
+                        }]), dtype=np.float32)
+                        if vectors.shape != (1, 1024) or not np.isfinite(vectors).all():
+                            raise RecordError("invalid_embedding")
+                        stage = "insert"
+                        inserted = store_new_record(conn, writer, accident, vectors[0])
+                        summary_linked = 0
+                # 트랜잭션 COMMIT 성공 후에만 완료로 집계합니다.
+                summary["inserted" if inserted else "duplicates"] += 1
+                summary["linked_existing"] += summary_linked
+                seen_ids.add(accident["id"])
+                seen_urls.add(accident["source_image_url"])
+                seen_titles.add(accident["title"])
+            except Exception as error:
+                # JSON을 읽거나 검증하기도 전에 실패한 입력에도 한도를 적용합니다.
+                if history.held(key, version):
+                    summary["held"] += 1
+                    print(f"적재 보류: {path.name} (재시도 한도 도달)")
+                    continue
+                row = history.fail(key, version, stage, error)
+                summary["failed"] += 1
+                summary["errors"].append({"file": path.name, **row})
+                print(f"적재 실패: {path.name}: {row['reason']} ({row['error_type']})")
                 continue
+            history.clear(key)
 
-            accident = transform_siren(data)
-
-            # 같은 배치 안에서도 동일 사고를 여러 번 임베딩하지 않습니다.
-            if (
-                accident["id"] in seen_ids
-                or accident["source_image_url"] in seen_urls
-                or accident["title"] in seen_titles
-            ):
-                summary["duplicates"] += 1
-                continue
-
-            exists = conn.execute(
-                """
-                SELECT 1 FROM public.sirens
-                WHERE id = %s
-                   OR source_image_url = %s
-                   OR title = %s
-                LIMIT 1
-                """,
-                (
-                    accident["id"],
-                    accident["source_image_url"],
-                    accident["title"],
-                ),
-            ).fetchone()
-
-            if exists:
-                summary["duplicates"] += 1
-                summary["linked_existing"] += int(writer.link_existing(accident))
-                continue
-
-            # 기존 DB 행은 건드리지 않고 신규 적재 대상만 검증합니다.
-            SirenData.model_validate(data)
-
-            if not accident["description"] or not accident["prevention_measures"]:
-                raise ValueError(f"사고경위 또는 예방대책이 없습니다: {path.name}")
-
-            pending.append(accident)
-            seen_ids.add(accident["id"])
-            seen_urls.add(accident["source_image_url"])
-            seen_titles.add(accident["title"])
-
-        summary["pending"] = len(pending)
-
-        if not pending:
-            print("DB에 저장할 신규 사고가 없습니다.")
-            return summary
-
-        print(f"신규 사고 {len(pending)}건 발견")
-
-        # 2. 재해유형을 먼저 확인해 불필요한 모델 실행을 막습니다.
-        accident_types = {
-            name: record_id
-            for record_id, name in conn.execute(
-                "SELECT id, name FROM public.accident_types"
-            ).fetchall()
-        }
-
-        for accident in pending:
-            if accident["accident_type"] not in accident_types:
-                raise ValueError(
-                    f"등록되지 않은 재해유형: {accident['accident_type']}"
-                )
-
-            accident["accident_type_id"] = accident_types[accident["accident_type"]]
-
-        # 3. DB에 없는 사고만 로컬 BGE-M3로 임베딩합니다.
-        embedding_inputs = [
-            {
-                "재해유형": a["accident_type"],
-                "내용": a["description"],
-            }
-            for a in pending
-        ]
-
-        vectors = embed_new_accidents(embedding_inputs)
-        vectors = np.asarray(vectors, dtype=np.float32)
-
-        # zip이 개수 불일치를 숨겨 일부 사고를 누락시키지 않게 검증합니다.
-        if vectors.shape != (len(pending), 1024):
-            raise ValueError(
-                f"임베딩 크기가 맞지 않습니다: {vectors.shape}, "
-                f"필요한 크기: ({len(pending)}, 1024)"
-            )
-
-        if not np.isfinite(vectors).all():
-            raise ValueError("임베딩에 유효하지 않은 숫자가 있습니다.")
-
-        # 4. 공통 콘텐츠·문서·첨부·재해유형 연결까지 같은 트랜잭션으로 저장합니다.
-        for accident, vector in zip(pending, vectors, strict=True):
-            if store_new_record(conn, writer, accident, vector):
-                summary["inserted"] += 1
-            else:
-                summary["duplicates"] += 1
-
-        conn.commit()
-
-        print(f"신규 사고 {summary['inserted']}건 DB 저장 완료")
-
-        return summary
+    print(f"DB 저장: {summary['inserted']}건, 실패: {summary['failed']}건, 보류: {summary['held']}건")
+    return summary
 
 
 if __name__ == "__main__":
-    main()
+    result = main()
+    raise SystemExit(1 if result["failed"] or result["held"] else 0)

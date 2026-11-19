@@ -68,8 +68,12 @@ class LocalOCRTests(unittest.TestCase):
             source = "https://example.test/card.png"
             raw = {"engine": local.ENGINE, "images": []}
             structured = Mock()
+            structured.재해유형 = "떨어짐"
             structured.model_dump.return_value = {"제목": "card"}
-            with patch.object(pipeline, "RAW_DIR", raw_dir), \
+            with patch.object(pipeline, "open_siren_database"), \
+                 patch.object(pipeline, "load_accident_types", return_value={"떨어짐": 1}), \
+                 patch.object(pipeline, "is_duplicate", return_value=False), \
+                 patch.object(pipeline, "RAW_DIR", raw_dir), \
                  patch.object(pipeline, "OUTPUT_DIR", output_dir), \
                  patch.object(pipeline, "get_downloaded_images", return_value=[
                      {"local_image_path": str(image), "source_image_url": source}
@@ -85,7 +89,7 @@ class LocalOCRTests(unittest.TestCase):
                 # Rerun skips a completed image.
                 pipeline.main()
                 ocr.assert_called_once_with(image)
-                structure.assert_called_once_with(raw)
+                structure.assert_called_once_with(raw, accident_types=["떨어짐"])
                 # A missing structured result reuses the local OCR cache.
                 (output_dir / "card.json").unlink()
                 pipeline.main()

@@ -3,6 +3,7 @@ import argparse
 import json
 import uuid
 from pathlib import Path
+from functools import lru_cache
 
 import numpy as np
 
@@ -38,9 +39,14 @@ def embed_sirens(input_path: Path, output_dir: Path):
         json.dump(accidents, f, ensure_ascii=False, indent=2)
 
 
-def embed_new_accidents(accidents):
+@lru_cache(maxsize=1)
+def _new_accident_model():
     from sentence_transformers import SentenceTransformer
 
+    return SentenceTransformer("BAAI/bge-m3", local_files_only=True)
+
+
+def embed_new_accidents(accidents):
     if not accidents:
         return np.empty((0, 1024), dtype=np.float32)
 
@@ -49,10 +55,7 @@ def embed_new_accidents(accidents):
         for a in accidents
     ]
 
-    model = SentenceTransformer(
-        "BAAI/bge-m3",
-        local_files_only=True
-    )
+    model = _new_accident_model()
 
     return model.encode(
         texts,
