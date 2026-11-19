@@ -118,6 +118,21 @@ class LinkWriter:
             raise ValueError("동일 사고의 UUID·출처·제목 대응이 모호합니다. 기존 행은 보존했습니다.")
 
         accident = dict(zip(FIELDS, rows[0], strict=True))
+        if candidate.get("image_url"):
+            source_mismatch = (
+                accident.get("source_image_url") and candidate.get("source_image_url")
+                and accident["source_image_url"] != candidate["source_image_url"]
+            )
+            if source_mismatch or (str(accident["id"]) != str(candidate["id"]) and (
+                not candidate.get("source_image_url")
+                or accident["source_image_url"] != candidate["source_image_url"]
+            )):
+                raise ValueError("이미지 URL 갱신 대상의 UUID·출처가 다릅니다.")
+            self.connection.execute(
+                "UPDATE public.sirens SET image_url = %s WHERE id = %s",
+                (candidate["image_url"], accident["id"]),
+            )
+            accident["image_url"] = candidate["image_url"]
         created = accident["content_id"] is None
         self.link_record(accident)
         return created
@@ -188,6 +203,7 @@ class LinkWriter:
                 ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
                 ON CONFLICT (document_id, external_file_key) DO UPDATE SET
                     original_filename = COALESCE(document_attachment.original_filename, EXCLUDED.original_filename),
+                    storage_url = COALESCE(EXCLUDED.storage_url, document_attachment.storage_url),
                     sha256 = COALESCE(document_attachment.sha256, EXCLUDED.sha256),
                     extracted_text = COALESCE(document_attachment.extracted_text, EXCLUDED.extracted_text),
                     processing_status = 'processed'

@@ -492,7 +492,7 @@ class RecordNormalizer:
         self.records = list(records)
         self.paths = {}
 
-        for folder in ("downloaded_cards", "cropped_illustrations"):
+        for folder in ("downloaded_cards",):
             self.paths[folder] = {
                 normalized(path.stem): f"{folder}/{path.name}"
                 for path in (self.directory / folder).glob("*")
@@ -519,10 +519,11 @@ class RecordNormalizer:
 
     def normalize(self, record, *, collected=None):
         data = copy.deepcopy(record)
+        data.pop("사고이미지", None)
         matches = self.matching(data)
 
         # 여러 근거가 서로 다르면 값을 추측하거나 기존 필드를 덮어쓰지 않습니다.
-        for key in ("id", "이미지링크", "지역", "기인물", "게시판링크", "원본이미지", "사고이미지"):
+        for key in ("id", "이미지링크", "지역", "기인물", "게시판링크", "원본이미지"):
             values = [row[key] for row in matches if row.get(key) is not None]
 
             if key not in data and values and all(value == values[0] for value in values):
@@ -556,7 +557,6 @@ class RecordNormalizer:
             "https://portal.kosha.or.kr/"
         ) else None)
         data.setdefault("원본이미지", self.paths["downloaded_cards"].get(title))
-        data.setdefault("사고이미지", self.paths["cropped_illustrations"].get(title + "_사고"))
         data.setdefault("지역", None)
         data.setdefault("기인물", None)
         return data

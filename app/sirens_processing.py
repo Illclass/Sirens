@@ -11,7 +11,7 @@ class RecordError(ValueError):
     """비밀정보 없이 기록할 수 있는 건별 검증 실패 코드입니다."""
 
 
-def save_json(path: Path, data: dict):
+def save_json(path: Path, data: dict | list):
     path.parent.mkdir(parents=True, exist_ok=True)
     temporary_path = None
     try:

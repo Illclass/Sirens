@@ -1,0 +1,241 @@
+"""원본 카드의 S3 보관과 JSON·기존 DB URL 반영. 설정은 실행 시에만 읽습니다."""
+import hashlib
+import json
+import os
+import re
+from contextlib import ExitStack
+from dataclasses import dataclass
+from io import BytesIO
+from pathlib import Path
+from urllib.parse import quote, unquote, urlsplit
+from uuid import UUID
+
+from dotenv import load_dotenv
+from PIL import Image
+
+from app.db.sirens_images import sync_image_url
+from app.paths import DATA_DIR, ENV_FILE
+from app.sirens_processing import RecordError, save_json
+
+
+FORMATS = {"PNG": ("png", "image/png"), "JPEG": ("jpg", "image/jpeg"),
+           "WEBP": ("webp", "image/webp"), "GIF": ("gif", "image/gif")}
+
+
+@dataclass(frozen=True)
+class S3Settings:
+    bucket: str
+    region: str
+    prefix: str = "sirens/originals"
+    public_base_url: str | None = None
+
+    def __post_init__(self):
+        if not re.fullmatch(r"[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]", self.bucket):
+            raise RecordError("invalid_s3_bucket")
+        if not re.fullmatch(r"[a-z0-9-]+", self.region):
+            raise RecordError("invalid_aws_region")
+        if not self.prefix or any(part in ("", ".", "..") for part in self.prefix.split("/")):
+            raise RecordError("invalid_s3_prefix")
+        parsed = urlsplit(self.base_url)
+        if parsed.scheme != "https" or not parsed.netloc or parsed.username or parsed.password or parsed.query or parsed.fragment:
+            raise RecordError("invalid_s3_public_base_url")
+
+    @property
+    def base_url(self):
+        default = (f"https://s3.{self.region}.amazonaws.com/{self.bucket}" if "." in self.bucket
+                   else f"https://{self.bucket}.s3.{self.region}.amazonaws.com")
+        return (self.public_base_url or default).rstrip("/")
+
+    @classmethod
+    def from_environment(cls):
+        load_dotenv(ENV_FILE)
+        if not os.getenv("S3_BUCKET") or not os.getenv("AWS_REGION"):
+            raise RecordError("missing_s3_bucket_or_region")
+        return cls(os.environ["S3_BUCKET"], os.environ["AWS_REGION"],
+                   os.getenv("S3_PREFIX", "sirens/originals"), os.getenv("S3_PUBLIC_BASE_URL") or None)
+
+
+def create_s3_client(settings):
+    # 모듈 import와 미리보기는 AWS 설정·인증 공급자를 조회하지 않습니다.
+    import boto3
+    from botocore.config import Config
+    return boto3.client("s3", region_name=settings.region,
+                        config=Config(connect_timeout=5, read_timeout=30,
+                                      retries={"mode": "standard", "total_max_attempts": 3}))
+
+
+def original_path(record, directory):
+    value = record.get("원본이미지")
+    if not isinstance(value, str) or urlsplit(value).scheme:
+        raise RecordError("missing_local_original_image")
+    allowed = (directory / "downloaded_cards").resolve()
+    path = (directory / value).resolve()
+    if not path.is_relative_to(allowed) or not path.is_file():
+        raise RecordError("original_image_missing_or_outside_downloaded_cards")
+    return path
+
+
+def error_code(error):
+    return str(getattr(error, "response", {}).get("Error", {}).get("Code", ""))
+
+
+class S3ImageStore:
+    def __init__(self, settings, client):
+        self.settings = settings
+        self.client = client
+
+    def _head(self, key):
+        try:
+            return self.client.head_object(Bucket=self.settings.bucket, Key=key)
+        except Exception as error:
+            if error_code(error) in {"404", "NoSuchKey", "NotFound"}:
+                return None
+            raise  # 403 등을 파일 없음으로 취급하지 않습니다.
+
+    def _verify(self, head, digest):
+        if not head or head.get("Metadata", {}).get("sha256") != digest or head.get("ContentLength", 0) <= 0:
+            raise RecordError("s3_object_verification_failed")
+
+    def upload(self, record, directory):
+        record_id = str(UUID(str(record["id"])))
+        current = record.get("원본이미지", "")
+        if isinstance(current, str) and urlsplit(current).scheme:
+            base = self.settings.base_url + "/"
+            if not current.startswith(base):
+                raise RecordError("original_image_url_not_in_configured_storage")
+            key = unquote(current[len(base):])
+            pattern = re.escape(f"{self.settings.prefix}/{record_id}/") + r"([a-f0-9]{64})\.(png|jpg|webp|gif)"
+            match = re.fullmatch(pattern, key)
+            if not match:
+                raise RecordError("invalid_stored_image_key")
+            self._verify(self._head(key), match[1])
+            return current, False
+
+        contents = original_path(record, directory).read_bytes()
+        with Image.open(BytesIO(contents)) as image:
+            if image.format not in FORMATS:
+                raise RecordError("unsupported_original_image_format")
+            suffix, content_type = FORMATS[image.format]
+            image.verify()
+        digest = hashlib.sha256(contents).hexdigest()
+        key = f"{self.settings.prefix}/{record_id}/{digest}.{suffix}"
+        head = self._head(key)
+        uploaded = False
+        if head is None:
+            try:
+                self.client.put_object(
+                    Bucket=self.settings.bucket, Key=key, Body=contents,
+                    ContentType=content_type, Metadata={"sha256": digest},
+                    IfNoneMatch="*",
+                )
+                uploaded = True
+            except Exception as error:
+                if error_code(error) not in {"412", "PreconditionFailed"}:
+                    raise
+            head = self._head(key)
+        self._verify(head, digest)
+        return self.settings.base_url + "/" + quote(key, safe="/"), uploaded
+
+
+def json_paths(directory, paths=None):
+    candidates = paths if paths is not None else [directory / "all_accidents.json", directory / "structured"]
+    results = []
+    for candidate in candidates:
+        path = Path(candidate)
+        if path.is_dir():
+            results.extend(sorted(path.glob("*.json")))
+        elif path.is_file():
+            results.append(path)
+        elif paths is not None:
+            raise RecordError("json_input_not_found")
+    return list(dict.fromkeys(results))
+
+
+def process_images(*, directory=None, paths=None, apply=False, sync_database=True,
+                   max_images=None, store=None, connection=None):
+    """파일별 JSON 저장을 확정한 뒤, 성공 건만 DB에 건별 반영합니다."""
+    directory = Path(directory) if directory is not None else DATA_DIR / "sirens"
+    if max_images is not None and (type(max_images) is not int or max_images < 0):
+        raise ValueError("이미지 처리 한도는 0 이상의 정수여야 합니다.")
+    summary = {"mode": "apply" if apply else "preview", "scanned": 0, "uploaded": 0,
+               "reused": 0, "json_updated": 0, "database_updated": 0,
+               "database_unchanged": 0, "database_missing": 0, "failed": 0,
+               "deferred": 0, "errors": [], "ready_files": []}
+
+    def failed(path, stage, error):
+        summary["failed"] += 1
+        summary["errors"].append({"file": path.name, "stage": stage,
+                                  "reason": str(error) if isinstance(error, RecordError) else f"{stage}_failed",
+                                  "error_type": type(error).__name__})
+
+    attempted = 0
+    with ExitStack() as stack:
+        for path in json_paths(directory, paths):
+            try:
+                raw = path.read_bytes()
+                document = json.loads(raw)
+                records = document if isinstance(document, list) else [document]
+                if any(not isinstance(record, dict) for record in records):
+                    raise RecordError("invalid_json_records")
+                original = json.loads(raw)
+            except Exception as error:
+                failed(path, "json_read", error)
+                continue
+            ready = []
+            for record in records:
+                record.pop("사고이미지", None)
+                summary["scanned"] += 1
+                if max_images is not None and attempted >= max_images:
+                    summary["deferred"] += 1
+                    continue
+                attempted += 1
+                try:
+                    UUID(str(record["id"]))
+                    value = record.get("원본이미지")
+                    if not isinstance(value, str) or not value:
+                        raise RecordError("missing_original_image")
+                    if not apply:
+                        if not urlsplit(value).scheme:
+                            original_path(record, directory)
+                        continue
+                    if store is None:
+                        settings = S3Settings.from_environment()
+                        store = S3ImageStore(settings, create_s3_client(settings))
+                    url, uploaded = store.upload(record, directory)
+                    record["원본이미지"] = url
+                    summary["uploaded" if uploaded else "reused"] += 1
+                    ready.append(record)
+                except Exception as error:
+                    failed(path, "upload", error)
+            if not apply:
+                continue
+            if document != original:
+                try:
+                    # 각 입력의 변경 전 JSON을 보존합니다. 실제 데이터는 실행할 때만 변경됩니다.
+                    backup = directory / "image_backups" / f"{path.name}.{hashlib.sha256(raw).hexdigest()}.json"
+                    if not backup.exists():
+                        save_json(backup, original)
+                    save_json(path, document)
+                    summary["json_updated"] += 1
+                except Exception as error:
+                    failed(path, "json_write", error)
+                    continue  # JSON 저장 실패 건의 DB를 먼저 변경하지 않습니다.
+            if ready:
+                summary["ready_files"].append(path.name)
+            if sync_database:
+                for record in ready:
+                    try:
+                        if connection is None:
+                            import psycopg
+                            load_dotenv(ENV_FILE)
+                            if not os.getenv("DATABASE_URL"):
+                                raise RecordError("missing_database_url")
+                            connection = stack.enter_context(psycopg.connect(
+                                os.environ["DATABASE_URL"], connect_timeout=5, autocommit=True,
+                            ))
+                        with connection.transaction():
+                            result = sync_image_url(connection, record)
+                        summary[f"database_{result}"] += 1
+                    except Exception as error:
+                        failed(path, "database", error)
+    return summary

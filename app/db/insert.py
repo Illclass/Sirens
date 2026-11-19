@@ -81,7 +81,8 @@ def store_new_record(connection, writer, accident, vector) -> bool:
     return True
 
 
-def main(*, max_attempts: int = 3, retry_failed: bool = False) -> dict:
+def main(*, max_attempts: int = 3, retry_failed: bool = False,
+         require_image_url: bool = False, allowed_files: set[str] | None = None) -> dict:
     validate_attempts(max_attempts)
     load_dotenv(ENV_FILE)
     database_url = os.getenv("DATABASE_URL")
@@ -95,7 +96,7 @@ def main(*, max_attempts: int = 3, retry_failed: bool = False) -> dict:
     summary = {
         "scanned": 0, "duplicates": 0, "missing_identity": 0,
         "pending": 0, "inserted": 0, "linked_existing": 0,
-        "failed": 0, "held": 0, "errors": [],
+        "failed": 0, "held": 0, "upload_skipped": 0, "errors": [],
     }
 
     with psycopg.connect(database_url, connect_timeout=5) as conn:
@@ -110,6 +111,9 @@ def main(*, max_attempts: int = 3, retry_failed: bool = False) -> dict:
 
         for path in sorted(STRUCTURED_DIR.glob("*.json")):
             summary["scanned"] += 1
+            if allowed_files is not None and path.name not in allowed_files:
+                summary["upload_skipped"] += 1
+                continue
             key = path.name
             version = "unreadable"
             stage = "validation"
@@ -123,6 +127,8 @@ def main(*, max_attempts: int = 3, retry_failed: bool = False) -> dict:
                     summary["missing_identity"] += 1
                     raise RecordError("missing_identity")
                 accident = transform_siren(data)
+                if require_image_url and not accident["image_url"]:
+                    raise RecordError("original_image_not_uploaded")
 
                 if (
                     accident["id"] in seen_ids

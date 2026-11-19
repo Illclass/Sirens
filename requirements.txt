@@ -10,3 +10,4 @@ psycopg[binary]==3.3.7
 pgvector==0.5.1
 paddleocr==3.6.0
 paddlepaddle==3.3.0
+boto3>=1.40,<2

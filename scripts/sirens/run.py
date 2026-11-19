@@ -6,6 +6,7 @@ from contextlib import contextmanager
 
 from app.paths import DATA_DIR
 from app.sirens_processing import validate_attempts
+from app.sirens_images import process_images
 from app.collectors.kosha.collector import collect_sirens
 from app.ocr.pipeline import main as run_ocr
 from app.db.insert import main as run_insert
@@ -39,6 +40,7 @@ def run_pipeline(
     max_ocr: int | None = None,
     max_attempts: int = 3,
     retry_failed: bool = False,
+    upload_images: bool = False,
 ) -> dict:
     validate_attempts(max_attempts)
     # 1. 신규 이미지를 수집하고 DB 중복 확인 상태를 검사합니다.
@@ -59,12 +61,21 @@ def run_pipeline(
     # 2. 로컬 한국어 OCR과 GPT 구조화 결과를 파일로 저장합니다.
     ocr = run_ocr(max_images=max_ocr, max_attempts=max_attempts, retry_failed=retry_failed)
 
-    # 3. 이번 성공 건과 이전 실행에서 남은 DB 대기 건을 함께 적재합니다.
-    database = run_insert(max_attempts=max_attempts, retry_failed=retry_failed)
+    # 3. 선택 시 기존·신규 구조화 JSON의 원본 카드를 업로드합니다.
+    images = None
+    if upload_images:
+        images = process_images(paths=[DATA_DIR / "sirens/structured"], apply=True,
+                                sync_database=False)
+    # 4. 업로드 모드에서는 S3 URL이 없는 사고의 신규 적재를 막습니다.
+    insert_options = {"max_attempts": max_attempts, "retry_failed": retry_failed}
+    if upload_images:
+        insert_options["require_image_url"] = True
+        insert_options["allowed_files"] = set(images["ready_files"])
+    database = run_insert(**insert_options)
 
     has_errors = bool(
         collection.errors or collection.failed or ocr["failed"] or ocr["held"]
-        or database["failed"] or database["held"]
+        or database["failed"] or database["held"] or (images and images["failed"])
     )
 
     summary = {
@@ -78,6 +89,7 @@ def run_pipeline(
         },
         "ocr": ocr,
         "database": database,
+        "images": images,
     }
 
     if has_errors:
@@ -126,6 +138,10 @@ def main(argv=None) -> int:
         "--retry-failed", action="store_true",
         help="한도에 도달한 보류 건도 이번 실행에서 한 번 재시도",
     )
+    parser.add_argument(
+        "--upload-images", action="store_true",
+        help="원본 카드를 S3에 업로드하고 JSON 원본이미지와 DB image_url에 반영",
+    )
     args = parser.parse_args(argv)
 
     if args.max_pages is not None and not 1 <= args.max_pages <= 100:
@@ -144,6 +160,7 @@ def main(argv=None) -> int:
                 max_ocr=args.max_ocr,
                 max_attempts=args.max_attempts,
                 retry_failed=args.retry_failed,
+                upload_images=args.upload_images,
             )
     except Exception as error:
         # DB 드라이버 오류 등에 포함될 수 있는 접속 비밀정보는 출력하지 않습니다.

@@ -106,6 +106,7 @@ class Database:
                 "id": record_id,
                 "title": parameters[1],
                 "source": parameters[10],
+                "image_url": parameters[11],
                 "vector": parameters[12],
             }
 
@@ -200,6 +201,30 @@ class DatabaseInsertTests(unittest.TestCase):
         self.assertEqual(second["duplicates"], 2)
         self.assertEqual(len(self.database.records), 1)
         embed.assert_called_once()
+
+    def test_uploaded_original_url_is_inserted_and_local_path_is_rejected_when_required(self):
+        data = accident()
+        data["원본이미지"] = "downloaded_cards/card.png"
+        self.write_accident("first.json", data)
+        with patch.object(insert, "embed_new_accidents", return_value=np.zeros((1, 1024))) as embed:
+            rejected = insert.main(require_image_url=True)
+            self.assertEqual(rejected["failed"], 1)
+            embed.assert_not_called()
+            data["원본이미지"] = "https://cdn.example.test/original.png"
+            self.write_accident("first.json", data)
+            accepted = insert.main(require_image_url=True)
+        self.assertEqual(accepted["inserted"], 1)
+        self.assertEqual(self.database.records[data["id"]]["image_url"], data["원본이미지"])
+
+    def test_unverified_uploaded_url_is_excluded_without_embedding_or_db_insert(self):
+        data = accident()
+        data["원본이미지"] = "https://cdn.test/no-longer-present.png"
+        self.write_accident("first.json", data)
+        with patch.object(insert, "embed_new_accidents") as embed:
+            result = insert.main(require_image_url=True, allowed_files=set())
+        self.assertEqual(result["upload_skipped"], 1)
+        embed.assert_not_called()
+        self.assertEqual(self.database.records, {})
 
     def test_invalid_vector_count_or_dimension_or_nan_never_reaches_insert(self):
         self.write_accident("first.json", accident())
@@ -579,6 +604,7 @@ class PipelineTests(unittest.TestCase):
                 max_ocr=1,
                 max_attempts=3,
                 retry_failed=False,
+                upload_images=False,
             )
 
     def test_cli_default_has_three_pages_without_download_or_ocr_limit(self):
@@ -587,7 +613,7 @@ class PipelineTests(unittest.TestCase):
                  patch.object(run, "check_database_schema"), \
                  patch.object(run, "run_pipeline", return_value={"status": "success"}) as execute:
                 self.assertEqual(run.main([]), 0)
-        execute.assert_called_once_with(max_downloads=None, max_pages=3, max_ocr=None, max_attempts=3, retry_failed=False)
+        execute.assert_called_once_with(max_downloads=None, max_pages=3, max_ocr=None, max_attempts=3, retry_failed=False, upload_images=False)
 
     def test_interrupted_json_publish_preserves_previous_file(self):
         with tempfile.TemporaryDirectory() as temporary:

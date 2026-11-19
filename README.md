@@ -204,11 +204,47 @@ OPENAI_API_KEY=
 
 실패 횟수·단계·사유·시각은 `data/sirens/failures/ocr.json`과 `insert.json`에 기록합니다. API·DB 예외 원문 대신 오류 코드와 예외 종류를 저장합니다. OCR·구조화 처리와 DB 적재는 각각 동일 입력이 기본 3회 실패하면 보류하며, 성공하면 이력을 지웁니다. `--max-attempts`로 한도를 바꾸고 `--retry-failed`로 보류 건을 실행당 한 번 재시도할 수 있습니다. 구조화 JSON 내용이 수정되면 적재 실패 횟수는 새 입력 기준으로 다시 계산합니다. `--max-ocr` 한도는 중복·보류 건을 제외한 처리 건수에 적용됩니다. 실패 또는 보류가 남으면 종료 코드 1을 반환하고, 처리량 제한으로 다음 실행에 미룬 건만 있으면 0을 반환합니다.
 
-사고·배포 날짜와 시각은 필수이며 날짜 영역을 다시 읽어 검증합니다. 원본 요일이 달력과 다르면 경고를 남기고 인쇄된 날짜·요일을 보존합니다. `image_url`은 현재 null이며 S3 업로드는 구현하지 않았습니다.
+사고·배포 날짜와 시각은 필수이며 날짜 영역을 다시 읽어 검증합니다. 원본 요일이 달력과 다르면 경고를 남기고 인쇄된 날짜·요일을 보존합니다. `--upload-images`를 사용하면 원본 카드를 S3에 업로드한 뒤 JSON의 `원본이미지`를 HTTPS URL로 교체하고 DB `sirens.image_url`에 저장합니다. JSON에 별도의 `image_url` 필드를 만들지 않습니다.
+
+### 원본 카드 S3 업로드
+
+`.env.example`의 S3 항목을 참고해 실행할 컴퓨터의 `.env`에 `AWS_REGION`, `S3_BUCKET`과 인증 정보를 직접 설정합니다. SDK의 AWS 프로필·역할 인증도 사용할 수 있습니다. 설정과 키는 출력하지 않습니다. 다음 명령에서 `--apply`를 빼면 AWS 설정을 읽거나 S3·DB에 접속하지 않는 로컬 미리보기입니다.
+
+```bash
+# 의존성 설치
+.venv/bin/python -m pip install -r requirements.txt
+
+# 기존 통합 JSON과 structured/*.json의 로컬 원본 이미지 점검 (파일 변경 없음)
+.venv/bin/python -B -m scripts.sirens.upload_images
+
+# S3 업로드 → JSON 원본이미지 URL 교체·사고이미지 제거 → 기존 DB 이미지 URL 갱신
+.venv/bin/python -B -m scripts.sirens.upload_images --apply
+
+# 한 건으로 먼저 실행하거나, JSON만 변경하고 DB 갱신은 생략
+.venv/bin/python -B -m scripts.sirens.upload_images --apply --max-images 1
+.venv/bin/python -B -m scripts.sirens.upload_images --apply --skip-db
+
+# 지정한 JSON 파일·폴더만 처리 (--input 반복 지정 가능)
+.venv/bin/python -B -m scripts.sirens.upload_images --apply --input data/sirens/structured
+
+# 이후 신규 수집 파이프라인: 수집 → OCR·구조화 → S3·JSON → 임베딩·DB 적재
+.venv/bin/python -B -m scripts.sirens.run --upload-images
+
+# 수집·OCR 없이 이미 만들어진 structured JSON의 업로드와 신규 DB 적재만 실행
+.venv/bin/python -B -m scripts.sirens.run --upload-images --max-downloads 0 --max-ocr 0
+```
+
+실행 결과 JSON의 `uploaded`는 새 업로드, `reused`는 기존 S3 객체 재사용, `json_updated`는 변경된 파일 수입니다. `database_updated`·`database_unchanged`·`database_missing`은 각각 기존 DB 행의 갱신·동일 URL·UUID 미등록 건수입니다. 단독 업로드 명령은 기존 행의 URL만 갱신합니다. `database_missing`이 있으면 종료 코드 1을 반환하며, 신규 structured 사고의 INSERT는 `run --upload-images`로 수행합니다. 업로드 모드에서는 URL이 없는 사고를 임베딩·신규 INSERT하지 않습니다. 일반 `run`은 기존 동작을 유지하며 AWS 설정을 읽지 않습니다.
+
+JSON의 `원본이미지`가 `downloaded_cards/카드.png`에서 `https://버킷.s3.리전.amazonaws.com/sirens/originals/UUID/파일해시.png` 형태로 바뀝니다. 출처인 `이미지링크`는 보존하고 `사고이미지`는 제거합니다. 변경 전 JSON은 `data/sirens/image_backups/`에 보관합니다. S3 키는 사고 UUID·이미지 SHA-256으로 고정하며 이미 있는 객체는 메타데이터를 확인해 재사용합니다. DB 실패 후에도 JSON의 S3 URL은 남으므로 재실행 시 다시 업로드하지 않습니다. 실패한 업로드는 로컬 경로를 유지하고 그 건의 DB 갱신을 건너뜁니다. JSON 저장이 실패하면 해당 파일의 DB 갱신도 하지 않습니다.
+
+기존 DB 행은 UUID·출처를 대조하고 `sirens.image_url`과 연결된 원본 첨부의 `storage_url`만 건별 트랜잭션으로 갱신합니다. 본문·분류·기존 임베딩·DB 구조·수집기 코드는 변경하지 않습니다. S3에는 `PutObject`·`GetObject` 권한이 필요하며, 없는 객체의 HEAD 조회를 404로 구분하려면 해당 prefix의 `ListBucket` 권한도 필요합니다.
+
+저장 URL은 만료되는 서명 URL이 아닌 HTTPS 객체 주소입니다. 버킷 정책·공개 권한은 코드가 변경하지 않습니다. 브라우저에서 이미지에 접근하려면 기존 읽기 권한이나 CloudFront 구성이 필요하며, CloudFront를 쓸 때는 `.env`의 `S3_PUBLIC_BASE_URL`에 배포 주소를 설정합니다. 선택 항목 `S3_PREFIX`의 기본값은 `sirens/originals`입니다.
 
 ### JSON 형식
 
-기존 필드와 값을 보존하고 `지역`, `기인물`, `수집정보`, `게시판링크`, `원본이미지`, `사고이미지`를 유지합니다. 수집 기록과 같은 사고의 기존 JSON·실제 파일로 확인되는 값만 보충하고, 모르는 값은 null 또는 빈 객체로 둡니다. 기존 경로 값은 파일이 현재 없어도 덮어쓰지 않습니다.
+기존 필드와 값을 보존하고 `지역`, `기인물`, `수집정보`, `게시판링크`, `원본이미지`를 유지합니다. `사고이미지` 필드는 신규 JSON에서 생성하지 않고 기존 JSON 처리 시 제거합니다. 수집 기록과 같은 사고의 기존 JSON·실제 파일로 확인되는 값만 보충하고, 모르는 값은 null 또는 빈 객체로 둡니다. 기존 경로 값은 파일이 현재 없어도 덮어쓰지 않습니다.
 
 기존 JSON의 일괄 형식 변경은 완료했습니다. 해당 도구는 `archive/maintenance/scripts/sirens/normalize_json.py`에 보관하며 신규 파이프라인에서는 호출하지 않습니다. 원본 백업은 `archive/backups/json/`에 유지합니다.
 

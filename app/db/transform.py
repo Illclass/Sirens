@@ -2,6 +2,7 @@ import json
 import uuid
 
 from app.paths import DATA_DIR
+from app.db.sirens_images import image_url
 
 
 def transform_siren(data: dict) -> dict:
@@ -23,7 +24,7 @@ def transform_siren(data: dict) -> dict:
         "description": data.get("내용"),
         "prevention_measures": data.get("예방대책", []),
         "source_image_url": data.get("이미지링크"),
-        "image_url": None,
+        "image_url": image_url(data),
         "embedding": None,
         "collection": data.get("수집정보", {}),
     }
