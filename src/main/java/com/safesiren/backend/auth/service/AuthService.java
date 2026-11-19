@@ -58,10 +58,13 @@ public class AuthService {
         TokenPair tokens = issueTokens(user.getId(), user.getRole().name());
 
         var team = user.getTeam(); // 팀이 없을 수 있음
+        var domain = user.getWorkDomain(); // 담당 분야가 없을 수 있음
         var summary = new LoginResponse.UserSummary(
                 user.getId(), user.getName(), user.getRole().name(),
                 team == null ? null : team.getId(),
-                team == null ? null : team.getName());
+                team == null ? null : team.getName(),
+                domain == null ? null : domain.getCode(),
+                domain == null ? null : domain.getName());
 
         return new LoginResult(
                 new LoginResponse(tokens.accessToken(), accessExpiresInSeconds(), summary),

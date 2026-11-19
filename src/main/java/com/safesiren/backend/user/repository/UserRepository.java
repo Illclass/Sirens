@@ -10,7 +10,7 @@ import org.springframework.data.jpa.repository.EntityGraph;
 public interface UserRepository extends JpaRepository<User, Long> {
 
     // AUTH-01 로그인: 탈퇴 계정은 제외. 응답에 팀 정보가 필요하므로 team 을 한 번에 조회
-    @EntityGraph(attributePaths = "team")
+    @EntityGraph(attributePaths = {"team", "workDomain"})
     Optional<User> findByEmailAndDeletedAtIsNull(String email);
 
     // 회원가입/이메일 중복 확인
