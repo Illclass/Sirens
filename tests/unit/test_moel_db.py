@@ -4,7 +4,7 @@ import unittest
 from unittest.mock import MagicMock, patch
 from uuid import uuid4
 
-from app.db import moel
+from app.db.moel import press as moel
 
 
 def attachment():

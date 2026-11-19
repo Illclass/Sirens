@@ -10,13 +10,13 @@ import unittest
 from unittest.mock import patch
 
 from app.collectors.moel.state import collection_lock
-from scripts.moel import run, load, structure, chunk, embed
+from scripts.moel.press import run, load, structure, chunk, embed
 
 
 class MoelPipelineTests(unittest.TestCase):
     def setUp(self):
         self.root = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
-        self.data = self.root / 'data/moel'
+        self.data = self.root / 'data/moel/press'
         for module, name, value in [
             (load, 'ROOT', self.root), (load, 'DATA_DIR', self.data),
             (structure, 'DATA_DIR', self.data), (structure, 'ATTACHMENTS_DIR', self.data / 'attachments'),

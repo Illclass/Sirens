@@ -14,7 +14,7 @@ import psycopg
 from psycopg import sql
 from pgvector.psycopg import register_vector
 
-from app.db import moel
+from app.db.moel import press as moel
 from app.paths import PROJECT_ROOT, ENV_FILE
 
 
@@ -35,7 +35,7 @@ def main():
     load_dotenv(ENV_FILE)
     report = {}
     schema = "test_moel_" + uuid4().hex
-    directory = PROJECT_ROOT / "data/moel/verification/20261118/db_load"
+    directory = PROJECT_ROOT / "data/moel/press/reports/20261118/db_load"
     directory.mkdir(parents=True, exist_ok=True)
     with psycopg.connect(os.environ["DATABASE_URL"], connect_timeout=5) as connection:
         register_vector(connection)
@@ -69,16 +69,16 @@ def main():
                     connection.execute(sql.SQL("ALTER TABLE {} ADD CONSTRAINT {} {}").format(
                         sql.Identifier(table), sql.Identifier(name), sql.SQL(definition),
                     ))
-            raw = json.loads((PROJECT_ROOT / "data/moel/raw/20266.json").read_text())
-            chunked = json.loads((PROJECT_ROOT / "data/moel/chunks/20266/20261101187.json").read_text())
-            embedded = json.loads((PROJECT_ROOT / "data/moel/embeddings/20266/20261101187.json").read_text())
+            raw = json.loads((PROJECT_ROOT / "data/moel/press/raw/20266.json").read_text())
+            chunked = json.loads((PROJECT_ROOT / "data/moel/press/chunks/20266/20261101187.json").read_text())
+            embedded = json.loads((PROJECT_ROOT / "data/moel/press/embeddings/20266/20261101187.json").read_text())
             vectors = {c["chunk_id"]: c for c in embedded["embeddings"]}
             assert embedded["dimensions"] == moel.EMBEDDING_DIMENSIONS
             chunks = deepcopy(chunked["chunks"])
             for chunk in chunks:
                 assert chunk["text"] == vectors[chunk["chunk_id"]]["text"]
                 chunk["embedding"] = vectors[chunk["chunk_id"]]["embedding"]
-            source = PROJECT_ROOT / "data/moel/attachments/20266/20261101187.pdf"
+            source = PROJECT_ROOT / "data/moel/press/attachments/20266/20261101187.pdf"
             item = dict(raw["attachments"][next(i for i,a in enumerate(raw["attachments"])
                                               if a["external_file_key"] == "20261101187")])
             item.update(sha256=hashlib.sha256(source.read_bytes()).hexdigest(),

@@ -6,7 +6,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from scripts.moel import structure
+from scripts.moel.press import structure
 
 
 class MoelStructureTests(unittest.TestCase):

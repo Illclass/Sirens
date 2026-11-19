@@ -7,15 +7,15 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from app.documents.chunk import chunk_document
-from scripts.moel import load
+from app.documents.chunkers.press import chunk_document
+from scripts.moel.press import load
 
 
 class MoelLoadTests(unittest.TestCase):
     def setUp(self):
         directory = self.enterContext(tempfile.TemporaryDirectory())
         self.root = Path(directory)
-        self.data = self.root / "data/moel"
+        self.data = self.root / "data/moel/press"
         self.enterContext(patch.object(load, "ROOT", self.root))
         self.enterContext(patch.object(load, "DATA_DIR", self.data))
         self.enterContext(patch.object(load, "is_valid_file", return_value=True))

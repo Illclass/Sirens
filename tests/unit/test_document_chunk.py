@@ -2,7 +2,7 @@ from copy import deepcopy
 import unittest
 import uuid
 
-from app.documents.chunk import (
+from app.documents.chunkers.press import (
     MAX_SIZE, TARGET_SIZE, chunk_document, classify_heading, resolve_table_cells,
 )
 

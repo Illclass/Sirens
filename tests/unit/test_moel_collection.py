@@ -10,7 +10,7 @@ from unittest.mock import MagicMock, patch
 import pymupdf
 
 from app.collectors.moel import client, press, state
-from scripts.moel import collect
+from scripts.moel.press import collect
 
 
 def article(document_id="101", text="안전 수칙", views="1", link="가"):

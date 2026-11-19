@@ -20,6 +20,7 @@ dist/
 
 # 모델·원본 이미지·수집 상태·로컬 결과는 커밋하지 않습니다.
 /data/*
+!/data/README.md
 !/data/sirens/
 /data/sirens/*
 !/data/sirens/all_accidents.json

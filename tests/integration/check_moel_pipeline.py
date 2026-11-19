@@ -18,15 +18,15 @@ from psycopg import sql
 from pgvector.psycopg import register_vector
 
 from app.collectors.moel import client, press
-from app.db import moel
+from app.db.moel import press as moel
 from app.paths import PROJECT_ROOT, ENV_FILE
-from scripts.moel import collect, structure, chunk, embed, load, run
+from scripts.moel.press import collect, structure, chunk, embed, load, run
 from tests.integration.check_moel_db import snapshot
 
 
 def main():
     load_dotenv(ENV_FILE)
-    original = PROJECT_ROOT / 'data/moel'
+    original = PROJECT_ROOT / 'data/moel/press'
     raw = json.loads((original / 'raw/20266.json').read_text())
     html = (original / 'raw/20266.html').read_text()
     saved_vectors = json.loads((original / 'embeddings/20266/20261101187.json').read_text())
@@ -68,7 +68,7 @@ def main():
                         sql.SQL(definition.replace('REFERENCES public.', 'REFERENCES ')),
                     ))
             root = Path(directory).resolve()
-            data = root / 'data/moel'
+            data = root / 'data/moel/press'
             listing = ('<table><tbody><tr><td>1</td><td><a href="enewsView.do?news_seq=20266">'
                        + raw['title'] + '</a></td><td></td><td>' + raw['published_date']
                        + '</td></tr></tbody></table>')
@@ -185,7 +185,7 @@ def main():
         report['existing_database'] = 'public/legacy row hashes and sequences unchanged'
         report['cleanup'] = 'test schema and data rolled back'
         connection.rollback()
-    output = original / 'verification/20261118/pipeline/report.json'
+    output = original / 'reports/20261118/pipeline/report.json'
     output.parent.mkdir(parents=True, exist_ok=True)
     output.write_text(json.dumps(report, ensure_ascii=False, indent=2) + '\n')
     print(json.dumps(report, ensure_ascii=False, indent=2))

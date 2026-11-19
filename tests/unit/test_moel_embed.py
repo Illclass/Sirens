@@ -7,7 +7,7 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
-from scripts.moel import embed
+from scripts.moel.press import embed
 
 
 class MoelEmbedTests(unittest.TestCase):

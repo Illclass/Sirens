@@ -14,9 +14,9 @@ import psycopg
 from psycopg import sql
 from pgvector.psycopg import register_vector
 
-from app.db import moel
+from app.db.moel import press as moel
 from app.paths import PROJECT_ROOT, ENV_FILE
-from scripts.moel import load
+from scripts.moel.press import load
 from tests.integration.check_moel_db import snapshot
 
 
@@ -27,8 +27,8 @@ def main():
     with tempfile.TemporaryDirectory() as directory, \
          psycopg.connect(os.environ["DATABASE_URL"], connect_timeout=5) as connection:
         root = Path(directory).resolve()
-        data = root / "data/moel"
-        original = PROJECT_ROOT / "data/moel"
+        data = root / "data/moel/press"
+        original = PROJECT_ROOT / "data/moel/press"
         # 실제 결과를 복사하고 임시 PDF 경로만 연결합니다. 원본 파일은 변경하지 않습니다.
         for folder in ("raw", "structured", "chunks", "embeddings"):
             source = original / folder / ("20266.json" if folder == "raw" else "20266/20261101187.json")
@@ -167,7 +167,7 @@ def main():
         report["existing_database"] = "public/legacy row hashes and sequences unchanged"
         report["cleanup"] = "test schema and data rolled back"
         connection.rollback()
-    output = PROJECT_ROOT / "data/moel/verification/20261118/load_script/report.json"
+    output = PROJECT_ROOT / "data/moel/press/reports/20261118/load_script/report.json"
     output.parent.mkdir(parents=True, exist_ok=True)
     output.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n")
     print(json.dumps(report, ensure_ascii=False, indent=2))
