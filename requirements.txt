@@ -1,4 +1,4 @@
-# Sirens accident ingestion pipeline. Verified with Python 3.11.
+# Sirens and MOEL ingestion pipelines. Verified with Python 3.11.
 requests==2.34.2
 python-dotenv==1.2.4
 openai==3.41.0
@@ -13,3 +13,5 @@ pgvector==0.5.1
 paddleocr==3.6.0
 paddlepaddle==3.3.0
 boto3>=1.40,<2
+beautifulsoup4==4.15.0
+PyMuPDF==2.1
