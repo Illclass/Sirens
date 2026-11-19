@@ -113,7 +113,7 @@ class ImageTests(unittest.TestCase):
 
     def test_upload_then_json_then_db_preserves_all_other_fields_and_backup(self):
         self.database.before_select = lambda: self.assertTrue(
-            json.loads(self.path.read_text())[0]["원본이미지"].startswith("https://"))
+            json.loads(self.path.read_text())[0]["원본이미지"].startswith("sirens/originals/"))
         result = self.process()
         saved = json.loads(self.path.read_text())[0]
         self.assertEqual((result["uploaded"], result["database_updated"]), (1, 1))
@@ -140,6 +140,56 @@ class ImageTests(unittest.TestCase):
         self.assertEqual((result["reused"], result["database_unchanged"]), (1, 1))
         self.assertEqual(len(self.client.puts), 1)
 
+    def test_legacy_s3_url_is_converted_to_key_without_reupload(self):
+        self.process()
+        record = json.loads(self.path.read_text())[0]
+        key = record["원본이미지"]
+        old_url = self.settings.base_url + "/" + key
+        record["원본이미지"] = old_url
+        self.database.records[record["id"]]["image_url"] = old_url
+        save_json(self.path, [record])
+        result = self.process()
+        self.assertEqual((result["reused"], result["database_updated"]), (1, 1))
+        self.assertEqual(json.loads(self.path.read_text())[0]["원본이미지"], key)
+        self.assertEqual(self.database.records[record["id"]]["image_url"], key)
+        self.assertEqual(len(self.client.puts), 1)
+
+    def test_legacy_cloudfront_url_converts_to_key_and_signed_urls_are_rejected(self):
+        key, _ = self.store.upload(self.record, self.directory)
+        store = images.S3ImageStore(images.S3Settings(
+            "offline-sirens", "ap-northeast-2", public_base_url="https://cdn.test/images"), self.client)
+        record = {**self.record, "원본이미지": "https://cdn.test/images/" + key}
+        self.assertEqual(store.upload(record, self.directory), (key, False))
+        record["원본이미지"] += "?X-Amz-Signature=secret"
+        with self.assertRaisesRegex(ValueError, "invalid_legacy_image_url"):
+            store.upload(record, self.directory)
+
+    def test_another_accidents_key_is_rejected_before_s3_request(self):
+        key, _ = self.store.upload(self.record, self.directory)
+        wrong_record = {**self.record, "id": str(uuid4()), "원본이미지": key}
+        with patch.object(self.client, "head_object") as head:
+            with self.assertRaisesRegex(ValueError, "identity_mismatch"):
+                self.store.upload(wrong_record, self.directory)
+        head.assert_not_called()
+
+    def test_presigned_access_url_is_generated_only_on_demand_and_never_saved(self):
+        self.process()
+        before = self.path.read_bytes()
+        key = json.loads(before)[0]["원본이미지"]
+        with patch.object(self.client, "generate_presigned_url", create=True,
+                          return_value="https://temporary.test/image?X-Amz-Signature=temporary") as sign:
+            url = self.store.access_url(key)
+        sign.assert_called_once_with("get_object", Params={"Bucket": "offline-sirens", "Key": key}, ExpiresIn=900)
+        self.assertIn("X-Amz-Signature", url)
+        self.assertEqual(self.path.read_bytes(), before)
+        self.assertEqual(self.database.records[self.record["id"]]["image_url"], key)
+
+    def test_cloudfront_access_url_is_built_from_stored_key(self):
+        key, _ = self.store.upload(self.record, self.directory)
+        store = images.S3ImageStore(images.S3Settings(
+            "offline-sirens", "ap-northeast-2", public_base_url="https://cdn.test/images"), self.client)
+        self.assertEqual(store.access_url(key), "https://cdn.test/images/" + key)
+
     def test_dry_run_never_reads_configuration_or_connects_or_modifies_json(self):
         before = self.path.read_bytes()
         with patch.object(images.S3Settings, "from_environment", side_effect=AssertionError("settings")), \
@@ -161,7 +211,7 @@ class ImageTests(unittest.TestCase):
         first, second = json.loads(self.path.read_text())
         self.assertEqual((result["failed"], result["uploaded"], result["database_updated"]), (1, 1, 1))
         self.assertEqual(first["원본이미지"], self.record["원본이미지"])
-        self.assertTrue(second["원본이미지"].startswith("https://"))
+        self.assertTrue(second["원본이미지"].startswith("sirens/originals/"))
         self.assertNotIn("사고이미지", first)
         self.assertIsNone(self.database.records[self.record["id"]]["image_url"])
         self.assertNotIn("DO_NOT_PRINT", json.dumps(result))
@@ -173,7 +223,7 @@ class ImageTests(unittest.TestCase):
         row = self.database.records[self.record["id"]]
         self.assertIsNone(row["image_url"])
         self.assertIsNone(row["storage_url"])
-        self.assertTrue(json.loads(self.path.read_text())[0]["원본이미지"].startswith("https://"))
+        self.assertTrue(json.loads(self.path.read_text())[0]["원본이미지"].startswith("sirens/originals/"))
         self.assertNotIn("DO_NOT_PRINT", json.dumps(result))
         self.database.fail_attachment = None
         self.assertEqual(self.process()["database_updated"], 1)
@@ -242,7 +292,7 @@ class ImageTests(unittest.TestCase):
         self.assertEqual(result["database_missing"], 1)
         self.assertTrue(all(sql.lstrip().startswith("SELECT") for sql, _ in self.database.calls))
 
-    def test_individual_json_and_cloudfront_url(self):
+    def test_individual_json_stores_key_even_when_cloudfront_is_configured(self):
         folder = self.directory / "structured"
         folder.mkdir()
         path = folder / "one.json"
@@ -252,7 +302,7 @@ class ImageTests(unittest.TestCase):
                                        store=images.S3ImageStore(settings, self.client), sync_database=False)
         saved = json.loads(path.read_text())
         self.assertEqual(result["uploaded"], 1)
-        self.assertTrue(saved["원본이미지"].startswith("https://cdn.example.test/images/"))
+        self.assertTrue(saved["원본이미지"].startswith("sirens/originals/"))
         self.assertNotIn("사고이미지", saved)
 
     def test_normalizer_removes_crop_field_and_does_not_copy_it_from_legacy_record(self):
@@ -295,7 +345,7 @@ class PipelineImageTests(unittest.TestCase):
         writer = LinkWriter.__new__(LinkWriter)
         writer.connection = connection
         writer.link_record = Mock()
-        url = "https://cdn.test/image.png"
+        url = f"sirens/originals/{record_id}/{'a' * 64}.png"
         writer.link_existing({"id": record_id, "source_image_url": "https://source.test", "title": "card", "image_url": url})
         self.assertEqual(connection.execute.call_args.args[1], (url, record_id))
         self.assertEqual(writer.link_record.call_args.args[0]["image_url"], url)
@@ -327,6 +377,13 @@ class PipelineImageTests(unittest.TestCase):
             with patch.object(upload_images, "pipeline_lock"), \
                  patch.object(upload_images, "process_images", return_value=result):
                 self.assertEqual(upload_images.main(["--apply"]), 1)
+
+    def test_user_interruption_returns_130_without_traceback(self):
+        with patch.object(upload_images, "pipeline_lock"), \
+             patch.object(upload_images, "process_images", side_effect=KeyboardInterrupt), \
+             patch("builtins.print") as output:
+            self.assertEqual(upload_images.main(["--apply"]), 130)
+        self.assertIn("중단", output.call_args.args[0])
 
     def test_upload_cli_defaults_to_preview(self):
         with patch.object(upload_images, "pipeline_lock"), \

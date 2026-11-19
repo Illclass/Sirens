@@ -3,11 +3,11 @@ import argparse
 import json
 import uuid
 from pathlib import Path
-from functools import lru_cache
 
 import numpy as np
 
 from app.db.loader import load_sirens
+from app.rag.sirens.embeddings import embed_texts
 
 
 def embed_sirens(input_path: Path, output_dir: Path):
@@ -27,11 +27,7 @@ def embed_sirens(input_path: Path, output_dir: Path):
         ids.append(str(uuid.UUID(str(record_id))))
     if len(ids) != len(set(ids)) or existing_ids.intersection(ids):
         raise ValueError("중복 UUID 또는 기존 사고가 포함되어 있습니다. 기존 임베딩은 재생성하지 않습니다.")
-    texts = [f"재해유형: {a['재해유형']}\n사고내용: {a['내용']}" for a in accidents]
-    from sentence_transformers import SentenceTransformer
-
-    model = SentenceTransformer("BAAI/bge-m3", local_files_only=True)
-    vectors = model.encode(texts, batch_size=16, show_progress_bar=True, normalize_embeddings=True)
+    vectors = embed_new_accidents(accidents)
     output_dir.mkdir(parents=True, exist_ok=True)
     with vector_path.open("xb") as f:
         np.save(f, vectors, allow_pickle=False)
@@ -39,29 +35,11 @@ def embed_sirens(input_path: Path, output_dir: Path):
         json.dump(accidents, f, ensure_ascii=False, indent=2)
 
 
-@lru_cache(maxsize=1)
-def _new_accident_model():
-    from sentence_transformers import SentenceTransformer
-
-    return SentenceTransformer("BAAI/bge-m3", local_files_only=True)
-
-
 def embed_new_accidents(accidents):
-    if not accidents:
-        return np.empty((0, 1024), dtype=np.float32)
-
-    texts = [
+    return embed_texts([
         f"재해유형: {a['재해유형']}\n사고내용: {a['내용']}"
         for a in accidents
-    ]
-
-    model = _new_accident_model()
-
-    return model.encode(
-        texts,
-        batch_size=16,
-        normalize_embeddings=True
-    )
+    ])
 
 
 def main():

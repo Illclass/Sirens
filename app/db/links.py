@@ -9,6 +9,7 @@ from psycopg.types.json import Jsonb
 
 from app.collectors.kosha.client import BOARD_URL
 from app.db.evidence import EvidenceIndex
+from app.rag.sirens.embeddings import MODEL, DIMENSIONS
 
 
 FIELDS = (
@@ -228,8 +229,8 @@ class LinkWriter:
             if vector is not None:
                 item_metadata.update(
                     legacy_link=False,
-                    embedding_model="BAAI/bge-m3",
-                    embedding_dimensions=1024,
+                    embedding_model=MODEL,
+                    embedding_dimensions=DIMENSIONS,
                 )
             elif accident.get("content_id") is None:
                 item_metadata["legacy_link"] = True

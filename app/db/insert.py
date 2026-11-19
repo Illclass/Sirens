@@ -2,7 +2,6 @@
 import json
 import os
 
-import numpy as np
 import psycopg
 from psycopg.errors import UniqueViolation
 from dotenv import load_dotenv
@@ -17,6 +16,7 @@ from app.db.schema import MIGRATION_LOCK, require_schema_ready
 from app.db.sirens_lookup import is_duplicate, load_accident_types
 from app.sirens_processing import FailureHistory, RecordError, fingerprint, validate_attempts
 from scripts.sirens.embed import embed_new_accidents
+from app.rag.sirens.embeddings import validate_vectors
 
 
 STRUCTURED_DIR = DATA_DIR / "sirens/structured"
@@ -158,12 +158,10 @@ def main(*, max_attempts: int = 3, retry_failed: bool = False,
                         accident["accident_type_id"] = accident_types[accident["accident_type"]]
                         summary["pending"] += 1
                         stage = "embedding"
-                        vectors = np.asarray(embed_new_accidents([{
+                        vectors = validate_vectors(embed_new_accidents([{
                             "재해유형": accident["accident_type"],
                             "내용": accident["description"],
-                        }]), dtype=np.float32)
-                        if vectors.shape != (1, 1024) or not np.isfinite(vectors).all():
-                            raise RecordError("invalid_embedding")
+                        }]), 1)
                         stage = "insert"
                         inserted = store_new_record(conn, writer, accident, vectors[0])
                         summary_linked = 0

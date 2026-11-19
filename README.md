@@ -2,7 +2,7 @@
 
 수집한 산업안전 정보를 담당자의 업무 역할·사업장·관심 키워드와 연결해, 필요한 정보와 예상 업무 영향·확인 사항을 개인별 보고서로 제공하는 프로젝트입니다. 보고서를 게시하고 메일로 알리는 흐름을 목표로 합니다. RAG는 관련 사고·법령 근거를 검색하는 도구로 사용합니다.
 
-현재 자동화된 범위는 KOSHA 사이렌 수집 → 로컬 한국어 PaddleOCR PP-OCRv5 → GPT-4o-mini 구조화 → BGE-M3 임베딩 → PostgreSQL 적재입니다. OCR·임베딩은 로컬 모델을 사용하고 GPT 구조화는 OpenAI API를 호출합니다.
+현재 자동화된 범위는 KOSHA 사이렌 수집 → 로컬 한국어 PaddleOCR PP-OCRv5 → GPT-4o-mini 구조화 → `text-embedding-3-small` 1536차원 임베딩 → PostgreSQL 적재입니다. OCR은 로컬 모델을 사용하고 GPT 구조화·임베딩은 실행 시 OpenAI API를 호출합니다.
 
 고용노동부 수집·청킹·임베딩·전체 실행 파일은 빈 파일만 준비했습니다. 법령·뉴스·검색 코드는 기존 초안으로 보존하며, 개인별 보고서 생성·게시·메일 발송은 아직 구현하지 않았습니다.
 
@@ -158,28 +158,15 @@ OPENAI_API_KEY=
 ```bash
 # 공식 배포 서버에서 OCR 가중치를 최초 한 번 다운로드
 .venv/bin/python -B -m scripts.checks.local_ocr --prepare-models
-
-# BGE-M3를 최초 한 번 로컬 캐시에 준비
-.venv/bin/python -c 'from sentence_transformers import SentenceTransformer; SentenceTransformer("BAAI/bge-m3")'
 ```
 
-실제 처리에서는 준비된 로컬 모델만 읽습니다. OCR 모델은 `PP-OCRv5_server_det`와 `korean_PP-OCRv5_mobile_rec`이며, 각 모델 폴더에 `inference.json`, `inference.pdiparams`, `inference.yml`이 필요합니다. BGE-M3는 실행 계정의 로컬 캐시에 있어야 합니다.
+OCR 처리에서는 준비된 로컬 모델만 읽습니다. OCR 모델은 `PP-OCRv5_server_det`와 `korean_PP-OCRv5_mobile_rec`이며, 각 모델 폴더에 `inference.json`, `inference.pdiparams`, `inference.yml`이 필요합니다. 사이렌 임베딩과 검색 질의는 공통 `text-embedding-3-small` 모델과 `dimensions=1536` 설정을 사용합니다. 임베딩 모델 다운로드는 필요하지 않으며, 실제 실행 시 `OPENAI_API_KEY`가 필요합니다.
 
 ### DB 준비
 
-신규 DB는 `sql/schema.sql`을 적용하고 재해유형 마스터를 준비합니다. 기존 DB에는 전체 DDL 대신 아래 명령을 사용합니다.
+현재 파이프라인은 이미 준비된 1536차원 DB를 사용합니다. `sirens.content_id` 연결과 `sirens.embedding`·`document_chunks.embedding`의 `vector(1536)` 정의를 실행 전에 SELECT로 검사합니다. DB 구조를 변경하거나 기존 벡터를 자르기·패딩·재생성하지 않습니다.
 
-```bash
-# 기본은 기존 값·벡터를 대조한 뒤 롤백
-.venv/bin/python -B -m scripts.sirens.migrate --verify-repeat
-
-# 백업 후 스키마 변경과 기존 사고 연결을 커밋
-.venv/bin/python -B -m scripts.sirens.migrate --apply
-```
-
-마이그레이션 실행 시 새 백업은 `data/sirens/migrations/<실행시각>/`에 생성됩니다. 완료된 과거 백업은 현재 `archive/backups/db/`에 보관합니다.
-
-`sirens.content_id`로 공통 콘텐츠를 연결하고 원문·첨부·재해유형·검색 조각을 함께 저장합니다. `sirens.embedding`, `document_chunks.embedding`은 모두 `vector(1024)`이며 기존 벡터는 재생성하지 않고 복사합니다. 전체 파이프라인은 처리 전에 필요한 DB 스키마를 확인합니다.
+`sql/schema.sql`, `sql/migrations/001_sirens_content.sql`, `scripts/sirens/migrate.py`는 이전 1024차원 구성의 이력입니다. 현재 1536차원 DB 오류를 해결하려고 해당 마이그레이션을 실행하지 마세요. 기존 벡터가 다른 모델로 생성되었다면 차원이 같더라도 같은 의미 공간이라고 보장할 수 없습니다. 기존 벡터의 모델 확인과 일괄 재임베딩은 별도 작업이며 신규 적재가 자동 수행하지 않습니다.
 
 ## 실행
 
@@ -204,7 +191,7 @@ OPENAI_API_KEY=
 
 실패 횟수·단계·사유·시각은 `data/sirens/failures/ocr.json`과 `insert.json`에 기록합니다. API·DB 예외 원문 대신 오류 코드와 예외 종류를 저장합니다. OCR·구조화 처리와 DB 적재는 각각 동일 입력이 기본 3회 실패하면 보류하며, 성공하면 이력을 지웁니다. `--max-attempts`로 한도를 바꾸고 `--retry-failed`로 보류 건을 실행당 한 번 재시도할 수 있습니다. 구조화 JSON 내용이 수정되면 적재 실패 횟수는 새 입력 기준으로 다시 계산합니다. `--max-ocr` 한도는 중복·보류 건을 제외한 처리 건수에 적용됩니다. 실패 또는 보류가 남으면 종료 코드 1을 반환하고, 처리량 제한으로 다음 실행에 미룬 건만 있으면 0을 반환합니다.
 
-사고·배포 날짜와 시각은 필수이며 날짜 영역을 다시 읽어 검증합니다. 원본 요일이 달력과 다르면 경고를 남기고 인쇄된 날짜·요일을 보존합니다. `--upload-images`를 사용하면 원본 카드를 S3에 업로드한 뒤 JSON의 `원본이미지`를 HTTPS URL로 교체하고 DB `sirens.image_url`에 저장합니다. JSON에 별도의 `image_url` 필드를 만들지 않습니다.
+사고·배포 날짜와 시각은 필수이며 날짜 영역을 다시 읽어 검증합니다. 원본 요일이 달력과 다르면 경고를 남기고 인쇄된 날짜·요일을 보존합니다. `--upload-images`를 사용하면 원본 카드를 S3에 업로드한 뒤 JSON의 `원본이미지`를 S3 객체 키로 교체하고 같은 키를 DB `sirens.image_url`에 저장합니다. JSON에 별도의 `image_url` 필드를 만들지 않습니다.
 
 ### 원본 카드 S3 업로드
 
@@ -217,7 +204,7 @@ OPENAI_API_KEY=
 # 기존 통합 JSON과 structured/*.json의 로컬 원본 이미지 점검 (파일 변경 없음)
 .venv/bin/python -B -m scripts.sirens.upload_images
 
-# S3 업로드 → JSON 원본이미지 URL 교체·사고이미지 제거 → 기존 DB 이미지 URL 갱신
+# S3 업로드 → JSON 원본이미지 객체 키 교체·사고이미지 제거 → 기존 DB 이미지 키 갱신
 .venv/bin/python -B -m scripts.sirens.upload_images --apply
 
 # 한 건으로 먼저 실행하거나, JSON만 변경하고 DB 갱신은 생략
@@ -234,13 +221,13 @@ OPENAI_API_KEY=
 .venv/bin/python -B -m scripts.sirens.run --upload-images --max-downloads 0 --max-ocr 0
 ```
 
-실행 결과 JSON의 `uploaded`는 새 업로드, `reused`는 기존 S3 객체 재사용, `json_updated`는 변경된 파일 수입니다. `database_updated`·`database_unchanged`·`database_missing`은 각각 기존 DB 행의 갱신·동일 URL·UUID 미등록 건수입니다. 단독 업로드 명령은 기존 행의 URL만 갱신합니다. `database_missing`이 있으면 종료 코드 1을 반환하며, 신규 structured 사고의 INSERT는 `run --upload-images`로 수행합니다. 업로드 모드에서는 URL이 없는 사고를 임베딩·신규 INSERT하지 않습니다. 일반 `run`은 기존 동작을 유지하며 AWS 설정을 읽지 않습니다.
+실행 결과 JSON의 `uploaded`는 새 업로드, `reused`는 기존 S3 객체 재사용, `json_updated`는 변경된 파일 수입니다. `database_updated`·`database_unchanged`·`database_missing`은 각각 기존 DB 행의 갱신·동일 객체 키·UUID 미등록 건수입니다. 단독 업로드 명령은 기존 행의 이미지 키만 갱신합니다. `database_missing`이 있으면 종료 코드 1을 반환하며, 신규 structured 사고의 INSERT는 `run --upload-images`로 수행합니다. 업로드 모드에서는 S3에서 확인된 객체 키가 없는 사고를 임베딩·신규 INSERT하지 않습니다. 일반 `run`은 기존 동작을 유지하며 AWS 설정을 읽지 않습니다.
 
-JSON의 `원본이미지`가 `downloaded_cards/카드.png`에서 `https://버킷.s3.리전.amazonaws.com/sirens/originals/UUID/파일해시.png` 형태로 바뀝니다. 출처인 `이미지링크`는 보존하고 `사고이미지`는 제거합니다. 변경 전 JSON은 `data/sirens/image_backups/`에 보관합니다. S3 키는 사고 UUID·이미지 SHA-256으로 고정하며 이미 있는 객체는 메타데이터를 확인해 재사용합니다. DB 실패 후에도 JSON의 S3 URL은 남으므로 재실행 시 다시 업로드하지 않습니다. 실패한 업로드는 로컬 경로를 유지하고 그 건의 DB 갱신을 건너뜁니다. JSON 저장이 실패하면 해당 파일의 DB 갱신도 하지 않습니다.
+JSON의 `원본이미지`가 `downloaded_cards/카드.png`에서 `sirens/originals/UUID/파일해시.png` 형태의 객체 키로 바뀝니다. 기존 S3·설정된 CloudFront URL도 같은 명령을 재실행하면 S3 객체를 확인한 뒤 키로 바뀝니다. 서명 URL은 변환 입력으로 받지 않습니다. 출처인 `이미지링크`는 보존하고 `사고이미지`는 제거합니다. 변경 전 JSON은 `data/sirens/image_backups/`에 보관합니다. S3 키는 사고 UUID·이미지 SHA-256으로 고정하며 이미 있는 객체는 메타데이터를 확인해 재사용합니다. DB 실패 후에도 JSON의 객체 키는 남으므로 재실행 시 다시 업로드하지 않습니다. 실패한 업로드는 로컬 경로를 유지하고 그 건의 DB 갱신을 건너뜁니다. JSON 저장이 실패하면 해당 파일의 DB 갱신도 하지 않습니다.
 
 기존 DB 행은 UUID·출처를 대조하고 `sirens.image_url`과 연결된 원본 첨부의 `storage_url`만 건별 트랜잭션으로 갱신합니다. 본문·분류·기존 임베딩·DB 구조·수집기 코드는 변경하지 않습니다. S3에는 `PutObject`·`GetObject` 권한이 필요하며, 없는 객체의 HEAD 조회를 404로 구분하려면 해당 prefix의 `ListBucket` 권한도 필요합니다.
 
-저장 URL은 만료되는 서명 URL이 아닌 HTTPS 객체 주소입니다. 버킷 정책·공개 권한은 코드가 변경하지 않습니다. 브라우저에서 이미지에 접근하려면 기존 읽기 권한이나 CloudFront 구성이 필요하며, CloudFront를 쓸 때는 `.env`의 `S3_PUBLIC_BASE_URL`에 배포 주소를 설정합니다. 선택 항목 `S3_PREFIX`의 기본값은 `sirens/originals`입니다.
+영구 저장 값은 URL이나 AWS 인증 키가 아닌 S3 객체 키입니다. 버킷은 실행 환경의 `S3_BUCKET`으로 정하며, 객체를 보존하는 동안 키를 계속 사용할 수 있습니다. 버킷 정책·공개 권한은 코드가 변경하지 않습니다. `S3ImageStore.access_url(key)`는 화면에 표시할 때 호출할 수 있는 헬퍼입니다. `S3_PUBLIC_BASE_URL`이 있으면 CloudFront 주소를 조합하고, 없으면 기본 900초짜리 S3 서명 URL을 생성합니다. 반환된 서명 URL은 JSON·DB에 저장하지 않습니다. CloudFront의 읽기 권한·OAC 구성과 서비스의 조회 응답 연결은 별도로 준비해야 합니다. 선택 항목 `S3_PREFIX`의 기본값은 `sirens/originals`입니다.
 
 ### JSON 형식
 

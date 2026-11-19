@@ -1,21 +1,11 @@
 import os
-from functools import lru_cache
 
 import psycopg
 from dotenv import load_dotenv
 from pgvector.psycopg import register_vector
-from sentence_transformers import SentenceTransformer
 
 from app.paths import ENV_FILE
-
-
-@lru_cache(maxsize=1)
-def get_model():
-    # BGE-M3 최초 호출 시 한 번 로딩
-    return SentenceTransformer(
-        "BAAI/bge-m3",
-        local_files_only=True
-    )
+from app.rag.sirens.embeddings import embed_texts
 
 
 class SirensVectorRetriever:
@@ -31,10 +21,7 @@ class SirensVectorRetriever:
             raise ValueError("top_k는 1 이상이어야 합니다.")
 
         # 1. 질문 임베딩
-        query_vector = get_model().encode(
-            query,
-            normalize_embeddings=True
-        )
+        query_vector = embed_texts([query])[0]
 
         # 2. pgvector 검색
         with psycopg.connect(self.database_url) as conn:

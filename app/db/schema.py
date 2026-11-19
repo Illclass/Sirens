@@ -5,6 +5,7 @@ import psycopg
 from dotenv import load_dotenv
 
 from app.paths import ENV_FILE
+from app.rag.sirens.embeddings import DIMENSIONS
 
 
 MIGRATION_LOCK = 73459211024
@@ -28,8 +29,8 @@ def require_schema_ready(connection):
 
     if set(REQUIRED_TABLES) - available:
         raise ValueError(
-            "통합 ERD 마이그레이션이 필요합니다. "
-            "python -m scripts.sirens.migrate --apply 를 먼저 실행하세요."
+            "사이렌 적재에 필요한 테이블이 없습니다. "
+            "DB 구조를 변경하지 말고 대상 DB와 스키마를 확인하세요."
         )
 
     columns = connection.execute(
@@ -44,11 +45,11 @@ def require_schema_ready(connection):
 
     if (
         definitions.get("content_id") != ("bigint", True)
-        or definitions.get("embedding", (None,))[0] != "vector(1024)"
+        or definitions.get("embedding", (None,))[0] != f"vector({DIMENSIONS})"
         or "region" not in definitions
         or "cause_object" not in definitions
     ):
-        raise ValueError("사이렌 content_id 연결과 vector(1024) 스키마를 확인하세요.")
+        raise ValueError(f"사이렌 content_id 연결과 vector({DIMENSIONS}) 스키마를 확인하세요. DB 구조를 변경하지 말고 대상 DB 설정을 확인하세요.")
 
     chunk_type = connection.execute(
         """
@@ -58,8 +59,8 @@ def require_schema_ready(connection):
         """
     ).fetchone()[0]
 
-    if chunk_type != "vector(1024)":
-        raise ValueError("문서 검색 조각 임베딩도 vector(1024)로 맞춰야 합니다.")
+    if chunk_type != f"vector({DIMENSIONS})":
+        raise ValueError(f"문서 검색 조각 embedding은 vector({DIMENSIONS})여야 합니다. DB 구조를 변경하지 말고 대상 DB 설정을 확인하세요.")
 
 
 def check_database_schema():

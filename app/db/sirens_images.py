@@ -1,28 +1,26 @@
-"""기존 사이렌의 이미지 주소만 갱신합니다. 본문·벡터는 보존합니다."""
-from urllib.parse import urlsplit
+"""기존 사이렌의 이미지 객체 키만 갱신합니다. 본문·벡터는 보존합니다."""
 from uuid import UUID
 
 from app.sirens_processing import RecordError
+from app.sirens_image_keys import validate_image_key
 
 
 def image_url(record):
     value = record.get("원본이미지")
     if not value:
         return None
-    parsed = urlsplit(value)
-    if not parsed.scheme:
-        return None  # 업로드 전 로컬 경로는 DB URL로 저장하지 않습니다.
-    if parsed.scheme != "https" or not parsed.netloc or parsed.username or parsed.password or parsed.query or parsed.fragment:
-        raise RecordError("invalid_original_image_url")
-    return value
+    if isinstance(value, str) and value.startswith("downloaded_cards/"):
+        return None
+    # image_url은 기존 컬럼명을 유지하되 값은 영구 객체 키로 저장합니다.
+    return validate_image_key(value, record_id=record.get("id"))
 
 
 def sync_image_url(connection, record):
-    """호출자의 트랜잭션 안에서 UUID와 출처를 대조한 뒤 URL을 반영합니다."""
+    """호출자의 트랜잭션 안에서 UUID와 출처를 대조한 뒤 객체 키를 반영합니다."""
     record_id = str(UUID(str(record["id"])))
     url = image_url(record)
     if not url:
-        raise RecordError("original_image_not_uploaded")
+        raise RecordError("original_image_key_missing")
     row = connection.execute(
         "SELECT id, source_image_url, image_url FROM public.sirens WHERE id = %s FOR UPDATE",
         (record_id,),

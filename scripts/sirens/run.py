@@ -66,7 +66,7 @@ def run_pipeline(
     if upload_images:
         images = process_images(paths=[DATA_DIR / "sirens/structured"], apply=True,
                                 sync_database=False)
-    # 4. 업로드 모드에서는 S3 URL이 없는 사고의 신규 적재를 막습니다.
+    # 4. 업로드 모드에서는 검증된 S3 객체 키가 없는 사고의 신규 적재를 막습니다.
     insert_options = {"max_attempts": max_attempts, "retry_failed": retry_failed}
     if upload_images:
         insert_options["require_image_url"] = True
@@ -140,7 +140,7 @@ def main(argv=None) -> int:
     )
     parser.add_argument(
         "--upload-images", action="store_true",
-        help="원본 카드를 S3에 업로드하고 JSON 원본이미지와 DB image_url에 반영",
+        help="원본 카드를 S3에 업로드하고 JSON 원본이미지와 DB image_url에 객체 키로 반영",
     )
     args = parser.parse_args(argv)
 

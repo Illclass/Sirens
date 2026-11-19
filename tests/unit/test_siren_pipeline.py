@@ -190,7 +190,7 @@ class DatabaseInsertTests(unittest.TestCase):
         with patch.object(
             insert,
             "embed_new_accidents",
-            return_value=np.zeros((1, 1024)),
+            return_value=np.zeros((1, 1536)),
         ) as embed:
             first = insert.main()
             second = insert.main()
@@ -206,11 +206,11 @@ class DatabaseInsertTests(unittest.TestCase):
         data = accident()
         data["원본이미지"] = "downloaded_cards/card.png"
         self.write_accident("first.json", data)
-        with patch.object(insert, "embed_new_accidents", return_value=np.zeros((1, 1024))) as embed:
+        with patch.object(insert, "embed_new_accidents", return_value=np.zeros((1, 1536))) as embed:
             rejected = insert.main(require_image_url=True)
             self.assertEqual(rejected["failed"], 1)
             embed.assert_not_called()
-            data["원본이미지"] = "https://cdn.example.test/original.png"
+            data["원본이미지"] = f"sirens/originals/{data['id']}/{'a' * 64}.png"
             self.write_accident("first.json", data)
             accepted = insert.main(require_image_url=True)
         self.assertEqual(accepted["inserted"], 1)
@@ -230,13 +230,14 @@ class DatabaseInsertTests(unittest.TestCase):
         self.write_accident("first.json", accident())
 
         for vectors in [
-            np.zeros((0, 1024)),
+            np.zeros((0, 1536)),
+            np.zeros((1, 1024)),
             np.zeros((1, 768)),
-            np.full((1, 1024), np.nan),
+            np.full((1, 1536), np.nan),
         ]:
             with self.subTest(shape=vectors.shape):
                 with patch.object(insert, "embed_new_accidents", return_value=vectors):
-                    self.assertEqual(insert.main()["failed"], 1)
+                    self.assertEqual(insert.main(max_attempts=10)["failed"], 1)
 
         self.assertEqual(self.database.insert_attempts, 0)
         self.assertEqual(self.database.records, {})
@@ -261,7 +262,7 @@ class DatabaseInsertTests(unittest.TestCase):
         self.database.fail_on_insert = 2
 
         self.write_accident("third.json", accident("마지막 사고", "https://example.test/third.png"))
-        with patch.object(insert, "embed_new_accidents", return_value=np.zeros((1, 1024))):
+        with patch.object(insert, "embed_new_accidents", return_value=np.zeros((1, 1536))):
             result = insert.main()
         self.assertEqual((result["inserted"], result["failed"]), (2, 1))
         self.assertEqual(len(self.database.records), 2)
@@ -276,7 +277,7 @@ class DatabaseInsertTests(unittest.TestCase):
             self.write_accident(name + ".json", data)
         (self.directory / "c-broken.json").write_text("{broken")
         self.write_accident("d-valid.json", accident())
-        with patch.object(insert, "embed_new_accidents", return_value=np.zeros((1, 1024))) as embed:
+        with patch.object(insert, "embed_new_accidents", return_value=np.zeros((1, 1536))) as embed:
             result = insert.main()
         self.assertEqual((result["inserted"], result["failed"]), (1, 3))
         self.assertEqual(len(self.database.records), 1)
@@ -286,7 +287,7 @@ class DatabaseInsertTests(unittest.TestCase):
         self.write_accident("a.json", accident())
         self.write_accident("b.json", accident("다른 사고", "https://example.test/b.png"))
         with patch.object(Writer, "link_record", side_effect=[RuntimeError("secret=private"), None]), \
-             patch.object(insert, "embed_new_accidents", return_value=np.zeros((1, 1024))):
+             patch.object(insert, "embed_new_accidents", return_value=np.zeros((1, 1536))):
             result = insert.main()
         self.assertEqual((result["inserted"], result["failed"]), (1, 1))
         self.assertEqual(set(self.database.contents.values()), set(self.database.records))
@@ -296,7 +297,7 @@ class DatabaseInsertTests(unittest.TestCase):
     def test_embedding_failure_is_isolated(self):
         self.write_accident("a.json", accident())
         self.write_accident("b.json", accident("다른 사고", "https://example.test/b.png"))
-        with patch.object(insert, "embed_new_accidents", side_effect=[RuntimeError("model"), np.zeros((1, 1024))]):
+        with patch.object(insert, "embed_new_accidents", side_effect=[RuntimeError("model"), np.zeros((1, 1536))]):
             result = insert.main()
         self.assertEqual((result["inserted"], result["failed"]), (1, 1))
 
@@ -304,7 +305,7 @@ class DatabaseInsertTests(unittest.TestCase):
         data = accident()
         data["재해유형"] = None
         self.write_accident("a.json", data)
-        with patch.object(insert, "embed_new_accidents", return_value=np.zeros((1, 1024))) as embed:
+        with patch.object(insert, "embed_new_accidents", return_value=np.zeros((1, 1536))) as embed:
             self.assertEqual(insert.main(max_attempts=1)["failed"], 1)
             self.assertEqual(insert.main(max_attempts=1)["held"], 1)
             embed.assert_not_called()
@@ -489,7 +490,7 @@ class PipelineTests(unittest.TestCase):
                  patch.object(insert, "require_schema_ready"), \
                  patch.object(insert, "LinkWriter", Writer), \
                  patch.object(insert.psycopg, "connect", return_value=database), \
-                 patch.object(insert, "embed_new_accidents", return_value=np.zeros((1, 1024))) as embed, \
+                 patch.object(insert, "embed_new_accidents", return_value=np.zeros((1, 1536))) as embed, \
                  patch.dict("os.environ", {"DATABASE_URL": "offline-test"}):
 
                 # 1. 구조화 실패는 완료로 표시하지 않고 OCR 캐시를 남깁니다.
