@@ -59,8 +59,7 @@ Sirens/
 │   │   ├── collect.py                   # 수집만 실행
 │   │   ├── run.py                       # 수집 → OCR/GPT → 임베딩 → DB 적재
 │   │   ├── upload_images.py             # 기존 원본 업로드·JSON·DB 이미지 키 반영
-│   │   ├── check_schema.py              # 이미지 저장 컬럼 읽기 전용 진단
-│   │   └── migrate.py                   # 초기 DB 스키마 전환
+│   │   └── check_schema.py              # 이미지 저장 컬럼 읽기 전용 진단
 │   ├── moel/                            # 아래 파일은 모두 빈 파일
 │   │   ├── collect.py                   # 수집 실행용
 │   │   ├── chunk.py                     # MOEL 문서 청킹용
@@ -91,10 +90,6 @@ Sirens/
 │   ├── laws/                            # 법령 XML
 │   ├── chunked_laws/                    # 법령 청크
 │   └── embeddings/                      # 기존 법령 벡터·메타데이터
-├── sql/
-│   ├── schema.sql
-│   └── migrations/
-│       └── 001_sirens_content.sql
 ├── tests/
 │   ├── __main__.py                      # 외부 네트워크 차단 테스트 실행기
 │   ├── unit/
@@ -168,7 +163,7 @@ OCR 처리에서는 준비된 로컬 모델만 읽습니다. OCR 모델은 `PP-O
 
 현재 파이프라인은 이미 준비된 1536차원 DB를 사용합니다. `sirens.image_key`·`document_attachment.storage_key` 컬럼, `sirens.content_id` 연결과 `sirens.embedding`·`document_chunks.embedding`의 `vector(1536)` 정의를 실행 전에 SELECT로 검사합니다. DB 구조를 변경하거나 기존 벡터를 자르기·패딩·재생성하지 않습니다.
 
-`sql/schema.sql`, `sql/migrations/001_sirens_content.sql`, `scripts/sirens/migrate.py`는 이전 1024차원 구성의 이력입니다. 현재 1536차원 DB 오류를 해결하려고 해당 마이그레이션을 실행하지 마세요. 기존 벡터가 다른 모델로 생성되었다면 차원이 같더라도 같은 의미 공간이라고 보장할 수 없습니다. 기존 벡터의 모델 확인과 일괄 재임베딩은 별도 작업이며 신규 적재가 자동 수행하지 않습니다.
+기존 벡터가 다른 모델로 생성되었다면 차원이 같더라도 같은 의미 공간이라고 보장할 수 없습니다. 기존 벡터의 모델 확인과 일괄 재임베딩은 별도 작업이며 신규 적재가 자동 수행하지 않습니다.
 
 ## 실행
 

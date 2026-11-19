@@ -3,13 +3,11 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import Mock, patch
 
 from app.db.evidence import EvidenceIndex
 from app.db.links import content_date
 from app.db.transform import transform_siren
 from app.ocr.structure import SirenData
-from scripts.sirens.migrate import ensure_vector_dimensions, verify_preserved
 from tests.unit.test_siren_pipeline import accident
 
 
@@ -77,32 +75,6 @@ class EvidenceTests(unittest.TestCase):
 
 
 class PreservationTests(unittest.TestCase):
-    def test_existing_vector_or_description_change_rejects_migration(self):
-        before = {"original-id": {"embedding": "[1,0]", "description": "원문"}}
-
-        for after in [
-            {"original-id": {"embedding": "[0,1]", "description": "원문"}},
-            {"original-id": {"embedding": "[1,0]", "description": "변경"}},
-            {},
-        ]:
-            with self.subTest(after=after):
-                with patch("scripts.sirens.migrate.snapshot", return_value=after):
-                    with self.assertRaises(ValueError):
-                        verify_preserved(Mock(), before)
-
-    def test_non_1024_existing_vector_is_not_truncated(self):
-        connection = Mock()
-        definition = Mock()
-        definition.fetchone.return_value = ("vector(1536)",)
-        invalid = Mock()
-        invalid.fetchone.return_value = (1,)
-        connection.execute.side_effect = [definition, invalid]
-
-        with self.assertRaisesRegex(ValueError, "자르거나 삭제하지"):
-            ensure_vector_dimensions(connection, "sirens")
-
-        self.assertEqual(connection.execute.call_count, 2)
-
     def test_region_cause_and_legacy_optional_fields_are_mapped(self):
         data = {**accident(), "지역": "충북 청주시", "기인물": "고소작업대"}
         SirenData.model_validate(data)
