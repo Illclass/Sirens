@@ -27,7 +27,7 @@ FIELDS = (
     "description",
     "prevention_measures",
     "source_image_url",
-    "image_url",
+    "image_key",
     "accident_type",
 )
 
@@ -35,7 +35,7 @@ SELECT_SIRENS = """
     SELECT s.id, s.content_id, s.title, s.region, s.industry, s.accident_type_id,
            s.cause_object, s.accident_date, s.accident_time, s.published_date,
            s.published_time, s.description, s.prevention_measures,
-           s.source_image_url, s.image_url, t.name
+           s.source_image_url, s.image_key, t.name
     FROM public.sirens s
     LEFT JOIN public.accident_types t ON t.id = s.accident_type_id
 """
@@ -119,7 +119,7 @@ class LinkWriter:
             raise ValueError("동일 사고의 UUID·출처·제목 대응이 모호합니다. 기존 행은 보존했습니다.")
 
         accident = dict(zip(FIELDS, rows[0], strict=True))
-        if candidate.get("image_url"):
+        if candidate.get("image_key"):
             source_mismatch = (
                 accident.get("source_image_url") and candidate.get("source_image_url")
                 and accident["source_image_url"] != candidate["source_image_url"]
@@ -130,10 +130,10 @@ class LinkWriter:
             )):
                 raise ValueError("이미지 URL 갱신 대상의 UUID·출처가 다릅니다.")
             self.connection.execute(
-                "UPDATE public.sirens SET image_url = %s WHERE id = %s",
-                (candidate["image_url"], accident["id"]),
+                "UPDATE public.sirens SET image_key = %s WHERE id = %s",
+                (candidate["image_key"], accident["id"]),
             )
-            accident["image_url"] = candidate["image_url"]
+            accident["image_key"] = candidate["image_key"]
         created = accident["content_id"] is None
         self.link_record(accident)
         return created
@@ -200,11 +200,11 @@ class LinkWriter:
                 """
                 INSERT INTO public.document_attachment (
                     document_id, external_file_key, original_filename, source_url,
-                    storage_url, mime_type, sha256, extracted_text, processing_status
+                    storage_key, mime_type, sha256, extracted_text, processing_status
                 ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
                 ON CONFLICT (document_id, external_file_key) DO UPDATE SET
                     original_filename = COALESCE(document_attachment.original_filename, EXCLUDED.original_filename),
-                    storage_url = COALESCE(EXCLUDED.storage_url, document_attachment.storage_url),
+                    storage_key = COALESCE(EXCLUDED.storage_key, document_attachment.storage_key),
                     sha256 = COALESCE(document_attachment.sha256, EXCLUDED.sha256),
                     extracted_text = COALESCE(document_attachment.extracted_text, EXCLUDED.extracted_text),
                     processing_status = 'processed'
@@ -212,7 +212,7 @@ class LinkWriter:
                 """,
                 (
                     document_id, evidence["file_key"], evidence["filename"],
-                    evidence["source_url"], accident.get("image_url"),
+                    evidence["source_url"], accident.get("image_key"),
                     evidence["mime_type"], evidence["sha256"],
                     evidence["extracted_text"], "processed",
                 ),

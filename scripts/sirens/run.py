@@ -69,7 +69,7 @@ def run_pipeline(
     # 4. 업로드 모드에서는 검증된 S3 객체 키가 없는 사고의 신규 적재를 막습니다.
     insert_options = {"max_attempts": max_attempts, "retry_failed": retry_failed}
     if upload_images:
-        insert_options["require_image_url"] = True
+        insert_options["require_image_key"] = True
         insert_options["allowed_files"] = set(images["ready_files"])
     database = run_insert(**insert_options)
 
@@ -140,7 +140,7 @@ def main(argv=None) -> int:
     )
     parser.add_argument(
         "--upload-images", action="store_true",
-        help="원본 카드를 S3에 업로드하고 JSON 원본이미지와 DB image_url에 객체 키로 반영",
+        help="원본 카드를 S3에 업로드하고 JSON 원본이미지와 DB image_key에 객체 키로 반영",
     )
     args = parser.parse_args(argv)
 

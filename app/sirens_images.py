@@ -13,7 +13,7 @@ from uuid import UUID
 from dotenv import load_dotenv
 from PIL import Image
 
-from app.db.sirens_images import sync_image_url
+from app.db.sirens_images import sync_image_key
 from app.paths import DATA_DIR, ENV_FILE
 from app.sirens_processing import RecordError, save_json
 from app.sirens_image_keys import validate_image_key
@@ -264,7 +264,7 @@ def process_images(*, directory=None, paths=None, apply=False, sync_database=Tru
                                 os.environ["DATABASE_URL"], connect_timeout=5, autocommit=True,
                             ))
                         with connection.transaction():
-                            result = sync_image_url(connection, record)
+                            result = sync_image_key(connection, record)
                         summary[f"database_{result}"] += 1
                         print(f"  DB 반영 결과: {result}", flush=True)
                     except Exception as error:

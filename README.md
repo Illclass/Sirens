@@ -164,7 +164,7 @@ OCR 처리에서는 준비된 로컬 모델만 읽습니다. OCR 모델은 `PP-O
 
 ### DB 준비
 
-현재 파이프라인은 이미 준비된 1536차원 DB를 사용합니다. `sirens.content_id` 연결과 `sirens.embedding`·`document_chunks.embedding`의 `vector(1536)` 정의를 실행 전에 SELECT로 검사합니다. DB 구조를 변경하거나 기존 벡터를 자르기·패딩·재생성하지 않습니다.
+현재 파이프라인은 이미 준비된 1536차원 DB를 사용합니다. `sirens.image_key`·`document_attachment.storage_key` 컬럼, `sirens.content_id` 연결과 `sirens.embedding`·`document_chunks.embedding`의 `vector(1536)` 정의를 실행 전에 SELECT로 검사합니다. DB 구조를 변경하거나 기존 벡터를 자르기·패딩·재생성하지 않습니다.
 
 `sql/schema.sql`, `sql/migrations/001_sirens_content.sql`, `scripts/sirens/migrate.py`는 이전 1024차원 구성의 이력입니다. 현재 1536차원 DB 오류를 해결하려고 해당 마이그레이션을 실행하지 마세요. 기존 벡터가 다른 모델로 생성되었다면 차원이 같더라도 같은 의미 공간이라고 보장할 수 없습니다. 기존 벡터의 모델 확인과 일괄 재임베딩은 별도 작업이며 신규 적재가 자동 수행하지 않습니다.
 
@@ -191,7 +191,7 @@ OCR 처리에서는 준비된 로컬 모델만 읽습니다. OCR 모델은 `PP-O
 
 실패 횟수·단계·사유·시각은 `data/sirens/failures/ocr.json`과 `insert.json`에 기록합니다. API·DB 예외 원문 대신 오류 코드와 예외 종류를 저장합니다. OCR·구조화 처리와 DB 적재는 각각 동일 입력이 기본 3회 실패하면 보류하며, 성공하면 이력을 지웁니다. `--max-attempts`로 한도를 바꾸고 `--retry-failed`로 보류 건을 실행당 한 번 재시도할 수 있습니다. 구조화 JSON 내용이 수정되면 적재 실패 횟수는 새 입력 기준으로 다시 계산합니다. `--max-ocr` 한도는 중복·보류 건을 제외한 처리 건수에 적용됩니다. 실패 또는 보류가 남으면 종료 코드 1을 반환하고, 처리량 제한으로 다음 실행에 미룬 건만 있으면 0을 반환합니다.
 
-사고·배포 날짜와 시각은 필수이며 날짜 영역을 다시 읽어 검증합니다. 원본 요일이 달력과 다르면 경고를 남기고 인쇄된 날짜·요일을 보존합니다. `--upload-images`를 사용하면 원본 카드를 S3에 업로드한 뒤 JSON의 `원본이미지`를 S3 객체 키로 교체하고 같은 키를 DB `sirens.image_url`에 저장합니다. JSON에 별도의 `image_url` 필드를 만들지 않습니다.
+사고·배포 날짜와 시각은 필수이며 날짜 영역을 다시 읽어 검증합니다. 원본 요일이 달력과 다르면 경고를 남기고 인쇄된 날짜·요일을 보존합니다. `--upload-images`를 사용하면 원본 카드를 S3에 업로드한 뒤 JSON의 `원본이미지`를 S3 객체 키로 교체하고 같은 키를 DB `sirens.image_key`에 저장합니다. JSON에 별도의 `image_url` 필드를 만들지 않습니다.
 
 ### 원본 카드 S3 업로드
 
@@ -225,7 +225,7 @@ OCR 처리에서는 준비된 로컬 모델만 읽습니다. OCR 모델은 `PP-O
 
 JSON의 `원본이미지`가 `downloaded_cards/카드.png`에서 `sirens/originals/UUID/파일해시.png` 형태의 객체 키로 바뀝니다. 기존 S3·설정된 CloudFront URL도 같은 명령을 재실행하면 S3 객체를 확인한 뒤 키로 바뀝니다. 서명 URL은 변환 입력으로 받지 않습니다. 출처인 `이미지링크`는 보존하고 `사고이미지`는 제거합니다. 변경 전 JSON은 `data/sirens/image_backups/`에 보관합니다. S3 키는 사고 UUID·이미지 SHA-256으로 고정하며 이미 있는 객체는 메타데이터를 확인해 재사용합니다. DB 실패 후에도 JSON의 객체 키는 남으므로 재실행 시 다시 업로드하지 않습니다. 실패한 업로드는 로컬 경로를 유지하고 그 건의 DB 갱신을 건너뜁니다. JSON 저장이 실패하면 해당 파일의 DB 갱신도 하지 않습니다.
 
-기존 DB 행은 UUID·출처를 대조하고 `sirens.image_url`과 연결된 원본 첨부의 `storage_url`만 건별 트랜잭션으로 갱신합니다. 본문·분류·기존 임베딩·DB 구조·수집기 코드는 변경하지 않습니다. S3에는 `PutObject`·`GetObject` 권한이 필요하며, 없는 객체의 HEAD 조회를 404로 구분하려면 해당 prefix의 `ListBucket` 권한도 필요합니다.
+기존 DB 행은 UUID·출처를 대조하고 `sirens.image_key`과 연결된 원본 첨부의 `storage_key`만 건별 트랜잭션으로 갱신합니다. 본문·분류·기존 임베딩·DB 구조·수집기 코드는 변경하지 않습니다. S3에는 `PutObject`·`GetObject` 권한이 필요하며, 없는 객체의 HEAD 조회를 404로 구분하려면 해당 prefix의 `ListBucket` 권한도 필요합니다.
 
 영구 저장 값은 URL이나 AWS 인증 키가 아닌 S3 객체 키입니다. 버킷은 실행 환경의 `S3_BUCKET`으로 정하며, 객체를 보존하는 동안 키를 계속 사용할 수 있습니다. 버킷 정책·공개 권한은 코드가 변경하지 않습니다. `S3ImageStore.access_url(key)`는 화면에 표시할 때 호출할 수 있는 헬퍼입니다. `S3_PUBLIC_BASE_URL`이 있으면 CloudFront 주소를 조합하고, 없으면 기본 900초짜리 S3 서명 URL을 생성합니다. 반환된 서명 URL은 JSON·DB에 저장하지 않습니다. CloudFront의 읽기 권한·OAC 구성과 서비스의 조회 응답 연결은 별도로 준비해야 합니다. 선택 항목 `S3_PREFIX`의 기본값은 `sirens/originals`입니다.
 

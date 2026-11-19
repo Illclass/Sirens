@@ -38,7 +38,7 @@ def store_new_record(connection, writer, accident, vector) -> bool:
                     accident_date, accident_time,
                     published_date, published_time,
                     description, prevention_measures,
-                    source_image_url, image_url, embedding,
+                    source_image_url, image_key, embedding,
                     content_id, region, cause_object
                 )
                 VALUES (
@@ -61,7 +61,7 @@ def store_new_record(connection, writer, accident, vector) -> bool:
                     accident["description"],
                     Jsonb(accident["prevention_measures"]),
                     accident["source_image_url"],
-                    accident["image_url"],
+                    accident["image_key"],
                     vector,
                     content_id,
                     accident.get("region"),
@@ -82,7 +82,7 @@ def store_new_record(connection, writer, accident, vector) -> bool:
 
 
 def main(*, max_attempts: int = 3, retry_failed: bool = False,
-         require_image_url: bool = False, allowed_files: set[str] | None = None) -> dict:
+         require_image_key: bool = False, allowed_files: set[str] | None = None) -> dict:
     validate_attempts(max_attempts)
     load_dotenv(ENV_FILE)
     database_url = os.getenv("DATABASE_URL")
@@ -127,7 +127,7 @@ def main(*, max_attempts: int = 3, retry_failed: bool = False,
                     summary["missing_identity"] += 1
                     raise RecordError("missing_identity")
                 accident = transform_siren(data)
-                if require_image_url and not accident["image_url"]:
+                if require_image_key and not accident["image_key"]:
                     raise RecordError("original_image_not_uploaded")
 
                 if (

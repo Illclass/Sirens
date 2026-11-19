@@ -106,7 +106,7 @@ class Database:
                 "id": record_id,
                 "title": parameters[1],
                 "source": parameters[10],
-                "image_url": parameters[11],
+                "image_key": parameters[11],
                 "vector": parameters[12],
             }
 
@@ -207,21 +207,21 @@ class DatabaseInsertTests(unittest.TestCase):
         data["원본이미지"] = "downloaded_cards/card.png"
         self.write_accident("first.json", data)
         with patch.object(insert, "embed_new_accidents", return_value=np.zeros((1, 1536))) as embed:
-            rejected = insert.main(require_image_url=True)
+            rejected = insert.main(require_image_key=True)
             self.assertEqual(rejected["failed"], 1)
             embed.assert_not_called()
             data["원본이미지"] = f"sirens/originals/{data['id']}/{'a' * 64}.png"
             self.write_accident("first.json", data)
-            accepted = insert.main(require_image_url=True)
+            accepted = insert.main(require_image_key=True)
         self.assertEqual(accepted["inserted"], 1)
-        self.assertEqual(self.database.records[data["id"]]["image_url"], data["원본이미지"])
+        self.assertEqual(self.database.records[data["id"]]["image_key"], data["원본이미지"])
 
     def test_unverified_uploaded_url_is_excluded_without_embedding_or_db_insert(self):
         data = accident()
         data["원본이미지"] = "https://cdn.test/no-longer-present.png"
         self.write_accident("first.json", data)
         with patch.object(insert, "embed_new_accidents") as embed:
-            result = insert.main(require_image_url=True, allowed_files=set())
+            result = insert.main(require_image_key=True, allowed_files=set())
         self.assertEqual(result["upload_skipped"], 1)
         embed.assert_not_called()
         self.assertEqual(self.database.records, {})

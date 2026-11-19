@@ -38,7 +38,7 @@ def require_schema_ready(connection):
         SELECT attname, format_type(atttypid, atttypmod), attnotnull
         FROM pg_attribute
         WHERE attrelid = 'public.sirens'::regclass
-          AND attname IN ('content_id', 'embedding', 'region', 'cause_object')
+          AND attname IN ('content_id', 'embedding', 'region', 'cause_object', 'image_key')
         """
     ).fetchall()
     definitions = {name: (kind, required) for name, kind, required in columns}
@@ -51,6 +51,9 @@ def require_schema_ready(connection):
     ):
         raise ValueError(f"사이렌 content_id 연결과 vector({DIMENSIONS}) 스키마를 확인하세요. DB 구조를 변경하지 말고 대상 DB 설정을 확인하세요.")
 
+    if "image_key" not in definitions:
+        raise ValueError("sirens.image_key 컬럼이 없습니다. 최신 DB 스키마와 연결 대상을 확인하세요.")
+
     chunk_type = connection.execute(
         """
         SELECT format_type(atttypid, atttypmod)
@@ -61,6 +64,17 @@ def require_schema_ready(connection):
 
     if chunk_type != f"vector({DIMENSIONS})":
         raise ValueError(f"문서 검색 조각 embedding은 vector({DIMENSIONS})여야 합니다. DB 구조를 변경하지 말고 대상 DB 설정을 확인하세요.")
+
+    storage_column = connection.execute(
+        """
+        SELECT attname FROM pg_attribute
+        WHERE attrelid = 'public.document_attachment'::regclass
+          AND attname = 'storage_key' AND NOT attisdropped
+        """
+    ).fetchone()
+    if storage_column is None:
+        raise ValueError("document_attachment.storage_key 컬럼이 없습니다. 최신 DB 스키마와 연결 대상을 확인하세요.")
+
 
 
 def check_database_schema():

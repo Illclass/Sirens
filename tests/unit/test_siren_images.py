@@ -50,8 +50,8 @@ class S3:
 class Database:
     def __init__(self, records):
         self.records = {str(record["id"]): {
-            "source": record["이미지링크"], "image_url": None,
-            "embedding": [1, 2], "description": "preserve me", "storage_url": None,
+            "source": record["이미지링크"], "image_key": None,
+            "embedding": [1, 2], "description": "preserve me", "storage_key": None,
         } for record in records}
         self.calls = []
         self.fail_attachment = None
@@ -69,18 +69,18 @@ class Database:
     def execute(self, sql, parameters=()):
         self.calls.append((sql, parameters))
         statement = " ".join(sql.split())
-        if statement.startswith("SELECT id, source_image_url, image_url"):
+        if statement.startswith("SELECT id, source_image_url, image_key"):
             if self.before_select:
                 self.before_select()
             record_id = parameters[0]
             row = self.records.get(record_id)
-            return Mock(fetchone=Mock(return_value=(record_id, row["source"], row["image_url"]) if row else None))
-        if statement.startswith("UPDATE public.sirens SET image_url"):
-            self.records[parameters[1]]["image_url"] = parameters[0]
+            return Mock(fetchone=Mock(return_value=(record_id, row["source"], row["image_key"]) if row else None))
+        if statement.startswith("UPDATE public.sirens SET image_key"):
+            self.records[parameters[1]]["image_key"] = parameters[0]
         elif statement.startswith("UPDATE public.document_attachment"):
             if self.fail_attachment == parameters[1]:
                 raise RuntimeError("database=DO_NOT_PRINT")
-            self.records[parameters[1]]["storage_url"] = parameters[0]
+            self.records[parameters[1]]["storage_key"] = parameters[0]
         else:
             raise AssertionError(statement)
         return Mock(rowcount=1)
@@ -118,13 +118,13 @@ class ImageTests(unittest.TestCase):
         saved = json.loads(self.path.read_text())[0]
         self.assertEqual((result["uploaded"], result["database_updated"]), (1, 1))
         self.assertNotIn("사고이미지", saved)
-        self.assertNotIn("image_url", saved)
+        self.assertNotIn("image_key", saved)
         self.assertEqual(saved["이미지링크"], self.record["이미지링크"])
         self.assertEqual(saved["내용"], self.record["내용"])
-        self.assertEqual(transform_siren(saved)["image_url"], saved["원본이미지"])
+        self.assertEqual(transform_siren(saved)["image_key"], saved["원본이미지"])
         row = self.database.records[self.record["id"]]
-        self.assertEqual(row["image_url"], saved["원본이미지"])
-        self.assertEqual(row["storage_url"], saved["원본이미지"])
+        self.assertEqual(row["image_key"], saved["원본이미지"])
+        self.assertEqual(row["storage_key"], saved["원본이미지"])
         self.assertEqual((row["embedding"], row["description"]), ([1, 2], "preserve me"))
         backups = list((self.directory / "image_backups").glob("*.json"))
         self.assertEqual(json.loads(backups[0].read_text()), [self.record])
@@ -146,12 +146,12 @@ class ImageTests(unittest.TestCase):
         key = record["원본이미지"]
         old_url = self.settings.base_url + "/" + key
         record["원본이미지"] = old_url
-        self.database.records[record["id"]]["image_url"] = old_url
+        self.database.records[record["id"]]["image_key"] = old_url
         save_json(self.path, [record])
         result = self.process()
         self.assertEqual((result["reused"], result["database_updated"]), (1, 1))
         self.assertEqual(json.loads(self.path.read_text())[0]["원본이미지"], key)
-        self.assertEqual(self.database.records[record["id"]]["image_url"], key)
+        self.assertEqual(self.database.records[record["id"]]["image_key"], key)
         self.assertEqual(len(self.client.puts), 1)
 
     def test_legacy_cloudfront_url_converts_to_key_and_signed_urls_are_rejected(self):
@@ -182,7 +182,7 @@ class ImageTests(unittest.TestCase):
         sign.assert_called_once_with("get_object", Params={"Bucket": "offline-sirens", "Key": key}, ExpiresIn=900)
         self.assertIn("X-Amz-Signature", url)
         self.assertEqual(self.path.read_bytes(), before)
-        self.assertEqual(self.database.records[self.record["id"]]["image_url"], key)
+        self.assertEqual(self.database.records[self.record["id"]]["image_key"], key)
 
     def test_cloudfront_access_url_is_built_from_stored_key(self):
         key, _ = self.store.upload(self.record, self.directory)
@@ -213,7 +213,7 @@ class ImageTests(unittest.TestCase):
         self.assertEqual(first["원본이미지"], self.record["원본이미지"])
         self.assertTrue(second["원본이미지"].startswith("sirens/originals/"))
         self.assertNotIn("사고이미지", first)
-        self.assertIsNone(self.database.records[self.record["id"]]["image_url"])
+        self.assertIsNone(self.database.records[self.record["id"]]["image_key"])
         self.assertNotIn("DO_NOT_PRINT", json.dumps(result))
 
     def test_db_failure_rolls_back_urls_and_is_recoverable_without_reupload(self):
@@ -221,8 +221,8 @@ class ImageTests(unittest.TestCase):
         result = self.process()
         self.assertEqual(result["failed"], 1)
         row = self.database.records[self.record["id"]]
-        self.assertIsNone(row["image_url"])
-        self.assertIsNone(row["storage_url"])
+        self.assertIsNone(row["image_key"])
+        self.assertIsNone(row["storage_key"])
         self.assertTrue(json.loads(self.path.read_text())[0]["원본이미지"].startswith("sirens/originals/"))
         self.assertNotIn("DO_NOT_PRINT", json.dumps(result))
         self.database.fail_attachment = None
@@ -284,7 +284,7 @@ class ImageTests(unittest.TestCase):
     def test_source_mismatch_does_not_update_existing_record(self):
         self.database.records[self.record["id"]]["source"] = "https://other.test"
         self.assertEqual(self.process()["failed"], 1)
-        self.assertIsNone(self.database.records[self.record["id"]]["image_url"])
+        self.assertIsNone(self.database.records[self.record["id"]]["image_key"])
 
     def test_missing_db_row_does_not_insert_or_embed(self):
         self.database.records.clear()
@@ -313,7 +313,7 @@ class ImageTests(unittest.TestCase):
 
 
 class PipelineImageTests(unittest.TestCase):
-    def test_pipeline_orders_ocr_upload_insert_and_gates_missing_image_url(self):
+    def test_pipeline_orders_ocr_upload_insert_and_gates_missing_image_key(self):
         from app.collectors.kosha.collector import CollectionResult
         events = []
         with patch.object(run, "collect_sirens", return_value=CollectionResult(db_status="read_only_ok")), \
@@ -325,7 +325,7 @@ class PipelineImageTests(unittest.TestCase):
         self.assertEqual(result["status"], "partial")
         self.assertTrue(upload.call_args.kwargs["apply"])
         self.assertFalse(upload.call_args.kwargs["sync_database"])
-        self.assertTrue(store.call_args.kwargs["require_image_url"])
+        self.assertTrue(store.call_args.kwargs["require_image_key"])
         self.assertEqual(store.call_args.kwargs["allowed_files"], {"good.json"})
 
     def test_legacy_pipeline_does_not_read_s3_settings(self):
@@ -339,16 +339,16 @@ class PipelineImageTests(unittest.TestCase):
     def test_existing_link_updates_image_without_changing_other_fields(self):
         record_id = str(uuid4())
         existing = dict.fromkeys(FIELDS)
-        existing.update(id=record_id, content_id=1, source_image_url="https://source.test", image_url=None)
+        existing.update(id=record_id, content_id=1, source_image_url="https://source.test", image_key=None)
         connection = Mock()
         connection.execute.return_value.fetchall.return_value = [tuple(existing[k] for k in FIELDS)]
         writer = LinkWriter.__new__(LinkWriter)
         writer.connection = connection
         writer.link_record = Mock()
         url = f"sirens/originals/{record_id}/{'a' * 64}.png"
-        writer.link_existing({"id": record_id, "source_image_url": "https://source.test", "title": "card", "image_url": url})
+        writer.link_existing({"id": record_id, "source_image_url": "https://source.test", "title": "card", "image_key": url})
         self.assertEqual(connection.execute.call_args.args[1], (url, record_id))
-        self.assertEqual(writer.link_record.call_args.args[0]["image_url"], url)
+        self.assertEqual(writer.link_record.call_args.args[0]["image_key"], url)
 
     def test_title_only_duplicate_does_not_replace_another_accidents_image(self):
         record_id = str(uuid4())
@@ -361,12 +361,12 @@ class PipelineImageTests(unittest.TestCase):
         writer.link_record = Mock()
         with self.assertRaises(ValueError):
             writer.link_existing({"id": str(uuid4()), "source_image_url": "https://source.test",
-                                  "title": "same title", "image_url": "https://cdn.test/image.png"})
+                                  "title": "same title", "image_key": "https://cdn.test/image.png"})
         self.assertEqual(connection.execute.call_count, 1)
         writer.link_record.assert_not_called()
 
-    def test_local_original_path_is_not_mapped_to_db_image_url(self):
-        self.assertIsNone(transform_siren({"id": str(uuid4()), "원본이미지": "downloaded_cards/card.png"})["image_url"])
+    def test_local_original_path_is_not_mapped_to_db_image_key(self):
+        self.assertIsNone(transform_siren({"id": str(uuid4()), "원본이미지": "downloaded_cards/card.png"})["image_key"])
         with self.assertRaises(ValueError):
             transform_siren({"id": str(uuid4()), "원본이미지": "https://cdn.test/card.png?signature=secret"})
 

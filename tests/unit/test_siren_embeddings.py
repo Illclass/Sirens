@@ -96,9 +96,10 @@ class SchemaTests(unittest.TestCase):
             Mock(fetchall=Mock(return_value=[(table,) for table in REQUIRED_TABLES])),
             Mock(fetchall=Mock(return_value=[
                 ("content_id", "bigint", content_required), ("embedding", sirens, False),
-                ("region", "character varying(100)", False), ("cause_object", "character varying(200)", False),
+                ("image_key", "text", False), ("region", "character varying(100)", False), ("cause_object", "character varying(200)", False),
             ])),
             Mock(fetchone=Mock(return_value=(chunks,))),
+            Mock(fetchone=Mock(return_value=("storage_key",))),
         ]
         return connection
 
@@ -114,6 +115,28 @@ class SchemaTests(unittest.TestCase):
             with self.subTest(kwargs=kwargs), self.assertRaisesRegex(ValueError, "1536"):
                 require_schema_ready(connection)
             self.assertTrue(all(call.args[0].lstrip().startswith("SELECT") for call in connection.execute.call_args_list))
+
+    def test_old_image_column_name_is_rejected_before_embedding_work(self):
+        connection = self.connection()
+        responses = list(connection.execute.side_effect)
+        columns = responses[1].fetchall.return_value
+        responses[1].fetchall.return_value = [
+            ("image_url", kind, required) if name == "image_key" else (name, kind, required)
+            for name, kind, required in columns
+        ]
+        connection.execute.side_effect = responses
+        with self.assertRaisesRegex(ValueError, "sirens.image_key"):
+            require_schema_ready(connection)
+        self.assertTrue(all(call.args[0].lstrip().startswith("SELECT") for call in connection.execute.call_args_list))
+
+    def test_old_attachment_storage_column_name_is_rejected(self):
+        connection = self.connection()
+        responses = list(connection.execute.side_effect)
+        responses[3].fetchone.return_value = None
+        connection.execute.side_effect = responses
+        with self.assertRaisesRegex(ValueError, "storage_key"):
+            require_schema_ready(connection)
+        self.assertTrue(all(call.args[0].lstrip().startswith("SELECT") for call in connection.execute.call_args_list))
 
     def test_missing_tables_does_not_suggest_legacy_1024_migration(self):
         connection = Mock()

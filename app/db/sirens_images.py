@@ -5,24 +5,24 @@ from app.sirens_processing import RecordError
 from app.sirens_image_keys import validate_image_key
 
 
-def image_url(record):
+def image_key(record):
     value = record.get("원본이미지")
     if not value:
         return None
     if isinstance(value, str) and value.startswith("downloaded_cards/"):
         return None
-    # image_url은 기존 컬럼명을 유지하되 값은 영구 객체 키로 저장합니다.
+    # 새 스키마의 image_key 컬럼에 영구 객체 키를 저장합니다.
     return validate_image_key(value, record_id=record.get("id"))
 
 
-def sync_image_url(connection, record):
+def sync_image_key(connection, record):
     """호출자의 트랜잭션 안에서 UUID와 출처를 대조한 뒤 객체 키를 반영합니다."""
     record_id = str(UUID(str(record["id"])))
-    url = image_url(record)
-    if not url:
+    key = image_key(record)
+    if not key:
         raise RecordError("original_image_key_missing")
     row = connection.execute(
-        "SELECT id, source_image_url, image_url FROM public.sirens WHERE id = %s FOR UPDATE",
+        "SELECT id, source_image_url, image_key FROM public.sirens WHERE id = %s FOR UPDATE",
         (record_id,),
     ).fetchone()
     if row is None:
@@ -30,18 +30,18 @@ def sync_image_url(connection, record):
     if record.get("이미지링크") and row[1] and record["이미지링크"] != row[1]:
         raise RecordError("image_source_identity_mismatch")
     connection.execute(
-        "UPDATE public.sirens SET image_url = %s WHERE id = %s AND image_url IS DISTINCT FROM %s",
-        (url, record_id, url),
+        "UPDATE public.sirens SET image_key = %s WHERE id = %s AND image_key IS DISTINCT FROM %s",
+        (key, record_id, key),
     )
     connection.execute(
         """
-        UPDATE public.document_attachment AS a SET storage_url = %s
+        UPDATE public.document_attachment AS a SET storage_key = %s
         FROM public.content_attachment AS ca, public.sirens AS s
         WHERE s.id = %s AND ca.content_id = s.content_id
           AND ca.attachment_id = a.attachment_id
           AND a.source_url = s.source_image_url
-          AND a.storage_url IS DISTINCT FROM %s
+          AND a.storage_key IS DISTINCT FROM %s
         """,
-        (url, record_id, url),
+        (key, record_id, key),
     )
-    return "unchanged" if row[2] == url else "updated"
+    return "unchanged" if row[2] == key else "updated"
