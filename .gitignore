@@ -27,3 +27,17 @@ dist/
 
 # 과거 테스트와 JSON·DB 백업은 로컬 보관만 합니다.
 /archive/
+
+# develop의 시스템·에디터·임시 파일 제외 규칙
+.AppleDouble
+.LSOverride
+._*
+.Spotlight-V100
+.Trashes
+env/
+.vscode/
+.idea/
+*.swp
+*.swo
+*.tmp
+*.log
