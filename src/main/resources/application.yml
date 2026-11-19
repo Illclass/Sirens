@@ -11,6 +11,9 @@ spring:
     import: optional:file:.env[.properties]
   profiles:
     active: ${SPRING_PROFILES_ACTIVE}
+  mvc:
+    servlet:
+      load-on-startup: 1
 
   # PostgreSQL 설정 (로컬 Docker -> 추후 AWS RDS 전환 시 환경변수만 변경)
   datasource:
