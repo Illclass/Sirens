@@ -1,0 +1,40 @@
+# Git 및 가상환경
+.git
+.github
+.venv/
+venv/
+env/
+
+# 환경변수 및 민감정보
+.env
+.env.*
+!.env.example
+
+# 파이썬 캐시 및 빌드 산출물
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+build/
+dist/
+*.egg-info/
+
+# 로컬 백업 및 임시 파일
+/archive/
+.DS_Store
+.vscode/
+.idea/
+*.swp
+*.swo
+*.tmp
+*.log
+
+# 로컬 데이터는 제외하되, 기준 파일(all_accidents.json)만 이미지에 포함
+/data/*
+!/data/README.md
+!/data/sirens/
+/data/sirens/*
+!/data/sirens/all_accidents.json

@@ -8,7 +8,7 @@ from PIL import Image
 
 from app.paths import DATA_DIR, ENV_FILE, PROJECT_ROOT
 
-DETECTION_MODEL = "PP-OCRv5_server_det"
+DETECTION_MODEL = "PP-OCRv5_mobile_det"
 RECOGNITION_MODEL = "korean_PP-OCRv5_mobile_rec"
 ENGINE = "paddleocr-ppocrv5-korean"
 MODEL_FILES = ("inference.json", "inference.pdiparams", "inference.yml")
@@ -49,7 +49,7 @@ def _reader(root: Path):
         use_textline_orientation=False,
         device="cpu",
         enable_mkldnn=False,
-        cpu_threads=4,
+        cpu_threads=1,
     )
 
 
@@ -134,7 +134,7 @@ def _date_recognizer(root: Path):
     return TextRecognition(
         model_name=RECOGNITION_MODEL,
         model_dir=str(root / RECOGNITION_MODEL),
-        device="cpu", enable_mkldnn=False, cpu_threads=4,
+        device="cpu", enable_mkldnn=False, cpu_threads=1,
     )
 
 
