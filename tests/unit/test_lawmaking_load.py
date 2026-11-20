@@ -1,0 +1,57 @@
+import json
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import Mock, patch
+
+from app.collectors.moel.state import write_json
+from scripts.moel.lawmaking import load
+
+
+class LawmakingLoadTests(unittest.TestCase):
+    def setUp(self):
+        directory = self.enterContext(tempfile.TemporaryDirectory())
+        self.root = Path(directory).resolve()
+        self.path = self.root / "structured/100.json"
+        self.notice_path = self.root / "notices/100.json"
+        self.post = {
+            "post_id": "100", "title": "규정 개정안", "notice_kind": "행정",
+            "source_url": "https://example.test/100", "registered_at": "2026-11-20",
+            "body": "의견을 2026년 12월 7일까지 제출", "attachments": [],
+        }
+        self.notice = {
+            **self.post, "notice_number": "2026-522", "opinion_deadline": "2026-12-07",
+            "opinion_deadline_sources": [{"source_url": self.post["source_url"], "text": self.post["body"]}],
+        }
+        write_json(self.path, self.post)
+        write_json(self.notice_path, self.notice)
+
+    def test_notice_without_attachments_uses_separate_feed_and_metadata(self):
+        connection = Mock()
+        with patch("scripts.moel.law_load.save_law_document", return_value={"chunk_count": 0}) as save:
+            result = load.run_load(self.root, "100", connection)
+
+        self.assertEqual((result["processed"], result["failed"]), (1, 0))
+        feed, article, attachments, saved_connection = save.call_args.args
+        self.assertEqual(feed["code"], "MOEL_LAWMAKING")
+        self.assertEqual(article["document_kind"], "law_notice")
+        self.assertEqual(article["metadata"]["opinion_deadline"], "2026-12-07")
+        self.assertEqual(article["metadata"]["opinion_deadline_sources"], self.notice["opinion_deadline_sources"])
+        self.assertEqual(attachments, [])
+        self.assertIs(saved_connection, connection)
+        self.assertIs(save.call_args.kwargs["save_details"], load.upsert_legal_notice)
+
+    def test_notice_with_different_attachment_url_fails_before_storage(self):
+        self.post["attachments"] = [{"file_id": "200", "source_url": "https://example.test/200"}]
+        self.notice["attachments"] = [
+            {"attachment_file_id": "200", "source_url": "https://example.test/201"},
+        ]
+        write_json(self.path, self.post)
+        write_json(self.notice_path, self.notice)
+
+        with patch.object(load, "load_document") as store:
+            with self.assertRaisesRegex(ValueError, "예고 첨부 목록"):
+                load.load_article(self.root, self.path, Mock())
+
+        store.assert_not_called()
+        self.assertEqual(json.loads(self.path.read_bytes()), self.post)
