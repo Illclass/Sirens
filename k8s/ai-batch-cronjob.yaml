@@ -1,5 +1,5 @@
 # ==========================================================
-# KOSHA 사이렌 일일 수집·OCR·구조화·적재 CronJob (매일 오전 10:00 KST)
+# KOSHA 사이렌 일일 수집·OCR·구조화·적재 CronJob (평일 월~금 오전 10:00 KST)
 # ==========================================================
 apiVersion: batch/v1
 kind: CronJob
@@ -9,8 +9,7 @@ metadata:
   labels:
     app: ai-batch
 spec:
-  schedule: "45 15 * * *"
-  # schedule: "0 10 * * *"
+  schedule: "0 10 * * 1-5"
   timeZone: "Asia/Seoul"
   concurrencyPolicy: Forbid
   successfulJobsHistoryLimit: 2
@@ -39,6 +38,14 @@ spec:
               env:
                 - name: TZ
                   value: "Asia/Seoul"
+                - name: OMP_NUM_THREADS
+                  value: "1"
+                - name: MALLOC_ARENA_MAX
+                  value: "1"
+                - name: MALLOC_TRIM_THRESHOLD_
+                  value: "65536"
+                - name: FLAGS_allocator_strategy
+                  value: "naive_best_fit"
               envFrom:
                 - secretRef:
                     name: rds-credentials
@@ -48,8 +55,8 @@ spec:
                     name: app-secret
               resources:
                 requests:
-                  cpu: "200m"
+                  cpu: "300m"
                   memory: "512Mi"
                 limits:
-                  cpu: "800m"
-                  memory: "1536Mi"
+                  cpu: "1150m"
+                  memory: "2048Mi"
