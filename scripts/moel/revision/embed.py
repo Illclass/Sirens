@@ -57,7 +57,7 @@ def read_saved(path, metadata, chunks, *, partial=False):
     return saved
 
 
-def embed_chunks(input_path: Path, output_path: Path) -> tuple[bool, int]:
+def embed_chunks(input_path: Path, output_path: Path, *, before_request=None) -> tuple[bool, int]:
     """요청 묶음마다 중간 결과 저장, 완료 후 최종 파일 교체"""
 
     raw = input_path.read_bytes()
@@ -107,6 +107,9 @@ def embed_chunks(input_path: Path, output_path: Path) -> tuple[bool, int]:
     new_tokens = 0
 
     if len(results) < len(chunks):
+        if before_request is not None:
+            before_request()
+
         load_dotenv(ENV_FILE)
 
         with OpenAI(timeout=30, max_retries=0) as client:

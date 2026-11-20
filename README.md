@@ -6,7 +6,7 @@
 |---|---|---|
 | KOSHA 사이렌 | 수집 → 로컬 OCR → GPT 구조화 → 선택적 S3 보관 → 임베딩 → DB 적재 | `scripts/sirens/` |
 | MOEL 보도자료 | 수집 → PDF 구조화 → 청킹 → 임베딩 → S3 원본 보관 → DB 적재 | `scripts/moel/press/` |
-| MOEL 최근 제·개정 법령 | 최초 100건 및 이후 신규 게시물·첨부 수집, PDF·HWPX 구조화 | `scripts/moel/revision/` |
+| MOEL 최근 제·개정 법령 | 최초 100건 및 이후 신규 게시물·첨부 수집 → PDF·HWPX 구조화 → 청킹 → 임베딩 → S3 보관·DB 적재 | `scripts/moel/revision/` |
 | 구형 법령·검색 평가 | 기존 XML·청크·BGE 벡터와 실행 코드 유지, 현재 수집 파이프라인과 미연결 | `scripts/laws/`, `scripts/evaluation/` |
 
 입법·행정예고, 훈령·예규·고시, 재해조사보고서 전용 파이프라인과 담당 분야 분류, 보고서 생성·게시·메일 발송은 미구현입니다. 빈 구현 예정 파일은 만들지 않습니다.
@@ -47,7 +47,7 @@ scripts/
 ├── sirens/                    # collect, run, upload_images, check_schema
 ├── moel/
 │   ├── press/                 # collect, structure, chunk, embed, load, run
-│   └── revision/              # 최근 제·개정 법령 collect, structure, chunk
+│   └── revision/              # 최근 제·개정 법령 collect, structure, chunk, embed, load, run
 ├── checks/local_ocr.py        # OCR 모델 준비·단일 이미지 진단
 ├── laws/                      # 구형 법령 수집·청킹·비교·BGE 임베딩
 └── evaluation/evaluate.py     # 기존 CSV 기반 검색 평가
@@ -156,7 +156,17 @@ PDF 없는 게시물도 본문·첨부 메타데이터는 적재합니다. HWP/H
 .venv/bin/python -B -m scripts.moel.revision.chunk 20261000894
 ```
 
-청킹 결과는 `chunks/<게시물ID>/<첨부ID>.json`에 저장합니다. 재실행 시 같은 결과는 파일을 유지하고, 입력을 읽지 못하면 기존 결과를 보존한 채 해당 첨부의 실패를 보고합니다. 임베딩과 DB 적재는 별도 단계입니다.
+청킹 결과는 `chunks/<게시물ID>/<첨부ID>.json`에 저장합니다. 재실행 시 같은 결과는 파일을 유지하고, 입력을 읽지 못하면 기존 결과를 보존한 채 해당 첨부의 실패를 보고합니다.
+
+```bash
+# 최초 100건 수집, 이후 신규 게시물 확인과 미완료 처리
+.venv/bin/python -B -m scripts.moel.revision.run --max-embeddings 5
+
+# 특정 게시물을 수집과 신규 임베딩 없이 처리
+.venv/bin/python -B -m scripts.moel.revision.run 20261000894 --skip-collection --max-embeddings 0
+```
+
+`--max-embeddings`는 새 API 요청이 필요한 첨부 수를 제한합니다. 저장된 임베딩은 한도에 포함하지 않습니다. 완료 상태는 `pipeline/state.json`에 저장하며, 수집 기록과 처리 버전이 같은 완료 건은 원본·S3·DB 적재를 건너뜁니다. 원본이나 산출물을 다시 검증하려면 `--force`를 사용합니다. 처리 실패·대기는 종료 코드 1로 보고합니다. 동일 DB의 법령 배치는 PostgreSQL 세션 잠금으로 실행을 직렬화합니다.
 
 ### KOSHA 사이렌
 

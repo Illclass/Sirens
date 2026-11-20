@@ -151,7 +151,8 @@ def complete_record(root, key):
         return False
 
 
-def collect(*, root=DEFAULT_ROOT, client=None, baseline_size=100, max_pages=1000, progress=None):
+def collect(*, root=DEFAULT_ROOT, client=None, baseline_size=100, max_pages=1000, progress=None,
+            verify_completed=True):
     if baseline_size < 1 or max_pages < 1:
         raise ValueError('collection_limits_must_be_positive')
 
@@ -180,7 +181,10 @@ def collect(*, root=DEFAULT_ROOT, client=None, baseline_size=100, max_pages=1000
                    'collected': 0, 'skipped': 0, 'failed': 0}
 
         for key, entry in state['posts'].items():
-            if entry['status'] == 'complete' and complete_record(root, key):
+            if entry['status'] == 'complete' and (
+                complete_record(root, key) if verify_completed
+                else (root / 'structured' / f'{key}.json').is_file()
+            ):
                 summary['skipped'] += 1
                 continue
 
