@@ -105,6 +105,56 @@ def notice_fields(sources):
     }
 
 
+def process_notice(root, post, *, counts=None):
+    if counts is None:
+        counts = {"processed": 0, "reused": 0, "skipped": 0}
+
+    attachments = []
+    sources = [(post.get("body") or "", {"source_url": post["source_url"]})]
+
+    for attachment in post["attachments"]:
+        source = attachment_path(root, post["post_id"], attachment)
+        suffix = attachment_format(source, attachment["filename"])
+        document, structured_path = None, None
+
+        if suffix in {".pdf", ".hwpx"}:
+            output, reused = process_attachment(root, post, attachment)
+            document = json.loads(output.read_bytes())
+            structured_path = str(output.relative_to(root))
+            counts["reused" if reused else "processed"] += 1
+        else:
+            counts["skipped"] += 1
+
+        roles = attachment_roles(attachment["filename"], document)
+        attachments.append({
+            "attachment_file_id": attachment["file_id"],
+            "original_filename": attachment["filename"],
+            "source_url": attachment["source_url"],
+            "roles": roles,
+            "structured_path": structured_path,
+        })
+
+        if document and "notice" in roles:
+            sources.extend(document_text(document))
+
+    output = root / "notices" / f"{post['post_id']}.json"
+    if output.resolve() != output:
+        raise ValueError("예고 정보 저장 경로에 심볼릭 링크가 포함되어 있습니다.")
+
+    record = {key: post[key] for key in ("post_id", "notice_kind", "title", "registered_at", "source_url")}
+    record.update(notice_fields(sources), attachments=attachments)
+
+    try:
+        saved = json.loads(output.read_bytes()) if output.is_file() else None
+    except ValueError:
+        saved = None
+
+    if saved != record:
+        write_json(output, record)
+
+    return output
+
+
 def run_structure(root=DEFAULT_ROOT, post_id=None):
     root = Path(root).resolve()
     records = root / "structured"
@@ -126,49 +176,7 @@ def run_structure(root=DEFAULT_ROOT, post_id=None):
                     or not isinstance(post["attachments"], list)):
                 raise ValueError("입법·행정예고 수집 기록이 올바르지 않습니다.")
 
-            attachments = []
-            sources = [(post.get("body") or "", {"source_url": post["source_url"]})]
-
-            for attachment in post["attachments"]:
-                source = attachment_path(root, post["post_id"], attachment)
-                suffix = attachment_format(source, attachment["filename"])
-                document, structured_path = None, None
-
-                if suffix in {".pdf", ".hwpx"}:
-                    output, reused = process_attachment(root, post, attachment)
-                    document = json.loads(output.read_bytes())
-                    structured_path = str(output.relative_to(root))
-                    result["reused" if reused else "processed"] += 1
-                else:
-                    result["skipped"] += 1
-
-                roles = attachment_roles(attachment["filename"], document)
-                attachments.append({
-                    "attachment_file_id": attachment["file_id"],
-                    "original_filename": attachment["filename"],
-                    "source_url": attachment["source_url"],
-                    "roles": roles,
-                    "structured_path": structured_path,
-                })
-
-                if document and "notice" in roles:
-                    sources.extend(document_text(document))
-
-            output = root / "notices" / f"{path.stem}.json"
-            if output.resolve() != output:
-                raise ValueError("예고 정보 저장 경로에 심볼릭 링크가 포함되어 있습니다.")
-
-            record = {key: post[key] for key in ("post_id", "notice_kind", "title", "registered_at", "source_url")}
-            record.update(notice_fields(sources), attachments=attachments)
-
-            try:
-                saved = json.loads(output.read_bytes()) if output.is_file() else None
-            except ValueError:
-                saved = None
-
-            if saved != record:
-                write_json(output, record)
-
+            output = process_notice(root, post, counts=result)
             result["notices"].append(str(output))
         except (OSError, ValueError, KeyError, TypeError, RuntimeError) as error:
             result["failed"] += 1
