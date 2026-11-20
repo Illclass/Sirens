@@ -326,6 +326,25 @@ class HwpxTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 extract_hwpx(path)
 
+    def test_script_in_spine_is_skipped_without_parsing_as_xml(self):
+        path = self.document(paragraph("본문"))
+
+        with zipfile.ZipFile(path) as archive:
+            entries = {name: archive.read(name) for name in archive.namelist()}
+
+        entries["Contents/content.hpf"] = entries["Contents/content.hpf"].replace(
+            b"</opf:manifest>", b'<opf:item id="script" href="Scripts/headerScripts.js"/></opf:manifest>',
+        ).replace(b"</opf:spine>", b'<opf:itemref idref="script"/></opf:spine>')
+        entries["Scripts/headerScripts.js"] = b"var value = 1;"
+
+        with zipfile.ZipFile(path, "w") as archive:
+            for name, contents in entries.items():
+                archive.writestr(name, contents)
+
+        document = extract_hwpx(path)
+        self.assertEqual(document["section_count"], 1)
+        self.assertEqual(document["sections"][0]["elements"][0]["text"], "본문")
+
     def test_xml_doctype_is_rejected_before_entity_expansion(self):
         path = self.document(paragraph("내용"))
 

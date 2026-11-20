@@ -295,6 +295,10 @@ def extract_hwpx(hwpx_path: str | Path) -> dict:
             styles = read_char_styles(archive)
 
             for path in section_paths(archive):
+                # 문서 순서에 포함된 스크립트는 본문 XML에서 제외
+                if posixpath.splitext(path)[1].lower() == ".js":
+                    continue
+
                 section = read_xml(archive, path)
 
                 if section.tag != HS + "sec":
