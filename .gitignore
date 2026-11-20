@@ -1,0 +1,4 @@
+# 실제 비밀키가 담긴 파일은 절대 Git에 올라가지 않도록 차단
+*secret.yaml
+.env
+.DS_Store

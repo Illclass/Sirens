@@ -1,0 +1,62 @@
+# ==========================================================
+# KOSHA 사이렌 일일 수집·OCR·구조화·적재 CronJob (평일 월~금 오전 10:00 KST)
+# ==========================================================
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: sirens-batch-cron
+  namespace: u2-3
+  labels:
+    app: ai-batch
+spec:
+  schedule: "0 10 * * 1-5"
+  timeZone: "Asia/Seoul"
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 2
+  failedJobsHistoryLimit: 2
+  startingDeadlineSeconds: 600
+  jobTemplate:
+    spec:
+      backoffLimit: 1
+      activeDeadlineSeconds: 3600
+      template:
+        metadata:
+          labels:
+            app: ai-batch
+            job: sirens-batch
+        spec:
+          serviceAccountName: s3-access
+          imagePullSecrets:
+            - name: harbor-cred
+          restartPolicy: Never
+          containers:
+            - name: sirens-batch
+              image: harbor.skala-us.com/u2-3/ai:latest
+              imagePullPolicy: Always
+              command: ["python", "-B", "-m", "scripts.sirens.run"]
+              args: ["--upload-images"]
+              env:
+                - name: TZ
+                  value: "Asia/Seoul"
+                - name: OMP_NUM_THREADS
+                  value: "1"
+                - name: MALLOC_ARENA_MAX
+                  value: "1"
+                - name: MALLOC_TRIM_THRESHOLD_
+                  value: "65536"
+                - name: FLAGS_allocator_strategy
+                  value: "naive_best_fit"
+              envFrom:
+                - secretRef:
+                    name: rds-credentials
+                - configMapRef:
+                    name: s3-config
+                - secretRef:
+                    name: app-secret
+              resources:
+                requests:
+                  cpu: "300m"
+                  memory: "512Mi"
+                limits:
+                  cpu: "1150m"
+                  memory: "2048Mi"
