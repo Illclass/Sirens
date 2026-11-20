@@ -72,15 +72,15 @@ jobs:
             harbor.skala-us.com/u2-3/react:latest
             harbor.skala-us.com/u2-3/react:${{ github.sha }}
 
-  # 3단계: ArgoCD 롤링 배포 및 클러스터 Healthy 대기 (CD)
-  deploy:
-    needs: build-and-push
-    runs-on: ubuntu-latest
-    steps:
-      - name: Trigger ArgoCD Rolling Restart and Wait for Health
-        run: |
-          curl -sSL -o argocd https://github.com/argoproj/argo-cd/releases/latest/download/argocd-linux-amd64
-          chmod +x argocd
-          ./argocd app sync u2-3-safesiren --server argocd.skala-us.com --grpc-web --auth-token "${{ secrets.ARGOCD_CI_TOKEN }}"
-          ./argocd app actions run u2-3-safesiren restart --kind Deployment --resource-name react-deploy --server argocd.skala-us.com --grpc-web --auth-token "${{ secrets.ARGOCD_CI_TOKEN }}"
-          ./argocd app wait u2-3-safesiren --server argocd.skala-us.com --grpc-web --auth-token "${{ secrets.ARGOCD_CI_TOKEN }}" --health --timeout 180
+  # # 3단계: ArgoCD 롤링 배포 및 클러스터 Healthy 대기 (CD)
+  # deploy:
+  #   needs: build-and-push
+  #   runs-on: ubuntu-latest
+  #   steps:
+  #     - name: Trigger ArgoCD Rolling Restart and Wait for Health
+  #       run: |
+  #         curl -sSL -o argocd https://github.com/argoproj/argo-cd/releases/latest/download/argocd-linux-amd64
+  #         chmod +x argocd
+  #         ./argocd app sync u2-3-safesiren --server argocd.skala-us.com --grpc-web --auth-token "${{ secrets.ARGOCD_CI_TOKEN }}"
+  #         ./argocd app actions run u2-3-safesiren restart --kind Deployment --resource-name react-deploy --server argocd.skala-us.com --grpc-web --auth-token "${{ secrets.ARGOCD_CI_TOKEN }}"
+  #         ./argocd app wait u2-3-safesiren --server argocd.skala-us.com --grpc-web --auth-token "${{ secrets.ARGOCD_CI_TOKEN }}" --health --timeout 180
