@@ -5,7 +5,7 @@ import os
 import psycopg
 from dotenv import load_dotenv
 
-from app.db.image_schema import image_schema_report
+from app.db.sirens.image_schema import image_schema_report
 from app.paths import ENV_FILE
 
 

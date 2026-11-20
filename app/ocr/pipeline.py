@@ -3,14 +3,14 @@ import uuid
 from pathlib import Path
 
 from app.paths import DATA_DIR
-from app.db.sirens_lookup import open_siren_database, is_duplicate, load_accident_types
-from app.sirens_processing import (
+from app.db.sirens.lookup import open_siren_database, is_duplicate, load_accident_types
+from app.sirens.processing import (
     FailureHistory, fingerprint, save_json, validate_attempts,
 )
 from app.collectors.kosha.collector import get_downloaded_images
 from app.ocr.local import ENGINE, prepare_local_ocr, run_local_ocr
 from app.ocr.structure import structure_ocr
-from app.sirens_accident_types import match_accident_type
+from app.sirens.accident_types import match_accident_type
 from app.ocr.validation import RecordNormalizer
 
 # 결과 저장 폴더

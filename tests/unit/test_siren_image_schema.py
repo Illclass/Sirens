@@ -6,9 +6,9 @@ from contextlib import redirect_stdout
 from pathlib import Path
 from unittest.mock import Mock, patch
 
-from app.db.image_schema import REQUIRED_COLUMNS, image_schema_report, require_image_schema
-from app.sirens_images import process_images
-from app.sirens_processing import RecordError
+from app.db.sirens.image_schema import REQUIRED_COLUMNS, image_schema_report, require_image_schema
+from app.sirens.images import process_images
+from app.sirens.processing import RecordError
 from scripts.sirens import check_schema, upload_images
 
 

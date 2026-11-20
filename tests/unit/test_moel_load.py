@@ -19,6 +19,8 @@ class MoelLoadTests(unittest.TestCase):
         self.enterContext(patch.object(load, "ROOT", self.root))
         self.enterContext(patch.object(load, "DATA_DIR", self.data))
         self.enterContext(patch.object(load, "is_valid_file", return_value=True))
+        self.upload = self.enterContext(patch.object(load, "upload_original", side_effect=lambda p, d, f, h:
+            f"moel/press/originals/{d}/{f}/{h}{p.suffix.lower()}"))
         self.enterContext(redirect_stdout(StringIO()))
         self.raw = dict(external_id="101", title="제목", published_date="2026-11-18",
                         source_url="https://example.com/101", body_text="본문", attachments=[
@@ -57,11 +59,13 @@ class MoelLoadTests(unittest.TestCase):
         item = self.prepare()
         self.assertEqual(item["chunks"][0]["embedding"][0], 1.0)
         self.assertEqual(len(item["sha256"]), 64)
-        self.assertEqual(item["storage_key"], str(Path(self.structured["source_file"]).resolve()))
+        self.assertEqual(item["local_path"], Path(self.structured["source_file"]).resolve())
+        self.assertNotIn("storage_key", item)
         self.assertEqual({p: p.read_bytes() for p in before}, before)
 
     def test_rejects_corrupt_embedding_metadata_before_db(self):
-        changes = [("dimensions", 1024), ("model", "other-model"), ("chunk_count", 999)]
+        changes = [("dimensions", 1024), ("model", "other-model"),
+                   ("model", "text-embedding-3-large"), ("chunk_count", 999)]
         for field, value in changes:
             embedded = deepcopy(self.embedded)
             embedded[field] = value
@@ -109,6 +113,28 @@ class MoelLoadTests(unittest.TestCase):
             self.assertEqual(first["documents"][0]["error"], "RuntimeError")
             self.assertEqual(load.run_load("101")["completed"], 1)
 
+    def test_uploaded_object_is_reused_after_database_failure(self):
+        from app.collectors.moel.storage import upload_original
+        from app.sirens.images import S3Settings
+        from tests.unit.test_siren_images import S3
+        client = S3()
+        settings = S3Settings("offline-moel", "ap-northeast-2")
+        self.upload.side_effect = lambda p, d, f, h: upload_original(p, d, f, h, settings=settings, client=client)
+        with patch.object(load, "save_moel_document", side_effect=[RuntimeError("DB failed"), {"chunk_count": 2}]) as save:
+            self.assertEqual(load.run_load("101")["failed"], 1)
+            self.assertEqual(load.run_load("101")["completed"], 1)
+        self.assertEqual(len(client.puts), 1)
+        item = save.call_args.args[2][0]
+        self.assertNotIn("local_path", item)
+        self.assertTrue(item["storage_key"].startswith("moel/press/originals/"))
+
+    def test_upload_failure_blocks_database_and_retry_recovers(self):
+        self.upload.side_effect = [RuntimeError("S3 failed"), f"moel/press/originals/101/201/{'a' * 64}.pdf"]
+        with patch.object(load, "save_moel_document", return_value={"chunk_count": 2}) as save:
+            self.assertEqual(load.run_load("101")["failed"], 1)
+            save.assert_not_called()
+            self.assertEqual(load.run_load("101")["completed"], 1)
+
     def test_latest_revision_is_selected_from_collection_state(self):
         revision = self.write("raw/revisions/101/latest.json", self.raw)
         self.write("collection/state.json", {"101": {"raw_json": str(revision.relative_to(self.root))}})
@@ -126,7 +152,7 @@ class MoelLoadTests(unittest.TestCase):
         }]}})
         item = load.prepare_attachment(self.raw, dict(external_file_key="202", original_filename="file.hwpx", source_url="url"))
         self.assertEqual(item["original_filename"], "file.hwpx")
-        self.assertEqual(item["storage_key"], str(path.resolve()))
+        self.assertEqual(item["local_path"], path.resolve())
         self.assertEqual(len(item["sha256"]), 64)
         self.assertNotIn("chunks", item)
 

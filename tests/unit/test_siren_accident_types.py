@@ -1,6 +1,6 @@
 import unittest
 
-from app.sirens_accident_types import match_accident_type
+from app.sirens.accident_types import match_accident_type
 
 
 class AccidentTypeMatchingTests(unittest.TestCase):

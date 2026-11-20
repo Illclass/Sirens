@@ -12,11 +12,12 @@ from dotenv import load_dotenv
 from pgvector.psycopg import register_vector
 from psycopg.types.json import Jsonb
 
+from app.collectors.moel.storage import validate_storage_key
 from app.paths import ENV_FILE
 
 
 EMBEDDING_DIMENSIONS = 1536
-EMBEDDING_MODELS = {"text-embedding-3-small", "text-embedding-3-large"}
+EMBEDDING_MODELS = {"text-embedding-3-small"}
 KST = ZoneInfo("Asia/Seoul")
 
 
@@ -54,6 +55,8 @@ def get_content_date(article):
 
 
 def validate_attachment(attachment):
+    if attachment.get("storage_key") is not None:
+        validate_storage_key(attachment["storage_key"])
     for field in ("external_file_key", "source_url"):
         if not attachment.get(field):
             raise ValueError(f"첨부파일에 {field}이 없습니다.")
@@ -244,7 +247,11 @@ def upsert_chunks(cur, document_id, content_id, attachment_id, attachment):
                                 attachment.get("sha256")):
                 raise ValueError("같은 청크 버전의 원문이 달라 기존 근거를 변경할 수 없습니다.")
             chunk_id = existing[0]
-            cur.execute("UPDATE document_chunks SET is_current = TRUE WHERE chunk_id = %s", (chunk_id,))
+            cur.execute(
+                "UPDATE document_chunks SET is_current = TRUE, "
+                "source_file_key = COALESCE(%s, source_file_key) WHERE chunk_id = %s",
+                (attachment.get("storage_key"), chunk_id),
+            )
         else:
             cur.execute(
                 """
@@ -255,7 +262,7 @@ def upsert_chunks(cur, document_id, content_id, attachment_id, attachment):
                 ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, TRUE, %s, %s, %s, %s, %s, %s)
                 """,
                 (chunk_id, document_id, attachment_id, content_id,
-                 attachment.get("storage_key") or chunk.get("source_file"), attachment.get("sha256"),
+                 attachment.get("storage_key"), attachment.get("sha256"),
                  extraction, chunk["chunk_version"], chunk["chunk_index"], chunk.get("page_start"),
                  chunk.get("page_end"), chunk["text"], chunk["embedding"], chunk["input_hash"]),
             )

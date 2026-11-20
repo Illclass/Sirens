@@ -11,6 +11,21 @@ from scripts.moel.press import collect, structure, chunk, embed, load
 
 STATE_PATH = DATA_DIR / "moel/press/pipeline/state.json"
 LOCK_PATH = STATE_PATH.with_suffix(".lock")
+REQUIRED_COLUMNS = {
+    "source_feed": {"feed_id", "code", "organization", "name", "dataset_type", "list_url", "updated_at"},
+    "source_document": {"document_id", "feed_id", "external_id", "source_url", "title", "document_kind",
+                        "published_date", "published_time", "body_text", "metadata", "raw_payload",
+                        "payload_hash", "processing_status", "retry_count", "retry_at", "last_error", "updated_at"},
+    "content": {"content_id", "content_type", "title", "preview", "content_date"},
+    "content_document": {"content_id", "document_id", "item_key"},
+    "document_attachment": {"attachment_id", "document_id", "external_file_key", "original_filename",
+                            "source_url", "storage_key", "mime_type", "sha256", "processing_status",
+                            "retry_count", "retry_at", "last_error"},
+    "content_attachment": {"content_id", "attachment_id"},
+    "document_chunks": {"chunk_id", "document_id", "attachment_id", "content_id", "source_file_key",
+                        "source_sha256", "extraction_version", "chunker_version", "is_current", "chunk_index",
+                        "page_start", "page_end", "chunk_text", "embedding", "input_hash"},
+}
 
 
 def reusable_embeddings(path, chunks):
@@ -34,10 +49,16 @@ def reusable_embeddings(path, chunks):
 
 
 def check_database(connection):
-    for table in ("source_feed", "source_document", "content", "content_document",
-                  "document_attachment", "content_attachment", "document_chunks"):
+    for table, required in REQUIRED_COLUMNS.items():
         if connection.execute("SELECT to_regclass(%s)", (table,)).fetchone()[0] is None:
             raise ValueError(f"DB 적재 테이블이 없습니다: {table}")
+        columns = connection.execute(
+            "SELECT attname FROM pg_attribute WHERE attrelid=to_regclass(%s) "
+            "AND attnum > 0 AND NOT attisdropped", (table,),
+        ).fetchall()
+        missing = required - {row[0] for row in columns}
+        if missing:
+            raise ValueError(f"DB 적재 컬럼이 없습니다: {table}.{', '.join(sorted(missing))}")
     definition = connection.execute(
         "SELECT format_type(atttypid, atttypmod) FROM pg_attribute "
         "WHERE attrelid='document_chunks'::regclass AND attname='embedding' AND NOT attisdropped"
@@ -69,8 +90,6 @@ def run_pipeline(*, article_id=None, skip_collection=False, max_embeddings=None,
                     raise ValueError("원문 JSON의 게시물 ID가 파일 경로와 다릅니다.")
                 pdfs = [a for a in article["attachments"]
                         if Path(a["original_filename"]).suffix.lower() == ".pdf"]
-                if not pdfs:
-                    raise load.PendingDocument("PDF 첨부파일이 없습니다.")
                 for attachment in pdfs:
                     file_id = attachment["external_file_key"]
                     if not isinstance(file_id, str) or not file_id.isdigit():

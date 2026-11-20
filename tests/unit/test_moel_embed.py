@@ -127,7 +127,7 @@ class MoelEmbedTests(unittest.TestCase):
         for target in ["json.dump", "os.replace"]:
             with self.subTest(target=target):
                 self.output.unlink(missing_ok=True)
-                with patch("scripts.moel.embed." + target, side_effect=OSError("failure")):
+                with patch("scripts.moel.press.embed." + target, side_effect=OSError("failure")):
                     with self.assertRaises(OSError):
                         self.run_embed()
                 self.assertFalse(self.output.exists())

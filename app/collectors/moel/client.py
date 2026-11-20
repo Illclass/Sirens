@@ -1,6 +1,8 @@
 from pathlib import Path
 import os
 import tempfile
+import time
+from urllib.parse import urlsplit
 import zipfile
 
 import pymupdf
@@ -137,3 +139,87 @@ def download_file(url: str, save_path: Path) -> Path:
 
     finally:
         temp_path.unlink(missing_ok=True)
+
+
+ORIGIN = 'https://www.moel.go.kr'
+
+
+class CollectionError(Exception):
+    """Credential-free collection failure code."""
+
+
+class MoelClient:
+    def __init__(self, *, session=None, interval=1.0, attempts=3):
+        if interval < 0.5 or not 1 <= attempts <= 5:
+            raise ValueError('invalid_request_limits')
+        self.session = session or requests.Session()
+        self.session.headers.update({'User-Agent': 'SafeSiren/1.0 (public MOEL collector)'})
+        self.interval, self.attempts = interval, attempts
+        self.last_request = None
+
+    def request(self, url, **kwargs):
+        parsed = urlsplit(url)
+        if parsed.scheme != 'https' or parsed.netloc != 'www.moel.go.kr':
+            raise CollectionError('untrusted_source_url')
+        for attempt in range(self.attempts):
+            if self.last_request is not None:
+                time.sleep(max(0, self.interval - (time.monotonic() - self.last_request)))
+            self.last_request = time.monotonic()
+            try:
+                response = self.session.get(url, timeout=(10, 60), allow_redirects=False, **kwargs)
+            except requests.RequestException:
+                if attempt + 1 == self.attempts:
+                    raise CollectionError('network_unavailable') from None
+                time.sleep(2 ** attempt)
+                continue
+            if response.status_code == 200:
+                return response
+            status = response.status_code
+            response.close()
+            if status not in {408, 429, 500, 502, 503, 504}:
+                raise CollectionError(f'http_{status}')
+            time.sleep(2 ** attempt)
+        raise CollectionError('http_retry_exhausted')
+
+    def html(self, url):
+        response = self.request(url)
+        try:
+            response.encoding = 'utf-8'
+            return response.text
+        finally:
+            response.close()
+
+    def download(self, url, target: Path, *, max_bytes=100 * 1024 * 1024):
+        target.parent.mkdir(parents=True, exist_ok=True)
+        for attempt in range(self.attempts):
+            response = self.request(url, stream=True)
+            temporary = None
+            try:
+                content_type = response.headers.get('Content-Type', '').lower()
+                if 'text/html' in content_type:
+                    raise CollectionError('attachment_returned_html')
+                fd, temporary = tempfile.mkstemp(dir=target.parent, prefix='.download-')
+                size = 0
+                with os.fdopen(fd, 'wb') as out:
+                    for chunk in response.iter_content(64 * 1024):
+                        size += len(chunk)
+                        if size > max_bytes:
+                            raise CollectionError('attachment_too_large')
+                        out.write(chunk)
+                    out.flush()
+                    os.fsync(out.fileno())
+                if not size:
+                    raise CollectionError('empty_attachment')
+                with open(temporary, 'rb') as downloaded:
+                    prefix = downloaded.read(512).lstrip().lower()
+                if prefix.startswith((b'<!doctype html', b'<html')):
+                    raise CollectionError('attachment_returned_html')
+                os.replace(temporary, target)
+                return
+            except requests.RequestException:
+                if attempt + 1 == self.attempts:
+                    raise CollectionError('download_interrupted') from None
+            finally:
+                response.close()
+                if temporary and os.path.exists(temporary):
+                    os.unlink(temporary)

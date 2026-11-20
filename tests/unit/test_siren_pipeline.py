@@ -9,7 +9,7 @@ from unittest.mock import patch
 import numpy as np
 
 from app.collectors.kosha.collector import CollectionResult
-from app.db import insert
+from app.db.sirens import insert
 from app.ocr import pipeline
 from app.ocr.local import ENGINE
 from app.ocr.structure import SirenData
@@ -76,13 +76,12 @@ class Database:
             return Cursor()
 
         if statement.startswith("SELECT 1 FROM public.sirens"):
-            record_id, source, title = parameters
+            record_id, source = parameters
 
             for record in [*self.records.values(), *self.pending.values()]:
                 if (
                     record["id"] == record_id
                     or record["source"] == source
-                    or record["title"] == title
                 ):
                     return Cursor(row=(1,))
 
@@ -203,6 +202,15 @@ class DatabaseInsertTests(unittest.TestCase):
         self.assertEqual(second["duplicates"], 2)
         self.assertEqual(len(self.database.records), 1)
         embed.assert_called_once()
+
+    def test_same_title_different_sources_are_both_inserted_and_reused(self):
+        self.write_accident("first.json", accident("same", "https://example.test/first.png"))
+        self.write_accident("second.json", accident("same", "https://example.test/second.png"))
+        with patch.object(insert, "embed_new_accidents", return_value=np.zeros((1, 1536))) as embed:
+            self.assertEqual(insert.main()["inserted"], 2)
+            self.assertEqual(insert.main()["duplicates"], 2)
+        self.assertEqual(len(self.database.records), 2)
+        self.assertEqual(embed.call_count, 2)
 
     def test_uploaded_original_url_is_inserted_and_local_path_is_rejected_when_required(self):
         data = accident()
@@ -400,7 +408,7 @@ class OCRSafetyTests(unittest.TestCase):
         self.addCleanup(active.stop)
 
     def test_db_duplicate_by_each_identity_skips_ocr_and_llm_without_structured_cache(self):
-        for identity in ("id", "source", "title"):
+        for identity in ("id", "source"):
             with self.subTest(identity=identity):
                 row = {"id": str(uuid.uuid4()), "source": "other", "title": "other"}
                 values = accident("card")
@@ -411,6 +419,12 @@ class OCRSafetyTests(unittest.TestCase):
                 self.assertEqual(summary["processed"], 0)
         self.run_local_ocr.assert_not_called()
         self.structure_ocr.assert_not_called()
+
+    def test_title_only_match_does_not_skip_ocr(self):
+        self.database.records = {"other": {"id": "other", "source": "other", "title": "card"}}
+        summary = pipeline.main()
+        self.assertEqual((summary["duplicates"], summary["succeeded"]), (0, 1))
+        self.run_local_ocr.assert_called_once()
 
     def test_db_lookup_failure_blocks_ocr_and_llm(self):
         with patch.object(self.database, "execute", side_effect=RuntimeError("DB unavailable")):
@@ -661,7 +675,7 @@ class PipelineTests(unittest.TestCase):
             path = root / "cached.json"
             path.write_text('{"previous": true}', encoding="utf-8")
 
-            with patch("app.sirens_processing.os.replace", side_effect=OSError):
+            with patch("app.sirens.processing.os.replace", side_effect=OSError):
                 with self.assertRaises(OSError):
                     pipeline.save_json(path, {"new": True})
 

@@ -1,5 +1,5 @@
 """이미지 키 갱신에 필요한 실제 DB 컬럼을 데이터 조회 없이 검사합니다."""
-from app.sirens_processing import RecordError
+from app.sirens.processing import RecordError
 
 
 REQUIRED_COLUMNS = {

@@ -1,7 +1,7 @@
 """원문을 바꾸지 않고 DB 재해유형 후보에 제한적으로 매칭합니다."""
 import re
 
-from app.sirens_processing import RecordError
+from app.sirens.processing import RecordError
 
 
 def match_accident_type(value, candidates):

@@ -21,7 +21,7 @@ class MoelDatabaseTests(unittest.TestCase):
     def test_attachment_uses_final_schema_storage_key(self):
         cur = MagicMock()
         cur.fetchone.return_value = (7,)
-        item = {**attachment(), "storage_key": "data/moel/press/attachments/1/file.pdf"}
+        item = {**attachment(), "storage_key": f"moel/press/originals/1/1/{'a' * 64}.pdf"}
         self.assertEqual(moel.upsert_attachment(cur, 1, 2, item), 7)
         query, values = cur.execute.call_args_list[0].args
         self.assertIn("source_url, storage_key, mime_type", query)
@@ -47,8 +47,14 @@ class MoelDatabaseTests(unittest.TestCase):
         moel.validate_attachment(attachment())
         moel.validate_attachment({"external_file_key": "1", "source_url": "url"})
 
+    def test_local_storage_path_is_rejected_before_database(self):
+        for key in ["/tmp/file.pdf", "data/moel/file.pdf", "https://example.com/file.pdf"]:
+            with self.subTest(key=key), self.assertRaises(ValueError):
+                moel.validate_attachment({**attachment(), "storage_key": key})
+
     def test_rejects_empty_chunks_and_unknown_model(self):
-        for field, value in [("chunks", []), ("embedding_model", "other-model")]:
+        for field, value in [("chunks", []), ("embedding_model", "other-model"),
+                             ("embedding_model", "text-embedding-3-large")]:
             item = attachment()
             item[field] = value
             with self.subTest(field=field), self.assertRaises(ValueError):

@@ -7,6 +7,7 @@ from pathlib import Path
 
 from app.collectors.moel.client import is_valid_file
 from app.collectors.moel.press import URL
+from app.collectors.moel.storage import upload_original
 from app.db.moel.press import EMBEDDING_DIMENSIONS, EMBEDDING_MODELS, save_moel_document, validate_attachment
 from app.documents.chunkers.press import chunk_document
 from app.paths import PROJECT_ROOT
@@ -52,7 +53,7 @@ def prepare_attachment(article, attachment):
                     or source.stem != file_id or source.suffix.lower() not in allowed):
                 raise ValueError("수집 상태의 첨부파일 경로가 올바르지 않습니다.")
     if source.is_file():
-        item.update(storage_key=str(source.resolve()),
+        item.update(local_path=source.resolve(),
                     sha256=hashlib.sha256(source.read_bytes()).hexdigest(),
                     mime_type=mimetypes.guess_type(source.name)[0])
     # HWP/HWPX는 원본 메타데이터만 등록하고 DB에서 skipped로 처리합니다.
@@ -110,10 +111,15 @@ def load_article(path, connection=None):
     document_id = raw["external_id"]
     if not isinstance(document_id, str) or not document_id.isdigit():
         raise ValueError("게시물 ID가 올바르지 않습니다.")
-    if not any(Path(a["original_filename"]).suffix.lower() == ".pdf" for a in raw["attachments"]):
-        raise PendingDocument("청킹할 PDF 첨부파일이 없습니다.")
     # 모든 PDF를 검증한 뒤 게시물 단위로 저장하여 일부 첨부만 적재되는 것을 막습니다.
     attachments = [prepare_attachment(raw, a) for a in raw["attachments"]]
+    # 검증된 원본만 업로드합니다. DB 실패 후 재실행하면 같은 S3 객체를 재사용합니다.
+    for attachment in attachments:
+        source = attachment.pop("local_path", None)
+        if source is not None:
+            attachment["storage_key"] = upload_original(
+                source, document_id, attachment["external_file_key"], attachment["sha256"],
+            )
     article = {**raw, "raw_payload": raw, "payload_hash": hashlib.sha256(path.read_bytes()).hexdigest(),
                "preview": (raw.get("body_text") or "")[:200]}
     return save_moel_document(FEED, article, attachments, connection=connection)

@@ -5,8 +5,8 @@ from datetime import date, time
 from pathlib import Path
 
 from app.paths import DATA_DIR, ENV_FILE
-from app.sirens_processing import RecordError
-from app.sirens_accident_types import match_accident_type
+from app.sirens.processing import RecordError
+from app.sirens.accident_types import match_accident_type
 from dotenv import load_dotenv
 from openai import OpenAI
 from pydantic import BaseModel, Field, field_validator
@@ -149,7 +149,7 @@ def extract_ocr_text(raw: dict) -> str:
 def structure_ocr(raw: dict, *, accident_types: list[str] | None = None) -> SirenData:
     ocr_text = extract_ocr_text(raw)
     if accident_types is None:
-        from app.db.sirens_lookup import open_siren_database, load_accident_types
+        from app.db.sirens.lookup import open_siren_database, load_accident_types
         with open_siren_database() as connection:
             accident_types = list(load_accident_types(connection))
     if not accident_types:

@@ -2,7 +2,7 @@
 import re
 from uuid import UUID
 
-from app.sirens_processing import RecordError
+from app.sirens.processing import RecordError
 
 
 def validate_image_key(value, *, record_id=None, prefix=None):

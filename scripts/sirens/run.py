@@ -5,12 +5,12 @@ import json
 from contextlib import contextmanager
 
 from app.paths import DATA_DIR
-from app.sirens_processing import validate_attempts
-from app.sirens_images import process_images
+from app.sirens.processing import validate_attempts
+from app.sirens.images import process_images
 from app.collectors.kosha.collector import collect_sirens
 from app.ocr.pipeline import main as run_ocr
-from app.db.insert import main as run_insert
-from app.db.schema import check_database_schema
+from app.db.sirens.insert import main as run_insert
+from app.db.sirens.schema import check_database_schema
 
 
 LOCK_PATH = DATA_DIR / "sirens/pipeline.lock"

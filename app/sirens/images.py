@@ -13,11 +13,11 @@ from uuid import UUID
 from dotenv import load_dotenv
 from PIL import Image
 
-from app.db.sirens_images import sync_image_key
-from app.db.image_schema import require_image_schema
+from app.db.sirens.images import sync_image_key
+from app.db.sirens.image_schema import require_image_schema
 from app.paths import DATA_DIR, ENV_FILE
-from app.sirens_processing import RecordError, save_json
-from app.sirens_image_keys import validate_image_key
+from app.sirens.processing import RecordError, save_json
+from app.sirens.image_keys import validate_image_key
 
 
 FORMATS = {"PNG": ("png", "image/png"), "JPEG": ("jpg", "image/jpeg"),

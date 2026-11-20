@@ -9,14 +9,14 @@ from pgvector.psycopg import register_vector
 from psycopg.types.json import Jsonb
 
 from app.paths import DATA_DIR, ENV_FILE
-from app.db.transform import transform_siren
+from app.db.sirens.transform import transform_siren
 from app.ocr.structure import SirenData
-from app.db.links import LinkWriter
-from app.db.schema import MIGRATION_LOCK, require_schema_ready
-from app.db.sirens_lookup import is_duplicate, load_accident_types
-from app.sirens_processing import FailureHistory, RecordError, fingerprint, validate_attempts
+from app.db.sirens.links import LinkWriter
+from app.db.sirens.schema import MIGRATION_LOCK, require_schema_ready
+from app.db.sirens.lookup import is_duplicate, load_accident_types
+from app.sirens.processing import FailureHistory, RecordError, fingerprint, validate_attempts
 from app.rag.sirens.embeddings import embed_new_accidents, validate_vectors
-from app.sirens_accident_types import match_accident_type
+from app.sirens.accident_types import match_accident_type
 
 
 STRUCTURED_DIR = DATA_DIR / "sirens/structured"
@@ -107,7 +107,7 @@ def main(*, max_attempts: int = 3, retry_failed: bool = False,
         writer = LinkWriter(conn)
         # 설정·공통 feed 등록을 확정하고 이후 사고마다 독립 트랜잭션을 엽니다.
         conn.commit()
-        seen_ids, seen_urls, seen_titles = set(), set(), set()
+        seen_ids, seen_urls = set(), set()
 
         for path in sorted(STRUCTURED_DIR.glob("*.json")):
             summary["scanned"] += 1
@@ -133,7 +133,6 @@ def main(*, max_attempts: int = 3, retry_failed: bool = False,
                 if (
                     accident["id"] in seen_ids
                     or accident["source_image_url"] in seen_urls
-                    or accident["title"] in seen_titles
                 ):
                     summary["duplicates"] += 1
                     history.clear(key)
@@ -169,7 +168,6 @@ def main(*, max_attempts: int = 3, retry_failed: bool = False,
                 summary["linked_existing"] += summary_linked
                 seen_ids.add(accident["id"])
                 seen_urls.add(accident["source_image_url"])
-                seen_titles.add(accident["title"])
             except Exception as error:
                 # JSON을 읽거나 검증하기도 전에 실패한 입력에도 한도를 적용합니다.
                 if history.held(key, version):

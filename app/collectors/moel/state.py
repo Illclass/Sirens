@@ -5,6 +5,8 @@ import tempfile
 from contextlib import contextmanager
 from pathlib import Path
 
+from .client import CollectionError
+
 
 def load_state(path: Path) -> dict:
     if not path.exists():
@@ -60,3 +62,48 @@ def collection_lock(path: Path):
 
         finally:
             fcntl.flock(f, fcntl.LOCK_UN)
+
+
+def write_json(path: Path, value):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, temporary = tempfile.mkstemp(dir=path.parent, prefix='.moel-', suffix='.tmp')
+    try:
+        with os.fdopen(fd, 'w', encoding='utf-8') as out:
+            json.dump(value, out, ensure_ascii=False, indent=2)
+            out.write('\n')
+            out.flush()
+            os.fsync(out.fileno())
+        os.replace(temporary, path)
+    finally:
+        if os.path.exists(temporary):
+            os.unlink(temporary)
+
+
+@contextmanager
+def locked(path: Path):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.with_suffix('.lock').open('a') as handle:
+        try:
+            fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            raise CollectionError('collector_already_running') from None
+        try:
+            yield
+        finally:
+            fcntl.flock(handle, fcntl.LOCK_UN)
+
+
+def read_state(path: Path):
+    if not path.exists() or not path.read_text(encoding='utf-8').strip():
+        return {'version': 1, 'board': 'revision', 'baseline_ids': [], 'posts': {}}
+    try:
+        state = json.loads(path.read_text(encoding='utf-8'))
+        assert state['version'] == 1 and state['board'] == 'revision'
+        assert isinstance(state['baseline_ids'], list) and isinstance(state['posts'], dict)
+        assert all(isinstance(key, str) and key.isdigit() and isinstance(value, dict)
+                   and value.get('status') in {'pending', 'complete', 'failed'}
+                   for key, value in state['posts'].items())
+        assert all(key in state['posts'] for key in state['baseline_ids'])
+        return state
+    except (ValueError, KeyError, TypeError, AssertionError):
+        raise CollectionError('invalid_state_preserved') from None

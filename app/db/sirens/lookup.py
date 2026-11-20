@@ -24,10 +24,10 @@ def is_duplicate(connection, record_id, source_url, title):
     return connection.execute(
         """
         SELECT 1 FROM public.sirens
-        WHERE id = %s OR source_image_url = %s OR title = %s
+        WHERE id = %s OR source_image_url = %s
         LIMIT 1
         """,
-        (record_id, source_url, title),
+        (record_id, source_url),
     ).fetchone() is not None
 
 

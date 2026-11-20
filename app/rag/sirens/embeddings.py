@@ -4,7 +4,7 @@ from dotenv import load_dotenv
 from openai import OpenAI
 
 from app.paths import ENV_FILE
-from app.sirens_processing import RecordError
+from app.sirens.processing import RecordError
 
 
 MODEL = "text-embedding-3-small"

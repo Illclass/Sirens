@@ -1,0 +1,217 @@
+"""명시적으로 실행할 때만 임시 스키마에서 검증합니다. public 데이터는 읽기만 합니다."""
+import hashlib
+import json
+import os
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+from uuid import uuid4
+
+import numpy as np
+import psycopg
+from psycopg import sql
+from dotenv import load_dotenv
+from pgvector.psycopg import register_vector
+
+from app.collectors.moel.storage import upload_original
+from app.db.sirens.evidence import EvidenceIndex
+from app.db.sirens.images import sync_image_key
+from app.db.sirens.insert import store_new_record
+from app.db.sirens.links import LinkWriter
+from app.db.sirens.lookup import is_duplicate
+from app.db.sirens.transform import transform_siren
+from app.paths import ENV_FILE
+from app.sirens.images import S3Settings
+from scripts.moel.press import load, run
+from tests.unit.test_siren_images import S3
+from tests.unit.test_siren_pipeline import accident
+
+
+class IsolatedConnection:
+    """앱의 public 명시 쿼리도 이 테스트 전용 스키마로만 보냅니다."""
+    def __init__(self, connection, schema):
+        self.connection, self.schema = connection, schema
+        self.fail = None
+
+    def query(self, query):
+        if self.fail and self.fail in " ".join(query.split()):
+            self.fail = None
+            raise RuntimeError("injected database failure")
+        return query.replace("public.", self.schema + ".")
+
+    def execute(self, query, parameters=()):
+        return self.connection.execute(self.query(query), parameters)
+
+    def transaction(self):
+        return self.connection.transaction()
+
+    def cursor(self):
+        return IsolatedCursor(self)
+
+
+class IsolatedCursor:
+    def __init__(self, connection):
+        self.connection = connection
+        self.cursor = connection.connection.cursor()
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *args):
+        self.cursor.close()
+
+    def execute(self, query, parameters=()):
+        return self.cursor.execute(self.connection.query(query), parameters)
+
+    def fetchone(self):
+        return self.cursor.fetchone()
+
+
+@unittest.skipUnless(os.getenv("RUN_ISOLATED_DB_TESTS") == "1", "격리 DB 테스트는 명시적으로 실행합니다.")
+class SourceStorageTests(unittest.TestCase):
+    TABLES = ("content", "source_feed", "source_document", "document_attachment",
+              "content_document", "content_attachment", "document_chunks", "sirens",
+              "accident_types", "content_accident_type")
+
+    def setUp(self):
+        load_dotenv(ENV_FILE)
+        self.raw = psycopg.connect(os.environ["DATABASE_URL"], autocommit=True, connect_timeout=5)
+        self.addCleanup(self.raw.close)
+        register_vector(self.raw)
+        self.before = self.snapshot()
+        self.schema = "test_sources_" + uuid4().hex
+        self.raw.execute(sql.SQL("CREATE SCHEMA {}").format(sql.Identifier(self.schema)))
+        self.addCleanup(self.cleanup_schema)
+        for table in self.TABLES:
+            self.raw.execute(sql.SQL(
+                "CREATE TABLE {}.{} (LIKE public.{} INCLUDING ALL)"
+            ).format(sql.Identifier(self.schema), sql.Identifier(table), sql.Identifier(table)))
+            # SERIAL 기본값도 public 시퀀스를 사용하지 않도록 분리합니다.
+            defaults = self.raw.execute(
+                "SELECT column_name FROM information_schema.columns "
+                "WHERE table_schema=%s AND table_name=%s AND column_default LIKE 'nextval(%%'",
+                (self.schema, table),
+            ).fetchall()
+            for (column,) in defaults:
+                sequence = table + "_" + column + "_test_seq"
+                self.raw.execute(sql.SQL("CREATE SEQUENCE {}.{}").format(
+                    sql.Identifier(self.schema), sql.Identifier(sequence)))
+                self.raw.execute(sql.SQL("ALTER TABLE {}.{} ALTER COLUMN {} SET DEFAULT nextval({})").format(
+                    sql.Identifier(self.schema), sql.Identifier(table), sql.Identifier(column),
+                    sql.Literal(self.schema + "." + sequence)))
+        self.raw.execute(sql.SQL("SET search_path TO {}, public").format(sql.Identifier(self.schema)))
+        self.connection = IsolatedConnection(self.raw, self.schema)
+
+    def snapshot(self):
+        return {table: self.raw.execute(sql.SQL(
+            "SELECT count(*), md5(COALESCE(string_agg(md5(row_to_json(t)::text), '' "
+            "ORDER BY md5(row_to_json(t)::text)), '')) FROM public.{} t"
+        ).format(sql.Identifier(table))).fetchone() for table in self.TABLES}
+
+    def cleanup_schema(self):
+        try:
+            self.assertEqual(self.snapshot(), self.before, "public 데이터가 변경됐습니다.")
+        finally:
+            self.raw.execute(sql.SQL("DROP SCHEMA {} CASCADE").format(sql.Identifier(self.schema)))
+
+    def test_real_moel_json_rollback_retry_and_repeat_reuse(self):
+        path = next(path for _, path in load.article_paths() if path.is_file())
+        original = path.read_bytes()
+        client = S3()
+        settings = S3Settings("offline-moel", "ap-northeast-2")
+        def upload(p, d, f, h):
+            return upload_original(p, d, f, h, settings=settings, client=client)
+        with patch.object(load, "upload_original", side_effect=upload):
+            self.connection.fail = "INSERT INTO document_chunks"
+            with self.assertRaises(RuntimeError):
+                load.load_article(path, connection=self.connection)
+            self.assertEqual(self.connection.execute("SELECT count(*) FROM content").fetchone()[0], 0)
+            puts = len(client.puts)
+            first = load.load_article(path, connection=self.connection)
+            # 격리 데이터에 예전 경로를 넣어 동일 버전 재실행 시 키도 복구되는지 확인합니다.
+            self.connection.execute("UPDATE document_attachment SET storage_key='/tmp/old.pdf'")
+            self.connection.execute("UPDATE document_chunks SET source_file_key='/tmp/old.pdf'")
+            repeated = load.load_article(path, connection=self.connection)
+        self.assertEqual(first, repeated)
+        self.assertEqual(len(client.puts), puts)
+        rows = self.connection.execute(
+            "SELECT c.source_file_key, a.storage_key, c.source_sha256, a.sha256 "
+            "FROM document_chunks c JOIN document_attachment a USING (attachment_id)"
+        ).fetchall()
+        self.assertEqual(len(rows), first["chunk_count"])
+        self.assertTrue(all(key == stored and key.startswith("moel/press/originals/")
+                            and digest == sha for key, stored, digest, sha in rows))
+        self.assertEqual(path.read_bytes(), original)
+
+    def test_siren_same_title_sources_and_chunk_sync_rollback_retry(self):
+        self.connection.execute("INSERT INTO accident_types (id, name, code) VALUES (1, '떨어짐', 'FALL')")
+        with tempfile.TemporaryDirectory() as directory:
+            writer = LinkWriter(self.connection, EvidenceIndex(Path(directory)))
+            records = [accident("같은 제목", f"https://example.test/{n}.png") for n in range(2)]
+            for record in records:
+                record["원본이미지"] = f"sirens/originals/{record['id']}/{'a' * 64}.png"
+                mapped = transform_siren(record)
+                mapped["accident_type_id"] = 1
+                with self.connection.transaction():
+                    self.assertTrue(store_new_record(self.connection, writer, mapped, np.zeros(1536)))
+                self.assertTrue(is_duplicate(self.connection, record["id"], record["이미지링크"], record["제목"]))
+                with self.connection.transaction():
+                    writer.link_existing(mapped)
+            self.assertEqual(self.connection.execute("SELECT count(*) FROM sirens").fetchone()[0], 2)
+            rows = self.connection.execute("SELECT source_file_key, source_sha256 FROM document_chunks").fetchall()
+            self.assertTrue(all(key.startswith("sirens/originals/") and digest == "a" * 64 for key, digest in rows))
+            record = records[0]
+            self.connection.execute("UPDATE document_chunks SET source_file_key=NULL, source_sha256=NULL")
+            self.connection.execute("UPDATE sirens SET image_key=NULL WHERE id=%s", (record["id"],))
+            self.connection.execute("UPDATE document_attachment SET storage_key=NULL")
+            self.connection.fail = "UPDATE public.document_chunks"
+            with self.assertRaises(RuntimeError), self.connection.transaction():
+                sync_image_key(self.connection, record)
+            self.assertIsNone(self.connection.execute("SELECT image_key FROM sirens WHERE id=%s",
+                                                      (record["id"],)).fetchone()[0])
+            with self.connection.transaction():
+                self.assertEqual(sync_image_key(self.connection, record), "updated")
+            with self.connection.transaction():
+                self.assertEqual(sync_image_key(self.connection, record), "unchanged")
+            row = self.connection.execute(
+                "SELECT source_file_key, source_sha256 FROM document_chunks WHERE content_id="
+                "(SELECT content_id FROM sirens WHERE id=%s)", (record["id"],),
+            ).fetchone()
+            self.assertEqual(row, (record["원본이미지"], "a" * 64))
+
+    def test_pdf_free_articles_rollback_retry_and_repeat(self):
+        original = json.loads(next(path for _, path in load.article_paths() if path.is_file()).read_text())
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            data = root / 'data/moel/press'
+            (data / 'raw').mkdir(parents=True)
+            for index, extension in enumerate(('', '.hwp', '.hwpx'), 1):
+                article = {**original, 'external_id': str(900000 + index), 'attachments': []}
+                if extension:
+                    article['attachments'] = [dict(external_file_key=str(index),
+                        original_filename='원본' + extension, source_url='https://example.test/file' + extension)]
+                (data / 'raw' / f'{article["external_id"]}.json').write_text(json.dumps(article))
+            with patch.object(load, 'DATA_DIR', data), patch.object(load, 'ROOT', root), \
+                 patch.object(run, 'STATE_PATH', data / 'pipeline/state.json'), \
+                 patch.object(run, 'LOCK_PATH', data / 'pipeline/state.lock'), \
+                 patch.object(load, 'upload_original') as upload, patch.object(run.embed, 'embed_chunks') as embed:
+                self.connection.fail = 'INSERT INTO content_document'
+                first = run.run_pipeline(skip_collection=True, max_embeddings=0, connection=self.connection)
+                self.assertEqual((first['completed'], first['failed']), (2, 1))
+                self.assertEqual(self.connection.execute('SELECT count(*) FROM content').fetchone()[0], 2)
+                for _ in range(2):
+                    result = run.run_pipeline(skip_collection=True, max_embeddings=0, connection=self.connection)
+                    self.assertEqual((result['status'], result['completed'], result['pending']), ('success', 3, 0))
+                upload.assert_not_called()
+                embed.assert_not_called()
+        self.assertEqual(self.connection.execute('SELECT count(*) FROM content').fetchone()[0], 3)
+        self.assertEqual(self.connection.execute('SELECT count(*) FROM document_chunks').fetchone()[0], 0)
+        self.assertEqual(self.connection.execute("SELECT count(*) FROM source_document WHERE processing_status='processed'").fetchone()[0], 3)
+        self.assertEqual(self.connection.execute("SELECT count(*) FROM document_attachment WHERE processing_status='skipped'").fetchone()[0], 2)
+        self.assertEqual(self.connection.execute('SELECT body_text FROM source_document LIMIT 1').fetchone()[0], original['body_text'])
+
+    def test_missing_source_column_fails_preflight(self):
+        self.connection.execute('ALTER TABLE document_chunks DROP COLUMN source_file_key')
+        with self.assertRaisesRegex(ValueError, 'source_file_key'):
+            run.check_database(self.connection)

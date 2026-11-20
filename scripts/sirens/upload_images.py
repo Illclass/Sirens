@@ -3,8 +3,8 @@ import argparse
 import json
 from pathlib import Path
 
-from app.sirens_images import process_images
-from app.sirens_processing import RecordError
+from app.sirens.images import process_images
+from app.sirens.processing import RecordError
 from scripts.sirens.run import pipeline_lock
 
 

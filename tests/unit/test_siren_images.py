@@ -11,12 +11,12 @@ from uuid import uuid4
 
 from PIL import Image
 
-from app import sirens_images as images
-from app.db.links import FIELDS, LinkWriter
-from app.db.image_schema import REQUIRED_COLUMNS
-from app.db.transform import transform_siren
+from app.sirens import images
+from app.db.sirens.links import FIELDS, LinkWriter
+from app.db.sirens.image_schema import REQUIRED_COLUMNS
+from app.db.sirens.transform import transform_siren
 from app.ocr.validation import RecordNormalizer
-from app.sirens_processing import save_json
+from app.sirens.processing import save_json
 from scripts.sirens import run, upload_images
 
 
@@ -53,9 +53,11 @@ class Database:
         self.records = {str(record["id"]): {
             "source": record["이미지링크"], "image_key": None,
             "embedding": [1, 2], "description": "preserve me", "storage_key": None,
+            "source_file_key": None, "source_sha256": None,
         } for record in records}
         self.calls = []
         self.fail_attachment = None
+        self.fail_chunk = None
         self.before_select = None
 
     @contextmanager
@@ -86,6 +88,11 @@ class Database:
             if self.fail_attachment == parameters[1]:
                 raise RuntimeError("database=DO_NOT_PRINT")
             self.records[parameters[1]]["storage_key"] = parameters[0]
+        elif statement.startswith("UPDATE public.document_chunks"):
+            if self.fail_chunk == parameters[2]:
+                raise RuntimeError("chunk update failed")
+            row = self.records[parameters[2]]
+            row.update(source_file_key=parameters[0], source_sha256=parameters[1])
         else:
             raise AssertionError(statement)
         return Mock(rowcount=1)
@@ -130,6 +137,8 @@ class ImageTests(unittest.TestCase):
         row = self.database.records[self.record["id"]]
         self.assertEqual(row["image_key"], saved["원본이미지"])
         self.assertEqual(row["storage_key"], saved["원본이미지"])
+        self.assertEqual(row["source_file_key"], saved["원본이미지"])
+        self.assertEqual(row["source_sha256"], saved["원본이미지"].rsplit("/", 1)[1].split(".")[0])
         self.assertEqual((row["embedding"], row["description"]), ([1, 2], "preserve me"))
         self.assertFalse((self.directory / "image_backups").exists())
         put = self.client.puts[0]
@@ -167,6 +176,19 @@ class ImageTests(unittest.TestCase):
         record["원본이미지"] += "?X-Amz-Signature=secret"
         with self.assertRaisesRegex(ValueError, "invalid_legacy_image_url"):
             store.upload(record, self.directory)
+
+    def test_chunk_update_failure_rolls_back_database_and_retry_reuses_s3(self):
+        self.database.fail_chunk = self.record["id"]
+        result = self.process()
+        self.assertEqual(result["failed"], 1)
+        row = self.database.records[self.record["id"]]
+        self.assertIsNone(row["image_key"])
+        self.assertIsNone(row["storage_key"])
+        self.assertIsNone(row["source_file_key"])
+        self.database.fail_chunk = None
+        self.assertEqual(self.process()["failed"], 0)
+        self.assertEqual(self.process()["failed"], 0)
+        self.assertEqual(len(self.client.puts), 1)
 
     def test_another_accidents_key_is_rejected_before_s3_request(self):
         key, _ = self.store.upload(self.record, self.directory)

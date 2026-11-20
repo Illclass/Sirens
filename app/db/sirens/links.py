@@ -8,7 +8,7 @@ from zoneinfo import ZoneInfo
 from psycopg.types.json import Jsonb
 
 from app.collectors.kosha.client import BOARD_URL
-from app.db.evidence import EvidenceIndex
+from app.db.sirens.evidence import EvidenceIndex
 from app.rag.sirens.embeddings import MODEL, DIMENSIONS
 
 
@@ -109,14 +109,14 @@ class LinkWriter:
     def link_existing(self, candidate):
         rows = self.connection.execute(
             SELECT_SIRENS + """
-            WHERE s.id = %s OR s.source_image_url = %s OR s.title = %s
+            WHERE s.id = %s OR s.source_image_url = %s
             FOR UPDATE OF s
             """,
-            (candidate["id"], candidate["source_image_url"], candidate["title"]),
+            (candidate["id"], candidate["source_image_url"]),
         ).fetchall()
 
         if len(rows) != 1:
-            raise ValueError("동일 사고의 UUID·출처·제목 대응이 모호합니다. 기존 행은 보존했습니다.")
+            raise ValueError("동일 사고의 UUID·출처 대응이 모호합니다. 기존 행은 보존했습니다.")
 
         accident = dict(zip(FIELDS, rows[0], strict=True))
         if candidate.get("image_key"):
@@ -150,6 +150,11 @@ class LinkWriter:
             )
 
         evidence = self.evidence.resolve(accident)
+        if accident.get("image_key"):
+            digest = accident["image_key"].rsplit("/", 1)[1].split(".")[0]
+            if evidence["sha256"] is not None and evidence["sha256"] != digest:
+                raise ValueError("원본 이미지 키와 파일 해시가 다릅니다.")
+            evidence["sha256"] = digest
         title = accident.get("title") or f"사이렌 {record_id}"
         _, date_source = content_date(accident)
         first_attachment = None
@@ -296,6 +301,8 @@ class LinkWriter:
                 attachment_id,
                 content_id,
                 text,
+                accident.get("image_key"),
+                evidence["sha256"],
             )
             input_hash = hashlib.sha256(text.encode()).hexdigest()
 
@@ -304,11 +311,13 @@ class LinkWriter:
                     """
                     INSERT INTO public.document_chunks (
                         chunk_id, document_id, attachment_id, content_id,
-                        chunk_index, chunk_text, embedding, input_hash
+                        chunk_index, chunk_text, source_file_key, source_sha256, embedding, input_hash
                     )
-                    SELECT %s, %s, %s, %s, 0, %s, s.embedding, %s
+                    SELECT %s, %s, %s, %s, 0, %s, %s, %s, s.embedding, %s
                     FROM public.sirens s WHERE s.id = %s
-                    ON CONFLICT DO NOTHING
+                    ON CONFLICT (chunk_id) DO UPDATE SET
+                        source_file_key = COALESCE(document_chunks.source_file_key, EXCLUDED.source_file_key),
+                        source_sha256 = COALESCE(document_chunks.source_sha256, EXCLUDED.source_sha256)
                     """,
                     (*parameters, input_hash, record_id),
                 )
@@ -317,9 +326,11 @@ class LinkWriter:
                     """
                     INSERT INTO public.document_chunks (
                         chunk_id, document_id, attachment_id, content_id,
-                        chunk_index, chunk_text, embedding, input_hash
-                    ) VALUES (%s, %s, %s, %s, 0, %s, %s, %s)
-                    ON CONFLICT DO NOTHING
+                        chunk_index, chunk_text, source_file_key, source_sha256, embedding, input_hash
+                    ) VALUES (%s, %s, %s, %s, 0, %s, %s, %s, %s, %s)
+                    ON CONFLICT (chunk_id) DO UPDATE SET
+                        source_file_key = COALESCE(document_chunks.source_file_key, EXCLUDED.source_file_key),
+                        source_sha256 = COALESCE(document_chunks.source_sha256, EXCLUDED.source_sha256)
                     """,
                     (*parameters, vector, input_hash),
                 )

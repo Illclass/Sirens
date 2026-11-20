@@ -7,7 +7,7 @@ from pathlib import Path
 import tempfile
 from types import SimpleNamespace
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from app.collectors.moel.state import collection_lock
 from scripts.moel.press import run, load, structure, chunk, embed
@@ -28,6 +28,8 @@ class MoelPipelineTests(unittest.TestCase):
         self.enterContext(patch.dict('os.environ', {'OPENAI_API_KEY': 'offline-test'}))
         self.enterContext(patch.object(run, 'check_database'))
         self.enterContext(patch.object(load, 'is_valid_file', return_value=True))
+        self.upload = self.enterContext(patch.object(load, 'upload_original', side_effect=lambda p, d, f, h:
+            f"moel/press/originals/{d}/{f}/{h}{p.suffix.lower()}"))
         self.collection = self.enterContext(patch.object(run.collect, 'main', return_value=0))
         self.save = self.enterContext(patch.object(load, 'save_moel_document', return_value={
             'chunk_count': 1, 'document_id': 1, 'content_id': 1, 'chunk_ids': {},
@@ -80,6 +82,26 @@ class MoelPipelineTests(unittest.TestCase):
         self.assertEqual(self.pipeline()['completed'], 1)
         self.assertEqual(self.api.call_count, 1)
 
+    def test_upload_failure_retries_without_embedding_again(self):
+        self.upload.side_effect = RuntimeError('upload failed')
+        first = self.pipeline()
+        self.assertEqual((first['failed'], first['documents'][0]['stage']), (1, 'database'))
+        self.save.assert_not_called()
+        self.upload.side_effect = lambda p, d, f, h: f'moel/press/originals/{d}/{f}/{h}{p.suffix.lower()}'
+        self.assertEqual(self.pipeline()['completed'], 1)
+        self.assertEqual(self.api.call_count, 1)
+
+    def test_body_only_and_hwp_only_complete_without_embedding(self):
+        for attachments in ([], [dict(external_file_key='202', original_filename='file.hwp', source_url='url')]):
+            with self.subTest(attachments=attachments):
+                self.raw['attachments'] = attachments
+                self.write('raw/101.json', self.raw)
+                self.save.return_value = dict(chunk_count=0)
+                self.assertEqual(self.pipeline()['status'], 'success')
+                self.assertEqual(self.pipeline()['completed'], 1)
+        self.api.assert_not_called()
+        self.upload.assert_not_called()
+
     def test_changed_text_preserves_previous_chunks_and_embeddings(self):
         self.pipeline()
         old_embedding = (self.data / 'embeddings/101/201.json').read_bytes()
@@ -127,3 +149,37 @@ class MoelPipelineTests(unittest.TestCase):
         self.assertEqual(self.pipeline()['completed'], 1)
         self.assertEqual(self.api.call_count, 2)
         self.assertEqual(len(list(path.parent.glob('revisions/201/*.json'))), 1)
+
+
+class MoelSchemaTests(unittest.TestCase):
+    def database(self, missing=None, dimensions=1536):
+        def execute(query, parameters=()):
+            if query.startswith('SELECT to_regclass'):
+                return Mock(fetchone=Mock(return_value=('exists',)))
+            if query.startswith('SELECT attname'):
+                table = parameters[0]
+                return Mock(fetchall=Mock(return_value=[(c,) for c in run.REQUIRED_COLUMNS[table]
+                                                        if (table, c) != missing]))
+            return Mock(fetchone=Mock(return_value=(f'vector({dimensions})',)))
+        return Mock(execute=Mock(side_effect=execute))
+
+    def test_ready_schema_uses_read_queries_only(self):
+        connection = self.database()
+        run.check_database(connection)
+        self.assertTrue(all(call.args[0].startswith('SELECT') for call in connection.execute.call_args_list))
+
+    def test_missing_required_columns_and_wrong_dimensions_are_rejected(self):
+        for table, columns in run.REQUIRED_COLUMNS.items():
+            for column in columns:
+                with self.subTest(table=table, column=column), self.assertRaisesRegex(ValueError, column):
+                    run.check_database(self.database((table, column)))
+        with self.assertRaises(ValueError):
+            run.check_database(self.database(dimensions=1024))
+
+    def test_schema_failure_stops_before_collection_and_embedding(self):
+        with patch.object(run, 'collection_lock'), patch.object(run.collect, 'main') as collect, \
+             patch.object(run.embed, 'embed_chunks') as embed:
+            with self.assertRaises(ValueError):
+                run.run_pipeline(connection=self.database(('document_attachment', 'storage_key')))
+        collect.assert_not_called()
+        embed.assert_not_called()

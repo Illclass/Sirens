@@ -1,6 +1,6 @@
 import uuid
 
-from app.db.sirens_images import image_key
+from app.db.sirens.images import image_key
 
 
 def transform_siren(data: dict) -> dict:

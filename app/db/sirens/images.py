@@ -1,8 +1,8 @@
 """기존 사이렌의 이미지 객체 키만 갱신합니다. 본문·벡터는 보존합니다."""
 from uuid import UUID
 
-from app.sirens_processing import RecordError
-from app.sirens_image_keys import validate_image_key
+from app.sirens.processing import RecordError
+from app.sirens.image_keys import validate_image_key
 
 
 def image_key(record):
@@ -43,5 +43,18 @@ def sync_image_key(connection, record):
           AND a.storage_key IS DISTINCT FROM %s
         """,
         (key, record_id, key),
+    )
+    digest = key.rsplit("/", 1)[1].split(".")[0]
+    connection.execute(
+        """
+        UPDATE public.document_chunks AS c SET source_file_key = %s, source_sha256 = %s
+        FROM public.document_attachment AS a, public.content_attachment AS ca, public.sirens AS s
+        WHERE s.id = %s AND ca.content_id = s.content_id
+          AND ca.attachment_id = a.attachment_id AND c.attachment_id = a.attachment_id
+          AND c.content_id = s.content_id AND a.source_url = s.source_image_url
+          AND (c.source_sha256 IS NULL OR c.source_sha256 = %s)
+          AND (c.source_file_key IS DISTINCT FROM %s OR c.source_sha256 IS DISTINCT FROM %s)
+        """,
+        (key, digest, record_id, digest, key, digest),
     )
     return "unchanged" if row[2] == key else "updated"

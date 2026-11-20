@@ -1,0 +1,83 @@
+import hashlib
+from pathlib import Path
+import tempfile
+import unittest
+from unittest.mock import patch
+
+from app.collectors.moel.storage import upload_original, validate_storage_key
+from app.sirens.images import S3Settings
+from tests.unit.test_siren_images import S3, S3Error
+
+
+class MoelStorageTests(unittest.TestCase):
+    def setUp(self):
+        self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.path = self.root / "201.pdf"
+        self.path.write_bytes(b"%PDF-original")
+        self.digest = hashlib.sha256(self.path.read_bytes()).hexdigest()
+        self.client = S3()
+        self.settings = S3Settings("offline-moel", "ap-northeast-2")
+
+    def upload(self):
+        return upload_original(self.path, "101", "201", self.digest,
+                               settings=self.settings, client=self.client)
+
+    def test_repeat_reuses_object_and_changed_bytes_have_new_key(self):
+        before = self.path.read_bytes()
+        key = self.upload()
+        self.assertEqual(self.upload(), key)
+        self.assertEqual(len(self.client.puts), 1)
+        self.assertEqual(self.path.read_bytes(), before)
+        self.assertEqual(key, f"moel/press/originals/101/201/{self.digest}.pdf")
+        self.path.write_bytes(before + b"changed")
+        self.digest = hashlib.sha256(self.path.read_bytes()).hexdigest()
+        self.assertNotEqual(self.upload(), key)
+        self.assertEqual(len(self.client.objects), 2)
+
+    def test_lost_upload_response_recovers_without_second_put(self):
+        original = self.client.put_object
+        def interrupted(**kwargs):
+            original(**kwargs)
+            raise RuntimeError("upload response lost")
+        with patch.object(self.client, "put_object", side_effect=interrupted):
+            with self.assertRaises(RuntimeError):
+                self.upload()
+        self.upload()
+        self.assertEqual(len(self.client.puts), 1)
+
+    def test_permission_error_is_not_treated_as_missing(self):
+        with patch.object(self.client, "head_object", side_effect=S3Error("403")):
+            with self.assertRaises(S3Error):
+                self.upload()
+        self.assertEqual(self.client.puts, [])
+
+    def test_corrupt_stored_object_is_not_overwritten(self):
+        key = self.upload()
+        self.client.objects[key]["ContentLength"] += 1
+        with self.assertRaises(ValueError):
+            self.upload()
+        self.assertEqual(len(self.client.puts), 1)
+
+    def test_concurrent_conditional_upload_is_verified(self):
+        head = self.client.head_object
+        calls = 0
+        def raced(**kwargs):
+            nonlocal calls
+            calls += 1
+            if calls == 1:
+                self.client.put_object(Bucket=self.settings.bucket, Key=kwargs["Key"],
+                    Body=self.path.read_bytes(), Metadata={"sha256": self.digest})
+                raise S3Error("404")
+            return head(**kwargs)
+        with patch.object(self.client, "head_object", side_effect=raced):
+            self.upload()
+        self.assertEqual(len(self.client.objects), 1)
+
+    def test_changed_local_file_and_local_keys_are_rejected(self):
+        self.path.write_bytes(b"changed")
+        with self.assertRaises(ValueError):
+            self.upload()
+        self.assertEqual(self.client.puts, [])
+        for key in [str(self.path), "data/moel/file.pdf", "https://example.com/file.pdf"]:
+            with self.subTest(key=key), self.assertRaises(ValueError):
+                validate_storage_key(key)

@@ -4,7 +4,7 @@ from unittest.mock import Mock, patch
 
 import numpy as np
 
-from app.db.schema import REQUIRED_TABLES, require_schema_ready
+from app.db.sirens.schema import REQUIRED_TABLES, require_schema_ready
 from app.rag.sirens import embeddings
 from app.rag.sirens.vector_retriever import SirensVectorRetriever
 from app.rag.sirens.embeddings import embed_new_accidents
