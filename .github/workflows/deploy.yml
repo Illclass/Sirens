@@ -8,7 +8,7 @@ on:
       - feature/sirens-react  
     paths-ignore:
       - '**.md'
-      # - '.github/**'
+      - '.github/**'
 
 jobs:
   # 1단계: TypeScript 타입 검사 및 dist 정적 파일 생성 (CI)
