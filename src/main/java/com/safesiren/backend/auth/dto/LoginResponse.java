@@ -4,6 +4,6 @@ package com.safesiren.backend.auth.dto;
 public record LoginResponse(String accessToken, long expiresIn, UserSummary user) {
 
     /** 로그인한 사용자 요약. 팀이 없으면 teamId, teamName 은 null */
-    public record UserSummary(Long userId, String name, String role, Long teamId, String teamName) {
+    public record UserSummary(Long userId, String name, String role, Long teamId, String teamName, String domainCode, String domainName) {
     }
 }

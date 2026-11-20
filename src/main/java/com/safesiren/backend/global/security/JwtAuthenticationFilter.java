@@ -41,7 +41,7 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
                     Long userId = Long.valueOf(claims.getSubject());
                     String role = claims.get("role", String.class);
 
-                    // principal = userId, 권한 = ROLE_USER / ROLE_PLANNER
+                    // principal = userId, 권한 = ROLE_USER / ROLE_ADMIN
                     var auth = new UsernamePasswordAuthenticationToken(
                             userId, null, List.of(new SimpleGrantedAuthority("ROLE_" + role)));
                     SecurityContextHolder.getContext().setAuthentication(auth);
