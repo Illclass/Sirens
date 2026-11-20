@@ -28,11 +28,13 @@ def get_connection():
         raise ValueError("DATABASE_URL이 설정되지 않았습니다.")
 
     connection = psycopg.connect(database_url, connect_timeout=5, autocommit=True)
+
     try:
         register_vector(connection)
     except Exception:
         connection.close()
         raise
+
     return connection
 
 
@@ -41,6 +43,7 @@ def get_content_date(article):
     if value:
         if isinstance(value, str):
             value = datetime.fromisoformat(value)
+
         return value if value.tzinfo else value.replace(tzinfo=KST)
 
     published = article.get("published_date")
@@ -48,18 +51,22 @@ def get_content_date(article):
         raise ValueError("published_date 또는 content_date가 필요합니다.")
     if isinstance(published, str):
         published = date.fromisoformat(published)
+
     clock = article.get("published_time") or time.min
     if isinstance(clock, str):
         clock = time.fromisoformat(clock)
+
     return datetime.combine(published, clock, tzinfo=KST)
 
 
 def validate_attachment(attachment):
     if attachment.get("storage_key") is not None:
         validate_storage_key(attachment["storage_key"])
+
     for field in ("external_file_key", "source_url"):
         if not attachment.get(field):
             raise ValueError(f"첨부파일에 {field}이 없습니다.")
+
     chunks = attachment.get("chunks")
     if chunks is None:
         return
@@ -67,28 +74,34 @@ def validate_attachment(attachment):
         raise ValueError("빈 청크 목록으로 기존 활성 청크를 변경할 수 없습니다.")
     if attachment.get("embedding_model") not in EMBEDDING_MODELS:
         raise ValueError("청크 임베딩 모델을 명시해야 합니다.")
+
     indices = [c["chunk_index"] for c in chunks]
     if any(type(i) is not int for i in indices) or sorted(indices) != list(range(len(chunks))):
         raise ValueError("청크 인덱스가 0부터 연속적이지 않습니다.")
+
     ids = [UUID(str(c["chunk_id"])) for c in chunks]
     if len(set(ids)) != len(ids):
         raise ValueError("중복된 청크 UUID입니다.")
+
     for chunk in chunks:
         if not isinstance(chunk.get("text"), str) or not chunk["text"].strip():
             raise ValueError("빈 청크 텍스트입니다.")
         if not chunk.get("input_hash") or not chunk.get("chunk_version"):
             raise ValueError("청크 해시 또는 버전이 없습니다.")
+
         vector = chunk.get("embedding")
         if vector is None or len(vector) != EMBEDDING_DIMENSIONS:
             raise ValueError(f"임베딩은 {EMBEDDING_DIMENSIONS}차원이어야 합니다.")
         if any(isinstance(v, bool) or not isinstance(v, (int, float))
                or not math.isfinite(v) for v in vector):
             raise ValueError("임베딩에 유효하지 않은 숫자가 있습니다.")
+
         start, end = chunk.get("page_start"), chunk.get("page_end")
         if any(type(p) is not int or p < 1 for p in (start, end) if p is not None):
             raise ValueError("페이지 번호는 양의 정수여야 합니다.")
         if start is not None and end is not None and end < start:
             raise ValueError("페이지 범위가 올바르지 않습니다.")
+
     if len({(c["chunk_version"], c["input_hash"]) for c in chunks}) != 1:
         raise ValueError("한 첨부파일에 서로 다른 청킹 버전이 섞였습니다.")
 
@@ -106,6 +119,7 @@ def upsert_feed(cur, feed):
         """,
         tuple(feed[k] for k in ("code", "organization", "name", "dataset_type", "list_url")),
     )
+
     return cur.fetchone()[0]
 
 
@@ -113,6 +127,7 @@ def upsert_document(cur, feed_id, article):
     metadata = dict(article.get("metadata") or {})
     if "embedding_model" in metadata:
         raise ValueError("embedding_model은 첨부파일의 검증된 값으로 기록합니다.")
+
     cur.execute(
         """
         INSERT INTO source_document (
@@ -136,6 +151,7 @@ def upsert_document(cur, feed_id, article):
          Jsonb(article["raw_payload"]) if article.get("raw_payload") is not None else None,
          article.get("payload_hash")),
     )
+
     return cur.fetchone()[0]
 
 
@@ -145,9 +161,11 @@ def upsert_content(cur, document_id, article):
         (document_id, article["external_id"]),
     )
     row = cur.fetchone()
+
     preview = article.get("preview")
     if preview is not None:
         preview = preview[:200]
+
     if row:
         cur.execute(
             """
@@ -156,7 +174,9 @@ def upsert_content(cur, document_id, article):
             """,
             (article["title"], get_content_date(article), preview, row[0]),
         )
+
         return row[0]
+
     cur.execute(
         """
         INSERT INTO content (content_type, title, preview, content_date)
@@ -165,10 +185,12 @@ def upsert_content(cur, document_id, article):
         (article["title"], preview, get_content_date(article)),
     )
     content_id = cur.fetchone()[0]
+
     cur.execute(
         "INSERT INTO content_document (content_id, document_id, item_key) VALUES (%s, %s, %s)",
         (content_id, document_id, article["external_id"]),
     )
+
     return content_id
 
 
@@ -191,6 +213,7 @@ def upsert_attachment(cur, document_id, content_id, attachment):
          attachment.get("sha256")),
     )
     attachment_id = cur.fetchone()[0]
+
     cur.execute(
         "INSERT INTO content_attachment (content_id, attachment_id) VALUES (%s, %s) ON CONFLICT DO NOTHING",
         (content_id, attachment_id),
@@ -207,32 +230,42 @@ def upsert_chunks(cur, document_id, content_id, attachment_id, attachment):
             """,
             (attachment_id,),
         )
+
         return {}
+
     chunks = attachment.get("chunks")
     if chunks is None:
         return {}
+
     model = attachment["embedding_model"]
+
     cur.execute("SELECT metadata->>'embedding_model' FROM source_document WHERE document_id = %s",
                 (document_id,))
     previous = cur.fetchone()[0]
     if previous is not None and previous != model:
         raise ValueError("기존 게시물의 임베딩 모델을 바꿔 덮어쓸 수 없습니다.")
+
     cur.execute(
         "UPDATE source_document SET metadata = metadata || %s WHERE document_id = %s",
         (Jsonb({"embedding_model": model, "embedding_dimensions": EMBEDDING_DIMENSIONS}), document_id),
     )
+
     cur.execute(
         "UPDATE document_chunks SET is_current = FALSE WHERE attachment_id = %s AND is_current = TRUE",
         (attachment_id,),
     )
+
     result = {}
+
     for chunk in chunks:
         extraction = attachment.get("extraction_version", "v1")
         source_id = UUID(str(chunk["chunk_id"]))
+
         # 입력 해시가 바뀌어도 일부 원본 UUID는 같을 수 있어 DB 버전별 UUID를 사용합니다.
         identity = json.dumps([document_id, attachment_id, extraction,
                                chunk["chunk_version"], chunk["input_hash"], chunk["chunk_index"]])
         chunk_id = uuid5(source_id, identity)
+
         cur.execute(
             """
             SELECT chunk_id, chunk_text, page_start, page_end, source_sha256
@@ -242,17 +275,21 @@ def upsert_chunks(cur, document_id, content_id, attachment_id, attachment):
             (attachment_id, extraction, chunk["chunk_version"], chunk["input_hash"], chunk["chunk_index"]),
         )
         existing = cur.fetchone()
+
         if existing:
             if existing[1:] != (chunk["text"], chunk.get("page_start"), chunk.get("page_end"),
                                 attachment.get("sha256")):
                 raise ValueError("같은 청크 버전의 원문이 달라 기존 근거를 변경할 수 없습니다.")
+
             chunk_id = existing[0]
+
             cur.execute(
                 "UPDATE document_chunks SET is_current = TRUE, "
                 "source_file_key = COALESCE(%s, source_file_key) WHERE chunk_id = %s",
                 (attachment.get("storage_key"), chunk_id),
             )
         else:
+
             cur.execute(
                 """
                 INSERT INTO document_chunks (
@@ -266,7 +303,9 @@ def upsert_chunks(cur, document_id, content_id, attachment_id, attachment):
                  extraction, chunk["chunk_version"], chunk["chunk_index"], chunk.get("page_start"),
                  chunk.get("page_end"), chunk["text"], chunk["embedding"], chunk["input_hash"]),
             )
+
         result[str(source_id)] = str(chunk_id)
+
     cur.execute(
         """
         UPDATE document_attachment SET processing_status = 'processed',
@@ -274,6 +313,7 @@ def upsert_chunks(cur, document_id, content_id, attachment_id, attachment):
         """,
         (attachment_id,),
     )
+
     return result
 
 
@@ -283,23 +323,31 @@ def save_moel_document(feed, article, attachments, connection=None):
     같은 게시물의 모델 변경은 거부하고 동일 버전의 기존 벡터는 보존합니다.
     connection을 전달하면 호출자의 트랜잭션 안에서 저장점을 사용합니다.
     """
+
     for field in ("code", "organization", "name", "dataset_type", "list_url"):
         if not feed.get(field):
             raise ValueError(f"수집 게시판 정보에 {field}이 없습니다.")
+
     for field in ("external_id", "source_url", "title"):
         if not article.get(field):
             raise ValueError(f"게시물 정보에 {field}이 없습니다.")
+
     if len(article["title"]) > 500:
         raise ValueError("게시물 제목이 content.title 길이를 초과합니다.")
+
     get_content_date(article)
+
     keys = [str(a["external_file_key"]) for a in attachments]
     if len(keys) != len(set(keys)):
         raise ValueError("중복된 첨부파일 키가 있습니다.")
+
     for attachment in attachments:
         validate_attachment(attachment)
+
     ids = [UUID(str(c["chunk_id"])) for a in attachments for c in a.get("chunks") or []]
     if len(ids) != len(set(ids)):
         raise ValueError("중복된 청크 UUID입니다.")
+
     if connection is None:
         with get_connection() as connection:
             return save_moel_document(feed, article, attachments, connection=connection)
@@ -310,10 +358,13 @@ def save_moel_document(feed, article, attachments, connection=None):
             # UPSERT가 원문 행을 잠그므로 동시 최초 적재도 콘텐츠를 중복 생성하지 않습니다.
             document_id = upsert_document(cur, feed_id, article)
             content_id = upsert_content(cur, document_id, article)
+
             chunk_ids = {}
+
             for attachment in attachments:
                 attachment_id = upsert_attachment(cur, document_id, content_id, attachment)
                 chunk_ids.update(upsert_chunks(cur, document_id, content_id, attachment_id, attachment))
+
             cur.execute(
                 """
                 UPDATE source_document SET processing_status = CASE
@@ -325,5 +376,6 @@ def save_moel_document(feed, article, attachments, connection=None):
                 """,
                 (document_id, document_id),
             )
+
     return {"document_id": document_id, "content_id": content_id,
             "attachment_count": len(attachments), "chunk_count": len(chunk_ids), "chunk_ids": chunk_ids}

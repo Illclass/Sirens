@@ -5,10 +5,8 @@ import tempfile
 from pathlib import Path
 from openai import OpenAI
 from dotenv import load_dotenv
-from app.paths import PROJECT_ROOT as ROOT
+from app.paths import ENV_FILE, PROJECT_ROOT as ROOT
 
-
-load_dotenv()
 
 MODEL = "text-embedding-3-small"
 DIMENSIONS = 1536
@@ -22,6 +20,8 @@ OUTPUT = ROOT / "data/moel/press/embeddings/20266/20261101187.json"
 
 def embed_chunks(input_path: Path, output_path: Path) -> None:
     """청크 텍스트를 벡터로 변환해 JSON으로 저장"""
+
+    load_dotenv(ENV_FILE)
 
     if not os.getenv("OPENAI_API_KEY"):
         raise ValueError("OPENAI_API_KEY 환경변수가 없습니다.")
@@ -66,32 +66,41 @@ def embed_chunks(input_path: Path, output_path: Path) -> None:
     batches = []
     batch = []
     size = 0
+
     for chunk in chunks:
         length = len(chunk["text"].encode("utf-8"))
         if batch and (size + length > MAX_BATCH_BYTES or len(batch) >= MAX_BATCH_INPUTS):
             batches.append(batch)
             batch = []
             size = 0
+
         batch.append(chunk)
         size += length
+
     if batch:
         batches.append(batch)
+
     results = []
     total_tokens = 0
+
     for batch in batches:
         response = client.embeddings.create(
             model=MODEL, input=[chunk["text"] for chunk in batch], dimensions=DIMENSIONS,
         )
+
         vectors = sorted(response.data, key=lambda item: item.index)
         if len(vectors) != len(batch):
             raise ValueError("청크 수와 벡터 수가 일치하지 않습니다.")
         if [item.index for item in vectors] != list(range(len(batch))):
             raise ValueError("임베딩 응답 인덱스가 올바르지 않습니다.")
+
         for chunk, item in zip(batch, vectors):
             vector = item.embedding
             if len(vector) != DIMENSIONS:
                 raise ValueError("임베딩 차원이 일치하지 않습니다.")
+
             results.append({"chunk_id": chunk["chunk_id"], "text": chunk["text"], "embedding": vector})
+
         total_tokens += response.usage.total_tokens
 
     output = {

@@ -202,7 +202,9 @@ class SourceStorageTests(unittest.TestCase):
                 self.assertEqual(self.connection.execute('SELECT count(*) FROM content').fetchone()[0], 2)
                 for _ in range(2):
                     result = run.run_pipeline(skip_collection=True, max_embeddings=0, connection=self.connection)
-                    self.assertEqual((result['status'], result['completed'], result['pending']), ('success', 3, 0))
+                    self.assertEqual((result['status'], result['completed'] + result['skipped'], result['pending']),
+                                     ('success', 3, 0))
+                self.assertEqual((result['completed'], result['skipped']), (0, 3))
                 upload.assert_not_called()
                 embed.assert_not_called()
         self.assertEqual(self.connection.execute('SELECT count(*) FROM content').fetchone()[0], 3)

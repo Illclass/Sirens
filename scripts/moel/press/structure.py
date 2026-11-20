@@ -2,6 +2,8 @@
 import argparse
 import hashlib
 import json
+import os
+import tempfile
 from pathlib import Path
 
 
@@ -77,17 +79,24 @@ def process_pdf(pdf_path: str | Path) -> Path:
 def save_document(json_path: Path, document: dict):
     """기록 중 중단되어도 기존 JSON 유지"""
 
-    temp_path = json_path.with_suffix(".json.tmp")
+    temp_path = None
 
-    with temp_path.open("w", encoding="utf-8") as file:
-        json.dump(
-            document,
-            file,
-            ensure_ascii=False,
-            indent=2,
-        )
+    try:
+        with tempfile.NamedTemporaryFile(
+            mode="w", encoding="utf-8", dir=json_path.parent,
+            prefix=json_path.name + ".", suffix=".tmp", delete=False,
+        ) as file:
+            temp_path = Path(file.name)
 
-    temp_path.replace(json_path)
+            json.dump(document, file, ensure_ascii=False, indent=2)
+            file.flush()
+            os.fsync(file.fileno())
+
+        temp_path.replace(json_path)
+
+    finally:
+        if temp_path is not None:
+            temp_path.unlink(missing_ok=True)
 
 
 def main():

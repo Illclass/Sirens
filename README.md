@@ -105,7 +105,12 @@ DB 스키마를 실행 중에 생성·변경하지 않습니다. MOEL 파이프�
 
 # 특정 게시물만 확인
 .venv/bin/python -B -m scripts.moel.press.run 20266 --skip-collection --max-embeddings 0
+
+# 완료 건을 명시적으로 재검증·재적재 (예: 기존 로컬 경로를 S3 키로 전환)
+.venv/bin/python -B -m scripts.moel.press.run 20266 --force --skip-collection --max-embeddings 0
 ```
+
+파이프라인의 적재 완료 건은 기본적으로 건너뜁니다. 완료 건의 원문·PDF·청크·벡터를 다시 읽거나 S3 HEAD·DB UPSERT를 실행하지 않습니다. 수집 단계에서 원문 수정본·첨부 경로 변경을 확인한 건과 실패·대기 건은 처리합니다. 처리 설정 변경, 로컬 파일 손상 확인, 기존 완료 건의 S3 키 전환은 `--force`로 명시적으로 실행합니다. 기존 완료 상태에 변경 추적 정보가 없다는 이유만으로 재처리하지 않습니다.
 
 `--max-embeddings`는 신규 임베딩을 처리할 PDF 개수 제한이며, 큰 PDF는 여러 API 요청으로 나눕니다. 같은 모델·입력의 기존 임베딩은 재사용합니다. 청킹은 800자 목표를 유지하고 불확실한 제목은 본문에 남깁니다.
 

@@ -1,13 +1,17 @@
 from contextlib import redirect_stdout
 from io import StringIO
 import json
+import os
 from pathlib import Path
 import tempfile
+import subprocess
+import sys
 from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
 from scripts.moel.press import embed
+from app.paths import ENV_FILE, PROJECT_ROOT
 
 
 class MoelEmbedTests(unittest.TestCase):
@@ -40,6 +44,48 @@ class MoelEmbedTests(unittest.TestCase):
 
     def run_embed(self):
         embed.embed_chunks(self.input, self.output)
+
+    def test_import_does_not_read_environment(self):
+        code = (
+            "from unittest.mock import patch\n"
+            "with patch('dotenv.load_dotenv') as load:\n"
+            "    import scripts.moel.press.embed\n"
+            "    load.assert_not_called()\n"
+        )
+        result = subprocess.run([sys.executable, '-B', '-c', code], cwd=PROJECT_ROOT,
+                                capture_output=True, text=True, timeout=20)
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_environment_is_loaded_from_root_after_changing_directory(self):
+        previous = Path.cwd()
+
+        try:
+            os.chdir(self.root)
+
+            with patch.object(embed, "load_dotenv") as load:
+                self.run_embed()
+                load.assert_called_once_with(ENV_FILE)
+        finally:
+            os.chdir(previous)
+
+    def test_api_failure_retries_with_explicit_environment_path(self):
+        response = self.create.return_value
+        self.create.side_effect = [RuntimeError("temporary failure"), response]
+
+        with patch.object(embed, "load_dotenv") as load:
+            with self.assertRaises(RuntimeError):
+                self.run_embed()
+
+            self.assertFalse(self.output.exists())
+            self.run_embed()
+            before = self.output.read_bytes()
+            self.run_embed()
+
+        self.assertEqual(self.output.read_bytes(), before)
+        self.assertEqual(self.create.call_count, 2)
+        self.assertEqual(load.call_count, 3)
+        self.assertTrue(all(call.args == (ENV_FILE,) for call in load.call_args_list))
 
     def test_metadata_change_reuses_existing_vectors_without_api_or_rewrite(self):
         self.run_embed()

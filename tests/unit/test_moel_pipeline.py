@@ -98,7 +98,8 @@ class MoelPipelineTests(unittest.TestCase):
                 self.write('raw/101.json', self.raw)
                 self.save.return_value = dict(chunk_count=0)
                 self.assertEqual(self.pipeline()['status'], 'success')
-                self.assertEqual(self.pipeline()['completed'], 1)
+                repeated = self.pipeline()
+                self.assertEqual((repeated['completed'], repeated['skipped']), (0, 1))
         self.api.assert_not_called()
         self.upload.assert_not_called()
 
@@ -107,6 +108,7 @@ class MoelPipelineTests(unittest.TestCase):
         old_embedding = (self.data / 'embeddings/101/201.json').read_bytes()
         self.raw['title'] = '수정 제목'
         self.write('raw/101.json', self.raw)
+        self.write('collection/state.json', {'101': {'revision': 'updated-title'}})
         self.assertEqual(self.pipeline()['completed'], 1)
         self.assertEqual(self.api.call_count, 2)
         archived = list((self.data / 'embeddings/101/revisions/201').glob('*.json'))
@@ -146,9 +148,65 @@ class MoelPipelineTests(unittest.TestCase):
         self.pipeline()
         path = self.data / 'embeddings/101/201.json'
         path.write_text('{broken')
-        self.assertEqual(self.pipeline()['completed'], 1)
+        self.assertEqual(self.pipeline(force=True)['completed'], 1)
         self.assertEqual(self.api.call_count, 2)
         self.assertEqual(len(list(path.parent.glob('revisions/201/*.json'))), 1)
+
+    def test_completed_document_does_not_read_or_validate_files_or_write_database(self):
+        self.pipeline()
+        state_before = run.STATE_PATH.read_bytes()
+        (self.data / 'raw/101.json').write_text('{broken')
+        self.api.reset_mock()
+        self.save.reset_mock()
+        self.upload.reset_mock()
+
+        with patch.object(load, 'read_json', side_effect=AssertionError('원문 읽기 금지')) as read, \
+             patch.object(load, 'is_valid_file', side_effect=AssertionError('PDF 검증 금지')) as validate, \
+             patch.object(structure, 'process_pdf', side_effect=AssertionError('구조화 금지')) as extract, \
+             patch.object(chunk, 'process_document', side_effect=AssertionError('청킹 금지')) as chunks:
+            result = self.pipeline()
+
+        self.assertEqual((result['status'], result['completed'], result['skipped']), ('success', 0, 1))
+        for call in (read, validate, extract, chunks, self.api, self.save, self.upload):
+            call.assert_not_called()
+        self.assertEqual(run.STATE_PATH.read_bytes(), state_before)
+
+    def test_legacy_completed_state_without_revision_is_skipped(self):
+        self.write('pipeline/state.json', {'101': {'status': 'completed'}})
+
+        with patch.object(load, 'read_json', side_effect=AssertionError('기존 완료 건 재검증 금지')):
+            self.assertEqual(self.pipeline()['skipped'], 1)
+
+        self.save.assert_not_called()
+        self.upload.assert_not_called()
+        self.api.assert_not_called()
+
+    def test_collection_change_failure_retries_then_skips(self):
+        self.pipeline()
+        self.write('collection/state.json', {'101': {'revision': 'changed-source'}})
+        self.save.side_effect = [RuntimeError('temporary database failure'), {'chunk_count': 1}]
+
+        self.assertEqual(self.pipeline()['failed'], 1)
+        self.assertEqual(self.pipeline()['completed'], 1)
+        self.assertEqual(self.pipeline()['skipped'], 1)
+        self.assertEqual(self.api.call_count, 1)
+
+    def test_missing_collection_revision_does_not_invalidate_completed(self):
+        self.write('pipeline/state.json', {'101': {'status': 'completed', 'revision': 'known-revision'}})
+
+        with patch.object(load, 'read_json', side_effect=AssertionError('확인된 변경 없음')):
+            self.assertEqual(self.pipeline()['skipped'], 1)
+
+        self.save.assert_not_called()
+
+    def test_force_reprocesses_completed_and_failed_force_is_retried(self):
+        self.pipeline()
+        self.save.side_effect = [RuntimeError('temporary database failure'), {'chunk_count': 1}]
+
+        self.assertEqual(self.pipeline(force=True)['failed'], 1)
+        self.assertEqual(self.pipeline()['completed'], 1)
+        self.assertEqual(self.pipeline()['skipped'], 1)
+        self.assertEqual(self.api.call_count, 1)
 
 
 class MoelSchemaTests(unittest.TestCase):

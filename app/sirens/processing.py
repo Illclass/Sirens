@@ -14,6 +14,7 @@ class RecordError(ValueError):
 def save_json(path: Path, data: dict | list):
     path.parent.mkdir(parents=True, exist_ok=True)
     temporary_path = None
+
     try:
         with tempfile.NamedTemporaryFile(
             mode="w", encoding="utf-8", dir=path.parent,
@@ -23,6 +24,7 @@ def save_json(path: Path, data: dict | list):
             json.dump(data, temporary, ensure_ascii=False, indent=2)
             temporary.flush()
             os.fsync(temporary.fileno())
+
         os.replace(temporary_path, path)
     finally:
         if temporary_path is not None:
@@ -37,6 +39,7 @@ def validate_attempts(max_attempts):
 class FailureHistory:
     def __init__(self, path: Path, max_attempts=3, *, retry_failed=False):
         validate_attempts(max_attempts)
+
         self.path = path
         self.max_attempts = max_attempts
         self.retry_failed = retry_failed
@@ -52,6 +55,7 @@ class FailureHistory:
 
     def held(self, key, fingerprint):
         row = self.records.get(key, {})
+
         return bool(
             not self.retry_failed
             and row.get("fingerprint") == fingerprint
@@ -61,6 +65,7 @@ class FailureHistory:
     def fail(self, key, fingerprint, stage, error):
         previous = self.records.get(key, {})
         attempts = previous.get("attempts", 0) if previous.get("fingerprint") == fingerprint else 0
+
         row = {
             "fingerprint": fingerprint,
             "attempts": attempts + 1,
@@ -70,8 +75,10 @@ class FailureHistory:
             "error_type": type(error).__name__,
             "last_failed_at": datetime.now(timezone.utc).isoformat(),
         }
+
         self.records[key] = row
         save_json(self.path, self.records)
+
         return row
 
     def clear(self, key):

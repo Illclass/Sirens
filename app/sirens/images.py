@@ -38,6 +38,7 @@ class S3Settings:
             raise RecordError("invalid_aws_region")
         if not self.prefix or any(part in ("", ".", "..") for part in self.prefix.split("/")):
             raise RecordError("invalid_s3_prefix")
+
         parsed = urlsplit(self.base_url)
         if parsed.scheme != "https" or not parsed.netloc or parsed.username or parsed.password or parsed.query or parsed.fragment:
             raise RecordError("invalid_s3_public_base_url")
@@ -46,6 +47,7 @@ class S3Settings:
     def base_url(self):
         default = (f"https://s3.{self.region}.amazonaws.com/{self.bucket}" if "." in self.bucket
                    else f"https://{self.bucket}.s3.{self.region}.amazonaws.com")
+
         return (self.public_base_url or default).rstrip("/")
 
     @classmethod
@@ -53,6 +55,7 @@ class S3Settings:
         load_dotenv(ENV_FILE)
         if not os.getenv("S3_BUCKET") or not os.getenv("AWS_REGION"):
             raise RecordError("missing_s3_bucket_or_region")
+
         return cls(os.environ["S3_BUCKET"], os.environ["AWS_REGION"],
                    os.getenv("S3_PREFIX", "sirens/originals"), os.getenv("S3_PUBLIC_BASE_URL") or None)
 
@@ -61,6 +64,7 @@ def create_s3_client(settings):
     # 모듈 import와 미리보기는 AWS 설정·인증 공급자를 조회하지 않습니다.
     import boto3
     from botocore.config import Config
+
     return boto3.client("s3", region_name=settings.region,
                         config=Config(connect_timeout=5, read_timeout=30,
                                       retries={"mode": "standard", "total_max_attempts": 3}))
@@ -70,10 +74,12 @@ def original_path(record, directory):
     value = record.get("원본이미지")
     if not isinstance(value, str) or urlsplit(value).scheme:
         raise RecordError("missing_local_original_image")
+
     allowed = (directory / "downloaded_cards").resolve()
     path = (directory / value).resolve()
     if not path.is_relative_to(allowed) or not path.is_file():
         raise RecordError("original_image_missing_or_outside_downloaded_cards")
+
     return path
 
 
@@ -101,10 +107,13 @@ class S3ImageStore:
     def access_url(self, key, *, expires_in=900):
         """표시할 때만 URL을 생성합니다. 반환된 서명 URL은 DB·JSON에 저장하지 않습니다."""
         validate_image_key(key, prefix=self.settings.prefix)
+
         if self.settings.public_base_url:
             return self.settings.base_url + "/" + quote(key, safe="/")
+
         if type(expires_in) is not int or not 1 <= expires_in <= 3600:
             raise RecordError("invalid_image_url_expiration")
+
         return self.client.generate_presigned_url(
             "get_object", Params={"Bucket": self.settings.bucket, "Key": key},
             ExpiresIn=expires_in,
@@ -140,8 +149,10 @@ class S3ImageStore:
                 raise RecordError("unsupported_original_image_format")
             suffix, content_type = FORMATS[image.format]
             image.verify()
+
         digest = hashlib.sha256(contents).hexdigest()
         key = f"{self.settings.prefix}/{record_id}/{digest}.{suffix}"
+
         head = self._head(key)
         uploaded = False
         if head is None:
@@ -156,7 +167,9 @@ class S3ImageStore:
                 if error_code(error) not in {"412", "PreconditionFailed"}:
                     raise
             head = self._head(key)
+
         self._verify(head, digest)
+
         return key, uploaded
 
 

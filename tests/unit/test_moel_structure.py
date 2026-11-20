@@ -10,6 +10,46 @@ from scripts.moel.press import structure
 
 
 class MoelStructureTests(unittest.TestCase):
+    def test_write_sync_and_replace_failures_preserve_previous_json_and_recover(self):
+        for target in ('json.dump', 'os.fsync', 'Path.replace'):
+            with self.subTest(target=target), tempfile.TemporaryDirectory() as directory:
+                path = Path(directory) / '201.json'
+                structure.save_document(path, {'text': 'previous'})
+                before = path.read_bytes()
+                stale = path.with_suffix('.json.tmp')
+                stale.write_bytes(b'other operation')
+
+                with patch('scripts.moel.press.structure.' + target, side_effect=OSError('interrupted')):
+                    with self.assertRaises(OSError):
+                        structure.save_document(path, {'text': 'new'})
+
+                self.assertEqual(path.read_bytes(), before)
+                self.assertEqual(list(path.parent.glob('*.tmp')), [stale])
+
+                structure.save_document(path, {'text': 'new'})
+                self.assertEqual(json.loads(path.read_text()), {'text': 'new'})
+                self.assertEqual(stale.read_bytes(), b'other operation')
+
+    def test_overlapping_writes_use_separate_temporary_files(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / '201.json'
+            original = json.dump
+            temporary_names = []
+
+            def overlapping(document, file, **kwargs):
+                temporary_names.append(file.name)
+                original(document, file, **kwargs)
+
+                if document['text'] == 'first':
+                    structure.save_document(path, {'text': 'second'})
+
+            with patch.object(structure.json, 'dump', side_effect=overlapping):
+                structure.save_document(path, {'text': 'first'})
+
+            self.assertEqual(len(set(temporary_names)), 2)
+            self.assertEqual(json.loads(path.read_text()), {'text': 'first'})
+            self.assertFalse(list(path.parent.glob('*.tmp')))
+
     def test_changed_pdf_rebuilds_cache_then_reuses_it(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory).resolve()

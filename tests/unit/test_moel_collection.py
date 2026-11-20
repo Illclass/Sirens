@@ -41,6 +41,8 @@ def listing(ids, next_page=None):
 
 class MoelCollectionTests(unittest.TestCase):
     def setUp(self):
+        self.enterContext(patch.object(client, "REQUEST_INTERVAL", 0))
+
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
         self.root = Path(self.temp.name)
@@ -80,6 +82,33 @@ class MoelCollectionTests(unittest.TestCase):
         collect.process_article(article(text="변경 안내", views="1000"))
         self.assertEqual(changed, self.snapshot())
         self.assertEqual(len(list(self.raw.rglob("*.json"))), 2)
+
+    def test_processing_revision_changes_only_when_source_changes(self):
+        records = {}
+
+        with patch('builtins.print'):
+            collect.save_result(records, article())
+            revision = records['101']['revision']
+            self.assertIsNotNone(revision)
+
+            collect.save_result(records, article(views='999'))
+            self.assertEqual(records['101']['revision'], revision)
+
+            collect.save_result(records, article(text='변경 본문'))
+            self.assertNotEqual(records['101']['revision'], revision)
+
+            revision = records['101']['revision']
+            collect.save_result(records, article(text='변경 본문', views='1000'))
+            self.assertEqual(records['101']['revision'], revision)
+
+    def test_legacy_unchanged_collection_does_not_invalidate_completed_documents(self):
+        previous = collect.process_article(article())
+        records = {'101': previous}
+
+        with patch('builtins.print'):
+            collect.save_result(records, article(views='999'))
+
+        self.assertIsNone(records['101']['revision'])
 
     def test_html_link_change_creates_revision_without_changing_original(self):
         collect.process_article(article())

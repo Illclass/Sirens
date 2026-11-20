@@ -28,6 +28,7 @@ class PendingDocument(Exception):
 def read_json(path):
     if not path.is_file():
         raise PendingDocument(f"파일 대기: {path}")
+
     return json.loads(path.read_text(encoding="utf-8"))
 
 
@@ -36,9 +37,11 @@ def prepare_attachment(article, attachment):
     file_id = attachment["external_file_key"]
     if not isinstance(file_id, str) or not file_id.isdigit():
         raise ValueError("첨부파일 ID가 올바르지 않습니다.")
+
     item = dict(attachment)
     ext = Path(item["original_filename"]).suffix.lower()
     source = DATA_DIR / "attachments" / document_id / f"{file_id}{ext}"
+
     state_path = DATA_DIR / "collection/state.json"
     if state_path.exists():
         state = json.loads(state_path.read_text(encoding="utf-8"))
@@ -46,19 +49,23 @@ def prepare_attachment(article, attachment):
                  if f.get("external_file_key") == file_id and f.get("status") == "completed"]
         if len(saved) > 1:
             raise ValueError("수집 상태에 첨부파일 경로가 중복됐습니다.")
+
         if saved:
             source = (ROOT / saved[0]["path"]).resolve()
             allowed = (".hwp", ".hwpx") if ext in (".hwp", ".hwpx") else (ext,)
             if (source.parent != (DATA_DIR / "attachments" / document_id).resolve()
                     or source.stem != file_id or source.suffix.lower() not in allowed):
                 raise ValueError("수집 상태의 첨부파일 경로가 올바르지 않습니다.")
+
     if source.is_file():
         item.update(local_path=source.resolve(),
                     sha256=hashlib.sha256(source.read_bytes()).hexdigest(),
                     mime_type=mimetypes.guess_type(source.name)[0])
+
     # HWP/HWPX는 원본 메타데이터만 등록하고 DB에서 skipped로 처리합니다.
     if ext != ".pdf":
         return item
+
     if not source.is_file():
         raise PendingDocument(f"PDF 대기: {source}")
     if not is_valid_file(source):
@@ -67,12 +74,14 @@ def prepare_attachment(article, attachment):
     structured = read_json(DATA_DIR / "structured" / document_id / f"{file_id}.json")
     chunked = read_json(DATA_DIR / "chunks" / document_id / f"{file_id}.json")
     embedded = read_json(DATA_DIR / "embeddings" / document_id / f"{file_id}.json")
+
     for document in (structured, chunked):
         if (str(document.get("external_id")) != document_id
                 or str(document.get("attachment_file_id")) != file_id):
             raise ValueError("구조화·청크 JSON의 게시물 또는 첨부파일 ID가 다릅니다.")
         if Path(document.get("source_file") or "").resolve() != source.resolve():
             raise ValueError("JSON의 원본 PDF 경로가 현재 첨부파일과 다릅니다.")
+
     if embedded.get("model") not in EMBEDDING_MODELS:
         raise ValueError("지원하지 않는 임베딩 모델입니다.")
     if embedded.get("dimensions") != EMBEDDING_DIMENSIONS:
@@ -82,9 +91,11 @@ def prepare_attachment(article, attachment):
     vectors = embedded["embeddings"]
     if chunked.get("chunk_count") != len(chunks) or embedded.get("chunk_count") != len(vectors):
         raise ValueError("JSON의 청크 개수가 실제 목록과 다릅니다.")
+
     by_id = {v["chunk_id"]: v for v in vectors}
     if len(by_id) != len(vectors) or set(by_id) != {c["chunk_id"] for c in chunks}:
         raise ValueError("청크와 임베딩의 ID가 중복되거나 서로 다릅니다.")
+
     # 현재 원문·구조화 결과로 만든 청크와 대조하되 메타데이터만 바뀐 해시는 허용합니다.
     expected = chunk_document(structured, article)["chunks"]
     fields = ("chunk_id", "chunk_index", "text", "page_start", "page_end", "chunk_version")
@@ -92,6 +103,7 @@ def prepare_attachment(article, attachment):
         raise ValueError("청크가 현재 원문·구조화 결과와 다릅니다. 청킹을 다시 실행하세요.")
 
     combined = []
+
     for chunk in chunks:
         vector = by_id[chunk["chunk_id"]]
         if chunk["text"] != vector["text"]:
@@ -99,10 +111,13 @@ def prepare_attachment(article, attachment):
         if (chunk.get("chunk_version") != chunked.get("chunk_version")
                 or chunk.get("input_hash") != chunked.get("input_hash")):
             raise ValueError("청크 JSON의 버전 또는 해시가 일치하지 않습니다.")
+
         combined.append({**chunk, "embedding": vector["embedding"]})
+
     item.update(chunks=combined, embedding_model=embedded["model"], mime_type="application/pdf",
                 extraction_version=structured.get("extraction_version", "v1"))
     validate_attachment(item)
+
     return item
 
 
@@ -111,8 +126,10 @@ def load_article(path, connection=None):
     document_id = raw["external_id"]
     if not isinstance(document_id, str) or not document_id.isdigit():
         raise ValueError("게시물 ID가 올바르지 않습니다.")
+
     # 모든 PDF를 검증한 뒤 게시물 단위로 저장하여 일부 첨부만 적재되는 것을 막습니다.
     attachments = [prepare_attachment(raw, a) for a in raw["attachments"]]
+
     # 검증된 원본만 업로드합니다. DB 실패 후 재실행하면 같은 S3 객체를 재사용합니다.
     for attachment in attachments:
         source = attachment.pop("local_path", None)
@@ -120,8 +137,10 @@ def load_article(path, connection=None):
             attachment["storage_key"] = upload_original(
                 source, document_id, attachment["external_file_key"], attachment["sha256"],
             )
+
     article = {**raw, "raw_payload": raw, "payload_hash": hashlib.sha256(path.read_bytes()).hexdigest(),
                "preview": (raw.get("body_text") or "")[:200]}
+
     return save_moel_document(FEED, article, attachments, connection=connection)
 
 
@@ -130,10 +149,12 @@ def article_paths(article_id=None):
     state = json.loads(state_path.read_text(encoding="utf-8")) if state_path.exists() else {}
     if article_id is not None and not str(article_id).isdigit():
         raise ValueError("게시물 ID가 올바르지 않습니다.")
+
     ids = {str(article_id)} if article_id is not None else (
         {p.stem for p in (DATA_DIR / "raw").glob("*.json") if p.stem.isdigit()}
         | {key for key in state if key.isdigit()}
     )
+
     for document_id in sorted(ids, key=int):
         # 수집기가 수정본을 저장했다면 최초 원문 대신 상태 파일의 최신 원문을 읽습니다.
         saved = state.get(document_id, {}).get("raw_json")
@@ -144,10 +165,12 @@ def article_paths(article_id=None):
 
 def run_load(article_id=None, connection=None):
     result = {"completed": 0, "pending": 0, "failed": 0, "documents": []}
+
     for document_id, path in article_paths(article_id):
         try:
             if read_json(path).get("external_id") != document_id:
                 raise ValueError("원문 JSON의 게시물 ID가 파일 경로와 다릅니다.")
+
             record = load_article(path, connection=connection)
             result["completed"] += 1
             result["documents"].append({"external_id": document_id, "status": "completed", **record})
@@ -162,15 +185,20 @@ def run_load(article_id=None, connection=None):
             message = str(error) if isinstance(error, (ValueError, KeyError)) else type(error).__name__
             result["documents"].append({"external_id": document_id, "status": "failed", "error": message})
             print(f"[실패] {document_id}: {message}")
+
     print(f"\n적재 완료: {result['completed']}건 | 대기: {result['pending']}건 | 실패: {result['failed']}건")
+
     return result
 
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("article_id", nargs="?", help="생략하면 수집된 전체 게시물을 확인")
+
     args = parser.parse_args(argv)
+
     result = run_load(args.article_id)
+
     return 1 if result["failed"] or result["pending"] else 0
 
 

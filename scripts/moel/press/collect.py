@@ -207,7 +207,12 @@ def process_article(article: dict):
 
 def save_result(state: dict, article: dict):
     document_id = article["external_id"]
+    previous = state.get(document_id, {})
     record = process_article(article)
+
+    # 조회 시각은 매번 바뀌므로 원문·첨부 경로가 달라진 경우만 새 변경으로 기록합니다.
+    changed = any(previous.get(key) != record.get(key) for key in ("raw_json", "raw_html", "files"))
+    record["revision"] = record["updated_at"] if changed else previous.get("revision")
 
     state[document_id] = record
     save_state(STATE_PATH, state)
