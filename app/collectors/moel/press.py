@@ -12,6 +12,7 @@ MIN_PAGES = 2
 
 def get_id(url: str, key: str):
     query = parse_qs(urlparse(url).query)
+
     return query.get(key, [None])[0]
 
 
@@ -47,7 +48,7 @@ def collect_press_detail(detail_url: str, title=None, date=None):
     detail_html = fetch_html(detail_url)
     detail_soup = BeautifulSoup(detail_html, "html.parser")
 
-    # 목록 밖의 실패 건은 상세 페이지의 제목과 등록일로 다시 수집합니다.
+    # 목록 밖의 실패 건은 상세 페이지의 제목과 등록일로 다시 수집
     metadata = {}
 
     for label in detail_soup.find_all("dt"):
@@ -116,8 +117,8 @@ def collect_press_detail(detail_url: str, title=None, date=None):
 def iter_press_pages(known_ids=None, max_pages=None):
     known_ids = set(known_ids or [])
 
-    # 첫 수집은 최근 열 페이지부터 시작합니다.
-    # 이후에는 최소 두 페이지를 확인하고 이전 수집 지점까지 내려갑니다.
+    # 첫 수집은 최근 열 페이지부터 시작
+    # 이후에는 최소 두 페이지를 확인하고 이전 수집 지점까지 내려갑니다
     if max_pages is None and not known_ids:
         max_pages = INITIAL_PAGES
 

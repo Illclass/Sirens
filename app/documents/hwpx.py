@@ -1,4 +1,5 @@
-"""HWPX 본문·표를 공통 문서 JSON으로 추출합니다. 실제 페이지·좌표는 추정하지 않습니다."""
+"""HWPX 본문·표와 섹션·요소·셀 출처를 추출"""
+import hashlib
 import posixpath
 import zipfile
 from pathlib import Path
@@ -9,7 +10,9 @@ from xml.etree import ElementTree as ET
 HP = "{http://www.hancom.co.kr/hwpml/2011/paragraph}"
 HS = "{http://www.hancom.co.kr/hwpml/2011/section}"
 HC = "{http://www.hancom.co.kr/hwpml/2011/core}"
+HH = "{http://www.hancom.co.kr/hwpml/2011/head}"
 OPF = "{http://www.idpf.org/2007/opf/}"
+EXTRACTION_VERSION = "hwpx-v3"
 MAX_XML_BYTES = 32 * 1024 * 1024
 MAX_TABLE_CELLS = 100_000
 
@@ -57,6 +60,25 @@ def section_paths(archive):
     return paths
 
 
+def read_char_styles(archive):
+    styles = {}
+
+    if "Contents/header.xml" not in archive.namelist():
+        return styles
+
+    header = read_xml(archive, "Contents/header.xml")
+
+    for char in header.findall(f"{HH}refList/{HH}charProperties/{HH}charPr"):
+        style = {"bold": char.find(HH + "bold") is not None}
+
+        if char.get("height") is not None:
+            style["font_size"] = int(char.get("height")) / 100
+
+        styles[char.get("id")] = style
+
+    return styles
+
+
 def text_content(element):
     parts = [element.text or ""]
     separators = {
@@ -73,11 +95,11 @@ def text_content(element):
     return "".join(parts)
 
 
-def extract_elements(container, prefix):
+def extract_elements(container, prefix, styles=None):
     elements = []
 
     for index, paragraph in enumerate(container.findall(HP + "p")):
-        elements.extend(extract_paragraph(paragraph, f"{prefix}_p{index}"))
+        elements.extend(extract_paragraph(paragraph, f"{prefix}_p{index}", styles))
 
     for index, element in enumerate(elements):
         element["reading_order"] = index
@@ -85,37 +107,67 @@ def extract_elements(container, prefix):
     return elements
 
 
-def extract_paragraph(paragraph, prefix):
+def extract_paragraph(paragraph, prefix, styles=None):
     elements = []
     parts = []
+    text_styles = []
+    styles = styles or {}
 
     def flush_text():
-        text = "".join(parts).strip()
-        parts.clear()
+        raw_text = "".join(parts)
+        text = raw_text.strip()
 
         if text:
-            elements.append({
-                "type": "paragraph",
-                "text": text,
-                "source_block_ids": [],
-            })
+            start = len(raw_text) - len(raw_text.lstrip())
+            end = len(raw_text.rstrip())
+            offset = 0
+            spans = []
 
-    def visit(node):
+            for part, style in zip(parts, text_styles):
+                left, right = max(start - offset, 0), min(end - offset, len(part))
+
+                if left < right:
+                    spans.append({"text": part[left:right], **style})
+
+                offset += len(part)
+
+            element = {"type": "paragraph", "text": text, "spans": spans}
+            content_spans = [span for span in spans if span["text"].strip()]
+
+            # 문단 전체가 같은 서식일 때만 대표값을 제공
+            for key in ("font_size", "bold"):
+                if all(key in span for span in content_spans):
+                    values = {span[key] for span in content_spans}
+
+                    if len(values) == 1:
+                        element[key] = values.pop()
+
+            elements.append(element)
+
+        parts.clear()
+        text_styles.clear()
+
+    def visit(node, char_style_id=None):
         if node.tag in {HP + "header", HP + "footer", HP + "secPr", HP + "linesegarray"}:
             return
 
         if node.tag == HP + "t":
             parts.append(text_content(node))
+            style = {"char_style_id": char_style_id, **styles.get(char_style_id, {})} if char_style_id is not None else {}
+            text_styles.append(style)
+
             return
 
         if node.tag == HP + "tbl":
             flush_text()
-            elements.append(extract_table(node, f"{prefix}_e{len(elements)}"))
+            elements.append(extract_table(node, f"{prefix}_e{len(elements)}", styles))
+
             return
 
         if node.tag == HP + "p":
             flush_text()
-            elements.extend(extract_paragraph(node, f"{prefix}_nested{len(elements)}"))
+            elements.extend(extract_paragraph(node, f"{prefix}_nested{len(elements)}", styles))
+
             return
 
         if node.tag == HP + "pic":
@@ -126,9 +178,8 @@ def extract_paragraph(paragraph, prefix):
                 "text": None,
                 "status": "unprocessed",
                 "source_image_id": image.get("binaryItemIDRef") if image is not None else None,
-                "width": None,
-                "height": None,
             })
+
             return
 
         if node.tag.rsplit("}", 1)[-1] == "switch":
@@ -136,14 +187,17 @@ def extract_paragraph(paragraph, prefix):
             default = next((child for child in branches if child.tag.rsplit("}", 1)[-1] == "default"), None)
 
             if default is not None:
-                visit(default)
+                visit(default, char_style_id)
             elif branches:
-                visit(branches[0])
+                visit(branches[0], char_style_id)
 
             return
 
+        if node.tag == HP + "run":
+            char_style_id = node.get("charPrIDRef")
+
         for child in node:
-            visit(child)
+            visit(child, char_style_id)
 
     for child in paragraph:
         visit(child)
@@ -153,12 +207,12 @@ def extract_paragraph(paragraph, prefix):
     for index, element in enumerate(elements):
         element.setdefault("element_id", f"{prefix}_e{index}")
         element.setdefault("source_paragraph_id", paragraph.get("id"))
-        element.update(page_number=None, bbox=None, reading_order=index)
+        element["reading_order"] = index
 
     return elements
 
 
-def extract_table(table, table_id):
+def extract_table(table, table_id, styles=None):
     row_count = int(table.get("rowCnt", "0"))
     col_count = int(table.get("colCnt", "0"))
 
@@ -184,7 +238,7 @@ def extract_table(table, table_id):
 
             cell_id = f"{table_id}_r{r}_c{c}"
             content = cell.find(HP + "subList")
-            elements = extract_elements(content, cell_id) if content is not None else []
+            elements = extract_elements(content, cell_id, styles) if content is not None else []
             text = "\n".join(element["text"] for element in elements if element["type"] == "paragraph")
 
             for row_index in range(r, r + row_span):
@@ -196,7 +250,6 @@ def extract_table(table, table_id):
                     grid[row_index][column_index] = {
                         "column_index": column_index,
                         "text": text if anchor else None,
-                        "bbox": None,
                         "cell_id": cell_id if anchor else f"{table_id}_r{row_index}_c{column_index}",
                         "row_span": row_span if anchor else None,
                         "col_span": col_span if anchor else None,
@@ -210,14 +263,12 @@ def extract_table(table, table_id):
     return {
         "type": "table",
         "text": None,
-        "bbox": None,
         "element_id": table_id,
         "source_table_id": table_id,
         "source_table_xml_id": table.get("id"),
         "status": "unverified",
         "row_count": row_count,
         "col_count": col_count,
-        "header_candidate": {"names": [], "external": False, "bbox": None},
         "rows": [{"row_index": index, "cells": cells} for index, cells in enumerate(grid)],
     }
 
@@ -231,45 +282,47 @@ def extract_hwpx(hwpx_path: str | Path) -> dict:
     if hwpx_path.suffix.lower() != ".hwpx":
         raise ValueError("HWPX 파일만 지원합니다.")
 
-    pages = []
+    source_hash = hashlib.sha256()
+
+    with hwpx_path.open("rb") as file:
+        for data in iter(lambda: file.read(1024 * 1024), b""):
+            source_hash.update(data)
+
+    sections = []
 
     try:
         with zipfile.ZipFile(hwpx_path) as archive:
+            styles = read_char_styles(archive)
+
             for path in section_paths(archive):
                 section = read_xml(archive, path)
 
                 if section.tag != HS + "sec":
                     continue
 
-                index = len(pages)
-                elements = extract_elements(section, f"s{index}")
+                index = len(sections)
+                elements = extract_elements(section, f"s{index}", styles)
 
                 for element in elements:
                     element.update(section_index=index, source_section=path)
 
-                pages.append({
-                    "page_number": None,
+                sections.append({
                     "section_index": index,
                     "source_section": path,
-                    "width": None,
-                    "height": None,
-                    "coordinate_system": "hwpx_logical",
-                    "body_font_size": None,
                     "elements": elements,
-                    "source_blocks": [],
-                    "table_text_links": [],
-                    "table_error": None,
                 })
     except (zipfile.BadZipFile, KeyError, ET.ParseError) as error:
         raise ValueError("HWPX 압축 파일 또는 XML 구조가 올바르지 않습니다.") from error
 
-    if not pages:
+    if not sections:
         raise ValueError("HWPX 본문 섹션이 없습니다.")
 
     return {
         "source_file": str(hwpx_path),
         "source_format": "hwpx",
-        "page_count": None,
-        "section_count": len(pages),
-        "pages": pages,
+        "source_sha256": source_hash.hexdigest(),
+        "mime_type": "application/hwp+zip",
+        "extraction_version": EXTRACTION_VERSION,
+        "section_count": len(sections),
+        "sections": sections,
     }

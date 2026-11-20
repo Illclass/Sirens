@@ -48,6 +48,7 @@ def embed_chunks(input_path: Path, output_path: Path) -> None:
             ] == [(chunk["chunk_id"], chunk["text"]) for chunk in chunks]
         ):
             print("기존 임베딩 결과 재사용:", output_path)
+
             return
 
         raise FileExistsError(
@@ -62,13 +63,14 @@ def embed_chunks(input_path: Path, output_path: Path) -> None:
 
     client = OpenAI()
 
-    # UTF-8 바이트 수를 보수적인 상한으로 사용해 큰 문서를 나눠 요청합니다.
+    # UTF-8 바이트 수를 보수적인 상한으로 사용해 큰 문서를 나눠 요청
     batches = []
     batch = []
     size = 0
 
     for chunk in chunks:
         length = len(chunk["text"].encode("utf-8"))
+
         if batch and (size + length > MAX_BATCH_BYTES or len(batch) >= MAX_BATCH_INPUTS):
             batches.append(batch)
             batch = []
@@ -89,13 +91,16 @@ def embed_chunks(input_path: Path, output_path: Path) -> None:
         )
 
         vectors = sorted(response.data, key=lambda item: item.index)
+
         if len(vectors) != len(batch):
             raise ValueError("청크 수와 벡터 수가 일치하지 않습니다.")
+
         if [item.index for item in vectors] != list(range(len(batch))):
             raise ValueError("임베딩 응답 인덱스가 올바르지 않습니다.")
 
         for chunk, item in zip(batch, vectors):
             vector = item.embedding
+
             if len(vector) != DIMENSIONS:
                 raise ValueError("임베딩 차원이 일치하지 않습니다.")
 
@@ -126,6 +131,7 @@ def embed_chunks(input_path: Path, output_path: Path) -> None:
         ) as file:
             temp_path = Path(file.name)
             json.dump(output, file, ensure_ascii=False)
+
         os.replace(temp_path, output_path)
     finally:
         if temp_path is not None:

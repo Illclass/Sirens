@@ -1,4 +1,4 @@
-"""구조화 JSON을 청킹하고 기존 버전과 함께 저장합니다."""
+"""구조화 JSON을 청킹하고 기존 버전과 함께 저장"""
 import argparse
 import hashlib
 import json
@@ -14,16 +14,20 @@ DATA_DIR = PROJECT_ROOT / "data/moel/press"
 
 
 def preserve_file(path):
-    """기존 결과를 내용 해시별로 보존하고 현재 경로를 비웁니다."""
+    """기존 결과를 내용 해시별로 보존하고 현재 경로를 비웁니다"""
+
     digest = hashlib.sha256(path.read_bytes()).hexdigest()
     backup = path.parent / "revisions" / path.stem / f"{digest}{path.suffix}"
     backup.parent.mkdir(parents=True, exist_ok=True)
+
     try:
         os.link(path, backup)
     except FileExistsError:
         if backup.read_bytes() != path.read_bytes():
             raise ValueError("기존 버전 보존 파일의 내용이 다릅니다.") from None
+
     path.unlink()
+
     return backup
 
 
@@ -31,14 +35,18 @@ def process_document(structured_path, article):
     structured = json.loads(Path(structured_path).read_text(encoding="utf-8"))
     result = chunk_document(structured, article)
     output = DATA_DIR / "chunks" / result["external_id"] / f"{result['attachment_file_id']}.json"
+
     if output.exists():
         try:
             if json.loads(output.read_text(encoding="utf-8")) == result:
                 return output
         except ValueError:
             pass
+
         preserve_file(output)
+
     save_state(output, result)
+
     return output
 
 

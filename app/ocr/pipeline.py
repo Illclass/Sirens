@@ -22,6 +22,7 @@ RAW_DIR = DATA_DIR / "sirens/raw_local"
 def main(*, max_images: int | None = None, max_attempts: int = 3,
          retry_failed: bool = False) -> dict:
     validate_attempts(max_attempts)
+
     if max_images is not None and (
         type(max_images) is not int or max_images < 0
     ):
@@ -62,42 +63,52 @@ def main(*, max_images: int | None = None, max_attempts: int = 3,
     if not pending or max_images == 0:
         summary["deferred"] = len(pending)
         print(f"이번 실행에서 처리할 이미지가 없습니다. 대기: {len(pending)}장")
+
         return summary
 
     history = FailureHistory(
         OUTPUT_DIR.parent / "failures/ocr.json", max_attempts,
         retry_failed=retry_failed,
     )
-    # DB 조회가 실패하면 OCR·LLM을 호출하지 않습니다. 수집 상태와 무관하게 재확인합니다.
+    # DB 조회가 실패하면 OCR·LLM을 호출하지 않음 수집 상태와 무관하게 재확인
     image_items = []
+
     with open_siren_database() as connection:
         accident_types = list(load_accident_types(connection))
+
         for image_path, item in pending:
             source = item["source_image_url"]
             record_id = str(uuid.uuid5(uuid.NAMESPACE_URL, source))
+
             if is_duplicate(connection, record_id, source, image_path.stem):
                 summary["duplicates"] += 1
                 summary["skipped"] += 1
                 history.clear(source)
             else:
                 image_items.append((image_path, item))
+
     if image_items and not accident_types:
         raise ValueError("DB에 등록된 재해유형 후보가 없습니다.")
 
     normalizer = RecordNormalizer()
+
     for image_path, item in image_items:
         source = item["source_image_url"]
         version = "unreadable"
         stage = "ocr"
+
         try:
             version = fingerprint(image_path.read_bytes())
+
             if history.held(source, version):
                 summary["held"] += 1
                 print(f"OCR·구조화 보류: {image_path.name} (재시도 한도 도달)")
                 continue
+
             if max_images is not None and summary["processed"] >= max_images:
                 summary["deferred"] += 1
                 continue
+
             summary["processed"] += 1
             print(f"처리: {image_path.name}")
             # 3. 로컬 한국어 PP-OCRv5 (기존 CLOVA 캐시와 분리)
@@ -116,7 +127,7 @@ def main(*, max_images: int | None = None, max_attempts: int = 3,
             if raw.get("engine") != ENGINE:
                 raise ValueError(f"로컬 OCR 캐시의 엔진을 확인하세요: {raw_path}")
 
-            # 기존 캐시도 원본 필드에서 최신 영역 정리·검증을 적용합니다.
+            # 기존 캐시도 원본 필드에서 최신 영역 정리·검증을 적용
             raw = prepare_local_ocr(raw, image_path)
             save_json(raw_path, raw)
 
@@ -149,7 +160,7 @@ def main(*, max_images: int | None = None, max_attempts: int = 3,
             )
 
             # 7. 구조화 JSON 저장
-            # 게시판·원본 이미지 필드를 보존하고 사용하지 않는 사고이미지는 제거합니다.
+            # 게시판·원본 이미지 필드를 보존하고 사용하지 않는 사고이미지는 제거
             data = normalizer.normalize(data, collected=item)
             output_path = OUTPUT_DIR / f"{image_path.stem}.json"
 
@@ -164,6 +175,7 @@ def main(*, max_images: int | None = None, max_attempts: int = 3,
             if history.held(source, version):
                 summary["held"] += 1
                 continue
+
             row = history.fail(source, version, stage, error)
             summary["failed"] += 1
             summary["errors"].append({"image": image_path.name, **row})

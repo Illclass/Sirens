@@ -7,9 +7,9 @@ import tempfile
 from pathlib import Path
 
 
-from app.documents.pdf import extract_pdf
-from app.documents.layout import analyze_layout
-from app.documents.normalize import normalize_document
+from app.documents.pdf.extract import extract_pdf
+from app.documents.pdf.layout import analyze_layout
+from app.documents.pdf.normalize import normalize_document
 from app.paths import PROJECT_ROOT as ROOT
 
 
@@ -30,6 +30,7 @@ def process_pdf(pdf_path: str | Path) -> Path:
 
     # data/moel/press/attachments/<게시물ID>/<파일명>.pdf 구조 확인
     relative_path = pdf_path.relative_to(ATTACHMENTS_DIR)
+
     if len(relative_path.parts) != 2:
         raise ValueError("첨부파일 경로 구조가 올바르지 않습니다.")
 
@@ -41,10 +42,11 @@ def process_pdf(pdf_path: str | Path) -> Path:
         DATA_DIR / "structured" / article_id / f"{file_id}.json"
     )
 
-    # 같은 원본의 정상 결과만 재사용하고 손상·변경된 결과는 다시 처리합니다.
+    # 같은 원본의 정상 결과만 재사용하고 손상·변경된 결과는 다시 처리
     if json_path.exists():
         try:
             saved = json.loads(json_path.read_text(encoding="utf-8"))
+
             if (saved.get("source_sha256") == source_hash
                     and saved.get("source_file") == str(pdf_path)
                     and saved.get("pages")

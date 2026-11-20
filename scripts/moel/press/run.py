@@ -1,4 +1,4 @@
-"""보도자료 수집 → 구조화 → 청킹 → 임베딩 → DB 적재를 실행합니다."""
+"""보도자료 수집 → 구조화 → 청킹 → 임베딩 → DB 적재를 실행"""
 import argparse
 import json
 from pathlib import Path
@@ -63,6 +63,7 @@ def check_database(connection):
         ).fetchall()
 
         missing = required - {row[0] for row in columns}
+
         if missing:
             raise ValueError(f"DB 적재 컬럼이 없습니다: {table}.{', '.join(sorted(missing))}")
 
@@ -70,6 +71,7 @@ def check_database(connection):
         "SELECT format_type(atttypid, atttypmod) FROM pg_attribute "
         "WHERE attrelid='document_chunks'::regclass AND attname='embedding' AND NOT attisdropped"
     ).fetchone()
+
     if not definition or definition[0] != f"vector({embed.DIMENSIONS})":
         raise ValueError("DB와 임베딩 차원이 다릅니다.")
 
@@ -95,13 +97,13 @@ def run_pipeline(*, article_id=None, skip_collection=False, max_embeddings=None,
 
         collection_state = load_state(load.DATA_DIR / "collection/state.json")
 
-        # 목록 수집에 실패해도 이전 실행의 미처리 파일을 이어서 처리합니다.
+        # 목록 수집에 실패해도 이전 실행의 미처리 파일을 이어서 처리
         for document_id, raw_path in load.article_paths(article_id):
             previous = state.get(document_id, {})
             revision = collection_state.get(document_id, {}).get("revision")
             changed = revision is not None and previous.get("revision") != revision
 
-            # 완료 건은 파일을 열지 않습니다. 수집에서 확인된 변경과 명시적 강제 실행만 예외입니다.
+            # 완료 건은 파일을 열지 않음 수집에서 확인된 변경과 명시적 강제 실행만 예외
             if not force and previous.get("status") == "completed" and not changed:
                 summary["skipped"] += 1
                 summary["documents"].append({"external_id": document_id, "status": "skipped"})
@@ -109,8 +111,10 @@ def run_pipeline(*, article_id=None, skip_collection=False, max_embeddings=None,
                 continue
 
             stage = "raw"
+
             try:
                 article = load.read_json(raw_path)
+
                 if article.get("external_id") != document_id:
                     raise ValueError("원문 JSON의 게시물 ID가 파일 경로와 다릅니다.")
 
@@ -119,13 +123,16 @@ def run_pipeline(*, article_id=None, skip_collection=False, max_embeddings=None,
 
                 for attachment in pdfs:
                     file_id = attachment["external_file_key"]
+
                     if not isinstance(file_id, str) or not file_id.isdigit():
                         raise ValueError("첨부파일 ID가 올바르지 않습니다.")
 
                     stage = "structure"
                     source = structure.ATTACHMENTS_DIR / document_id / f"{file_id}.pdf"
+
                     if not source.is_file():
                         raise load.PendingDocument(f"PDF 대기: {source}")
+
                     if not load.is_valid_file(source):
                         raise ValueError("원본 PDF 검증 실패")
 
@@ -137,6 +144,7 @@ def run_pipeline(*, article_id=None, skip_collection=False, max_embeddings=None,
 
                     stage = "embedding"
                     output = load.DATA_DIR / "embeddings" / document_id / f"{file_id}.json"
+
                     if not reusable_embeddings(output, chunks):
                         if max_embeddings is not None and summary["embedding_calls"] >= max_embeddings:
                             raise load.PendingDocument("임베딩 호출 한도에 도달했습니다.")
@@ -188,6 +196,7 @@ def main(argv=None):
         return 0 if result["status"] == "success" else 1
     except Exception as error:
         print("파이프라인 중단:", type(error).__name__)
+
         return 1
 
 

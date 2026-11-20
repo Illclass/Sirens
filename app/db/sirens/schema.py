@@ -1,4 +1,4 @@
-"""사이렌 통합 적재에 필요한 스키마와 벡터 차원을 확인합니다."""
+"""사이렌 통합 적재에 필요한 스키마와 벡터 차원을 확인"""
 import os
 
 import psycopg
@@ -72,9 +72,9 @@ def require_schema_ready(connection):
           AND attname = 'storage_key' AND NOT attisdropped
         """
     ).fetchone()
+
     if storage_column is None:
         raise ValueError("document_attachment.storage_key 컬럼이 없습니다. 최신 DB 스키마와 연결 대상을 확인하세요.")
-
 
 
 def check_database_schema():

@@ -31,8 +31,8 @@ def write_once(path: Path, text: str):
     if path.exists():
         return
 
-    # 내용을 모두 기록한 뒤 최종 경로에 연결합니다.
-    # 중간에 중단되어도 불완전한 파일이 원본 경로에 남지 않습니다.
+    # 내용을 모두 기록한 뒤 최종 경로에 연결
+    # 중간에 중단되어도 불완전한 파일이 원본 경로에 남지 않음
     with tempfile.NamedTemporaryFile(
         mode="w", encoding="utf-8", dir=path.parent,
         prefix=path.name + ".", suffix=".tmp", delete=False,
@@ -60,8 +60,8 @@ def write_once(path: Path, text: str):
 
 
 def original_digest(article: dict, html: str):
-    # 원문과 파일을 다시 읽은 내용은 줄바꿈 표현이 다를 수 있습니다.
-    # 비교할 때만 통일하고 저장하는 원문은 그대로 보존합니다.
+    # 원문과 파일을 다시 읽은 내용은 줄바꿈 표현이 다를 수 있음
+    # 비교할 때만 통일하고 저장하는 원문은 그대로 보존
     html = html.replace("\r\n", "\n").replace("\r", "\n")
     soup = BeautifulSoup(html, "html.parser")
     content = soup.select_one("div.b_content.news_content")
@@ -69,7 +69,7 @@ def original_digest(article: dict, html: str):
     if content is None or "</html>" not in html.lower():
         raise ValueError("원본 문서의 본문 또는 끝부분이 없습니다.")
 
-    # 조회수와 공통 화면은 제외하고 본문 안의 표·링크·이미지 변경은 구분합니다.
+    # 조회수와 공통 화면은 제외하고 본문 안의 표·링크·이미지 변경은 구분
     body_html = re.sub(r">\s+<", "><", str(content)).strip()
     payload = dict(article)
     payload["attachments"] = sorted(
@@ -77,6 +77,7 @@ def original_digest(article: dict, html: str):
     )
 
     text = json.dumps(payload, ensure_ascii=False, sort_keys=True)
+
     return hashlib.sha256((text + "\n" + body_html).encode("utf-8")).hexdigest()
 
 
@@ -84,6 +85,7 @@ def matches_original(json_path: Path, html_path: Path, digest: str):
     try:
         article = json.loads(json_path.read_text(encoding="utf-8"))
         html = html_path.read_text(encoding="utf-8")
+
         return original_digest(article, html) == digest
 
     except (OSError, ValueError, KeyError, TypeError):
@@ -126,14 +128,14 @@ def save_original(article: dict, html: str):
         json_path = version_dir / f"{digest}.json"
         html_path = version_dir / f"{digest}.html"
 
-        # 과거에 손상된 수정본도 덮어쓰지 않고 보존합니다.
+        # 과거에 손상된 수정본도 덮어쓰지 않고 보존
         recovery = 0
 
         while json_path.exists() or html_path.exists():
             if matches_original(json_path, html_path, digest):
                 return json_path, html_path
 
-            # 저장 중단으로 한쪽만 없는 경우에는 나머지 파일만 완성합니다.
+            # 저장 중단으로 한쪽만 없는 경우에는 나머지 파일만 완성
             if can_complete_original(json_path, html_path, article, digest):
                 break
 
@@ -210,7 +212,7 @@ def save_result(state: dict, article: dict):
     previous = state.get(document_id, {})
     record = process_article(article)
 
-    # 조회 시각은 매번 바뀌므로 원문·첨부 경로가 달라진 경우만 새 변경으로 기록합니다.
+    # 조회 시각은 매번 바뀌므로 원문·첨부 경로가 달라진 경우만 새 변경으로 기록
     changed = any(previous.get(key) != record.get(key) for key in ("raw_json", "raw_html", "files"))
     record["revision"] = record["updated_at"] if changed else previous.get("revision")
 
@@ -230,7 +232,7 @@ def save_result(state: dict, article: dict):
 
 
 def retry_failures(state: dict):
-    # 현재 목록에서 사라진 게시물도 저장된 주소로 다시 시도합니다.
+    # 현재 목록에서 사라진 게시물도 저장된 주소로 다시 시도
     for document_id, previous in list(state.items()):
         if document_id.startswith("_") or previous.get("status") != "failed":
             continue
@@ -262,8 +264,8 @@ def retry_failures(state: dict):
 def run_collection():
     state = load_state(STATE_PATH)
 
-    # 목록을 끝까지 확인하기 전에 실패하면 이전 기준점을 그대로 유지합니다.
-    # 앞 페이지를 저장했다는 이유로 다음 실행에서 뒷부분을 건너뛰지 않습니다.
+    # 목록을 끝까지 확인하기 전에 실패하면 이전 기준점을 그대로 유지
+    # 앞 페이지를 저장했다는 이유로 다음 실행에서 뒷부분을 건너뛰지 않음
     if "_scan" not in state:
         state["_scan"] = {
             "known_ids": [key for key in state if key.isdigit()],
@@ -304,6 +306,7 @@ def run_collection():
         }
         save_state(STATE_PATH, state)
         print("목록 수집 실패:", error)
+
         return 1
 
     state.pop("_list_error", None)
@@ -323,6 +326,7 @@ def run_collection():
         f"\n목록 처리 완료: {completed}건"
         f"\n전체 미해결 실패: {failed}건"
     )
+
     return 1 if failed else 0
 
 
@@ -333,6 +337,7 @@ def main():
 
     except Exception as error:
         print("수집 중단:", error)
+
         return 1
 
 

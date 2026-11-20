@@ -23,12 +23,12 @@ STRUCTURED_DIR = DATA_DIR / "sirens/structured"
 
 
 class DuplicateRecord(Exception):
-    """동시 적재가 먼저 완료된 경우 새 부모 행까지 함께 되돌립니다."""
+    """동시 적재가 먼저 완료된 경우 새 부모 행까지 함께 되돌립니다"""
 
 
 def store_new_record(connection, writer, accident, vector) -> bool:
     try:
-        # 부모 생성 후 INSERT가 경합해도 고아 콘텐츠가 남지 않게 저장점을 씁니다.
+        # 부모 생성 후 INSERT가 경합해도 고아 콘텐츠가 남지 않게 저장점을 사용
         with connection.transaction():
             content_id = writer.create_content(accident)
             cursor = connection.execute(
@@ -76,6 +76,7 @@ def store_new_record(connection, writer, accident, vector) -> bool:
 
     except (DuplicateRecord, UniqueViolation):
         writer.link_existing(accident)
+
         return False
 
     return True
@@ -86,6 +87,7 @@ def main(*, max_attempts: int = 3, retry_failed: bool = False,
     validate_attempts(max_attempts)
     load_dotenv(ENV_FILE)
     database_url = os.getenv("DATABASE_URL")
+
     if not database_url:
         raise ValueError("DATABASE_URL이 설정되지 않았습니다.")
 
@@ -105,28 +107,35 @@ def main(*, max_attempts: int = 3, retry_failed: bool = False,
         register_vector(conn)
         accident_types = load_accident_types(conn)
         writer = LinkWriter(conn)
-        # 설정·공통 feed 등록을 확정하고 이후 사고마다 독립 트랜잭션을 엽니다.
+        # 설정·공통 feed 등록을 확정하고 이후 사고마다 독립 트랜잭션을 시작
         conn.commit()
         seen_ids, seen_urls = set(), set()
 
         for path in sorted(STRUCTURED_DIR.glob("*.json")):
             summary["scanned"] += 1
+
             if allowed_files is not None and path.name not in allowed_files:
                 summary["upload_skipped"] += 1
                 continue
+
             key = path.name
             version = "unreadable"
             stage = "validation"
+
             try:
                 contents = path.read_bytes()
                 version = fingerprint(contents)
                 data = json.loads(contents)
+
                 if not isinstance(data, dict):
                     raise RecordError("invalid_record_object")
+
                 if not data.get("id") or not data.get("이미지링크"):
                     summary["missing_identity"] += 1
                     raise RecordError("missing_identity")
+
                 accident = transform_siren(data)
+
                 if require_image_key and not accident["image_key"]:
                     raise RecordError("original_image_not_uploaded")
 
@@ -138,9 +147,10 @@ def main(*, max_attempts: int = 3, retry_failed: bool = False,
                     history.clear(key)
                     continue
 
-                # SQL 오류·연결 실패도 해당 건의 트랜잭션만 되돌립니다.
+                # SQL 오류·연결 실패도 해당 건의 트랜잭션만 되돌립니다
                 with conn.transaction():
                     conn.execute("SELECT pg_advisory_xact_lock(%s)", (MIGRATION_LOCK,))
+
                     if is_duplicate(conn, accident["id"], accident["source_image_url"], accident["title"]):
                         summary_linked = int(writer.link_existing(accident))
                         inserted = False
@@ -149,9 +159,12 @@ def main(*, max_attempts: int = 3, retry_failed: bool = False,
                             summary["held"] += 1
                             print(f"적재 보류: {path.name} (재시도 한도 도달)")
                             continue
+
                         SirenData.model_validate(data)
+
                         if not accident["description"] or not accident["prevention_measures"]:
                             raise RecordError("missing_description_or_prevention")
+
                         matched_type = match_accident_type(accident["accident_type"], accident_types)
                         accident["accident_type_id"] = accident_types[matched_type]
                         summary["pending"] += 1
@@ -163,25 +176,29 @@ def main(*, max_attempts: int = 3, retry_failed: bool = False,
                         stage = "insert"
                         inserted = store_new_record(conn, writer, accident, vectors[0])
                         summary_linked = 0
-                # 트랜잭션 COMMIT 성공 후에만 완료로 집계합니다.
+
+                # 트랜잭션 COMMIT 성공 후에만 완료로 집계
                 summary["inserted" if inserted else "duplicates"] += 1
                 summary["linked_existing"] += summary_linked
                 seen_ids.add(accident["id"])
                 seen_urls.add(accident["source_image_url"])
             except Exception as error:
-                # JSON을 읽거나 검증하기도 전에 실패한 입력에도 한도를 적용합니다.
+                # JSON을 읽거나 검증하기도 전에 실패한 입력에도 한도를 적용
                 if history.held(key, version):
                     summary["held"] += 1
                     print(f"적재 보류: {path.name} (재시도 한도 도달)")
                     continue
+
                 row = history.fail(key, version, stage, error)
                 summary["failed"] += 1
                 summary["errors"].append({"file": path.name, **row})
                 print(f"적재 실패: {path.name}: {row['reason']} ({row['error_type']})")
                 continue
+
             history.clear(key)
 
     print(f"DB 저장: {summary['inserted']}건, 실패: {summary['failed']}건, 보류: {summary['held']}건")
+
     return summary
 
 

@@ -12,7 +12,7 @@ def load_state(path: Path) -> dict:
     if not path.exists():
         return {}
 
-    # 손상된 상태를 빈 상태로 취급하면 이전 수집 기록을 잃게 됩니다.
+    # 손상된 상태를 빈 상태로 취급하면 이전 수집 기록을 잃게 됨
     state = json.loads(path.read_text(encoding="utf-8"))
 
     if not isinstance(state, dict):

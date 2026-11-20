@@ -7,11 +7,12 @@ import zipfile
 from pathlib import Path
 from xml.etree import ElementTree as ET
 
-from app.documents.hwpx import extract_hwpx
+from app.documents.hwpx import EXTRACTION_VERSION, extract_hwpx
 
 
 FIXTURES = Path(__file__).resolve().parents[1] / "fixtures/moel/hwpx"
 HP = "{http://www.hancom.co.kr/hwpml/2011/paragraph}"
+HH = "{http://www.hancom.co.kr/hwpml/2011/head}"
 EXPECTED = {
     "revision_20261100199.hwpx": (2, 34, 5, 244, 0),
     "revision_20260800875.hwpx": (2, 20, 2, 80, 0),
@@ -47,7 +48,21 @@ class HwpxTests(unittest.TestCase):
     def setUp(self):
         self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
 
-    def document(self, contents, *, order=None):
+    def assert_no_pdf_fields(self, value):
+        fields = {"pages", "page_count", "page_number", "bbox", "width", "height", "coordinate_system",
+                  "body_font_size", "source_blocks", "source_block_ids", "table_text_links", "table_error",
+                  "header_candidate"}
+
+        if isinstance(value, dict):
+            self.assertFalse(fields & value.keys())
+
+            for item in value.values():
+                self.assert_no_pdf_fields(item)
+        elif isinstance(value, list):
+            for item in value:
+                self.assert_no_pdf_fields(item)
+
+    def document(self, contents, *, order=None, char_styles=None):
         if isinstance(contents, str):
             contents = {"section0": contents}
 
@@ -59,6 +74,10 @@ class HwpxTests(unittest.TestCase):
         with zipfile.ZipFile(path, "w") as archive:
             archive.writestr("mimetype", "application/hwp+zip")
             archive.writestr("Contents/content.hpf", package)
+
+            if char_styles is not None:
+                header = '<hh:head xmlns:hh="http://www.hancom.co.kr/hwpml/2011/head"><hh:refList><hh:charProperties>' + char_styles + '</hh:charProperties></hh:refList></hh:head>'
+                archive.writestr("Contents/header.xml", header)
 
             for name, body in contents.items():
                 section = '<hs:sec xmlns:hs="http://www.hancom.co.kr/hwpml/2011/section" xmlns:hp="http://www.hancom.co.kr/hwpml/2011/paragraph">' + body + '</hs:sec>'
@@ -74,7 +93,7 @@ class HwpxTests(unittest.TestCase):
                 path = FIXTURES / source["fixture"]
                 before = path.read_bytes()
                 document = extract_hwpx(path)
-                elements = [e for page in document["pages"] for e in page["elements"]]
+                elements = [e for page in document["sections"] for e in page["elements"]]
                 tables = [e for e in elements if e["type"] == "table"]
                 cells = [c for t in tables for row in t["rows"] for c in row["cells"] if c["covered_by"] is None]
                 merged = [c for c in cells if c["row_span"] > 1 or c["col_span"] > 1]
@@ -87,10 +106,10 @@ class HwpxTests(unittest.TestCase):
                                     for e in elements if e["type"] == "paragraph"))
 
                 with zipfile.ZipFile(path) as archive:
-                    xml_roots = [ET.fromstring(archive.read(page["source_section"])) for page in document["pages"]]
+                    xml_roots = [ET.fromstring(archive.read(page["source_section"])) for page in document["sections"]]
 
                 original_text = "".join("".join(node.itertext()) for root in xml_roots for node in root.iter(HP + "t"))
-                extracted_text = "".join(p["text"] for page in document["pages"] for p in paragraphs(page["elements"]))
+                extracted_text = "".join(p["text"] for page in document["sections"] for p in paragraphs(page["elements"]))
                 self.assertEqual(re.sub(r"\s+", "", extracted_text), re.sub(r"\s+", "", original_text))
 
                 xml_tables = [table for root in xml_roots for table in root.iter(HP + "tbl")]
@@ -107,9 +126,11 @@ class HwpxTests(unittest.TestCase):
                             self.assertEqual((result["row_span"], result["col_span"]),
                                              (int(span.get("rowSpan")), int(span.get("colSpan"))))
 
-                self.assertIsNone(document["page_count"])
-                self.assertTrue(all(page["page_number"] is None for page in document["pages"]))
-                self.assertTrue(all(e["bbox"] is None and e["page_number"] is None for e in elements))
+                self.assertEqual(document["source_sha256"], source["sha256"])
+                self.assertEqual(document["mime_type"], "application/hwp+zip")
+                self.assertEqual(document["extraction_version"], EXTRACTION_VERSION)
+                self.assertEqual(document["source_file"], str(path))
+                self.assert_no_pdf_fields(document)
                 self.assertEqual(extract_hwpx(path), document)
                 self.assertEqual(path.read_bytes(), before)
                 json.dumps(document, ensure_ascii=False)
@@ -118,7 +139,7 @@ class HwpxTests(unittest.TestCase):
         document = extract_hwpx(FIXTURES / "revision_20260200904_20260201568.hwpx")
         merged = []
 
-        for page in document["pages"]:
+        for page in document["sections"]:
             for table in page["elements"]:
                 if table["type"] != "table":
                     continue
@@ -134,17 +155,82 @@ class HwpxTests(unittest.TestCase):
         self.assertEqual(merged, ["노동위원회 사무처와 사무국 공무원 정원표(제24조제3항 본문 관련)",
                                   "노동위원회 사무처와 사무국 공무원 정원표(제24조제3항 단서 관련)"])
 
+    def test_actual_character_styles_match_xml_in_body_and_table_cells(self):
+        for name in EXPECTED:
+            with self.subTest(fixture=name):
+                path = FIXTURES / name
+                document = extract_hwpx(path)
+
+                with zipfile.ZipFile(path) as archive:
+                    header = ET.fromstring(archive.read("Contents/header.xml"))
+
+                styles = {char.get("id"): char for char in header.iter(HH + "charPr")}
+                body = [e for section in document["sections"] for e in section["elements"] if e["type"] == "paragraph"]
+                titles = [p for p in body if p["text"] in {"1. 개정이유 및 주요내용", "2. 참고사항"}]
+
+                self.assertEqual(len(titles), 2)
+                self.assertTrue(all(p["font_size"] == 15 and p["bold"] for p in titles))
+                self.assertTrue(any(p["font_size"] == 14 and not p["bold"] for p in body))
+                self.assertTrue(any(p["font_size"] == 16 and p["bold"] for p in body))
+                supplementary = next(p for p in body if re.sub(r"\s+", "", p["text"]) == "부칙")
+                self.assertEqual((supplementary["font_size"], supplementary["bold"]), (14, True))
+
+                for section in document["sections"]:
+                    for item in paragraphs(section["elements"]):
+                        self.assertEqual("".join(span["text"] for span in item["spans"]), item["text"])
+
+                        for span in item["spans"]:
+                            source = styles[span["char_style_id"]]
+                            self.assertEqual(span["font_size"], int(source.get("height")) / 100)
+                            self.assertEqual(span["bold"], source.find(HH + "bold") is not None)
+
+    def test_mixed_styles_keep_exact_text_without_marking_whole_paragraph_bold(self):
+        styles = '<hh:charPr id="1" height="1400"/><hh:charPr id="2" height="1550"><hh:bold/></hh:charPr>'
+        body = '<hp:p><hp:run charPrIDRef="1"><hp:t>  일반<hp:tab/></hp:t></hp:run><hp:run charPrIDRef="2"><hp:t>강조</hp:t></hp:run><hp:run charPrIDRef="1"><hp:t><hp:lineBreak/>본문  </hp:t></hp:run></hp:p>'
+        item = extract_hwpx(self.document(body, char_styles=styles))["sections"][0]["elements"][0]
+
+        self.assertEqual(item["text"], "일반\t강조\n본문")
+        self.assertEqual(item["spans"], [
+            {"text": "일반\t", "char_style_id": "1", "font_size": 14, "bold": False},
+            {"text": "강조", "char_style_id": "2", "font_size": 15.5, "bold": True},
+            {"text": "\n본문", "char_style_id": "1", "font_size": 14, "bold": False},
+        ])
+        self.assertNotIn("font_size", item)
+        self.assertNotIn("bold", item)
+
+    def test_unknown_styles_do_not_fabricate_size_or_bold(self):
+        body = '<hp:p><hp:run charPrIDRef="missing"><hp:t>미확인</hp:t></hp:run></hp:p>'
+
+        for styles in [None, '<hh:charPr id="1" height="1400"/>']:
+            with self.subTest(styles=styles):
+                item = extract_hwpx(self.document(body, char_styles=styles))["sections"][0]["elements"][0]
+                self.assertEqual(item["spans"], [{"text": "미확인", "char_style_id": "missing"}])
+                self.assertNotIn("font_size", item)
+                self.assertNotIn("bold", item)
+
+    def test_inline_and_nested_tables_do_not_leak_character_styles(self):
+        styles = '<hh:charPr id="1" height="1400"/><hh:charPr id="2" height="1600"><hh:bold/></hh:charPr>'
+        nested = '<hp:tbl rowCnt="1" colCnt="1"><hp:tr>' + cell(0, 0, "안쪽").replace('<hp:run>', '<hp:run charPrIDRef="1">') + '</hp:tr></hp:tbl>'
+        outer_cell = cell(0, 0, "바깥").replace('<hp:run>', '<hp:run charPrIDRef="2">')
+        outer_cell = outer_cell.replace('</hp:subList>', '<hp:p><hp:run>' + nested + '</hp:run></hp:p></hp:subList>')
+        table = '<hp:tbl rowCnt="1" colCnt="1"><hp:tr>' + outer_cell + '</hp:tr></hp:tbl>'
+        body = '<hp:p><hp:run charPrIDRef="1"><hp:t>앞</hp:t>' + table + '<hp:t>뒤</hp:t></hp:run></hp:p>'
+        items = list(paragraphs(extract_hwpx(self.document(body, char_styles=styles))["sections"][0]["elements"]))
+
+        self.assertEqual([(p["text"], p["font_size"], p["bold"]) for p in items],
+                         [("앞", 14, False), ("바깥", 16, True), ("안쪽", 14, False), ("뒤", 14, False)])
+
     def test_manifest_order_is_used_instead_of_file_name_order(self):
         path = self.document({"chapter2": paragraph("둘째"), "chapter1": paragraph("첫째")},
                              order=["chapter1", "chapter2"])
         document = extract_hwpx(path)
 
-        self.assertEqual([page["elements"][0]["text"] for page in document["pages"]], ["첫째", "둘째"])
+        self.assertEqual([page["elements"][0]["text"] for page in document["sections"]], ["첫째", "둘째"])
 
     def test_inline_table_and_vertical_horizontal_merges_are_not_duplicated(self):
         table = '<hp:tbl rowCnt="2" colCnt="3"><hp:tr>' + cell(0, 0, "병합", 2, 2) + cell(0, 2, "위") + '</hp:tr><hp:tr>' + cell(1, 2, "아래") + '</hp:tr></hp:tbl>'
         path = self.document('<hp:p><hp:run><hp:t>앞</hp:t>' + table + '<hp:t>뒤</hp:t></hp:run></hp:p>')
-        elements = extract_hwpx(path)["pages"][0]["elements"]
+        elements = extract_hwpx(path)["sections"][0]["elements"]
 
         self.assertEqual([e["type"] for e in elements], ["paragraph", "table", "paragraph"])
         self.assertEqual([elements[0]["text"], elements[2]["text"]], ["앞", "뒤"])
@@ -163,7 +249,7 @@ class HwpxTests(unittest.TestCase):
         outer_cell = cell(0, 0, "바깥").replace('</hp:subList>', '<hp:p><hp:run>' + nested + '</hp:run></hp:p></hp:subList>')
         table = '<hp:tbl rowCnt="1" colCnt="1"><hp:tr>' + outer_cell + '</hp:tr></hp:tbl>'
         path = self.document('<hp:p><hp:run>' + table + '</hp:run></hp:p>')
-        elements = extract_hwpx(path)["pages"][0]["elements"]
+        elements = extract_hwpx(path)["sections"][0]["elements"]
 
         self.assertEqual(len(elements), 1)
         self.assertEqual(elements[0]["rows"][0]["cells"][0]["text"], "바깥")
@@ -172,7 +258,7 @@ class HwpxTests(unittest.TestCase):
     def test_text_controls_and_uncertain_title_are_preserved(self):
         text = '제1조<hp:tab/>본문<hp:lineBreak/>다음<hp:nbSpace/>줄'
         path = self.document(paragraph(text))
-        element = extract_hwpx(path)["pages"][0]["elements"][0]
+        element = extract_hwpx(path)["sections"][0]["elements"][0]
 
         self.assertEqual(element["type"], "paragraph")
         self.assertEqual(element["text"], "제1조\t본문\n다음\u00a0줄")
@@ -181,7 +267,34 @@ class HwpxTests(unittest.TestCase):
         control = '<hp:ctrl><hp:header><hp:subList>' + paragraph("머리말") + '</hp:subList></hp:header></hp:ctrl>'
         path = self.document('<hp:p><hp:run>' + control + '<hp:t>본문</hp:t></hp:run></hp:p>')
 
-        self.assertEqual(extract_hwpx(path)["pages"][0]["elements"][0]["text"], "본문")
+        self.assertEqual(extract_hwpx(path)["sections"][0]["elements"][0]["text"], "본문")
+
+    def test_image_reference_is_retained_without_pdf_geometry(self):
+        image = '<hp:pic xmlns:hc="http://www.hancom.co.kr/hwpml/2011/core"><hc:img binaryItemIDRef="image1"/></hp:pic>'
+        path = self.document('<hp:p><hp:run>' + image + '</hp:run></hp:p>')
+        document = extract_hwpx(path)
+        element = document['sections'][0]['elements'][0]
+
+        self.assertEqual(element['type'], 'image')
+        self.assertEqual(element['source_image_id'], 'image1')
+        self.assertEqual(element['source_section'], 'Contents/section0.xml')
+        self.assert_no_pdf_fields(document)
+
+    def test_database_file_metadata_is_available_without_page_placeholders(self):
+        path = self.document(paragraph('DB 적재용 원문'))
+        document = extract_hwpx(path)
+
+        self.assertEqual(document['source_file'], str(path))
+        self.assertEqual(document['source_sha256'], hashlib.sha256(path.read_bytes()).hexdigest())
+        self.assertEqual(document['mime_type'], 'application/hwp+zip')
+        self.assertEqual(document['extraction_version'], EXTRACTION_VERSION)
+        self.assertEqual(document['section_count'], len(document['sections']))
+
+        path.write_bytes(path.read_bytes() + b'\n')
+        changed = extract_hwpx(path)
+        self.assertNotEqual(changed['source_sha256'], document['source_sha256'])
+        self.assertEqual(changed['sections'], document['sections'])
+        self.assertEqual(changed, extract_hwpx(path))
 
     def test_invalid_merge_ranges_overlaps_and_holes_are_rejected(self):
         for cells in [cell(0, 0, "범위", 2, 1), cell(0, 0, "겹침") * 2, cell(0, 1, "빈칸")]:
@@ -199,7 +312,7 @@ class HwpxTests(unittest.TestCase):
             extract_hwpx(path)
 
         self.assertEqual(path.read_bytes(), b"interrupted download")
-        self.assertEqual(extract_hwpx(self.document(paragraph("복구")))["pages"][0]["elements"][0]["text"], "복구")
+        self.assertEqual(extract_hwpx(self.document(paragraph("복구")))["sections"][0]["elements"][0]["text"], "복구")
 
     def test_dtd_duplicate_spine_and_bad_xml_are_rejected(self):
         path = self.document({"section0": paragraph("내용")}, order=["section0", "section0"])
@@ -236,7 +349,7 @@ class HwpxTests(unittest.TestCase):
         path = self.document('<hp:p><hp:run>' + switch + '</hp:run></hp:p>')
         document = extract_hwpx(path)
 
-        self.assertEqual([e['text'] for e in document['pages'][0]['elements']], ['기본 표현'])
+        self.assertEqual([e['text'] for e in document['sections'][0]['elements']], ['기본 표현'])
 
     def test_missing_file_and_legacy_hwp_are_rejected(self):
         with self.assertRaises(FileNotFoundError):

@@ -13,7 +13,6 @@ from pydantic import BaseModel, Field, field_validator
 from app.ocr.validation import DescriptionFacts, QuotedValue, validated_facts
 
 
-
 # 1. 최종 JSON 스키마
 class SirenData(BaseModel):
     제목: str | None
@@ -33,6 +32,7 @@ class SirenData(BaseModel):
     def check_date(cls, value):
         if value is not None:
             date.fromisoformat(value)
+
         return value
 
     @field_validator("사고시간", "배포시간")
@@ -40,11 +40,12 @@ class SirenData(BaseModel):
     def check_time(cls, value):
         if value is not None:
             time.fromisoformat(value)
+
         return value
 
 
 class GroundedSirenData(SirenData):
-    # 추출 근거는 응답 검증에만 사용하고 최종 JSON 필드에는 추가하지 않습니다.
+    # 추출 근거는 응답 검증에만 사용하고 최종 JSON 필드에는 추가하지 않음
     지역근거: str | None = None
     기인물근거: str | None = None
 
@@ -122,9 +123,12 @@ OCR 결과를 분석하여 지정된 JSON 스키마로 변환하세요.
 # 3. 공통 OCR 결과에서 텍스트 추출 (기존 저장 결과도 읽기 지원)
 def extract_ocr_text(raw: dict) -> str:
     from app.ocr.local import ENGINE
+
     if raw.get("engine") == ENGINE:
         from app.ocr.validation import validated_document
+
         return validated_document(raw)["text"]
+
     texts = []
 
     for image in raw.get("images", []):
@@ -148,12 +152,16 @@ def extract_ocr_text(raw: dict) -> str:
 # 4. LLM 구조화
 def structure_ocr(raw: dict, *, accident_types: list[str] | None = None) -> SirenData:
     ocr_text = extract_ocr_text(raw)
+
     if accident_types is None:
         from app.db.sirens.lookup import open_siren_database, load_accident_types
+
         with open_siren_database() as connection:
             accident_types = list(load_accident_types(connection))
+
     if not accident_types:
         raise RecordError("empty_accident_types")
+
     prompt = SYSTEM_PROMPT + (
         "\n재해유형 허용 목록(DB 기준): "
         + json.dumps(accident_types, ensure_ascii=False)
@@ -190,7 +198,7 @@ def structure_ocr(raw: dict, *, accident_types: list[str] | None = None) -> Sire
 
     match_accident_type(result.재해유형, accident_types)
 
-    # 새 데이터도 내용에 값과 근거가 실제로 있는 경우에만 저장합니다.
+    # 새 데이터도 내용에 값과 근거가 실제로 있는 경우에만 저장
     facts = validated_facts(result.내용, DescriptionFacts(
         region=QuotedValue(value=result.지역, quote=getattr(result, "지역근거", None)),
         cause_object=QuotedValue(value=result.기인물, quote=getattr(result, "기인물근거", None)),
@@ -200,9 +208,12 @@ def structure_ocr(raw: dict, *, accident_types: list[str] | None = None) -> Sire
     result.기인물 = facts["기인물"]
 
     from app.ocr.local import ENGINE
+
     if raw.get("engine") == ENGINE:
         from app.ocr.validation import validated_document
+
         expected_dates = validated_document(raw)["dates"]
+
         for key, expected in expected_dates.items():
             if getattr(result, key) != expected:
                 raise ValueError(f"구조화 {key}가 검증된 OCR 일시와 다릅니다: {expected}")

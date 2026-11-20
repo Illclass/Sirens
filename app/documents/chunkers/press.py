@@ -17,6 +17,7 @@ def input_hash(document: dict, metadata: dict) -> str:
         ensure_ascii=False,
         sort_keys=True,
     )
+
     return hashlib.sha256(payload.encode("utf-8")).hexdigest()
 
 
@@ -86,6 +87,7 @@ def split_long_text(text: str, limit: int) -> list[str]:
         if len(buffer) + len(piece) > limit and buffer:
             chunks.append(buffer)
             buffer = ""
+
         buffer += piece
 
     if buffer:
@@ -257,6 +259,7 @@ def chunk_document(
                 continue
 
             content = element.get("text") or ""
+
             if not content.strip():
                 continue
 
@@ -332,7 +335,6 @@ def chunk_document(
     }
 
 
-
 def classify_heading(element: dict, document_title: str) -> str:
     """제목·붙임 목차·실제 절 제목을 보수적으로 구분"""
 
@@ -357,8 +359,10 @@ def classify_heading(element: dict, document_title: str) -> str:
             re.fullmatch(r"(?:붙\s*임\s*)?(\d+)(?:\s*[.)]\s*|\s+)(.+)", line)
             for line in lines
         ]
+
         if all(entries) and all(len(line) <= 120 for line in lines):
             numbers = [int(entry.group(1)) for entry in entries]
+
             if numbers == list(range(numbers[0], numbers[0] + len(numbers))):
                 return "attachment_index"
 
@@ -368,6 +372,7 @@ def classify_heading(element: dict, document_title: str) -> str:
     attachment = re.fullmatch(
         r"(?:붙\s*임|별\s*첨)\s*\d+(?:\s*[.)]\s*|\s+)(.+)", text, re.S,
     )
+
     if attachment and attachment.group(1).strip():
         if len(lines) == 1 or (
             len(lines) == 2
@@ -402,6 +407,7 @@ def merge_attachment_titles(elements: list[dict]) -> list[dict]:
             following = elements[index + 1]
             title = (following.get("text") or "").strip()
             nearby = True
+
             if element.get("bbox") and following.get("bbox"):
                 height = max(element["bbox"][3] - element["bbox"][1], 1)
                 gap = following["bbox"][1] - element["bbox"][3]
@@ -454,13 +460,16 @@ def resolve_table_cells(element: dict) -> list[list[str]]:
 
     for row_index, row in enumerate(rows):
         bottom = tops[row_index + 1] if row_index + 1 < len(rows) else bounds[3]
+
         if tops[row_index] is None or bottom is None:
             continue
 
         for col_index, cell in enumerate(row["cells"]):
             if cell.get("bbox") is not None or cell.get("text") is not None:
                 continue
+
             right = lefts[col_index + 1] if col_index + 1 < count else bounds[2]
+
             if lefts[col_index] is None or right is None:
                 continue
 
@@ -470,6 +479,7 @@ def resolve_table_cells(element: dict) -> list[list[str]]:
             for parent_row in rows[:row_index + 1]:
                 for parent in parent_row["cells"]:
                     bbox = parent.get("bbox")
+
                     if bbox and bbox[0] <= x < bbox[2] and bbox[1] <= y < bbox[3]:
                         values[row_index][col_index] = parent.get("text") or ""
 
@@ -480,6 +490,7 @@ def split_table(element: dict, budget: int) -> list[str]:
     """머리행 후보를 반복하고 긴 행은 행·열 표시를 유지해 분할"""
 
     rows = element["rows"]
+
     if not rows:
         return []
 
@@ -494,10 +505,12 @@ def split_table(element: dict, budget: int) -> list[str]:
 
     if len(rows) > 1:
         second = rows[1]["cells"]
+
         if sum(cell.get("bbox") is None for cell in second) > len(second) / 2:
             header_count = 2
 
     header = element.get("header_candidate") or {}
+
     if header.get("external") and header.get("names"):
         prefix = label + "\n헤더 후보(미검증): " + " | ".join(name or "" for name in header["names"])
         header_count = 0
@@ -510,10 +523,12 @@ def split_table(element: dict, budget: int) -> list[str]:
         header_count = 0
 
     row_budget = budget - len(prefix) - 1
+
     if row_budget < 1:
         raise ValueError("표 청크에 사용할 수 있는 공간이 없습니다.")
 
     parts = []
+
     for index in range(header_count, len(rows)):
         if len(texts[index]) <= row_budget:
             parts.append(texts[index])
@@ -521,6 +536,7 @@ def split_table(element: dict, budget: int) -> list[str]:
 
         for col, value in enumerate(values[index]):
             marker = f"행 {rows[index]['row_index'] + 1}: 열 {col + 1}: "
+
             for part in split_long_text(value, row_budget - len(marker)):
                 parts.append(marker + part)
 

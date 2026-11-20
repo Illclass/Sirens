@@ -1,4 +1,4 @@
-"""MOEL 원본을 내용 해시 기반 S3 키로 보관합니다."""
+"""MOEL 원본을 내용 해시 기반 S3 키로 보관"""
 import hashlib
 import mimetypes
 import re
@@ -21,6 +21,7 @@ def upload_original(path, document_id, file_id, digest, *, settings=None, client
     key = validate_storage_key(f"moel/press/originals/{document_id}/{file_id}/{digest}{path.suffix.lower()}")
 
     contents = path.read_bytes()
+
     if hashlib.sha256(contents).hexdigest() != digest:
         raise ValueError("업로드 전에 원본 파일이 변경됐습니다.")
 
@@ -37,6 +38,7 @@ def upload_original(path, document_id, file_id, digest, *, settings=None, client
             raise
 
     saved = head()
+
     if saved is None:
         try:
             client.put_object(

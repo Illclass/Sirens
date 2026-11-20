@@ -1,8 +1,8 @@
 from copy import deepcopy
 import unittest
 
-from app.documents.layout import analyze_layout
-from app.documents.normalize import normalize_document
+from app.documents.pdf.layout import analyze_layout
+from app.documents.pdf.normalize import normalize_document
 
 
 def line(text, size, y):

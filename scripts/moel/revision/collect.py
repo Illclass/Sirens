@@ -1,4 +1,4 @@
-"""Collect the latest revision notices, then follow new posts on later runs."""
+"""최근 제·개정 법령 최초 수집과 이후 신규 글 확인"""
 import argparse
 import json
 import sys
@@ -22,6 +22,7 @@ def main():
                          progress=lambda key, status: print(f'{key}: {status}', file=sys.stderr, flush=True))
     except (CollectionError, ValueError) as error:
         print(json.dumps({'error': str(error)}, ensure_ascii=False))
+
         return 1
 
     print(json.dumps(result, ensure_ascii=False, indent=2))

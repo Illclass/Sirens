@@ -1,4 +1,4 @@
-"""기존 사이렌의 이미지 객체 키만 갱신합니다. 본문·벡터는 보존합니다."""
+"""기존 사이렌의 이미지 객체 키만 갱신 본문·벡터는 보존"""
 from uuid import UUID
 
 from app.sirens.processing import RecordError
@@ -7,20 +7,23 @@ from app.sirens.image_keys import validate_image_key
 
 def image_key(record):
     value = record.get("원본이미지")
+
     if not value:
         return None
 
     if isinstance(value, str) and value.startswith("downloaded_cards/"):
         return None
 
-    # 새 스키마의 image_key 컬럼에 영구 객체 키를 저장합니다.
+    # 새 스키마의 image_key 컬럼에 영구 객체 키를 저장
     return validate_image_key(value, record_id=record.get("id"))
 
 
 def sync_image_key(connection, record):
-    """호출자의 트랜잭션 안에서 UUID와 출처를 대조한 뒤 객체 키를 반영합니다."""
+    """호출자의 트랜잭션 안에서 UUID와 출처를 대조한 뒤 객체 키를 반영"""
+
     record_id = str(UUID(str(record["id"])))
     key = image_key(record)
+
     if not key:
         raise RecordError("original_image_key_missing")
 
@@ -28,6 +31,7 @@ def sync_image_key(connection, record):
         "SELECT id, source_image_url, image_key FROM public.sirens WHERE id = %s FOR UPDATE",
         (record_id,),
     ).fetchone()
+
     if row is None:
         return "missing"
 

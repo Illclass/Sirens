@@ -1,4 +1,4 @@
-"""Latest 100 revision notices once, then newly published notices only."""
+"""최근 제·개정 법령 최초 100건과 이후 신규 게시물 수집"""
 import hashlib
 import re
 from datetime import datetime, timezone
@@ -22,6 +22,7 @@ def clean(element):
 def parse_list(html):
     soup = BeautifulSoup(html, 'html.parser')
     table = soup.select_one('.board_list')
+
     if table is None:
         raise CollectionError('revision_list_layout_changed')
 
@@ -29,10 +30,12 @@ def parse_list(html):
 
     for row in table.select('tbody tr'):
         link = row.select_one('a[href*="view.do?bbs_seq="]')
+
         if not link:
             continue
 
         post_id = parse_qs(urlsplit(link['href']).query).get('bbs_seq', [''])[0]
+
         if not post_id.isdigit():
             raise CollectionError('invalid_post_id')
 
@@ -50,10 +53,12 @@ def parse_list(html):
 def parse_detail(html, post):
     soup = BeautifulSoup(html, 'html.parser')
     view = soup.select_one('.board_view_wrap')
+
     if view is None or view.select_one('.b_content') is None:
         raise CollectionError('revision_detail_layout_changed')
 
     fields = {}
+
     for entry in view.select('.b_info dl'):
         fields[clean(entry.find('dt'))] = clean(entry.find('dd'))
 
@@ -67,6 +72,7 @@ def parse_detail(html, post):
         url = urljoin(ORIGIN, link['href'])
         query = parse_qs(urlsplit(url).query)
         file_id = query.get('file_seq', [''])[0]
+
         if not file_id.isdigit() or query.get('bbs_seq') != [post['post_id']]:
             raise CollectionError('invalid_attachment_identity')
 
@@ -75,6 +81,7 @@ def parse_detail(html, post):
 
         seen.add(file_id)
         name = clean(link)
+
         if name == '다운로드':
             name = link.get('title', '').removesuffix(' 다운로드')
 
@@ -99,11 +106,13 @@ def discover(client, known, *, limit=None, max_pages=1000):
 
     for page in range(1, max_pages + 1):
         rows = parse_list(client.html(f'{BOARD_URL}?pageIndex={page}'))
+
         if not rows:
             return selected
 
         for post in rows:
             key = post['post_id']
+
             if key in known:
                 return selected
 
@@ -161,9 +170,10 @@ def collect(*, root=DEFAULT_ROOT, client=None, baseline_size=100, max_pages=1000
         if initial:
             if not selected:
                 raise CollectionError('no_baseline_posts')
+
             state['baseline_ids'] = [post['post_id'] for post in selected]
 
-        # Persist the initial selection before downloads; restarts use the same baseline.
+        # 다운로드 전에 최초 대상을 저장해 재실행 기준 유지
         write_json(state_path, state)
 
         summary = {'mode': 'baseline' if initial else 'incremental', 'discovered': len(selected),
@@ -184,7 +194,7 @@ def collect(*, root=DEFAULT_ROOT, client=None, baseline_size=100, max_pages=1000
 
                 for attachment in record['attachments']:
                     target = root / attachment['local_path']
-                    # Failed posts retry downloads; a prior partial file is never accepted.
+                    # 실패한 게시물은 다시 다운로드하고 불완전한 파일은 제외
                     client.download(attachment['source_url'], target)
                     attachment['sha256'] = file_hash(target)
                     attachment['size_bytes'] = target.stat().st_size

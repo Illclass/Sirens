@@ -1,4 +1,4 @@
-"""사이렌 수집 기록과 로컬 원본에서 문서·첨부 근거를 찾습니다."""
+"""사이렌 수집 기록·로컬 원본의 문서·첨부 근거 탐색"""
 import hashlib
 import json
 import mimetypes
@@ -44,7 +44,7 @@ class EvidenceIndex:
         path = self.paths.get(normalized(accident.get("title") or ""))
         filename = collected.get("source_filename") or (path.name if path else None)
 
-        # 과거 게시물 번호가 없는 경우에는 실제 첨부·기존 UUID를 근거로 연결합니다.
+        # 과거 게시물 번호가 없는 경우에는 실제 첨부·기존 UUID를 근거로 연결
         file_key = attachment_key(source) or f"legacy:{accident['id']}"
         post_ids = collected.get("post_ids") or []
         documents = []
@@ -77,7 +77,7 @@ class EvidenceIndex:
                 if raw:
                     break
 
-        # 영역 정리에서 제외된 각주도 원시 OCR에 있으면 근거 텍스트에 보존합니다.
+        # 영역 정리에서 제외된 각주도 원시 OCR에 있으면 근거 텍스트에 보존
         texts = [
             field.get("inferText", "").strip()
             for image in raw.get("images", [])

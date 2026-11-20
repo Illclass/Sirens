@@ -25,11 +25,13 @@ app/
 │       ├── press.py           # 보도자료 목록·상세 파싱
 │       └── revision.py        # 최근 제·개정 법령 수집
 ├── documents/
-│   ├── pdf.py                 # PDF 텍스트·글꼴·좌표 추출
+│   ├── pdf/                   # 자료 종류와 무관한 PDF 처리
+│   │   ├── __init__.py
+│   │   ├── extract.py         # PDF 텍스트·글꼴·좌표 추출
+│   │   ├── tables.py          # 표 경계·셀·글자 순서 추출
+│   │   ├── layout.py          # 글꼴·좌표 기반 제목 후보 분석
+│   │   └── normalize.py       # 페이지를 제목 후보·문단·표 요소로 정규화
 │   ├── hwpx.py                # HWPX XML 본문·표·병합 셀 추출
-│   ├── tables.py              # 표 경계·셀·글자 순서 추출
-│   ├── layout.py              # 글꼴·좌표 기반 제목 후보 분석
-│   ├── normalize.py           # 페이지를 제목 후보·문단·표 요소로 정규화
 │   └── chunkers/press.py      # 보도자료 전용 제목·붙임·본문·표 청킹
 ├── db/
 │   ├── sirens/                # 사이렌 적재·중복 조회·출처·이미지 키 동기화
@@ -60,13 +62,15 @@ archive/                      # 복구용 백업·과거 유지보수 코드, Gi
 
 ## 문서 처리 모듈의 범위
 
-`pdf.py`, `tables.py`, `layout.py`, `normalize.py`는 기관명·게시판명이 없는 공통 PDF 처리 계층입니다. 현재 보도자료 PDF로 검증했으며, 고용노동부의 모든 자료 형식에 검증된 것은 아닙니다. 스캔 PDF의 OCR과 구형 HWP 텍스트 추출은 수행하지 않습니다.
+`documents/pdf/`의 `extract.py`, `tables.py`, `layout.py`, `normalize.py`는 기관명·게시판명이 없는 공통 PDF 처리 계층입니다. 호출 경로는 `app.documents.pdf.extract`·`app.documents.pdf.layout`·`app.documents.pdf.normalize`이며, 기존 `scripts.moel.press.*` 실행 명령과 데이터 경로는 유지합니다. 현재 보도자료 PDF로 검증했으며, 고용노동부의 모든 자료 형식에 검증된 것은 아닙니다. 스캔 PDF의 OCR과 구형 HWP 텍스트 추출은 수행하지 않습니다.
 
 다른 게시판에서도 PDF의 텍스트·표 추출은 우선 재사용할 수 있습니다. 제목 후보·문단 병합 규칙은 해당 소스로 검증한 뒤 적용하고, 조문·별표·개정문 같은 의미 해석과 청킹은 소스별 모듈로 구현합니다. 보도자료 전용 규칙은 `chunkers/press.py`에 있으며 이를 다른 자료에 그대로 적용하지 않습니다. 현재 최근 제·개정 법령 수집기는 이 PDF 처리·청킹 경로에 연결되어 있지 않습니다.
 
-`hwpx.py`는 추가 의존성이나 OCR 없이 HWPX XML의 본문·표를 공통 `pages[].elements` 구조로 직접 추출합니다. 문서 순서는 패키지의 spine을 따르고, 표는 `rows[].cells[]`에 셀 위치와 `row_span`·`col_span`을 보존합니다. 병합된 영역의 나머지 칸은 `text: null`, `covered_by: <기준 cell_id>`로 표시해 내용을 중복하지 않습니다. 중첩 표는 해당 셀의 `elements`에 유지합니다. 제목·표 헤더의 의미는 임의로 확정하지 않습니다.
+`hwpx.py`는 추가 의존성이나 OCR 없이 HWPX XML의 본문·표를 `sections[].elements` 구조로 직접 추출합니다. 문서 순서는 패키지의 spine을 따르고, 표는 `rows[].cells[]`에 셀 위치와 `row_span`·`col_span`을 보존합니다. 병합된 영역의 나머지 칸은 `text: null`, `covered_by: <기준 cell_id>`로 표시해 내용을 중복하지 않습니다. 중첩 표는 해당 셀의 `elements`에 유지합니다. 제목·표 헤더의 의미는 임의로 확정하지 않습니다.
 
-HWPX를 렌더링하지 않으므로 실제 페이지 번호·좌표는 알 수 없습니다. `page_count`, `page_number`, `bbox`는 `null`이며, `pages`의 각 항목은 `section_index`·`source_section`으로 구분하는 논리적 섹션입니다. 요소·셀 ID로 출처를 연결하며 섹션 번호를 실제 PDF 페이지 번호로 사용하지 않습니다.
+본문과 표 셀의 문단에는 `spans`로 구간별 텍스트·`char_style_id`·`font_size`(pt)·`bold`를 보존합니다. `Contents/header.xml`의 문자 서식을 run의 `charPrIDRef`로 연결하며, `font_size`는 `charPr.height / 100`인 기본 글자 크기입니다. 문단의 공백 아닌 구간이 모두 같은 서식일 때만 문단에도 해당 `font_size`·`bold`를 제공합니다. 서식 참조를 확인할 수 없으면 크기·볼드 값을 추측하지 않고 생략합니다. 실제 4개 표본의 부제목은 15pt 볼드, 본문은 주로 14pt 일반체이며, ‘부칙’은 14pt 볼드이므로 크기만으로 제목을 확정할 수 없습니다. 제목 분류·청킹은 아직 적용하지 않습니다.
+
+HWPX에는 PDF 전용 페이지·좌표·블록 연결용 빈 필드를 넣지 않습니다. `sections`의 각 항목은 `section_index`·`source_section`으로 구분하고 요소·셀 ID로 출처를 연결합니다. DB 연결에 사용할 `source_file`, 원본 전체 파일의 `source_sha256`, `mime_type`, `extraction_version`은 보존합니다. 게시물·첨부 ID와 원본 URL은 수집 JSON에서 결합하고, S3 키는 업로드 후 정합니다. 페이지 값이 필요한 DB 적재 단계에서만 해당 값을 `NULL`로 전달하며 섹션 번호를 실제 페이지 번호로 사용하지 않습니다. 이번 출력 형식은 `hwpx-v3`이며 DB 로더 자체는 변경하지 않았습니다.
 
 ```python
 from app.documents.hwpx import extract_hwpx

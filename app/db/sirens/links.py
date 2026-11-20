@@ -1,4 +1,4 @@
-"""사이렌과 공통 콘텐츠·원문·첨부를 한 트랜잭션 안에서 연결합니다."""
+"""사이렌과 공통 콘텐츠·원문·첨부를 한 트랜잭션 안에서 연결"""
 import hashlib
 import json
 import uuid
@@ -43,6 +43,7 @@ SELECT_SIRENS = """
 
 def read_records(connection):
     rows = connection.execute(SELECT_SIRENS + " ORDER BY s.id").fetchall()
+
     return [dict(zip(FIELDS, row, strict=True)) for row in rows]
 
 
@@ -66,6 +67,7 @@ def content_date(accident):
         clock = time.fromisoformat(clock)
 
     value = datetime.combine(day, clock or time.min, tzinfo=ZoneInfo("Asia/Seoul"))
+
     return value, source
 
 
@@ -79,7 +81,7 @@ class LinkWriter:
             if key in self.evidence.state
         }
 
-        # 수집 경로는 한 번 등록하고 기존 feed_id를 계속 사용합니다.
+        # 수집 경로는 한 번 등록하고 기존 feed_id를 계속 사용
         self.feed_id = connection.execute(
             """
             INSERT INTO public.source_feed (
@@ -119,23 +121,28 @@ class LinkWriter:
             raise ValueError("동일 사고의 UUID·출처 대응이 모호합니다. 기존 행은 보존했습니다.")
 
         accident = dict(zip(FIELDS, rows[0], strict=True))
+
         if candidate.get("image_key"):
             source_mismatch = (
                 accident.get("source_image_url") and candidate.get("source_image_url")
                 and accident["source_image_url"] != candidate["source_image_url"]
             )
+
             if source_mismatch or (str(accident["id"]) != str(candidate["id"]) and (
                 not candidate.get("source_image_url")
                 or accident["source_image_url"] != candidate["source_image_url"]
             )):
                 raise ValueError("이미지 URL 갱신 대상의 UUID·출처가 다릅니다.")
+
             self.connection.execute(
                 "UPDATE public.sirens SET image_key = %s WHERE id = %s",
                 (candidate["image_key"], accident["id"]),
             )
             accident["image_key"] = candidate["image_key"]
+
         created = accident["content_id"] is None
         self.link_record(accident)
+
         return created
 
     def link_record(self, accident, *, vector=None):
@@ -150,11 +157,15 @@ class LinkWriter:
             )
 
         evidence = self.evidence.resolve(accident)
+
         if accident.get("image_key"):
             digest = accident["image_key"].rsplit("/", 1)[1].split(".")[0]
+
             if evidence["sha256"] is not None and evidence["sha256"] != digest:
                 raise ValueError("원본 이미지 키와 파일 해시가 다릅니다.")
+
             evidence["sha256"] = digest
+
         title = accident.get("title") or f"사이렌 {record_id}"
         _, date_source = content_date(accident)
         first_attachment = None
@@ -173,7 +184,7 @@ class LinkWriter:
                     json.dumps(payload, sort_keys=True, ensure_ascii=False).encode()
                 ).hexdigest()
 
-            # 게시물 번호가 확인된 경우에만 게시물 단위로 묶습니다.
+            # 게시물 번호가 확인된 경우에만 게시물 단위로 연결
             document_id = self.connection.execute(
                 """
                 INSERT INTO public.source_document (
@@ -239,6 +250,7 @@ class LinkWriter:
                 )
             elif accident.get("content_id") is None:
                 item_metadata["legacy_link"] = True
+
             owner = self.connection.execute(
                 """
                 INSERT INTO public.content_document (
@@ -287,8 +299,8 @@ class LinkWriter:
                 (content_id, accident["accident_type_id"]),
             )
 
-        # 신규 건은 실제 임베딩 입력을, 기존 건은 저장된 사고 정보를 검색에 연결합니다.
-        # 기존 벡터는 DB 안에서 그대로 복사하며 재임베딩하거나 원본을 수정하지 않습니다.
+        # 신규 건은 실제 임베딩 입력을, 기존 건은 저장된 사고 정보를 검색에 연결
+        # 기존 벡터는 DB 안에서 그대로 복사하며 재임베딩하거나 원본을 수정하지 않음
         if first_attachment:
             document_id, attachment_id = first_attachment
             text = (

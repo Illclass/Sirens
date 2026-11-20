@@ -48,6 +48,7 @@ def fetch_html(url: str) -> str:
     response.raise_for_status()
 
     response.encoding = response.apparent_encoding or "utf-8"
+
     return response.text
 
 
@@ -66,6 +67,7 @@ def is_valid_file(path: Path, ext: str | None = None) -> bool:
 
         with path.open("rb") as f:
             f.seek(max(0, path.stat().st_size - 1024))
+
             if not f.read().rstrip().endswith(b"%%EOF"):
                 return False
 
@@ -97,6 +99,7 @@ def download_file(url: str, save_path: Path) -> Path:
     save_path.parent.mkdir(parents=True, exist_ok=True)
 
     candidates = [save_path]
+
     if save_path.suffix.lower() in (".hwp", ".hwpx"):
         other_ext = ".hwp" if save_path.suffix.lower() == ".hwpx" else ".hwpx"
         candidates.append(save_path.with_suffix(other_ext))
@@ -104,10 +107,11 @@ def download_file(url: str, save_path: Path) -> Path:
     for candidate in candidates:
         if not candidate.exists():
             continue
+
         if is_valid_file(candidate):
             return candidate
 
-        # 손상된 원본은 별도 보존하고 같은 경로로 다시 받습니다.
+        # 손상된 원본은 별도 보존하고 같은 경로로 다시 받음
         with tempfile.NamedTemporaryFile(
             dir=candidate.parent, prefix=candidate.name + ".",
             suffix=".corrupt", delete=False,
@@ -121,7 +125,7 @@ def download_file(url: str, save_path: Path) -> Path:
             backup_path.unlink(missing_ok=True)
             raise
 
-    # 실행마다 다른 임시 파일을 써서 다른 작업의 다운로드를 건드리지 않습니다.
+    # 실행마다 다른 임시 파일을 써서 다른 작업의 다운로드를 건드리지 않음
     with tempfile.NamedTemporaryFile(
         dir=save_path.parent, prefix=save_path.name + ".",
         suffix=".part", delete=False,
@@ -163,7 +167,7 @@ ORIGIN = 'https://www.moel.go.kr'
 
 
 class CollectionError(Exception):
-    """Credential-free collection failure code."""
+    """비밀정보 없는 수집 실패 코드"""
 
 
 class MoelClient:
@@ -178,12 +182,14 @@ class MoelClient:
 
     def request(self, url, **kwargs):
         parsed = urlsplit(url)
+
         if parsed.scheme != 'https' or parsed.netloc != 'www.moel.go.kr':
             raise CollectionError('untrusted_source_url')
 
         for attempt in range(self.attempts):
             if self.last_request is not None:
                 time.sleep(max(0, self.interval - (time.monotonic() - self.last_request)))
+
             self.last_request = time.monotonic()
 
             try:
@@ -203,6 +209,7 @@ class MoelClient:
 
             if status not in {408, 429, 500, 502, 503, 504}:
                 raise CollectionError(f'http_{status}')
+
             time.sleep(2 ** attempt)
 
         raise CollectionError('http_retry_exhausted')
@@ -212,6 +219,7 @@ class MoelClient:
 
         try:
             response.encoding = 'utf-8'
+
             return response.text
         finally:
             response.close()
@@ -225,17 +233,22 @@ class MoelClient:
 
             try:
                 content_type = response.headers.get('Content-Type', '').lower()
+
                 if 'text/html' in content_type:
                     raise CollectionError('attachment_returned_html')
 
                 fd, temporary = tempfile.mkstemp(dir=target.parent, prefix='.download-')
                 size = 0
+
                 with os.fdopen(fd, 'wb') as out:
                     for chunk in response.iter_content(64 * 1024):
                         size += len(chunk)
+
                         if size > max_bytes:
                             raise CollectionError('attachment_too_large')
+
                         out.write(chunk)
+
                     out.flush()
                     os.fsync(out.fileno())
 
@@ -249,11 +262,13 @@ class MoelClient:
                     raise CollectionError('attachment_returned_html')
 
                 os.replace(temporary, target)
+
                 return
             except requests.RequestException:
                 if attempt + 1 == self.attempts:
                     raise CollectionError('download_interrupted') from None
             finally:
                 response.close()
+
                 if temporary and os.path.exists(temporary):
                     os.unlink(temporary)

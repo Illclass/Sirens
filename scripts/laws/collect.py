@@ -13,6 +13,7 @@ def require_live():
     parser = argparse.ArgumentParser(description="법령 원문 수집: 실제 법령 API를 조회합니다.")
     parser.add_argument("--live", action="store_true", help="실제 조회를 명시적으로 실행")
     args = parser.parse_args()
+
     if not args.live:
         parser.error("실제 법령 수집을 실행하려면 --live를 명시하세요.")
 
