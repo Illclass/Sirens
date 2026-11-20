@@ -6,7 +6,7 @@
 |---|---|---|
 | KOSHA 사이렌 | 수집 → 로컬 OCR → GPT 구조화 → 선택적 S3 보관 → 임베딩 → DB 적재 | `scripts/sirens/` |
 | MOEL 보도자료 | 수집 → PDF 구조화 → 청킹 → 임베딩 → S3 원본 보관 → DB 적재 | `scripts/moel/press/` |
-| MOEL 최근 제·개정 법령 | 최초 100건 및 이후 신규 게시물·첨부 수집 | `scripts/moel/revision/` |
+| MOEL 최근 제·개정 법령 | 최초 100건 및 이후 신규 게시물·첨부 수집, PDF·HWPX 구조화 | `scripts/moel/revision/` |
 | 구형 법령·검색 평가 | 기존 XML·청크·BGE 벡터와 실행 코드 유지, 현재 수집 파이프라인과 미연결 | `scripts/laws/`, `scripts/evaluation/` |
 
 입법·행정예고, 훈령·예규·고시, 재해조사보고서 전용 파이프라인과 담당 분야 분류, 보고서 생성·게시·메일 발송은 미구현입니다. 빈 구현 예정 파일은 만들지 않습니다.
@@ -47,7 +47,7 @@ scripts/
 ├── sirens/                    # collect, run, upload_images, check_schema
 ├── moel/
 │   ├── press/                 # collect, structure, chunk, embed, load, run
-│   └── revision/collect.py    # 최근 제·개정 법령 수집 실행
+│   └── revision/              # 최근 제·개정 법령 collect, structure, chunk
 ├── checks/local_ocr.py        # OCR 모델 준비·단일 이미지 진단
 ├── laws/                      # 구형 법령 수집·청킹·비교·BGE 임베딩
 └── evaluation/evaluate.py     # 기존 CSV 기반 검색 평가
@@ -64,7 +64,7 @@ archive/                      # 복구용 백업·과거 유지보수 코드, Gi
 
 `documents/pdf/`의 `extract.py`, `tables.py`, `layout.py`, `normalize.py`는 기관명·게시판명이 없는 공통 PDF 처리 계층입니다. 호출 경로는 `app.documents.pdf.extract`·`app.documents.pdf.layout`·`app.documents.pdf.normalize`이며, 기존 `scripts.moel.press.*` 실행 명령과 데이터 경로는 유지합니다. 현재 보도자료 PDF로 검증했으며, 고용노동부의 모든 자료 형식에 검증된 것은 아닙니다. 스캔 PDF의 OCR과 구형 HWP 텍스트 추출은 수행하지 않습니다.
 
-다른 게시판에서도 PDF의 텍스트·표 추출은 우선 재사용할 수 있습니다. 제목 후보·문단 병합 규칙은 해당 소스로 검증한 뒤 적용하고, 조문·별표·개정문 같은 의미 해석과 청킹은 소스별 모듈로 구현합니다. 보도자료 전용 규칙은 `chunkers/press.py`에 있으며 이를 다른 자료에 그대로 적용하지 않습니다. 현재 최근 제·개정 법령 수집기는 이 PDF 처리·청킹 경로에 연결되어 있지 않습니다.
+다른 게시판에서도 PDF의 텍스트·표 추출은 우선 재사용할 수 있습니다. 제목 후보·문단 병합 규칙은 해당 소스로 검증한 뒤 적용하고, 조문·별표·개정문 같은 의미 해석과 청킹은 소스별 모듈로 구현합니다. 보도자료 전용 규칙은 `chunkers/press.py`에 있으며 이를 다른 자료에 그대로 적용하지 않습니다. 최근 제·개정 법령 PDF는 같은 PDF 처리 계층을 사용하며 청킹 규칙은 `chunkers/revision.py`에 따로 둡니다.
 
 `hwpx.py`는 추가 의존성이나 OCR 없이 HWPX XML의 본문·표를 `sections[].elements` 구조로 직접 추출합니다. 문서 순서는 패키지의 spine을 따르고, 표는 `rows[].cells[]`에 셀 위치와 `row_span`·`col_span`을 보존합니다. 병합된 영역의 나머지 칸은 `text: null`, `covered_by: <기준 cell_id>`로 표시해 내용을 중복하지 않습니다. 중첩 표는 해당 셀의 `elements`에 유지합니다. 제목·표 헤더의 의미는 임의로 확정하지 않습니다.
 
@@ -78,7 +78,7 @@ from app.documents.hwpx import extract_hwpx
 document = extract_hwpx("tests/fixtures/moel/hwpx/revision_20261100199.hwpx")
 ```
 
-실제 제·개정 법령 HWPX 4건과 출처·SHA-256을 `tests/fixtures/moel/hwpx/`에 보관해 오프라인 테스트에 사용합니다. 실제 4열 병합 셀은 표본으로, 세로 병합·중첩 표는 별도 XML 사례로 검증합니다. 아직 수집기·청킹·DB 적재에는 연결하지 않았으므로 기존 보도자료 파이프라인의 HWP/HWPX `skipped` 처리는 유지합니다.
+실제 제·개정 법령 HWPX 4건과 출처·SHA-256을 `tests/fixtures/moel/hwpx/`에 보관해 오프라인 테스트에 사용합니다. 실제 4열 병합 셀은 표본으로, 세로 병합·중첩 표는 별도 XML 사례로 검증합니다. 최근 제·개정 법령 구조화 단계에서 이 추출기를 사용합니다. 보도자료 파이프라인의 HWP/HWPX는 `skipped`로 처리합니다.
 
 ## 설치와 설정
 
@@ -142,7 +142,21 @@ PDF 없는 게시물도 본문·첨부 메타데이터는 적재합니다. HWP/H
 .venv/bin/python -B -m scripts.moel.revision.collect --baseline-size 100 --max-pages 1000
 ```
 
-최초 수집 대상과 이후 신규 글을 상태 파일로 관리합니다. 실패한 글·손상된 첨부는 재실행 시 재시도합니다. 데이터와 상태는 실행 시 `data/moel/revision/`에 생성합니다. 구조화·청킹·임베딩·DB 적재는 아직 연결하지 않았습니다.
+최초 수집 대상과 이후 신규 글을 상태 파일로 관리합니다. 실패한 글·손상된 첨부는 재실행 시 재시도합니다. 데이터와 상태는 실행 시 `data/moel/revision/`에 생성합니다. 수집 기록 `structured/<게시물ID>.json`을 읽어 PDF·HWPX를 구조화합니다.
+
+```bash
+.venv/bin/python -B -m scripts.moel.revision.structure
+.venv/bin/python -B -m scripts.moel.revision.structure 20261000894
+```
+
+첨부 결과는 `structured/<게시물ID>/<첨부ID>.json`에 저장합니다. 게시물 URL은 `source_url`, 첨부 다운로드 URL은 `attachment_source_url`로 기록합니다. 원본 해시와 출처·추출 버전이 같으면 결과를 재사용하며, 구조화 실패 건은 원본을 복구한 뒤 재실행할 수 있습니다.
+
+```bash
+.venv/bin/python -B -m scripts.moel.revision.chunk
+.venv/bin/python -B -m scripts.moel.revision.chunk 20261000894
+```
+
+청킹 결과는 `chunks/<게시물ID>/<첨부ID>.json`에 저장합니다. 재실행 시 같은 결과는 파일을 유지하고, 입력을 읽지 못하면 기존 결과를 보존한 채 해당 첨부의 실패를 보고합니다. 임베딩과 DB 적재는 별도 단계입니다.
 
 ### KOSHA 사이렌
 
