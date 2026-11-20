@@ -1,7 +1,8 @@
 import re
 import unittest
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
+from psycopg import sql
 from app.db.moel import revision_search as search
 
 
@@ -30,3 +31,40 @@ class RevisionSearchTests(unittest.TestCase):
 
         self.assertEqual(rank.call_args.args[2], (search.MODEL, "123", "123"))
         self.assertEqual(rank.call_args.args[4:6], (None, []))
+
+    def test_unscoped_appendix_requires_selection_when_versions_overlap(self):
+        connection = object()
+        vector = [0.1] * search.EMBEDDING_DIMENSIONS
+        versions = [{"post_id": "100"}, {"post_id": "200"}]
+
+        with patch.object(search, "appendix_documents", return_value=versions), \
+             patch.object(search, "rank_query") as rank:
+            with self.assertRaises(search.AmbiguousAppendix) as raised:
+                search.search_chunks(connection, "별표 5 전산주사", vector)
+
+            self.assertEqual(raised.exception.candidates, versions)
+            rank.assert_not_called()
+
+            search.search_chunks(connection, "별표 5 전산주사", vector, post_id="100")
+            self.assertEqual(rank.call_args.args[2], (search.MODEL, "100", "100"))
+
+    def test_unscoped_appendix_with_one_document_uses_only_that_document(self):
+        connection = object()
+        vector = [0.1] * search.EMBEDDING_DIMENSIONS
+
+        with patch.object(search, "appendix_documents", return_value=[{"post_id": "100"}]), \
+             patch.object(search, "rank_query") as rank:
+            search.search_chunks(connection, "별표 5 전산주사", vector)
+
+        self.assertEqual(rank.call_args.args[2], (search.MODEL, "100", "100"))
+
+    def test_rank_query_bounds_both_pools_and_escapes_literal_keywords(self):
+        connection = MagicMock()
+        cursor = connection.cursor.return_value.__enter__.return_value
+        vector = object()
+
+        search.rank_query(connection, sql.SQL("SELECT 1"), (), vector, None, [r"a_b%\c"], 5)
+
+        _, args = cursor.execute.call_args.args
+        self.assertEqual(args[3:8], (20, [r"%a\_b\%\\c%"], [r"a_b%\c"], vector, 20))
+        self.assertEqual(args[-1], 5)

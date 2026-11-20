@@ -6,7 +6,9 @@ import re
 from datetime import date
 from pathlib import Path
 
-from app.collectors.moel.revision import BOARD_URL, DEFAULT_ROOT
+from app.collectors.moel.revision import (
+    BOARD_URL, DEFAULT_ROOT, AttachmentIntegrityError, attachment_format, attachment_path, verify_attachment,
+)
 from app.db.moel.press import get_connection, validate_attachment
 from app.db.moel.revision import save_revision
 from app.documents.chunkers.revision import chunk_document
@@ -33,11 +35,14 @@ def read_file(path):
 
 
 def upload_original(source, post_id, file_id, suffix, attachment, *, settings=None, client=None):
-    contents = read_file(source)
+    try:
+        contents = read_file(source)
+    except FileNotFoundError as error:
+        raise AttachmentIntegrityError("첨부 원본이 없습니다.") from error
     digest = attachment["sha256"]
 
     if hashlib.sha256(contents).hexdigest() != digest:
-        raise ValueError("원본 파일의 SHA-256이 수집 기록과 다릅니다.")
+        raise AttachmentIntegrityError("원본 파일의 SHA-256이 수집 기록과 다릅니다.")
 
     key = f"moel/revision/originals/{post_id}/{file_id}/{digest}{suffix}"
     settings = settings or S3Settings.from_environment()
@@ -77,17 +82,9 @@ def prepare_attachment(root, post, attachment):
         raise ValueError("첨부 ID 또는 원본 URL이 올바르지 않습니다.")
 
     filename = attachment["filename"]
-    suffix = Path(filename).suffix.lower()
-    local = Path(attachment["local_path"])
-
-    if local.parts[:-1] != ("attachments", post_id) or not local.name.startswith(f"{file_id}_"):
-        raise ValueError("수집 기록의 첨부 경로가 올바르지 않습니다.")
-
-    source = root / local
-    digest = hashlib.sha256(read_file(source)).hexdigest()
-
-    if digest != attachment["sha256"]:
-        raise ValueError("원본 파일의 SHA-256이 수집 기록과 다릅니다.")
+    source = attachment_path(root, post_id, attachment)
+    suffix = attachment_format(source, filename)
+    digest = verify_attachment(source, attachment["sha256"])
 
     item = {
         "external_file_key": file_id, "original_filename": filename, "source_url": attachment["source_url"],
@@ -191,7 +188,7 @@ def run_load(root=DEFAULT_ROOT, post_id=None, connection=None):
         try:
             saved = load_article(root, path, connection)
         except Exception as error:
-            detail = str(error) if type(error) is ValueError else type(error).__name__
+            detail = str(error) if type(error) in (ValueError, AttachmentIntegrityError) else type(error).__name__
             result["failed"] += 1
             result["errors"].append({"post_id": path.stem, "error": detail})
             continue

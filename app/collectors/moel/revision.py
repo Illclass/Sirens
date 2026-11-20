@@ -15,6 +15,57 @@ BOARD_URL = ORIGIN + '/info/lawinfo/revision/list.do'
 DEFAULT_ROOT = DATA_DIR / 'moel' / 'revision'
 
 
+class AttachmentIntegrityError(ValueError):
+    """누락 또는 손상되어 다시 받아야 하는 첨부"""
+
+
+def attachment_path(root, post_id, attachment):
+    file_id = attachment["file_id"]
+    local = Path(attachment["local_path"])
+
+    if (not all(isinstance(key, str) and key.isascii() and key.isdigit() for key in (post_id, file_id))
+            or local.parts[:-1] != ("attachments", post_id)
+            or not local.name.startswith(f"{file_id}_")):
+        raise ValueError("수집 기록의 첨부 경로 또는 ID가 올바르지 않습니다.")
+
+    source = root / local
+
+    if source.resolve() != source:
+        raise ValueError("첨부 경로에 심볼릭 링크가 포함되어 있습니다.")
+
+    return source
+
+
+def attachment_format(source, filename):
+    suffix = Path(filename).suffix.lower()
+
+    if suffix != ".hwpx":
+        return suffix
+
+    try:
+        with source.open("rb") as file:
+            header = file.read(4096)
+    except FileNotFoundError as error:
+        raise AttachmentIntegrityError("첨부 원본이 없습니다.") from error
+
+    if header.startswith(bytes.fromhex("d0cf11e0a1b11ae1")) and b"HWP Document File" in header:
+        return ".hwp"
+
+    return suffix
+
+
+def verify_attachment(source, expected):
+    try:
+        digest = file_hash(source)
+    except FileNotFoundError as error:
+        raise AttachmentIntegrityError("첨부 원본이 없습니다.") from error
+
+    if digest != expected:
+        raise AttachmentIntegrityError("첨부 SHA-256이 수집 기록과 다릅니다.")
+
+    return digest
+
+
 def clean(element):
     return ' '.join(element.get_text(' ', strip=True).split()) if element else ''
 
@@ -152,7 +203,7 @@ def complete_record(root, key):
 
 
 def collect(*, root=DEFAULT_ROOT, client=None, baseline_size=100, max_pages=1000, progress=None,
-            verify_completed=True):
+            verify_completed=True, repair_ids=()):
     if baseline_size < 1 or max_pages < 1:
         raise ValueError('collection_limits_must_be_positive')
 
@@ -182,7 +233,7 @@ def collect(*, root=DEFAULT_ROOT, client=None, baseline_size=100, max_pages=1000
 
         for key, entry in state['posts'].items():
             if entry['status'] == 'complete' and (
-                complete_record(root, key) if verify_completed
+                complete_record(root, key) if verify_completed or key in repair_ids
                 else (root / 'structured' / f'{key}.json').is_file()
             ):
                 summary['skipped'] += 1

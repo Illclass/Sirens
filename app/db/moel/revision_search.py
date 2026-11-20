@@ -13,6 +13,15 @@ from app.db.moel.press import EMBEDDING_DIMENSIONS
 APPENDIX = re.compile(r"별표\s*([0-9]+)(?:\s*의\s*([0-9]+))?(?![0-9]|\s*의\s*[0-9])")
 GENERAL_TERMS = {"개정", "전후", "현행", "정원", "정원표", "비교", "변경", "증감"}
 MODEL = "text-embedding-3-small"
+MIN_CANDIDATES = 20
+
+
+class AmbiguousAppendix(ValueError):
+    """별표 번호만으로 게시물을 하나로 정할 수 없는 경우"""
+
+    def __init__(self, candidates):
+        self.candidates = candidates
+        super().__init__("같은 별표를 가진 게시물이 여러 건입니다. 게시물 ID를 지정하세요.")
 
 
 @lru_cache(maxsize=1)
@@ -62,31 +71,82 @@ def table_keywords(query):
     return list(dict.fromkeys(specific or names))[:12]
 
 
-def rank_query(connection, candidates, parameters, vector, pattern, keywords, top_k):
-    """DB에서 후보를 정렬하고 상위 청크만 반환"""
+def appendix_documents(connection, pattern):
+    with connection.cursor(row_factory=dict_row) as cursor:
+        cursor.execute(
+            """
+            SELECT d.external_id AS post_id, d.title, d.published_date, d.source_url
+            FROM source_document d JOIN source_feed f USING (feed_id)
+            WHERE f.code = 'MOEL_REVISION' AND d.metadata->>'embedding_model' = %s
+              AND EXISTS (
+                SELECT 1 FROM document_chunks c
+                WHERE c.document_id = d.document_id AND c.is_current AND c.embedding IS NOT NULL
+                  AND split_part(c.chunk_text, chr(10) || chr(10), 1) ~ %s
+              )
+            ORDER BY d.published_date DESC NULLS LAST, d.external_id
+            """,
+            (MODEL, pattern),
+        )
+        return cursor.fetchall()
 
+
+def rank_query(connection, candidates, parameters, vector, pattern, keywords, top_k):
+    """벡터·본문 후보를 각각 좁힌 뒤 합친 후보만 재정렬"""
+
+    candidate_k = max(top_k * 4, MIN_CANDIDATES) if keywords else top_k
+    # LIKE에서 와일드카드가 되지 않도록 검색어를 이스케이프
+    keyword_patterns = ["%" + re.sub(r"([\\%_])", r"\\\1", word) + "%" for word in keywords]
     statement = sql.SQL(
         """
-        WITH candidates AS ({}),
+        WITH eligible AS NOT MATERIALIZED (
+            SELECT *,
+                   lower(CASE WHEN strpos(chunk_text, chr(10) || chr(10)) > 0
+                       THEN substring(chunk_text FROM strpos(chunk_text, chr(10) || chr(10)) + 2)
+                       ELSE chunk_text END) AS body
+            FROM ({}) AS source
+            WHERE %s::text IS NULL OR split_part(chunk_text, chr(10) || chr(10), 1) ~ %s
+        ),
+        dense AS MATERIALIZED (
+            SELECT chunk_id, embedding <=> %s AS distance
+            FROM eligible
+            ORDER BY distance, chunk_id
+            LIMIT %s
+        ),
+        lexical AS MATERIALIZED (
+            SELECT chunk_id
+            FROM eligible
+            WHERE body LIKE ANY(%s::text[])
+            ORDER BY (SELECT count(*) FROM unnest(%s::text[]) AS terms(word)
+                      WHERE strpos(body, word) > 0) DESC, embedding <=> %s, chunk_id
+            LIMIT %s
+        ),
+        pool AS (
+            SELECT chunk_id FROM dense
+            UNION
+            SELECT chunk_id FROM lexical
+        ),
         ranked AS (
             SELECT chunk_id, document_id, chunk_index, chunk_text, title, source_url,
                    attachment_url, source_file_key, page_start, page_end,
-                   1 - (embedding <=> %s) AS similarity,
-                   COALESCE(split_part(chunk_text, chr(10) || chr(10), 1) ~ %s, FALSE) AS appendix_match,
-                   (SELECT count(*) FROM unnest(%s::text[]) AS keywords(word)
-                    WHERE strpos(lower(CASE WHEN strpos(chunk_text, chr(10) || chr(10)) > 0
-                        THEN substring(chunk_text FROM strpos(chunk_text, chr(10) || chr(10)) + 2)
-                        ELSE chunk_text END), word) > 0) AS keyword_hits
-            FROM candidates
+                   1 - COALESCE(dense.distance, embedding <=> %s) AS similarity,
+                   %s::text IS NOT NULL AS appendix_match,
+                   (SELECT count(*) FROM unnest(%s::text[]) AS terms(word)
+                    WHERE strpos(body, word) > 0) AS keyword_hits
+            FROM pool JOIN eligible USING (chunk_id)
+            LEFT JOIN dense USING (chunk_id)
         )
         SELECT * FROM ranked
-        ORDER BY appendix_match DESC, keyword_hits DESC, similarity DESC NULLS LAST, chunk_id
+        ORDER BY keyword_hits DESC, similarity DESC NULLS LAST, chunk_id
         LIMIT %s
         """
     ).format(candidates)
 
     with connection.cursor(row_factory=dict_row) as cursor:
-        cursor.execute(statement, (*parameters, vector, pattern, keywords, top_k))
+        cursor.execute(statement, (
+            *parameters, pattern, pattern,
+            vector, candidate_k, keyword_patterns, keywords, vector, candidate_k,
+            vector, pattern, keywords, top_k,
+        ))
         return cursor.fetchall()
 
 
@@ -97,6 +157,18 @@ def search_chunks(connection, query, query_vector, *, top_k=5, post_id=None, key
         raise ValueError("질문, 결과 개수 또는 임베딩 차원이 올바르지 않습니다.")
 
     pattern = appendix_pattern(query) if hybrid else None
+
+    if pattern and post_id is None:
+        documents = appendix_documents(connection, pattern)
+
+        if not documents:
+            return []
+
+        if len(documents) > 1:
+            raise AmbiguousAppendix(documents)
+
+        post_id = documents[0]["post_id"]
+
     terms = []
 
     if hybrid and keywords is not None:

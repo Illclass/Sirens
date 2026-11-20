@@ -6,7 +6,9 @@ from contextlib import contextmanager
 from pathlib import Path
 
 from app.collectors.moel.client import CollectionError
-from app.collectors.moel.revision import DEFAULT_ROOT, collect
+from app.collectors.moel.revision import (
+    DEFAULT_ROOT, AttachmentIntegrityError, attachment_format, attachment_path, collect,
+)
 from app.collectors.moel.state import load_state, locked, read_state, write_json
 from app.db.moel.press import get_connection
 from app.documents.chunkers.revision import CHUNK_VERSION
@@ -75,9 +77,13 @@ def run_pipeline(*, root=DEFAULT_ROOT, post_id=None, skip_collection=False, forc
         state = load_state(state_path)
 
         if not skip_collection:
+            repair_ids = {key for key, record in state.items()
+                          if record.get("status") == "failed" and record.get("repair_attachment")
+                          and (post_id is None or key == post_id)}
+
             try:
                 summary["collection"] = collect(root=root, baseline_size=baseline_size, max_pages=max_pages,
-                                                verify_completed=force)
+                                                verify_completed=force, repair_ids=repair_ids)
             except (CollectionError, OSError, ValueError) as error:
                 # 목록 조회에 실패해도 이전에 수집한 건은 처리
                 summary["collection"] = {"failed": 1, "error": type(error).__name__}
@@ -108,11 +114,13 @@ def run_pipeline(*, root=DEFAULT_ROOT, post_id=None, skip_collection=False, forc
                     summary["documents"].append({"post_id": key, "status": "skipped"})
                     continue
 
-                stage = "structure"
-                supported = [a for a in post["attachments"] if Path(a["filename"]).suffix.lower() in {".pdf", ".hwpx"}]
-
-                for attachment in supported:
+                for attachment in post["attachments"]:
                     stage = "structure"
+                    source = attachment_path(root, key, attachment)
+
+                    if attachment_format(source, attachment["filename"]) not in {".pdf", ".hwpx"}:
+                        continue
+
                     structured, _ = structure.process_attachment(root, post, attachment)
 
                     stage = "chunk"
@@ -128,8 +136,12 @@ def run_pipeline(*, root=DEFAULT_ROOT, post_id=None, skip_collection=False, forc
                           "document_id": saved["document_id"], "chunk_count": saved["chunk_count"]}
             except Exception as error:
                 status = "pending" if isinstance(error, EmbeddingPending) else "failed"
-                detail = str(error) if isinstance(error, EmbeddingPending) or type(error) is ValueError else type(error).__name__
+                repair = isinstance(error, AttachmentIntegrityError)
+                detail = str(error) if isinstance(error, EmbeddingPending) or repair or type(error) is ValueError else type(error).__name__
                 record = {"post_id": key, "status": status, "stage": stage, "version": version, "error": detail}
+
+                if repair:
+                    record["repair_attachment"] = True
 
             state[key] = record
             write_json(state_path, state)

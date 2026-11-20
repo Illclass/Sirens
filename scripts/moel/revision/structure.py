@@ -3,7 +3,9 @@ import argparse
 import json
 from pathlib import Path
 
-from app.collectors.moel.revision import DEFAULT_ROOT, file_hash
+from app.collectors.moel.revision import (
+    DEFAULT_ROOT, AttachmentIntegrityError, attachment_format, attachment_path, verify_attachment,
+)
 from app.collectors.moel.state import write_json
 from app.documents.hwpx import EXTRACTION_VERSION as HWPX_VERSION
 from app.documents.hwpx import extract_hwpx
@@ -21,29 +23,12 @@ def process_attachment(root: Path, post: dict, attachment: dict) -> tuple[Path, 
     root = Path(root).resolve()
     post_id, file_id = post["post_id"], attachment["file_id"]
 
-    if not all(isinstance(key, str) and key.isascii() and key.isdigit() for key in (post_id, file_id)):
-        raise ValueError("게시물 또는 첨부 ID가 올바르지 않습니다.")
-
-    local_path = Path(attachment["local_path"])
-
-    if (local_path.parts[:-1] != ("attachments", post_id)
-            or not local_path.name.startswith(f"{file_id}_")):
-        raise ValueError("수집 기록의 첨부 경로가 올바르지 않습니다.")
-
-    path = root / local_path
-    source = path.resolve()
-
-    if source != path:
-        raise ValueError("첨부 경로에 심볼릭 링크가 포함되어 있습니다.")
-
-    suffix = Path(attachment["filename"]).suffix.lower()
+    source = attachment_path(root, post_id, attachment)
+    suffix = attachment_format(source, attachment["filename"])
     if suffix not in {".pdf", ".hwpx"}:
         raise ValueError(f"지원하지 않는 첨부 형식: {suffix}")
 
-    source_hash = file_hash(source)
-
-    if source_hash != attachment["sha256"]:
-        raise ValueError("첨부 SHA-256이 수집 기록과 다릅니다.")
+    source_hash = verify_attachment(source, attachment["sha256"])
 
     post_url, attachment_url = post["source_url"], attachment["source_url"]
     if not all(isinstance(url, str) and url for url in (post_url, attachment_url)):
@@ -88,13 +73,12 @@ def process_attachment(root: Path, post: dict, attachment: dict) -> tuple[Path, 
     if is_pdf:
         document = normalize_document(analyze_layout(extract_pdf(source)))
 
-        if file_hash(source) != source_hash:
-            raise ValueError("구조화 중 PDF 원본이 변경됐습니다.")
+        verify_attachment(source, source_hash)
     else:
         document = extract_hwpx(source)
 
         if document["source_sha256"] != source_hash:
-            raise ValueError("구조화 중 HWPX 원본이 변경됐습니다.")
+            raise AttachmentIntegrityError("구조화 중 HWPX 원본이 변경됐습니다.")
 
     if not document[units_key]:
         raise ValueError("문서 구조화 결과가 비어 있습니다.")
@@ -136,7 +120,9 @@ def run_structure(root: Path = DEFAULT_ROOT, post_id: str | None = None) -> dict
             file_id = attachment.get("file_id") if isinstance(attachment, dict) else None
 
             try:
-                if Path(attachment["filename"]).suffix.lower() not in {".pdf", ".hwpx"}:
+                source = attachment_path(root, post["post_id"], attachment)
+
+                if attachment_format(source, attachment["filename"]) not in {".pdf", ".hwpx"}:
                     result["skipped"] += 1
                     continue
 
