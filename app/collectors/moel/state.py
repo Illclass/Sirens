@@ -97,13 +97,13 @@ def locked(path: Path):
             fcntl.flock(handle, fcntl.LOCK_UN)
 
 
-def read_state(path: Path):
+def read_state(path: Path, *, board="revision"):
     if not path.exists() or not path.read_text(encoding='utf-8').strip():
-        return {'version': 1, 'board': 'revision', 'baseline_ids': [], 'posts': {}}
+        return {'version': 1, 'board': board, 'baseline_ids': [], 'posts': {}}
 
     try:
         state = json.loads(path.read_text(encoding='utf-8'))
-        assert state['version'] == 1 and state['board'] == 'revision'
+        assert state['version'] == 1 and state['board'] == board
         assert isinstance(state['baseline_ids'], list) and isinstance(state['posts'], dict)
         assert all(isinstance(key, str) and key.isdigit() and isinstance(value, dict)
                    and value.get('status') in {'pending', 'complete', 'failed'}

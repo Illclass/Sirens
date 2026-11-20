@@ -7,9 +7,10 @@
 | KOSHA 사이렌 | 수집 → 로컬 OCR → GPT 구조화 → 선택적 S3 보관 → 임베딩 → DB 적재 | `scripts/sirens/` |
 | MOEL 보도자료 | 수집 → PDF 구조화 → 청킹 → 임베딩 → S3 원본 보관 → DB 적재 | `scripts/moel/press/` |
 | MOEL 최근 제·개정 법령 | 최초 100건 및 이후 신규 게시물·첨부 수집 → PDF·HWPX 구조화 → 청킹 → 임베딩 → S3 보관·DB 적재 | `scripts/moel/revision/` |
+| MOEL 입법·행정예고 | 최초 100건 및 이후 신규 게시물·첨부 수집 | `scripts/moel/lawmaking/` |
 | 구형 법령·검색 평가 | 기존 XML·청크·BGE 벡터와 실행 코드 유지, 현재 수집 파이프라인과 미연결 | `scripts/laws/`, `scripts/evaluation/` |
 
-입법·행정예고, 훈령·예규·고시, 재해조사보고서 전용 파이프라인과 담당 분야 분류, 보고서 생성·게시·메일 발송은 미구현입니다. 빈 구현 예정 파일은 만들지 않습니다.
+입법·행정예고의 구조화 이후 단계, 훈령·예규·고시, 재해조사보고서 전용 파이프라인과 담당 분야 분류, 보고서 생성·게시·메일 발송은 미구현입니다. 빈 구현 예정 파일은 만들지 않습니다.
 
 ## 폴더 구조
 
@@ -47,7 +48,8 @@ scripts/
 ├── sirens/                    # collect, run, upload_images, check_schema
 ├── moel/
 │   ├── press/                 # collect, structure, chunk, embed, load, run
-│   └── revision/              # 최근 제·개정 법령 collect, structure, chunk, embed, load, run
+│   ├── revision/              # 최근 제·개정 법령 collect, structure, chunk, embed, load, run
+│   └── lawmaking/             # 입법·행정예고 collect
 ├── checks/local_ocr.py        # OCR 모델 준비·단일 이미지 진단
 ├── laws/                      # 구형 법령 수집·청킹·비교·BGE 임베딩
 └── evaluation/evaluate.py     # 기존 CSV 기반 검색 평가
@@ -167,6 +169,14 @@ PDF 없는 게시물도 본문·첨부 메타데이터는 적재합니다. HWP/H
 ```
 
 `--max-embeddings`는 새 API 요청이 필요한 첨부 수를 제한합니다. 저장된 임베딩은 한도에 포함하지 않습니다. 완료 상태는 `pipeline/state.json`에 저장하며, 수집 기록과 처리 버전이 같은 완료 건은 원본·S3·DB 적재를 건너뜁니다. 원본이나 산출물을 다시 검증하려면 `--force`를 사용합니다. 처리 실패·대기는 종료 코드 1로 보고합니다. 동일 DB의 법령 배치는 PostgreSQL 세션 잠금으로 실행을 직렬화합니다.
+
+### MOEL 입법·행정예고
+
+```bash
+.venv/bin/python -B -m scripts.moel.lawmaking.collect
+```
+
+게시물은 `data/moel/lawmaking/structured/<게시물ID>.json`에 저장합니다. `notice_kind`는 상세 페이지의 `입법` 또는 `행정`이며, 첨부는 `attachments/`에 보관합니다. `--baseline-size`는 최초 수집 대상 수를 조절하고, 이후 실행은 신규 게시물과 실패·누락·손상된 첨부를 처리합니다.
 
 ### KOSHA 사이렌
 

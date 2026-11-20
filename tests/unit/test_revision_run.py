@@ -5,6 +5,7 @@ from contextlib import nullcontext
 from pathlib import Path
 from unittest.mock import Mock, patch
 
+from app.collectors.moel.law_board import verify_attachment
 from app.collectors.moel.revision import collect
 from app.collectors.moel.state import write_json
 from scripts.moel.revision import run
@@ -31,7 +32,7 @@ class RevisionRunTests(unittest.TestCase):
 
                 def structure(root, post, attachment):
                     source = root / attachment["local_path"]
-                    run.structure.verify_attachment(source, attachment["sha256"])
+                    verify_attachment(source, attachment["sha256"])
                     return root / "structured/1/1.json", False
 
                 with patch.object(run, "database_lock", return_value=nullcontext()), \
