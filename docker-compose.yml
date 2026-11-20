@@ -4,7 +4,7 @@ services:
     container_name: safesiren-postgres
     restart: unless-stopped
     ports:
-      - "5432:5432"
+      - "${POSTGRES_PORT:-5432}:5432"
     environment:
       POSTGRES_DB: safesiren
       POSTGRES_USER: ${SPRING_DATASOURCE_USERNAME}
