@@ -5,7 +5,7 @@ import psycopg
 from dotenv import load_dotenv
 
 from app.paths import ENV_FILE
-from app.rag.sirens.embeddings import DIMENSIONS
+from app.sirens.embeddings import DIMENSIONS
 
 
 MIGRATION_LOCK = 73459211024

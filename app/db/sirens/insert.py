@@ -15,7 +15,7 @@ from app.db.sirens.links import LinkWriter
 from app.db.sirens.schema import MIGRATION_LOCK, require_schema_ready
 from app.db.sirens.lookup import is_duplicate, load_accident_types
 from app.sirens.processing import FailureHistory, RecordError, fingerprint, validate_attempts
-from app.rag.sirens.embeddings import embed_new_accidents, validate_vectors
+from app.sirens.embeddings import embed_new_accidents, validate_vectors
 from app.sirens.accident_types import match_accident_type
 
 

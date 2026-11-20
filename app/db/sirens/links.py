@@ -9,7 +9,7 @@ from psycopg.types.json import Jsonb
 
 from app.collectors.kosha.client import BOARD_URL
 from app.db.sirens.evidence import EvidenceIndex
-from app.rag.sirens.embeddings import MODEL, DIMENSIONS
+from app.sirens.embeddings import MODEL, DIMENSIONS
 
 
 FIELDS = (

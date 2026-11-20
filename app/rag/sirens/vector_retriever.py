@@ -5,7 +5,7 @@ from dotenv import load_dotenv
 from pgvector.psycopg import register_vector
 
 from app.paths import ENV_FILE
-from app.rag.sirens.embeddings import embed_texts
+from app.sirens.embeddings import embed_texts
 
 
 class SirensVectorRetriever:
