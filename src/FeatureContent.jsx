@@ -1,6 +1,5 @@
-// Preserve the article and chart markup while rendering its elements through React.
 import { createElement } from "react";
-const names = {
+const reactAttributeNames = {
   class: "className",
   for: "htmlFor",
   tabindex: "tabIndex",
@@ -12,7 +11,7 @@ const names = {
   srcset: "srcSet",
   viewbox: "viewBox",
 };
-const flags = new Set([
+const booleanAttributes = new Set([
   "hidden",
   "disabled",
   "required",
@@ -22,13 +21,15 @@ const flags = new Set([
   "inert",
   "autoFocus",
 ]);
-function element(node, key) {
+function toReactNode(node, key) {
   if (node.nodeType === Node.TEXT_NODE) return node.data;
   if (node.nodeType !== Node.ELEMENT_NODE) return null;
   const tag = node.localName;
-  const props = { key };
+  const props = {
+    key,
+  };
   for (const attr of node.attributes) {
-    const name = names[attr.name] || attr.name;
+    const name = reactAttributeNames[attr.name] || attr.name;
     if (name === "style") {
       props.style = {};
       for (const property of node.style) {
@@ -41,22 +42,29 @@ function element(node, key) {
     else if (name === "selected") continue;
     else if (name === "value" && tag === "input")
       props.defaultValue = attr.value;
-    else props[name] = flags.has(name) ? true : attr.value;
+    else props[name] = booleanAttributes.has(name) ? true : attr.value;
   }
   if (tag === "svg") {
-    props.dangerouslySetInnerHTML = { __html: node.innerHTML };
+    props.dangerouslySetInnerHTML = {
+      __html: node.innerHTML,
+    };
     return createElement(tag, props);
   }
   if (tag === "textarea")
-    return createElement(tag, { ...props, defaultValue: node.value });
+    return createElement(tag, {
+      ...props,
+      defaultValue: node.value,
+    });
   if (tag === "select")
     props.defaultValue = node.multiple
       ? [...node.selectedOptions].map((o) => o.value)
       : node.value;
-  return createElement(tag, props, ...Array.from(node.childNodes, element));
+  return createElement(tag, props, ...Array.from(node.childNodes, toReactNode));
 }
+// 메일·통계 등에서 만든 HTML 조각을 React 요소로 변환한다.
+// 폼 값은 defaultValue/defaultChecked로 옮겨 사용자가 직접 수정할 수 있게 한다.
 export function featureNodes(markup) {
   const template = document.createElement("template");
   template.innerHTML = markup;
-  return Array.from(template.content.childNodes, element);
+  return Array.from(template.content.childNodes, toReactNode);
 }

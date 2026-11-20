@@ -1,0 +1,188 @@
+import {
+  getNewsSelection,
+  articleAnalysis,
+  newsDetail,
+  kindLabel,
+  currentNewsPage,
+} from "../features/news";
+import { state, canSend, mobileNewsDetail } from "../features/session";
+import { orderedArticles, figmaIcon } from "../features/catalog";
+import { widgetIcon } from "../features/subscriptions";
+import { featureNodes } from "../FeatureContent";
+const categories = ["전체", "고용노동부", "뉴스", "법령", "사이렌"];
+function ArticleDetail({ article }) {
+  const { id, kind, title, date, poster, url } = article;
+  return (
+    <article className="news-reading-pane" aria-labelledby="news-story-title">
+      <button type="button" className="button news-list-back" data-news-back>
+        ← 소식 목록
+      </button>
+      <p className="news-category">{kindLabel(kind)}</p>
+      <h2 id="news-story-title" tabIndex={-1}>
+        {title}
+      </h2>
+      <div className="news-byline">
+        <p className="news-meta">{date.replaceAll("-", ".")}</p>
+        <div className="news-story-actions">
+          {poster != null ? (
+            <button
+              type="button"
+              className="news-detail-action"
+              data-poster={poster}
+            >
+              원문 보기
+            </button>
+          ) : (
+            <a
+              className="news-detail-action"
+              href={url}
+              target="_blank"
+              rel="noopener noreferrer"
+              aria-label="원문 보기 (새 탭)"
+            >
+              원문 보기
+            </a>
+          )}
+          {canSend() && (
+            <button
+              type="button"
+              className="news-detail-action"
+              aria-label="선택한 소식 보내기"
+              data-sync-compose={id}
+            >
+              {featureNodes(figmaIcon("send"))}
+              <span>보내기</span>
+            </button>
+          )}
+        </div>
+      </div>
+      <div className="news-summary" tabIndex={0} aria-label="소식 본문">
+        <div>
+          {featureNodes(articleAnalysis(article) + newsDetail(article))}
+        </div>
+      </div>
+    </article>
+  );
+}
+export default function News() {
+  const { rows, article, pages, matches } = getNewsSelection();
+  const filtered = state.filter !== "전체" || Boolean(state.search.trim());
+  return (
+    <section
+      className={
+        "card news-workspace synced-news" +
+        (mobileNewsDetail ? " news-reading" : "")
+      }
+    >
+      <h1 className="visually-hidden">수집 소식</h1>
+      <div className="news-workspace-bar">
+        <div
+          className="news-source-filter"
+          role="group"
+          aria-label="정보원 필터"
+        >
+          {categories.map((kind) => (
+            <button
+              key={kind}
+              type="button"
+              data-filter={kind}
+              aria-pressed={state.filter === kind}
+            >
+              {kind}{" "}
+              <span className="collection-filter-count">
+                {kind === "전체"
+                  ? orderedArticles.length
+                  : orderedArticles.filter((a) => a.kind === kind).length}
+              </span>
+            </button>
+          ))}
+        </div>
+        <div className="news-search">
+          <label htmlFor="newsSearch" className="visually-hidden">
+            소식 검색
+          </label>
+          {featureNodes(widgetIcon("search"))}
+          <input
+            id="newsSearch"
+            type="search"
+            placeholder="소식 검색"
+            defaultValue={state.search}
+          />
+        </div>
+      </div>
+      <div className="news-workspace-body">
+        <section className="news-results" aria-label="소식 목록">
+          <div className="news-results-head">
+            <div className="collection-scope">
+              <strong>수집한 소식 {orderedArticles.length}건</strong>
+              {filtered && (
+                <span>
+                  {state.filter}
+                  {state.search.trim() ? " 검색 결과" : ""} · {matches.length}건
+                </span>
+              )}
+            </div>
+            <span>게시일 최신순</span>
+          </div>
+          <ul className="news-rows">
+            {rows.map((item) => (
+              <li key={item.id}>
+                <button
+                  type="button"
+                  data-article={item.id}
+                  data-kind={item.kind}
+                  aria-current={item === article ? "true" : undefined}
+                >
+                  <span className="feed-kind">{item.kind}</span>
+                  <strong className="feed-title">{item.title}</strong>
+                  <time className="feed-date">
+                    {item.date.replaceAll("-", ".")}
+                  </time>
+                </button>
+              </li>
+            ))}
+            {!rows.length && (
+              <li className="news-empty">해당하는 소식이 없어요.</li>
+            )}
+          </ul>
+          {pages > 1 && (
+            <nav className="news-pages" aria-label="최신소식 페이지">
+              <button
+                type="button"
+                data-news-page={currentNewsPage - 1}
+                aria-label="이전 페이지"
+                disabled={currentNewsPage === 1}
+              >
+                {featureNodes(widgetIcon("previous"))}
+              </button>
+              {Array.from(
+                {
+                  length: pages,
+                },
+                (_, i) => i + 1,
+              ).map((page) => (
+                <button
+                  type="button"
+                  key={page}
+                  data-news-page={page}
+                  aria-current={page === currentNewsPage ? "page" : undefined}
+                >
+                  {page}
+                </button>
+              ))}
+              <button
+                type="button"
+                data-news-page={currentNewsPage + 1}
+                aria-label="다음 페이지"
+                disabled={currentNewsPage === pages}
+              >
+                {featureNodes(widgetIcon("next"))}
+              </button>
+            </nav>
+          )}
+        </section>
+        {article && <ArticleDetail article={article} />}
+      </div>
+    </section>
+  );
+}

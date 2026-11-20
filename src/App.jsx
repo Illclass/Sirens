@@ -1,32 +1,64 @@
+import News from "./pages/News";
+import Report from "./pages/Report";
+import {
+  defaultTeam,
+  pageCompose,
+  pageManage,
+  receivedInformation,
+} from "./features/mail.js";
+import { statisticsPage, initStatistics } from "./features/statistics.js";
+import Profile, { Avatar } from "./pages/Profile";
+import {
+  canSend,
+  policyMarkup,
+  el,
+  mailViews,
+  persist,
+  saveUserWorkspace,
+  startBlankShare,
+  state,
+  initSession,
+} from "./features/session.js";
+import {
+  configureWorkspaceScroll,
+  setWorkspaceRenderer,
+  render,
+  initWorkspace,
+} from "./features/workspace.js";
+import { initSubscriptions } from "./features/subscriptions.js";
+import { initCatalog } from "./features/catalog.js";
+import { initActions } from "./features/actions.js";
+import "./styles.css";
+import Wordmark from "./Wordmark";
 import Home from "./Home";
 import { Fragment } from "react";
 import { createRoot } from "react-dom/client";
 import { flushSync } from "react-dom";
 import { featureNodes } from "./FeatureContent";
-
 const navigation = [
   ["home", "홈"],
-  ["news", "전체 최신소식"],
+  ["news", "수집 소식"],
   ["report", "정보 리포트"],
-  ["inbox", "소식"],
+  ["inbox", "메일함"],
   ["stats", "재해 통계"],
 ];
-const pages = {
-  home: Home,
-  news: pageNews,
-  report: pageReport,
-  inbox: receivedInformation,
-  compose: pageCompose,
-  manage: pageManage,
-  stats: statisticsPage,
-  profile: myPage,
+// 메뉴 선택과 접근 권한 검사에서 같은 화면 목록을 사용한다.
+const renderPage = {
+  home: () => <Home />,
+  news: () => <News />,
+  report: () => <Report />,
+  profile: () => <Profile />,
+  inbox: () => featureNodes(receivedInformation()),
+  compose: () => featureNodes(pageCompose()),
+  manage: () => featureNodes(pageManage()),
+  stats: () => featureNodes(statisticsPage()),
 };
 
 function Login() {
   return (
     <section className="demo-login synced-login">
       <div className="login-brand">
-        <span className="sirens-lockup" role="img" aria-label="SIRENS" />
+        <Wordmark light />
         <span>안전보건 정보 워크스페이스</span>
       </div>
       <h1>로그인</h1>
@@ -60,8 +92,7 @@ function Sidebar({ user, active }) {
   return (
     <aside className="side">
       <div className="logo">
-        <span className="sidebar-symbol" aria-hidden="true" />
-        <span className="sidebar-name">sirens</span>
+        <Wordmark />
       </div>
       {user && (
         <section className="side-profile">
@@ -73,13 +104,13 @@ function Sidebar({ user, active }) {
             onClick={() => {
               state.page = "profile";
               render();
-              document
-                .querySelector(".side-profile-link")
-                ?.focus({ preventScroll: true });
+              document.querySelector(".side-profile-link")?.focus({
+                preventScroll: true,
+              });
             }}
           >
             <span className="side-photo" aria-hidden="true">
-              {featureNodes(profileAvatar(user))}
+              <Avatar user={user} />
             </span>
             <span className="side-person">
               <strong>{user.name}</strong>
@@ -114,7 +145,6 @@ function Sidebar({ user, active }) {
   );
 }
 function MailWorkspace({ view, content }) {
-  // The mail section uses a shared heading/tab strip in place of each view's intro.
   const body = content.filter(
     (node) => node?.props?.className !== "page-intro",
   );
@@ -147,7 +177,7 @@ function MailWorkspace({ view, content }) {
       <div
         className="mail-tabs"
         role="tablist"
-        aria-label="소식"
+        aria-label="메일함"
         onKeyDown={handleKey}
       >
         {mailViews.map(([id, label]) => (
@@ -196,13 +226,12 @@ function App({ revision }) {
     view = state.page,
     mail = mailViews.some(([id]) => id === view);
   const active = mail ? "inbox" : view;
-  const content = !user ? (
-    <Login />
-  ) : view === "home" ? (
-    <Home />
-  ) : (
-    featureNodes(pages[view]())
-  );
+  const policy = ["#terms", "#privacy"].includes(location.hash);
+  let content;
+  if (policy) content = featureNodes(policyMarkup());
+  else if (!user) content = <Login />;
+  else content = renderPage[view]();
+
   return (
     <div className={"shell" + (user ? "" : " logged-out")}>
       <Sidebar user={user} active={active} />
@@ -220,7 +249,9 @@ function App({ revision }) {
               className="role"
               aria-label="역할 전환"
               defaultValue="planner"
-              style={{ display: "none" }}
+              style={{
+                display: "none",
+              }}
             >
               <option value="planner">기획담당자</option>
               <option value="worker">협력업체 담당자</option>
@@ -230,7 +261,7 @@ function App({ revision }) {
         </header>
         <div className="container" id="app">
           <Fragment key={revision}>
-            {user && mail ? (
+            {user && mail && !policy ? (
               <MailWorkspace view={view} content={content} />
             ) : (
               content
@@ -241,17 +272,24 @@ function App({ revision }) {
     </div>
   );
 }
+initSession();
+initStatistics();
+initSubscriptions();
+initCatalog();
+initWorkspace();
+initActions();
 const root = createRoot(document.getElementById("root"));
 let revision = 0;
 function update() {
   if (state.demoUser) {
     state.role = "planner";
     if (
-      !Object.hasOwn(pages, state.page) ||
+      !Object.hasOwn(renderPage, state.page) ||
       (!canSend() && ["compose", "manage"].includes(state.page))
     )
       state.page = "home";
   }
+  // 전환 직후의 포커스 이동과 위젯 위치 측정에 새 DOM이 필요하다.
   flushSync(() => root.render(<App revision={++revision} />));
   if (state.demoUser) {
     if (!canSend())
@@ -275,6 +313,6 @@ function update() {
   }
   persist();
 }
-window.sirensReact = { update };
+setWorkspaceRenderer(update);
 update();
 configureWorkspaceScroll();
