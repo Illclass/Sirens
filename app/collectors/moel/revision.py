@@ -1,0 +1,210 @@
+"""Latest 100 revision notices once, then newly published notices only."""
+import hashlib
+import re
+from datetime import datetime, timezone
+from pathlib import Path
+from urllib.parse import parse_qs, urljoin, urlsplit
+
+from bs4 import BeautifulSoup
+
+from app.paths import DATA_DIR
+from .client import CollectionError, MoelClient, ORIGIN
+from .state import locked, read_state, write_json
+
+BOARD_URL = ORIGIN + '/info/lawinfo/revision/list.do'
+DEFAULT_ROOT = DATA_DIR / 'moel' / 'revision'
+
+
+def clean(element):
+    return ' '.join(element.get_text(' ', strip=True).split()) if element else ''
+
+
+def parse_list(html):
+    soup = BeautifulSoup(html, 'html.parser')
+    table = soup.select_one('.board_list')
+    if table is None:
+        raise CollectionError('revision_list_layout_changed')
+
+    posts = []
+
+    for row in table.select('tbody tr'):
+        link = row.select_one('a[href*="view.do?bbs_seq="]')
+        if not link:
+            continue
+
+        post_id = parse_qs(urlsplit(link['href']).query).get('bbs_seq', [''])[0]
+        if not post_id.isdigit():
+            raise CollectionError('invalid_post_id')
+
+        posts.append({'post_id': post_id, 'title': clean(link),
+                      'source_url': urljoin(BOARD_URL, link['href']),
+                      'department': clean(row.select_one('[aria-label="담당부서"]')),
+                      'registered_at': clean(row.select_one('[aria-label="등록일"]')).replace('.', '-')})
+
+    if not posts and not any(word in clean(table) for word in ('없습니다', '없음')):
+        raise CollectionError('revision_list_empty_unexpectedly')
+
+    return posts
+
+
+def parse_detail(html, post):
+    soup = BeautifulSoup(html, 'html.parser')
+    view = soup.select_one('.board_view_wrap')
+    if view is None or view.select_one('.b_content') is None:
+        raise CollectionError('revision_detail_layout_changed')
+
+    fields = {}
+    for entry in view.select('.b_info dl'):
+        fields[clean(entry.find('dt'))] = clean(entry.find('dd'))
+
+    if not fields.get('제목') or not fields.get('등록일'):
+        raise CollectionError('revision_detail_missing_metadata')
+
+    attachments = []
+    seen = set()
+
+    for link in view.select('.file a[href*="/common/downloadFile.do?"]'):
+        url = urljoin(ORIGIN, link['href'])
+        query = parse_qs(urlsplit(url).query)
+        file_id = query.get('file_seq', [''])[0]
+        if not file_id.isdigit() or query.get('bbs_seq') != [post['post_id']]:
+            raise CollectionError('invalid_attachment_identity')
+
+        if file_id in seen:
+            continue
+
+        seen.add(file_id)
+        name = clean(link)
+        if name == '다운로드':
+            name = link.get('title', '').removesuffix(' 다운로드')
+
+        safe_name = re.sub(r'[\\/\x00-\x1f]', '_', name).strip(' .')[:160] or 'attachment'
+        attachments.append({'file_id': file_id, 'filename': name, 'source_url': url,
+                            'local_path': f"attachments/{post['post_id']}/{file_id}_{safe_name}"})
+
+    content = view.select_one('.b_content')
+
+    for tag in content.select('script, style'):
+        tag.decompose()
+
+    return {**post, 'title': fields['제목'], 'law_type': fields.get('유형'),
+            'department': fields.get('담당부서'), 'contact_name': fields.get('담당자'),
+            'contact_phone': fields.get('전화번호'), 'registered_at': fields['등록일'],
+            'body': content.get_text('\n', strip=True), 'attachments': attachments,
+            'collected_at': datetime.now(timezone.utc).isoformat()}
+
+
+def discover(client, known, *, limit=None, max_pages=1000):
+    selected, seen = [], set()
+
+    for page in range(1, max_pages + 1):
+        rows = parse_list(client.html(f'{BOARD_URL}?pageIndex={page}'))
+        if not rows:
+            return selected
+
+        for post in rows:
+            key = post['post_id']
+            if key in known:
+                return selected
+
+            if key in seen:
+                raise CollectionError('revision_pagination_repeated')
+
+            seen.add(key)
+            selected.append(post)
+
+            if limit is not None and len(selected) >= limit:
+                return selected
+
+    raise CollectionError('revision_page_limit_reached')
+
+
+def file_hash(path):
+    digest = hashlib.sha256()
+
+    with path.open('rb') as handle:
+        for chunk in iter(lambda: handle.read(1024 * 1024), b''):
+            digest.update(chunk)
+
+    return digest.hexdigest()
+
+
+def complete_record(root, key):
+    try:
+        import json
+
+        record = json.loads((root / 'structured' / f'{key}.json').read_text(encoding='utf-8'))
+
+        return all((root / item['local_path']).is_file()
+                   and file_hash(root / item['local_path']) == item['sha256']
+                   for item in record['attachments'])
+    except (OSError, ValueError, KeyError, TypeError):
+        return False
+
+
+def collect(*, root=DEFAULT_ROOT, client=None, baseline_size=100, max_pages=1000, progress=None):
+    if baseline_size < 1 or max_pages < 1:
+        raise ValueError('collection_limits_must_be_positive')
+
+    root, client = Path(root), client or MoelClient()
+    state_path = root / 'collection' / 'state.json'
+
+    with locked(state_path):
+        state = read_state(state_path)
+        initial = not state['baseline_ids']
+        selected = discover(client, set(state['posts']),
+                            limit=baseline_size if initial else None, max_pages=max_pages)
+
+        for post in selected:
+            state['posts'][post['post_id']] = {'status': 'pending', 'post': post}
+
+        if initial:
+            if not selected:
+                raise CollectionError('no_baseline_posts')
+            state['baseline_ids'] = [post['post_id'] for post in selected]
+
+        # Persist the initial selection before downloads; restarts use the same baseline.
+        write_json(state_path, state)
+
+        summary = {'mode': 'baseline' if initial else 'incremental', 'discovered': len(selected),
+                   'collected': 0, 'skipped': 0, 'failed': 0}
+
+        for key, entry in state['posts'].items():
+            if entry['status'] == 'complete' and complete_record(root, key):
+                summary['skipped'] += 1
+                continue
+
+            try:
+                html = client.html(entry['post']['source_url'])
+                record = parse_detail(html, entry['post'])
+
+                raw = root / 'raw' / f'{key}.html'
+                raw.parent.mkdir(parents=True, exist_ok=True)
+                raw.write_text(html, encoding='utf-8')
+
+                for attachment in record['attachments']:
+                    target = root / attachment['local_path']
+                    # Failed posts retry downloads; a prior partial file is never accepted.
+                    client.download(attachment['source_url'], target)
+                    attachment['sha256'] = file_hash(target)
+                    attachment['size_bytes'] = target.stat().st_size
+
+                write_json(root / 'structured' / f'{key}.json', record)
+                entry.update(status='complete')
+                entry.pop('error', None)
+                summary['collected'] += 1
+            except (CollectionError, OSError) as error:
+                entry.update(status='failed', error=str(error) if isinstance(error, CollectionError) else 'local_io_error')
+                summary['failed'] += 1
+
+            write_json(state_path, state)
+
+            if progress:
+                progress(key, entry['status'])
+
+        summary['baseline_size'] = len(state['baseline_ids'])
+        summary['baseline_complete'] = all(state['posts'][key]['status'] == 'complete'
+                                           for key in state['baseline_ids'])
+        summary['total_complete'] = sum(entry['status'] == 'complete' for entry in state['posts'].values())
+
+        return summary
