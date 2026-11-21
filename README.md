@@ -8,9 +8,10 @@
 | MOEL 보도자료 | 수집 → PDF 구조화 → 청킹 → 임베딩 → S3 원본 보관 → DB 적재 | `scripts/moel/press/` |
 | MOEL 최근 제·개정 법령 | 최초 100건과 이후 신규·정정 게시물 수집, PDF·HWPX 구조화·청킹, S3 원본 보관, 임베딩, DB 적재 | `scripts/moel/revision/` |
 | MOEL 입법·행정예고 | 최초 100건과 이후 신규·정정 게시물 수집, PDF·HWPX 구조화·청킹, S3 원본 보관, 임베딩, 예고 상세·청크 적재 | `scripts/moel/lawmaking/` |
+| MOEL 훈령·예규·고시 | 최초 100건과 이후 신규·정정 게시물 수집, 본문·첨부 원본 로컬 저장 | `scripts/moel/instruction/` |
 | 구형 법령·검색 평가 | 기존 XML·청크·BGE 벡터와 실행 코드 유지, 현재 수집 파이프라인과 미연결 | `scripts/laws/`, `scripts/evaluation/` |
 
-훈령·예규·고시와 재해조사보고서 전용 파이프라인, 담당 분야 분류, 보고서 생성·게시·메일 발송은 향후 구현 범위입니다.
+훈령·예규·고시의 문서 처리·적재, 재해조사보고서 전용 파이프라인, 담당 분야 분류, 보고서 생성·게시·메일 발송은 향후 구현 범위입니다.
 
 ## 폴더 구조
 
@@ -26,7 +27,8 @@ app/
 │       ├── press.py           # 보도자료 목록·상세 파싱
 │       ├── law_board.py       # 법령 게시판 공통 수집·첨부 검증
 │       ├── revision.py        # 최근 제·개정 법령 수집
-│       └── lawmaking.py       # 입법·행정예고 수집
+│       ├── lawmaking.py       # 입법·행정예고 수집
+│       └── instruction.py     # 훈령·예규·고시 수집
 ├── documents/
 │   ├── pdf/                   # 자료 종류와 무관한 PDF 처리
 │   │   ├── __init__.py
@@ -53,6 +55,7 @@ scripts/
 │   ├── press/                 # collect, structure, chunk, embed, load, run
 │   ├── revision/              # 최근 제·개정 법령
 │   ├── lawmaking/             # 입법·행정예고
+│   ├── instruction/           # 훈령·예규·고시 수집
 │   └── law_*.py               # 법령 공통 첨부 구조화·임베딩·적재
 ├── checks/local_ocr.py        # OCR 모델 준비·단일 이미지 진단
 ├── laws/                      # 구형 법령 수집·청킹·비교·BGE 임베딩
@@ -188,6 +191,16 @@ PDF 없는 게시물도 본문·첨부 메타데이터는 적재합니다. HWP/H
 - 새 임베딩 요청 전에 원본을 S3에 보관하고 검증합니다. S3 키는 `moel/<revision|lawmaking>/originals/<게시물ID>/<첨부ID>/<SHA-256>.<확장자>` 형식입니다. `--max-embeddings`는 새 API 요청이 필요한 첨부 수를 제한하며, `0`을 지정하면 저장된 임베딩만 사용합니다.
 - `pipeline/state.json`과 대상 DB의 적재 버전을 확인해 같은 버전의 완료 건을 건너뜁니다. `--skip-collection`은 저장된 수집 기록을 사용하고, `--force`는 완료 건도 재검증합니다. 실패·대기가 있으면 종료 코드 1을 반환합니다.
 - 수집에 성공한 전체 첨부 목록과 저장 기록의 해시가 일치하는 경우, 목록에서 빠진 첨부를 `skipped`로 표시하고 해당 청크를 현재 검색에서 제외합니다. 원본과 기존 청크 UUID는 이력으로 보존합니다.
+
+### MOEL 훈령·예규·고시
+
+```bash
+.venv/bin/python -B -m scripts.moel.instruction.collect
+```
+
+고용노동부 훈령·예규·고시 통합 게시판에서 최초 100건을 수집합니다. 이후에는 최근 2페이지에서 신규·정정 게시물을 확인하고, 신규 글이 이어지면 뒤쪽 목록도 조회합니다. 실패한 게시물과 누락·손상된 첨부는 재실행 시 다시 수집합니다.
+
+`data/moel/instruction/`에 상세 HTML, 본문·게시물 유형·목록에 표시된 행정규칙번호를 담은 JSON, 첨부 원본과 수집 상태를 저장합니다. 행정규칙번호와 본문의 발령번호 표기가 다르면 두 원문 표기가 각각 보존됩니다.
 
 ### KOSHA 사이렌
 

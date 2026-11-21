@@ -98,10 +98,15 @@ def parse_list(html, *, board_url):
         if urlsplit(detail_url)._replace(query="", fragment="").geturl() != urljoin(board_url, "view.do"):
             raise CollectionError('invalid_board_post_url')
 
-        posts.append({'post_id': post_id, 'title': clean(link),
-                      'source_url': detail_url,
-                      'department': clean(row.select_one('[aria-label="담당부서"]')),
-                      'registered_at': clean(row.select_one('[aria-label="등록일"]')).replace('.', '-')})
+        post = {'post_id': post_id, 'title': clean(link),
+                'source_url': detail_url,
+                'department': clean(row.select_one('[aria-label="담당부서"]')),
+                'registered_at': clean(row.select_one('[aria-label="등록일"]')).replace('.', '-')}
+        rule_number = row.select_one('[aria-label="행정규칙번호"]')
+        if rule_number is not None:
+            post['rule_number'] = clean(rule_number) or None
+
+        posts.append(post)
 
     if not posts and not any(word in clean(table) for word in ('없습니다', '없음')):
         raise CollectionError('revision_list_empty_unexpectedly')

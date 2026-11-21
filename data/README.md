@@ -12,6 +12,7 @@
 | `moel/press/collection/` | 수집 상태·잠금 | 최초 수집 구간·실패 복구 |
 | `moel/press/pipeline/` | 단계별 성공·대기·실패 | 파이프라인 재실행 |
 | `moel/revision/` | 최근 제·개정 법령 원문·첨부·수집 상태 | 수집기 실행 시 생성 |
+| `moel/instruction/` | 훈령·예규·고시 상세 HTML·본문 JSON·첨부 원본·수집 상태 | 출처 확인·재실행 |
 | `sirens/all_accidents.json` | 사이렌 기준 JSON | 기존 자료·중복 확인 |
 | `sirens/downloaded_cards/` | 원본 이미지 | OCR·출처 확인·S3 보관 |
 | `sirens/raw_local/` | 로컬 OCR 캐시 | 재처리 비용·시간 절약 |
