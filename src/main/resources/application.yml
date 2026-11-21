@@ -44,7 +44,6 @@ spring:
       port: ${REDIS_PORT}
       password: ${REDIS_PASSWORD:}
     # 이메일(Gmail SMTP) 설정
-  
   mail:
     host: ${MAIL_HOST:smtp.gmail.com}
     port: ${MAIL_PORT:587}
@@ -56,6 +55,9 @@ spring:
           auth: true
           starttls:
             enable: true
+          connectiontimeout: 5000
+          timeout: 5000
+          writetimeout: 5000
 # JWT 설정
 jwt:
   secret: ${JWT_SECRET}
