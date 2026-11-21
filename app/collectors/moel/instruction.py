@@ -22,7 +22,8 @@ def parse_instruction(html, post):
     return record
 
 
-def collect(*, root=DEFAULT_ROOT, client=None, baseline_size=100, max_pages=1000, progress=None):
+def collect(*, root=DEFAULT_ROOT, client=None, baseline_size=100, max_pages=1000, progress=None,
+            verify_completed=True, repair_ids=()):
     return collect_board('instruction', BOARD_URL, parse_instruction, root=root, client=client,
                          baseline_size=baseline_size, max_pages=max_pages, progress=progress,
-                         refresh_pages=REFRESH_PAGES)
+                         verify_completed=verify_completed, repair_ids=repair_ids, refresh_pages=REFRESH_PAGES)

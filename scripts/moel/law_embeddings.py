@@ -140,7 +140,7 @@ def embed_chunks(input_path: Path, output_path: Path, *, before_request=None) ->
     return False, new_tokens
 
 
-def run_embed(root: Path, post_id: str | None = None) -> dict:
+def run_embed(root: Path, post_id: str | None = None, *, validate_input=None) -> dict:
     root = Path(root).resolve()
 
     if post_id is not None and not (post_id.isascii() and post_id.isdigit()):
@@ -161,6 +161,8 @@ def run_embed(root: Path, post_id: str | None = None) -> dict:
             if not all(key.isascii() and key.isdigit() for key in (path.parent.name, path.stem)):
                 raise ValueError("청크 JSON 경로의 게시물 또는 첨부 ID가 올바르지 않습니다.")
 
+            if validate_input is not None:
+                validate_input(path)
             reused, tokens = embed_chunks(path, output)
         except (OSError, ValueError, KeyError, TypeError, AttributeError, APIError) as error:
             # API 예외 원문 대신 유형만 기록

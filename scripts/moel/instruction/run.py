@@ -2,14 +2,16 @@
 import argparse
 import hashlib
 import json
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 from pathlib import Path
 
 from openai import APIStatusError
 
 from app.collectors.moel.client import CollectionError
 from app.collectors.moel.instruction import DEFAULT_ROOT, collect
-from app.collectors.moel.law_board import AttachmentIntegrityError, attachment_format, attachment_path
+from app.collectors.moel.law_board import (
+    AttachmentIntegrityError, attachment_format, attachment_path, validate_collection_manifest,
+)
 from app.collectors.moel.state import load_state, locked, read_state, write_json
 from app.db.moel.schema import check_database
 from app.db.moel.source import get_connection
@@ -48,8 +50,9 @@ def source_version(post):
 def run_local(root, post_id, *, skip_collection, baseline_size, max_pages):
     with locked(root / "pipeline" / "state.json"):
         collected = None if skip_collection else collect(root=root, baseline_size=baseline_size, max_pages=max_pages)
-        structured = structure.run_structure(root, post_id)
-        chunked = chunk.run_chunk(root, post_id, structured_paths=structured["outputs"])
+        with locked(root / "collection" / "state.json"):
+            structured = structure.run_structure(root, post_id)
+            chunked = chunk.run_chunk(root, post_id, structured_paths=structured["outputs"])
     failed = sum(stage["failed"] for stage in (collected, structured, chunked) if stage is not None)
     return {"collection": collected, "structure": structured, "chunk": chunked, "failed": failed}
 
@@ -83,32 +86,41 @@ def run_pipeline(*, root=DEFAULT_ROOT, post_id=None, skip_collection=False, base
             stage = "embedding"
         summary["embedding_attachments"] += 1
 
-    with database_lock(connection), locked(state_path):
+    with database_lock(connection), locked(state_path), ExitStack() as source_locks:
         check_database(connection)
         state = load_state(state_path)
         if not skip_collection:
+            repair_ids = {key for key, record in state.items()
+                          if record.get("status") == "failed" and record.get("repair_attachment")
+                          and (post_id is None or key == post_id)}
             try:
-                summary["collection"] = collect(root=root, baseline_size=baseline_size, max_pages=max_pages)
+                summary["collection"] = collect(root=root, baseline_size=baseline_size, max_pages=max_pages,
+                                                verify_completed=force, repair_ids=repair_ids)
             except (CollectionError, OSError, ValueError) as error:
                 summary["collection"] = {"failed": 1, "error": type(error).__name__}
 
-        collected = read_state(root / "collection" / "state.json", board=load.BOARD)["posts"]
+        collection_path = root / "collection" / "state.json"
+        source_locks.enter_context(locked(collection_path))
+        collected = read_state(collection_path, board=load.BOARD)["posts"]
         directory = root / "structured"
-        paths = [directory / f"{post_id}.json"] if post_id else sorted(directory.glob("*.json"))
-        if not paths:
+        keys = [post_id] if post_id else sorted(collected.keys() | {p.stem for p in directory.glob("*.json")})
+        if not keys:
             raise ValueError("수집 기록이 없습니다.")
         completed = completed_versions(
-            connection, [p.stem for p in paths if not force and state.get(p.stem, {}).get("status") == "completed"],
+            connection, [key for key in keys if not force and state.get(key, {}).get("status") == "completed"],
             feed_code=load.FEED["code"],
         )
 
-        for path in paths:
-            key = path.stem
+        for key in keys:
+            path = directory / f"{key}.json"
             stage, version, storage_keys = "collection", None, None
             try:
-                if collected.get(key, {}).get("status", "complete") != "complete":
+                entry = collected.get(key)
+                if entry and entry["status"] != "complete":
                     raise ValueError("수집이 완료되지 않았습니다.")
-                post, _ = read_post(path)
+                post, payload = read_post(path)
+                payload_hash = hashlib.sha256(payload).hexdigest()
+                validate_collection_manifest(post, payload_hash, entry)
                 version = source_version(post)
                 if completed.get(key) == version:
                     summary["skipped"] += 1
@@ -129,7 +141,8 @@ def run_pipeline(*, root=DEFAULT_ROOT, post_id=None, skip_collection=False, base
                     summary["total_tokens"] += tokens
 
                 stage = "load"
-                saved = load.load_article(root, path, connection, storage_keys=storage_keys, pipeline_version=version)
+                saved = load.load_article(root, path, connection, storage_keys=storage_keys, pipeline_version=version,
+                                          expected_post_sha256=payload_hash)
                 record = {"post_id": key, "status": "completed", "stage": stage, "version": version,
                           "document_id": saved["document_id"], "chunk_count": saved["chunk_count"]}
             except Exception as error:
@@ -140,6 +153,10 @@ def run_pipeline(*, root=DEFAULT_ROOT, post_id=None, skip_collection=False, base
                 if code:
                     detail = f"{detail} ({code})"
                 record = {"post_id": key, "status": status, "stage": stage, "version": version, "error": detail}
+                if isinstance(error, AttachmentIntegrityError) or (
+                    isinstance(error, FileNotFoundError) and stage == "collection" and key in collected
+                ):
+                    record["repair_attachment"] = True
             state[key] = record
             write_json(state_path, state)
             summary[record["status"]] += 1

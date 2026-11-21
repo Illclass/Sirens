@@ -90,7 +90,11 @@ def original_path(record, directory):
 
 
 def error_code(error):
-    return str(getattr(error, "response", {}).get("Error", {}).get("Code", ""))
+    response = getattr(error, "response", None)
+    if not isinstance(response, dict):
+        return ""
+    detail = response.get("Error")
+    return str(detail.get("Code", "")) if isinstance(detail, dict) else ""
 
 
 class S3ImageStore:

@@ -8,8 +8,10 @@ from unittest.mock import Mock, patch
 import httpx
 from openai import APIStatusError
 
+from app.collectors.moel.state import write_json
 from app.collectors.moel.storage import validate_storage_key
-from scripts.moel.instruction import load, run
+from app.sirens.images import error_code
+from scripts.moel.instruction import embed, load, run
 
 
 class InstructionRunTests(TestCase):
@@ -65,3 +67,59 @@ class InstructionRunTests(TestCase):
         self.assertEqual(result["failed"], 1)
         self.assertEqual(result["documents"][0]["stage"], "embedding")
         self.assertEqual(result["documents"][0]["error"], "APIStatusError (HTTP 429)")
+        self.assertEqual(error_code(failure), "")
+
+    def test_bad_collection_manifest_is_repaired_and_missing_failed_post_is_reported(self):
+        with TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            post = {"post_id": "123", "title": "관리 규정", "source_url": "https://example.test/123",
+                    "attachments": [], "attachment_manifest": []}
+            write_json(root / "structured" / "123.json", post)
+            write_json(root / "collection" / "state.json", {
+                "version": 1, "board": "instruction", "baseline_ids": ["123", "456"],
+                "posts": {"123": {"status": "complete", "record_sha256": "old"},
+                          "456": {"status": "failed"}},
+            })
+            with patch.multiple(
+                run, database_lock=Mock(return_value=nullcontext()), check_database=Mock(),
+                collect=Mock(return_value={"failed": 0}), completed_versions=Mock(return_value={}),
+                embed_chunks=Mock(), store_originals=Mock(),
+            ), patch.object(run.load, "load_article") as save:
+                result = run.run_pipeline(root=root, skip_collection=True, connection=Mock())
+                self.assertEqual(result["failed"], 2)
+                self.assertEqual([r["post_id"] for r in result["documents"]], ["123", "456"])
+                self.assertTrue(result["documents"][0]["repair_attachment"])
+                run.run_pipeline(root=root, connection=Mock())
+                self.assertEqual(run.collect.call_args.kwargs["repair_ids"], {"123"})
+                self.assertFalse(run.collect.call_args.kwargs["verify_completed"])
+                run.embed_chunks.assert_not_called()
+                run.store_originals.assert_not_called()
+                save.assert_not_called()
+
+    def test_standalone_embed_rejects_orphaned_chunk_before_api(self):
+        with TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            write_json(root / "structured" / "123.json", {
+                "post_id": "123", "title": "관리 규정", "source_url": "https://example.test/123",
+                "attachments": [],
+            })
+            write_json(root / "chunks" / "123" / "456.json", {"chunks": [{"text": "삭제된 첨부"}]})
+            with patch("scripts.moel.law_embeddings.embed_chunks") as request:
+                result = embed.run_embed(root, "123")
+        self.assertEqual(result["failed"], 1)
+        request.assert_not_called()
+
+    def test_load_rejects_different_snapshot_and_stale_document_title(self):
+        post = {"post_id": "123", "source_url": "https://example.test/123", "title": "새 제목",
+                "registered_at": "2026-11-01", "attachments": []}
+        with TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            record = root / "123.json"
+            write_json(record, post)
+            with patch.object(load, "load_document") as save:
+                with self.assertRaisesRegex(ValueError, "처리 중.*변경"):
+                    load.load_article(root, record, Mock(), expected_post_sha256="old")
+            save.assert_not_called()
+        with self.assertRaisesRegex(ValueError, "현재 수집 기록"):
+            load.expected_chunks({"source_format": "pdf", "title": "이전 제목"},
+                                 {"filename": "규정.pdf"}, post=post)

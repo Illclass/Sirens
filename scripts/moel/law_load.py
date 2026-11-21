@@ -5,7 +5,7 @@ import re
 from pathlib import Path
 
 from app.collectors.moel.law_board import (
-    AttachmentIntegrityError, attachment_format, attachment_path, verify_attachment,
+    AttachmentIntegrityError, attachment_format, attachment_path, validate_collection_manifest, verify_attachment,
 )
 from app.collectors.moel.state import read_state
 from app.db.moel.source import get_connection, validate_document
@@ -106,21 +106,15 @@ def store_originals(root, post, *, board):
     }
 
 
-def prepare_attachment(root, post, attachment, expected_chunks):
+def read_verified_chunks(root, post, attachment, expected_chunks, *, source, suffix):
     post_id, file_id = post["post_id"], attachment["file_id"]
-    source, suffix, item = prepare_original(root, post_id, attachment)
-
-    if suffix not in {".pdf", ".hwpx"}:
-        return source, suffix, item
-
     relative = Path(post_id) / f"{file_id}.json"
     structured = json.loads(read_file(root / "structured" / relative))
     chunk_raw = read_file(root / "chunks" / relative)
     chunked = json.loads(chunk_raw)
-    embedding_path = root / "embeddings" / relative
     provenance = {
         "external_id": post_id, "attachment_file_id": file_id, "source_url": post["source_url"],
-        "attachment_source_url": attachment["source_url"], "source_sha256": item["sha256"],
+        "attachment_source_url": attachment["source_url"], "source_sha256": attachment["sha256"],
         "source_format": suffix[1:], "source_file": str(source),
     }
 
@@ -134,6 +128,20 @@ def prepare_attachment(root, post, attachment, expected_chunks):
     if not chunks or any(chunked.get(key) != value for key, value in expected.items()):
         raise ValueError("청크 JSON이 현재 구조화 결과와 다릅니다.")
 
+    return structured, chunked, chunk_raw
+
+
+def prepare_attachment(root, post, attachment, expected_chunks):
+    post_id, file_id = post["post_id"], attachment["file_id"]
+    source, suffix, item = prepare_original(root, post_id, attachment)
+    if suffix not in {".pdf", ".hwpx"}:
+        return source, suffix, item
+
+    structured, chunked, chunk_raw = read_verified_chunks(
+        root, post, attachment, expected_chunks, source=source, suffix=suffix,
+    )
+    chunks = chunked["chunks"]
+    embedding_path = root / "embeddings" / post_id / f"{file_id}.json"
     if embedding_path.resolve() != embedding_path:
         raise ValueError("임베딩 경로에 심볼릭 링크가 포함되어 있습니다.")
 
@@ -188,16 +196,7 @@ def load_document(root, post, article, feed, connection, *, board, expected_chun
     post_id = post["post_id"]
     entry = read_state(root / "collection" / "state.json", board=board)["posts"].get(post_id)
 
-    if entry is not None and entry["status"] != "complete":
-        raise ValueError("수집이 완료되지 않았습니다.")
-
-    manifest = post.get("attachment_manifest")
-    complete_manifest = (
-        entry is not None and entry.get("record_sha256") == article["payload_hash"]
-        and manifest == [attachment["file_id"] for attachment in post["attachments"]]
-    )
-    if entry is not None and (manifest is not None or "record_sha256" in entry) and not complete_manifest:
-        raise ValueError("확인된 첨부 목록과 수집 기록이 다릅니다.")
+    complete_manifest = validate_collection_manifest(post, article["payload_hash"], entry)
 
     prepared = [prepare_attachment(root, post, attachment, expected_chunks) for attachment in post["attachments"]]
     attachments = [item for _, _, item in prepared]

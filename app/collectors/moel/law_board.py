@@ -14,7 +14,7 @@ from .state import locked, read_state, write_json
 
 
 class AttachmentIntegrityError(ValueError):
-    """누락 또는 손상되어 다시 받아야 하는 첨부"""
+    """누락 또는 손상된 수집 기록이나 첨부"""
 
 
 def attachment_path(root, post_id, attachment):
@@ -233,13 +233,35 @@ def file_hash(path):
     return digest.hexdigest()
 
 
-def complete_record(root, key):
-    try:
-        record = json.loads((root / 'structured' / f'{key}.json').read_text(encoding='utf-8'))
+def validate_collection_manifest(post, payload_hash, entry):
+    if entry is None:
+        return False
+    if entry["status"] != "complete":
+        raise ValueError("수집이 완료되지 않았습니다.")
+    manifest = post.get("attachment_manifest")
+    if manifest is None and "record_sha256" not in entry:
+        return False
+    if (entry.get("record_sha256") != payload_hash
+            or manifest != [attachment["file_id"] for attachment in post["attachments"]]):
+        raise AttachmentIntegrityError("확인된 첨부 목록과 수집 기록이 다릅니다.")
+    return True
 
-        return all((root / item['local_path']).is_file()
-                   and file_hash(root / item['local_path']) == item['sha256']
-                   for item in record['attachments'])
+
+def complete_record(root, key, entry):
+    try:
+        root = root.resolve()
+        path = root / 'structured' / f'{key}.json'
+        if path.resolve() != path:
+            return False
+        raw = path.read_bytes()
+        record = json.loads(raw)
+        if not isinstance(record, dict) or record.get('post_id') != key:
+            return False
+        validate_collection_manifest(record, hashlib.sha256(raw).hexdigest(), entry)
+
+        for item in record['attachments']:
+            verify_attachment(attachment_path(root, key, item), item['sha256'])
+        return True
     except (OSError, ValueError, KeyError, TypeError):
         return False
 
@@ -299,7 +321,7 @@ def collect_board(board, board_url, parse_post, *, root, client=None, baseline_s
         for key, entry in state['posts'].items():
             output = root / 'structured' / f'{key}.json'
             healthy = entry['status'] == 'complete' and (
-                complete_record(root, key) if verify_completed or key in repair_ids
+                complete_record(root, key, entry) if verify_completed or key in repair_ids
                 else output.is_file()
             )
             if healthy and key not in refresh:
