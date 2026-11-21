@@ -138,6 +138,12 @@ def upsert_feed(cur, feed):
     return cur.fetchone()[0]
 
 
+def metadata_text(metadata, key, limit):
+    value = metadata.get(key)
+    value = value.strip() if isinstance(value, str) else ""
+    return value if 0 < len(value) <= limit else None
+
+
 def upsert_document(cur, feed_id, article):
     metadata = dict(article.get("metadata") or {})
 
@@ -148,11 +154,15 @@ def upsert_document(cur, feed_id, article):
         """
         INSERT INTO source_document (
             feed_id, external_id, source_url, title, document_kind,
+            department_name, contact_phone, source_category,
             published_date, published_time, body_text, metadata, raw_payload, payload_hash
-        ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+        ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
         ON CONFLICT (feed_id, external_id) DO UPDATE SET
             source_url = EXCLUDED.source_url, title = EXCLUDED.title,
             document_kind = EXCLUDED.document_kind,
+            department_name = COALESCE(EXCLUDED.department_name, source_document.department_name),
+            contact_phone = COALESCE(EXCLUDED.contact_phone, source_document.contact_phone),
+            source_category = COALESCE(EXCLUDED.source_category, source_document.source_category),
             published_date = EXCLUDED.published_date, published_time = EXCLUDED.published_time,
             body_text = COALESCE(EXCLUDED.body_text, source_document.body_text),
             metadata = source_document.metadata || EXCLUDED.metadata,
@@ -162,7 +172,9 @@ def upsert_document(cur, feed_id, article):
         RETURNING document_id
         """,
         (feed_id, article["external_id"], article["source_url"], article["title"],
-         article.get("document_kind", "press_release"), article.get("published_date"),
+         article.get("document_kind", "press_release"), metadata_text(metadata, "department", 200),
+         metadata_text(metadata, "contact_phone", 100), metadata_text(article, "source_category", 200),
+         article.get("published_date"),
          article.get("published_time"), article.get("body_text"), Jsonb(metadata),
          Jsonb(article["raw_payload"]) if article.get("raw_payload") is not None else None,
          article.get("payload_hash")),

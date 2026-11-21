@@ -25,6 +25,7 @@ def load_article(root, path, connection, *, settings=None, client=None, storage_
     post, payload = read_post(path)
     article = {
         "external_id": post["post_id"], "source_url": post["source_url"], "title": post["title"],
+        "source_category": post.get("law_type"),
         "document_kind": "law_revision", "published_date": date.fromisoformat(post["registered_at"].replace(".", "-")),
         "body_text": post.get("body"), "raw_payload": post, "payload_hash": hashlib.sha256(payload).hexdigest(),
         "metadata": {key: post[key] for key in ("law_type", "department", "contact_name", "contact_phone")

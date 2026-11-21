@@ -48,6 +48,20 @@ class LawDatabaseTests(unittest.TestCase):
 
 
 class MoelDatabaseTests(unittest.TestCase):
+    def test_document_maps_department_and_phone_from_metadata(self):
+        cur = MagicMock()
+        article = {"external_id": "1", "source_url": "https://example.com/1", "title": "법령"}
+        moel.upsert_document(cur, 1, {
+            **article, "metadata": {"department": "  담당부서 ", "contact_phone": " 044-000-0000 "},
+        })
+        query, values = cur.execute.call_args.args
+        self.assertEqual(values[5:7], ("담당부서", "044-000-0000"))
+        self.assertIn("COALESCE(EXCLUDED.department_name, source_document.department_name)", query)
+        self.assertIn("COALESCE(EXCLUDED.contact_phone, source_document.contact_phone)", query)
+
+        moel.upsert_document(cur, 1, {**article, "metadata": {"department": " ", "contact_phone": "1" * 101}})
+        self.assertEqual(cur.execute.call_args.args[1][5:7], (None, None))
+
     def test_attachment_uses_final_schema_storage_key(self):
         cur = MagicMock()
         cur.fetchone.return_value = (7,)

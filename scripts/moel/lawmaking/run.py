@@ -20,7 +20,9 @@ from scripts.moel.press.run import check_database
 
 
 LOCK_KEY = 73459211026
-NOTICE_COLUMNS = {"content_id", "notice_kind", "notice_number", "announced_on", "opinion_end_date"}
+NOTICE_COLUMNS = {"content_id", "notice_kind", "notice_number", "announced_on", "opinion_end_date",
+                  "purpose", "major_changes", "opinion_submission_url", "opinion_submission_email",
+                  "opinion_submission_address"}
 
 
 class EmbeddingPending(Exception):

@@ -14,7 +14,8 @@ LOCK_PATH = STATE_PATH.with_suffix(".lock")
 REQUIRED_COLUMNS = {
     "source_feed": {"feed_id", "code", "organization", "name", "dataset_type", "list_url", "updated_at"},
     "source_document": {"document_id", "feed_id", "external_id", "source_url", "title", "document_kind",
-                        "published_date", "published_time", "body_text", "metadata", "raw_payload",
+                        "department_name", "contact_phone", "source_category", "published_date", "published_time", "body_text",
+                        "metadata", "raw_payload",
                         "payload_hash", "processing_status", "retry_count", "retry_at", "last_error", "updated_at"},
     "content": {"content_id", "content_type", "title", "preview", "content_date"},
     "content_document": {"content_id", "document_id", "item_key"},
