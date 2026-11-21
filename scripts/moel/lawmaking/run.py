@@ -11,9 +11,10 @@ from app.collectors.moel.lawmaking import DEFAULT_ROOT, collect
 from app.collectors.moel.state import load_state, locked, read_state, write_json
 from app.db.moel.press import get_connection
 from app.documents.chunkers.lawmaking import CHUNK_VERSION
+from app.sirens.images import error_code
 from scripts.moel.law_attachments import HWPX_VERSION, PDF_VERSION
 from scripts.moel.law_embeddings import DIMENSIONS, MODEL, embed_chunks
-from scripts.moel.law_load import numeric_id, read_file, read_post
+from scripts.moel.law_load import numeric_id, read_file, read_post, store_originals
 from scripts.moel.lawmaking import chunk, load, structure
 from scripts.moel.press.run import check_database
 
@@ -56,6 +57,22 @@ def source_version(post):
     return hashlib.sha256(json.dumps(payload, ensure_ascii=False, sort_keys=True).encode("utf-8")).hexdigest()
 
 
+def completed_versions(connection, keys):
+    if not keys:
+        return {}
+
+    return dict(connection.execute(
+        """
+        SELECT d.external_id, d.metadata->>'pipeline_version'
+        FROM source_document d JOIN source_feed f USING (feed_id)
+        JOIN content_document cd ON cd.document_id = d.document_id AND cd.item_key = d.external_id
+        JOIN legal_notices n USING (content_id)
+        WHERE f.code = %s AND d.processing_status = 'processed' AND d.external_id = ANY(%s::text[])
+        """,
+        (load.FEED["code"], keys),
+    ).fetchall())
+
+
 def run_pipeline(*, root=DEFAULT_ROOT, post_id=None, skip_collection=False, force=False,
                  baseline_size=100, max_pages=1000, max_embeddings=None, connection=None):
     root = Path(root).resolve()
@@ -77,8 +94,14 @@ def run_pipeline(*, root=DEFAULT_ROOT, post_id=None, skip_collection=False, forc
                "pending": 0, "failed": 0, "embedding_attachments": 0, "documents": []}
 
     def reserve_embedding():
+        nonlocal stage, storage_keys
         if max_embeddings is not None and summary["embedding_attachments"] >= max_embeddings:
             raise EmbeddingPending("임베딩 처리 한도에 도달했습니다.")
+
+        if storage_keys is None:
+            stage = "storage"
+            storage_keys = store_originals(root, post, board="lawmaking")
+            stage = "embedding"
 
         summary["embedding_attachments"] += 1
 
@@ -100,10 +123,14 @@ def run_pipeline(*, root=DEFAULT_ROOT, post_id=None, skip_collection=False, forc
         collected = read_state(root / "collection" / "state.json", board="lawmaking")["posts"]
         records = root / "structured"
         keys = [post_id] if post_id else sorted(collected.keys() | {path.stem for path in records.glob("*.json")})
+        completed = completed_versions(connection, [
+            key for key in keys if not force and state.get(key, {}).get("status") == "completed"
+        ])
 
         for key in keys:
             path = records / f"{key}.json"
             stage, version = "collection", None
+            storage_keys = None
 
             try:
                 if collected.get(key, {}).get("status", "complete") != "complete":
@@ -111,9 +138,7 @@ def run_pipeline(*, root=DEFAULT_ROOT, post_id=None, skip_collection=False, forc
 
                 post, _ = read_post(path)
                 version = source_version(post)
-                previous = state.get(key, {})
-
-                if not force and previous.get("status") == "completed" and previous.get("version") == version:
+                if completed.get(key) == version:
                     summary["skipped"] += 1
                     summary["documents"].append({"post_id": key, "status": "skipped"})
                     continue
@@ -134,13 +159,15 @@ def run_pipeline(*, root=DEFAULT_ROOT, post_id=None, skip_collection=False, forc
                     embed_chunks(chunked, output, before_request=reserve_embedding)
 
                 stage = "load"
-                saved = load.load_article(root, path, connection)
+                saved = load.load_article(root, path, connection, storage_keys=storage_keys, pipeline_version=version)
                 record = {"post_id": key, "status": "completed", "stage": stage, "version": version,
                           "document_id": saved["document_id"], "chunk_count": saved["chunk_count"]}
             except Exception as error:
                 status = "pending" if isinstance(error, EmbeddingPending) else "failed"
                 repair = isinstance(error, AttachmentIntegrityError)
                 detail = str(error) if isinstance(error, EmbeddingPending) or repair or type(error) is ValueError else type(error).__name__
+                if code := error_code(error):
+                    detail = f"{detail} ({code})"
                 record = {"post_id": key, "status": status, "stage": stage, "version": version, "error": detail}
 
                 if repair:

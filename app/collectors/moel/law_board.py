@@ -1,5 +1,6 @@
 """고용노동부 법령 게시판 공통 수집과 첨부 검증"""
 import hashlib
+import json
 import re
 from datetime import datetime, timezone
 from pathlib import Path
@@ -152,8 +153,8 @@ def parse_detail(html, post):
             'collected_at': datetime.now(timezone.utc).isoformat()}
 
 
-def discover(client, known, *, limit=None, max_pages=1000, board_url):
-    selected, seen = [], set()
+def discover(client, known, *, limit=None, max_pages=1000, board_url, refresh_pages=0):
+    selected, seen, pages = [], set(), set()
 
     for page in range(1, max_pages + 1):
         rows = parse_list(client.html(f'{board_url}?pageIndex={page}'), board_url=board_url)
@@ -161,20 +162,35 @@ def discover(client, known, *, limit=None, max_pages=1000, board_url):
         if not rows:
             return selected
 
+        if refresh_pages:
+            signature = tuple(post['post_id'] for post in rows)
+            if signature in pages and any(key not in known for key in signature):
+                raise CollectionError('revision_pagination_repeated')
+
+            pages.add(signature)
+
         for post in rows:
             key = post['post_id']
 
-            if key in known:
+            if not refresh_pages and key in known:
                 return selected
 
             if key in seen:
+                if refresh_pages:
+                    continue
                 raise CollectionError('revision_pagination_repeated')
 
             seen.add(key)
+            if key in known and page > refresh_pages:
+                continue
+
             selected.append(post)
 
             if limit is not None and len(selected) >= limit:
                 return selected
+
+        if refresh_pages and page >= min(refresh_pages, max_pages) and all(post['post_id'] in known for post in rows):
+            return selected
 
     raise CollectionError('revision_page_limit_reached')
 
@@ -191,8 +207,6 @@ def file_hash(path):
 
 def complete_record(root, key):
     try:
-        import json
-
         record = json.loads((root / 'structured' / f'{key}.json').read_text(encoding='utf-8'))
 
         return all((root / item['local_path']).is_file()
@@ -202,8 +216,20 @@ def complete_record(root, key):
         return False
 
 
+def unchanged_record(path, record):
+    try:
+        previous = json.loads(path.read_text(encoding='utf-8'))
+        previous.pop('collected_at', None)
+        for attachment in previous['attachments']:
+            attachment.pop('sha256', None)
+            attachment.pop('size_bytes', None)
+        return previous == {key: value for key, value in record.items() if key != 'collected_at'}
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return False
+
+
 def collect_board(board, board_url, parse_post, *, root, client=None, baseline_size=100,
-                  max_pages=1000, progress=None, verify_completed=True, repair_ids=()):
+                  max_pages=1000, progress=None, verify_completed=True, repair_ids=(), refresh_pages=0):
     if baseline_size < 1 or max_pages < 1:
         raise ValueError('collection_limits_must_be_positive')
 
@@ -214,10 +240,19 @@ def collect_board(board, board_url, parse_post, *, root, client=None, baseline_s
         state = read_state(state_path, board=board)
         initial = not state['baseline_ids']
         selected = discover(client, set(state['posts']),
-                            limit=baseline_size if initial else None, max_pages=max_pages, board_url=board_url)
+                            limit=baseline_size if initial else None, max_pages=max_pages, board_url=board_url,
+                            refresh_pages=0 if initial else refresh_pages)
+        refresh = set()
+        discovered = 0
 
         for post in selected:
-            state['posts'][post['post_id']] = {'status': 'pending', 'post': post}
+            key = post['post_id']
+            if key in state['posts']:
+                state['posts'][key]['post'] = post
+                refresh.add(key)
+            else:
+                state['posts'][key] = {'status': 'pending', 'post': post}
+                discovered += 1
 
         if initial:
             if not selected:
@@ -228,20 +263,26 @@ def collect_board(board, board_url, parse_post, *, root, client=None, baseline_s
         # 다운로드 전에 최초 대상을 저장해 재실행 기준 유지
         write_json(state_path, state)
 
-        summary = {'mode': 'baseline' if initial else 'incremental', 'discovered': len(selected),
+        summary = {'mode': 'baseline' if initial else 'incremental', 'discovered': discovered,
                    'collected': 0, 'skipped': 0, 'failed': 0}
 
         for key, entry in state['posts'].items():
-            if entry['status'] == 'complete' and (
+            output = root / 'structured' / f'{key}.json'
+            healthy = entry['status'] == 'complete' and (
                 complete_record(root, key) if verify_completed or key in repair_ids
-                else (root / 'structured' / f'{key}.json').is_file()
-            ):
+                else output.is_file()
+            )
+            if healthy and key not in refresh:
                 summary['skipped'] += 1
                 continue
 
             try:
                 html = client.html(entry['post']['source_url'])
                 record = parse_post(html, entry['post'])
+
+                if healthy and unchanged_record(output, record):
+                    summary['skipped'] += 1
+                    continue
 
                 raw = root / 'raw' / f'{key}.html'
                 raw.parent.mkdir(parents=True, exist_ok=True)
@@ -254,7 +295,7 @@ def collect_board(board, board_url, parse_post, *, root, client=None, baseline_s
                     attachment['sha256'] = file_hash(target)
                     attachment['size_bytes'] = target.stat().st_size
 
-                write_json(root / 'structured' / f'{key}.json', record)
+                write_json(output, record)
                 entry.update(status='complete')
                 entry.pop('error', None)
                 summary['collected'] += 1

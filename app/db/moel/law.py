@@ -120,7 +120,7 @@ def save_law_document(feed, article, attachments, connection, *, save_details=No
                 chunk_ids.update(upsert_chunks(cur, document_id, content_id, attachment_id, attachment))
 
             if save_details is not None:
-                save_details(cur, content_id, article)
+                save_details(cur, document_id, content_id, article, attachments)
 
             cur.execute(
                 """

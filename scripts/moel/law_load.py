@@ -27,6 +27,10 @@ def read_file(path):
     return path.read_bytes()
 
 
+def original_key(board, post_id, file_id, digest, suffix):
+    return f"moel/{board}/originals/{post_id}/{file_id}/{digest}{suffix}"
+
+
 def upload_original(source, post_id, file_id, suffix, attachment, *, board, settings=None, client=None):
     try:
         contents = read_file(source)
@@ -37,7 +41,7 @@ def upload_original(source, post_id, file_id, suffix, attachment, *, board, sett
     if hashlib.sha256(contents).hexdigest() != digest:
         raise AttachmentIntegrityError("원본 파일의 SHA-256이 수집 기록과 다릅니다.")
 
-    key = f"moel/{board}/originals/{post_id}/{file_id}/{digest}{suffix}"
+    key = original_key(board, post_id, file_id, digest, suffix)
     settings = settings or S3Settings.from_environment()
     client = client if client is not None else create_s3_client(settings)
 
@@ -68,8 +72,8 @@ def upload_original(source, post_id, file_id, suffix, attachment, *, board, sett
     return key
 
 
-def prepare_attachment(root, post, attachment, expected_chunks):
-    post_id, file_id = post["post_id"], attachment["file_id"]
+def prepare_original(root, post_id, attachment):
+    file_id = attachment["file_id"]
 
     if not numeric_id(file_id) or not attachment.get("source_url"):
         raise ValueError("첨부 ID 또는 원본 URL이 올바르지 않습니다.")
@@ -84,6 +88,27 @@ def prepare_attachment(root, post, attachment, expected_chunks):
         "sha256": digest, "mime_type": MIME_TYPES.get(suffix), "storage_key": None,
     }
 
+    return source, suffix, item
+
+
+def store_originals(root, post, *, board):
+    post_id = post["post_id"]
+    prepared = [prepare_original(root, post_id, attachment) for attachment in post["attachments"]]
+    keys = [item["external_file_key"] for _, _, item in prepared]
+
+    if len(keys) != len(set(keys)):
+        raise ValueError("중복된 첨부파일 ID가 있습니다.")
+
+    return {
+        item["external_file_key"]: upload_original(source, post_id, item["external_file_key"], suffix, item, board=board)
+        for source, suffix, item in prepared if suffix in MIME_TYPES
+    }
+
+
+def prepare_attachment(root, post, attachment, expected_chunks):
+    post_id, file_id = post["post_id"], attachment["file_id"]
+    source, suffix, item = prepare_original(root, post_id, attachment)
+
     if suffix not in {".pdf", ".hwpx"}:
         return source, suffix, item
 
@@ -94,7 +119,7 @@ def prepare_attachment(root, post, attachment, expected_chunks):
     embedding_path = root / "embeddings" / relative
     provenance = {
         "external_id": post_id, "attachment_file_id": file_id, "source_url": post["source_url"],
-        "attachment_source_url": attachment["source_url"], "source_sha256": digest,
+        "attachment_source_url": attachment["source_url"], "source_sha256": item["sha256"],
         "source_format": suffix[1:], "source_file": str(source),
     }
 
@@ -140,7 +165,7 @@ def read_post(path):
 
 
 def load_document(root, post, article, feed, connection, *, board, expected_chunks, save_details=None,
-                  settings=None, client=None):
+                  settings=None, client=None, storage_keys=None):
     prepared = [prepare_attachment(root, post, attachment, expected_chunks) for attachment in post["attachments"]]
     post_id = post["post_id"]
     attachments = [item for _, _, item in prepared]
@@ -151,9 +176,15 @@ def load_document(root, post, article, feed, connection, *, board, expected_chun
 
     for source, suffix, item in prepared:
         if suffix in MIME_TYPES:
-            item["storage_key"] = upload_original(
-                source, post_id, item["external_file_key"], suffix, item, board=board, settings=settings, client=client,
-            )
+            file_id = item["external_file_key"]
+            if storage_keys is None:
+                item["storage_key"] = upload_original(
+                    source, post_id, file_id, suffix, item, board=board, settings=settings, client=client,
+                )
+            elif storage_keys.get(file_id) == original_key(board, post_id, file_id, item["sha256"], suffix):
+                item["storage_key"] = storage_keys[file_id]
+            else:
+                raise ValueError("확인한 S3 원본 키가 현재 첨부와 다릅니다.")
 
     return save_law_document(feed, article, attachments, connection, save_details=save_details)
 

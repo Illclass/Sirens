@@ -8,13 +8,13 @@ from pathlib import Path
 from app.collectors.moel.lawmaking import DEFAULT_ROOT
 from app.collectors.moel.law_board import attachment_format, attachment_path
 from app.collectors.moel.state import write_json
+from app.documents.chunkers.lawmaking import NOTICE_DATE
 from scripts.moel.law_attachments import process_attachment
 
 
 NOTICE_NUMBER = re.compile(r"고용노동부공고제([0-9]{4})[-‐–]([0-9]+)호")
 DEADLINE = re.compile(
-    r"([0-9]{4})년([0-9]{1,2})월([0-9]{1,2})일"
-    r"(?:\([월화수목금토일](?:요일)?\))?(?:([0-9]{1,2}):([0-9]{2}))?까지"
+    rf"{NOTICE_DATE}(?:\([월화수목금토일](?:요일)?\))?(?:([0-9]{{1,2}}):([0-9]{{2}}))?까지"
 )
 
 
@@ -134,8 +134,14 @@ def process_notice(root, post, *, counts=None):
             "structured_path": structured_path,
         })
 
-        if document and "notice" in roles:
-            sources.extend(document_text(document))
+        if document:
+            paragraphs = list(document_text(document))
+            # 개정안 파일에 공고문이 합쳐져 있어도 공고 번호와 공고문 문구로 확인
+            if "notice" in roles or (
+                any(NOTICE_NUMBER.search(compact(text)) for text, _ in paragraphs)
+                and any("공고합니다" in compact(text) for text, _ in paragraphs)
+            ):
+                sources.extend(paragraphs)
 
     output = root / "notices" / f"{post['post_id']}.json"
     if output.resolve() != output:

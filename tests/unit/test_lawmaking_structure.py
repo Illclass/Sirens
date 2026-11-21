@@ -26,6 +26,13 @@ class LawmakingStructureTests(unittest.TestCase):
         self.assertIsNone(result["opinion_deadline"])
         self.assertEqual(len(result["opinion_deadline_sources"]), 2)
 
+    def test_deadline_accepts_dotted_dates(self):
+        result = notice_fields([("의견서를 2026. 11. 30.(월) 18:00까지 제출", {"element_id": "p1"})])
+
+        self.assertEqual(result["opinion_deadline"], "2026-11-30")
+        self.assertEqual(result["opinion_deadline_time"], "18:00")
+        self.assertEqual(result["opinion_deadline_sources"][0]["element_id"], "p1")
+
     def test_draft_with_embedded_comparison_retains_both_roles(self):
         document = {
             "source_format": "pdf", "attachment_file_id": "100", "attachment_source_url": "source",

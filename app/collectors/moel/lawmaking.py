@@ -8,6 +8,7 @@ from .law_board import collect_board, parse_detail
 
 BOARD_URL = ORIGIN + '/info/lawinfo/lawmaking/list.do'
 DEFAULT_ROOT = DATA_DIR / 'moel' / 'lawmaking'
+REFRESH_PAGES = 2
 
 
 def parse_notice(html, post):
@@ -32,4 +33,4 @@ def collect(*, root=DEFAULT_ROOT, client=None, baseline_size=100, max_pages=1000
             verify_completed=True, repair_ids=()):
     return collect_board('lawmaking', BOARD_URL, parse_notice, root=root, client=client,
                          baseline_size=baseline_size, max_pages=max_pages, progress=progress,
-                         verify_completed=verify_completed, repair_ids=repair_ids)
+                         verify_completed=verify_completed, repair_ids=repair_ids, refresh_pages=REFRESH_PAGES)

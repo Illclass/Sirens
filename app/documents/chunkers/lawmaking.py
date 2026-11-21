@@ -24,7 +24,8 @@ AMENDMENT = re.compile(
 FORM = re.compile(r"^((?:별표|별지)\s*제?\s*\d+(?:\s*의\s*\d+)?(?:\s*호)?(?:\s*서식)?)"
                   r"(?:\s*제\s*\d+\s*호)?\s*[중을를]")
 REASON = re.compile(rf"^[0-9]+\.\s*.+?\(\s*안\s*({ARTICLE})")
-DEADLINE_DAY = re.compile(r"([0-9]{4})년([0-9]{1,2})월([0-9]{1,2})일")
+NOTICE_DATE = r"([0-9]{4})[년.]([0-9]{1,2})[월.]([0-9]{1,2})(?:[일.]|(?![0-9]))"
+DEADLINE_DAY = re.compile(NOTICE_DATE)
 
 
 def compact(text):
@@ -97,7 +98,7 @@ def chunk_document(document, notice, attachment):
             elements = list(dict.fromkeys(item["element_id"] for item in batch))
             index = len(chunks)
             evidence = []
-            if role == "notice":
+            if notice.get("opinion_deadline_sources"):
                 for item in batch:
                     days = {f"{year}-{int(month):02}-{int(day):02}" for year, month, day
                             in DEADLINE_DAY.findall(compact(item["text"]))}

@@ -18,7 +18,7 @@ FEED = {
 }
 
 
-def load_article(root, path, connection, *, settings=None, client=None):
+def load_article(root, path, connection, *, settings=None, client=None, storage_keys=None, pipeline_version=None):
     post, payload = read_post(path)
     post_id = post["post_id"]
     notice = json.loads(read_file(root / "notices" / f"{post_id}.json"))
@@ -55,10 +55,12 @@ def load_article(root, path, connection, *, settings=None, client=None):
                                                "opinion_deadline_time", "opinion_deadline_sources")},
         },
     }
+    if pipeline_version is not None:
+        article["metadata"]["pipeline_version"] = pipeline_version
 
     return load_document(
         root, post, article, FEED, connection, board="lawmaking", expected_chunks=expected_chunks,
-        save_details=upsert_legal_notice, settings=settings, client=client,
+        save_details=upsert_legal_notice, settings=settings, client=client, storage_keys=storage_keys,
     )
 
 
