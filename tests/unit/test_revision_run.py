@@ -37,6 +37,8 @@ class RevisionRunTests(unittest.TestCase):
 
                 with patch.object(run, "database_lock", return_value=nullcontext()), \
                      patch.object(run, "check_database"), \
+                     patch.object(run, "completed_versions",
+                                  return_value={"2": run.source_version(records["2"])}), \
                      patch.object(run, "collect", side_effect=lambda **kw: collect(client=client, **kw)), \
                      patch.object(run.structure, "process_attachment", side_effect=structure), \
                      patch.object(run.chunk, "process_document", return_value=(root / "chunks/1/1.json", False)), \
@@ -46,17 +48,20 @@ class RevisionRunTests(unittest.TestCase):
                     first = run.run_pipeline(root=root, connection=Mock())
                     self.assertEqual((first["failed"], first["skipped"]), (1, 1))
                     self.assertTrue(first["documents"][0]["repair_attachment"])
-                    self.assertEqual(client.details, [])
+                    self.assertEqual(client.details, ["2", "1"])
+                    self.assertEqual(client.downloads, 2)
 
+                    client.details.clear()
                     second = run.run_pipeline(root=root, connection=Mock())
                     self.assertEqual((second["completed"], second["skipped"]), (1, 1))
-                    self.assertEqual(client.details, ["1"])
+                    self.assertEqual(client.details, ["2", "1"])
+                    self.assertEqual(client.downloads, 3)
                     self.assertEqual(broken.read_bytes(), b"%PDF-1.7 fixture")
 
     def test_budget_defers_paid_work_and_completed_input_skips_all_stages(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory).resolve()
-            post = {"post_id": "100", "attachments": [
+            post = {"post_id": "100", "title": "법령", "source_url": "https://example.test/100", "attachments": [
                 {"file_id": "200", "filename": "law.pdf", "local_path": "attachments/100/200_law.pdf"},
             ]}
             post_path = root / "structured/100.json"
@@ -71,6 +76,8 @@ class RevisionRunTests(unittest.TestCase):
 
             with patch.object(run, "database_lock", return_value=nullcontext()), \
                  patch.object(run, "check_database"), \
+                 patch.object(run, "completed_versions", side_effect=[{}, {}, {"100": run.source_version(post)}]), \
+                 patch.object(run, "store_originals", return_value={}) as store, \
                  patch.object(run.structure, "process_attachment", return_value=(structured, False)) as structure, \
                  patch.object(run.chunk, "process_document", return_value=(chunked, False)), \
                  patch.object(run.embed, "embed_chunks", side_effect=request), \
@@ -78,10 +85,12 @@ class RevisionRunTests(unittest.TestCase):
                 deferred = run.run_pipeline(root=root, skip_collection=True, max_embeddings=0, connection=connection)
                 self.assertEqual((deferred["pending"], deferred["embedding_attachments"]), (1, 0))
                 load.assert_not_called()
+                store.assert_not_called()
 
                 completed = run.run_pipeline(root=root, skip_collection=True, max_embeddings=1, connection=connection)
                 self.assertEqual((completed["completed"], completed["embedding_attachments"]), (1, 1))
                 load.assert_called_once()
+                store.assert_called_once()
 
                 post["collected_at"] = "새 수집 시각"
                 write_json(post_path, post)

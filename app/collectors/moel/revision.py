@@ -9,6 +9,7 @@ from .law_board import (
 
 BOARD_URL = ORIGIN + '/info/lawinfo/revision/list.do'
 DEFAULT_ROOT = DATA_DIR / 'moel' / 'revision'
+REFRESH_PAGES = 2
 
 
 def parse_list(html, *, board_url=BOARD_URL):
@@ -23,4 +24,4 @@ def collect(*, root=DEFAULT_ROOT, client=None, baseline_size=100, max_pages=1000
             verify_completed=True, repair_ids=()):
     return collect_board('revision', BOARD_URL, parse_detail, root=root, client=client,
                          baseline_size=baseline_size, max_pages=max_pages, progress=progress,
-                         verify_completed=verify_completed, repair_ids=repair_ids)
+                         verify_completed=verify_completed, repair_ids=repair_ids, refresh_pages=REFRESH_PAGES)

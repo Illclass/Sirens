@@ -7,7 +7,8 @@ from pathlib import Path
 from app.collectors.moel.law_board import (
     AttachmentIntegrityError, attachment_format, attachment_path, verify_attachment,
 )
-from app.db.moel.press import get_connection, validate_attachment
+from app.collectors.moel.state import read_state
+from app.db.moel.press import get_connection, validate_document
 from app.db.moel.law import save_law_document
 from app.sirens.images import S3Settings, create_s3_client, error_code
 from scripts.moel.law_embeddings import DIMENSIONS, MODEL, read_saved
@@ -148,8 +149,6 @@ def prepare_attachment(root, post, attachment, expected_chunks):
     item.update(extraction_version=structured["extraction_version"], embedding_model=MODEL,
                 chunks=[{**chunk, "embedding": row["embedding"]}
                         for chunk, row in zip(chunks, embedded["embeddings"], strict=True)])
-    validate_attachment(item)
-
     return source, suffix, item
 
 
@@ -161,18 +160,48 @@ def read_post(path):
     if not numeric_id(post_id) or post_id != path.stem or not post.get("source_url") or not post.get("title"):
         raise ValueError("수집 기록의 게시물 ID 또는 출처가 올바르지 않습니다.")
 
+    if not isinstance(post["title"], str) or len(post["title"]) > 500:
+        raise ValueError("게시물 제목이 content.title 길이를 초과합니다.")
+
     return post, payload
+
+
+def completed_versions(connection, keys, *, feed_code, require_notice=False):
+    if not keys:
+        return {}
+
+    notice_join = "JOIN legal_notices n USING (content_id)" if require_notice else ""
+    return dict(connection.execute(
+        f"""
+        SELECT d.external_id, d.metadata->>'pipeline_version'
+        FROM source_document d JOIN source_feed f USING (feed_id)
+        JOIN content_document cd ON cd.document_id = d.document_id AND cd.item_key = d.external_id
+        {notice_join}
+        WHERE f.code = %s AND d.processing_status = 'processed' AND d.external_id = ANY(%s::text[])
+        """,
+        (feed_code, keys),
+    ).fetchall())
 
 
 def load_document(root, post, article, feed, connection, *, board, expected_chunks, save_details=None,
                   settings=None, client=None, storage_keys=None):
-    prepared = [prepare_attachment(root, post, attachment, expected_chunks) for attachment in post["attachments"]]
     post_id = post["post_id"]
-    attachments = [item for _, _, item in prepared]
-    keys = [item["external_file_key"] for item in attachments]
+    entry = read_state(root / "collection" / "state.json", board=board)["posts"].get(post_id)
 
-    if len(keys) != len(set(keys)):
-        raise ValueError("중복된 첨부파일 ID가 있습니다.")
+    if entry is not None and entry["status"] != "complete":
+        raise ValueError("수집이 완료되지 않았습니다.")
+
+    manifest = post.get("attachment_manifest")
+    complete_manifest = (
+        entry is not None and entry.get("record_sha256") == article["payload_hash"]
+        and manifest == [attachment["file_id"] for attachment in post["attachments"]]
+    )
+    if entry is not None and (manifest is not None or "record_sha256" in entry) and not complete_manifest:
+        raise ValueError("확인된 첨부 목록과 수집 기록이 다릅니다.")
+
+    prepared = [prepare_attachment(root, post, attachment, expected_chunks) for attachment in post["attachments"]]
+    attachments = [item for _, _, item in prepared]
+    validate_document(feed, article, attachments, board=board)
 
     for source, suffix, item in prepared:
         if suffix in MIME_TYPES:
@@ -186,7 +215,8 @@ def load_document(root, post, article, feed, connection, *, board, expected_chun
             else:
                 raise ValueError("확인한 S3 원본 키가 현재 첨부와 다릅니다.")
 
-    return save_law_document(feed, article, attachments, connection, save_details=save_details)
+    return save_law_document(feed, article, attachments, connection, board=board, save_details=save_details,
+                             complete_manifest=complete_manifest)
 
 
 def run_load(root, post_id, connection, load_article):

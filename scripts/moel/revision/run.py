@@ -12,6 +12,8 @@ from app.collectors.moel.revision import (
 from app.collectors.moel.state import load_state, locked, read_state, write_json
 from app.db.moel.press import get_connection
 from app.documents.chunkers.revision import CHUNK_VERSION
+from app.sirens.images import error_code
+from scripts.moel.law_load import completed_versions, read_post, store_originals
 from scripts.moel.press.run import check_database
 from scripts.moel.revision import chunk, embed, load, structure
 
@@ -67,8 +69,14 @@ def run_pipeline(*, root=DEFAULT_ROOT, post_id=None, skip_collection=False, forc
                "pending": 0, "failed": 0, "embedding_attachments": 0, "documents": []}
 
     def reserve_embedding():
+        nonlocal stage, storage_keys
         if max_embeddings is not None and summary["embedding_attachments"] >= max_embeddings:
             raise EmbeddingPending("임베딩 처리 한도에 도달했습니다.")
+
+        if storage_keys is None:
+            stage = "storage"
+            storage_keys = store_originals(root, post, board="revision")
+            stage = "embedding"
 
         summary["embedding_attachments"] += 1
 
@@ -91,25 +99,26 @@ def run_pipeline(*, root=DEFAULT_ROOT, post_id=None, skip_collection=False, forc
         collected = read_state(root / "collection" / "state.json")["posts"]
         records_dir = root / "structured"
         paths = [records_dir / f"{post_id}.json"] if post_id else sorted(records_dir.glob("*.json"))
+        completed = completed_versions(
+            connection,
+            [path.stem for path in paths if not force and state.get(path.stem, {}).get("status") == "completed"],
+            feed_code=load.FEED["code"],
+        )
 
         for path in paths:
             key = path.stem
             stage = "collection"
             version = None
+            storage_keys = None
 
             try:
                 if collected.get(key, {}).get("status", "complete") != "complete":
                     raise ValueError("수집이 완료되지 않았습니다.")
 
-                post = json.loads(load.read_file(path))
-
-                if not load.numeric_id(key) or post["post_id"] != key:
-                    raise ValueError("수집 기록의 게시물 ID가 경로와 다릅니다.")
-
+                post, _ = read_post(path)
                 version = source_version(post)
-                previous = state.get(key, {})
 
-                if not force and previous.get("status") == "completed" and previous.get("version") == version:
+                if completed.get(key) == version:
                     summary["skipped"] += 1
                     summary["documents"].append({"post_id": key, "status": "skipped"})
                     continue
@@ -131,13 +140,15 @@ def run_pipeline(*, root=DEFAULT_ROOT, post_id=None, skip_collection=False, forc
                     embed.embed_chunks(chunked, output, before_request=reserve_embedding)
 
                 stage = "load"
-                saved = load.load_article(root, path, connection)
+                saved = load.load_article(root, path, connection, storage_keys=storage_keys, pipeline_version=version)
                 record = {"post_id": key, "status": "completed", "stage": stage, "version": version,
                           "document_id": saved["document_id"], "chunk_count": saved["chunk_count"]}
             except Exception as error:
                 status = "pending" if isinstance(error, EmbeddingPending) else "failed"
                 repair = isinstance(error, AttachmentIntegrityError)
                 detail = str(error) if isinstance(error, EmbeddingPending) or repair or type(error) is ValueError else type(error).__name__
+                if code := error_code(error):
+                    detail = f"{detail} ({code})"
                 record = {"post_id": key, "status": status, "stage": stage, "version": version, "error": detail}
 
                 if repair:

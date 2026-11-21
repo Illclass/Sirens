@@ -7,7 +7,7 @@ from pathlib import Path
 
 from app.collectors.moel.revision import BOARD_URL, DEFAULT_ROOT
 from app.documents.chunkers.revision import chunk_document
-from scripts.moel.law_load import load_document, numeric_id, read_file, read_post
+from scripts.moel.law_load import load_document, numeric_id, read_post
 from scripts.moel.law_load import run_load as load_documents
 
 
@@ -21,7 +21,7 @@ def expected_chunks(structured, attachment):
     return chunk_document(structured, {key: structured.get(key) for key in ("title", "registered_at")})
 
 
-def load_article(root, path, connection, *, settings=None, client=None):
+def load_article(root, path, connection, *, settings=None, client=None, storage_keys=None, pipeline_version=None):
     post, payload = read_post(path)
     article = {
         "external_id": post["post_id"], "source_url": post["source_url"], "title": post["title"],
@@ -30,10 +30,12 @@ def load_article(root, path, connection, *, settings=None, client=None):
         "metadata": {key: post[key] for key in ("law_type", "department", "contact_name", "contact_phone")
                      if post.get(key) is not None},
     }
+    if pipeline_version is not None:
+        article["metadata"]["pipeline_version"] = pipeline_version
 
     return load_document(
         root, post, article, FEED, connection, board="revision", expected_chunks=expected_chunks,
-        settings=settings, client=client,
+        settings=settings, client=client, storage_keys=storage_keys,
     )
 
 

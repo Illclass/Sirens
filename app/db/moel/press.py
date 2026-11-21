@@ -64,9 +64,9 @@ def get_content_date(article):
     return datetime.combine(published, clock, tzinfo=KST)
 
 
-def validate_attachment(attachment):
+def validate_attachment(attachment, *, board="press"):
     if attachment.get("storage_key") is not None:
-        validate_storage_key(attachment["storage_key"])
+        validate_storage_key(attachment["storage_key"], board=board)
 
     for field in ("external_file_key", "source_url"):
         if not attachment.get(field):
@@ -337,13 +337,7 @@ def upsert_chunks(cur, document_id, content_id, attachment_id, attachment):
     return result
 
 
-def save_moel_document(feed, article, attachments, connection=None):
-    """게시물 단위 원자적 적재와 DB 근거 UUID인 chunk_ids 반환
-
-    같은 게시물의 모델 변경 거부와 동일 버전 벡터 보존
-    connection 전달 시 호출자 트랜잭션 안에서 저장점 사용
-    """
-
+def validate_article(feed, article):
     for field in ("code", "organization", "name", "dataset_type", "list_url"):
         if not feed.get(field):
             raise ValueError(f"수집 게시판 정보에 {field}이 없습니다.")
@@ -352,23 +346,36 @@ def save_moel_document(feed, article, attachments, connection=None):
         if not article.get(field):
             raise ValueError(f"게시물 정보에 {field}이 없습니다.")
 
-    if len(article["title"]) > 500:
+    if not isinstance(article["title"], str) or len(article["title"]) > 500:
         raise ValueError("게시물 제목이 content.title 길이를 초과합니다.")
 
     get_content_date(article)
 
+
+def validate_document(feed, article, attachments, *, board="press"):
+    validate_article(feed, article)
     keys = [str(a["external_file_key"]) for a in attachments]
 
     if len(keys) != len(set(keys)):
         raise ValueError("중복된 첨부파일 키가 있습니다.")
 
     for attachment in attachments:
-        validate_attachment(attachment)
+        validate_attachment(attachment, board=board)
 
     ids = [UUID(str(c["chunk_id"])) for a in attachments for c in a.get("chunks") or []]
 
     if len(ids) != len(set(ids)):
         raise ValueError("중복된 청크 UUID입니다.")
+
+
+def save_moel_document(feed, article, attachments, connection=None):
+    """게시물 단위 원자적 적재와 DB 근거 UUID인 chunk_ids 반환
+
+    같은 게시물의 모델 변경 거부와 동일 버전 벡터 보존
+    connection 전달 시 호출자 트랜잭션 안에서 저장점 사용
+    """
+
+    validate_document(feed, article, attachments)
 
     if connection is None:
         with get_connection() as connection:

@@ -1,3 +1,4 @@
+import hashlib
 import json
 import tempfile
 import unittest
@@ -55,3 +56,30 @@ class LawmakingLoadTests(unittest.TestCase):
 
         store.assert_not_called()
         self.assertEqual(json.loads(self.path.read_bytes()), self.post)
+
+    def test_only_matching_collected_manifest_authorizes_retirement(self):
+        self.post["attachment_manifest"] = []
+        write_json(self.path, self.post)
+        state_path = self.root / "collection/state.json"
+        entry = {"status": "complete", "post": self.post,
+                 "record_sha256": hashlib.sha256(self.path.read_bytes()).hexdigest()}
+        state = {"version": 1, "board": "lawmaking", "baseline_ids": ["100"], "posts": {"100": entry}}
+
+        with patch("scripts.moel.law_load.save_law_document") as save:
+            load.load_article(self.root, self.path, Mock())
+            self.assertFalse(save.call_args.kwargs["complete_manifest"])
+
+            write_json(state_path, state)
+            load.load_article(self.root, self.path, Mock())
+            self.assertTrue(save.call_args.kwargs["complete_manifest"])
+
+            write_json(self.path, {**self.post, "body": "변경된 수집 기록"})
+            with self.assertRaisesRegex(ValueError, "수집 기록이 다릅니다"):
+                load.load_article(self.root, self.path, Mock())
+
+            entry["status"] = "failed"
+            write_json(state_path, state)
+            with self.assertRaisesRegex(ValueError, "수집이 완료되지 않았습니다"):
+                load.load_article(self.root, self.path, Mock())
+
+        self.assertEqual(save.call_count, 2)

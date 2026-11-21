@@ -120,7 +120,8 @@ def parse_detail(html, post):
     attachments = []
     seen = set()
 
-    for link in view.select('.file a[href*="/common/downloadFile.do?"]'):
+    selector = 'a[href*="/common/downloadFile.do?"]'
+    for link in view.select(f'.file {selector}'):
         url = urljoin(ORIGIN, link['href'])
         query = parse_qs(urlsplit(url).query)
         file_id = query.get('file_seq', [''])[0]
@@ -146,11 +147,26 @@ def parse_detail(html, post):
     for tag in content.select('script, style'):
         tag.decompose()
 
-    return {**post, 'title': fields['제목'], 'law_type': fields.get('유형'),
-            'department': fields.get('담당부서'), 'contact_name': fields.get('담당자'),
-            'contact_phone': fields.get('전화번호'), 'registered_at': fields['등록일'],
-            'body': content.get_text('\n', strip=True), 'attachments': attachments,
-            'collected_at': datetime.now(timezone.utc).isoformat()}
+    record = {**post, 'title': fields['제목'], 'law_type': fields.get('유형'),
+              'department': fields.get('담당부서'), 'contact_name': fields.get('담당자'),
+              'contact_phone': fields.get('전화번호'), 'registered_at': fields['등록일'],
+              'body': content.get_text('\n', strip=True), 'attachments': attachments,
+              'collected_at': datetime.now(timezone.utc).isoformat()}
+
+    if soup.select_one('.board_btns .blist'):
+        boxes = view.select('.file')
+        rows = view.select('.file > ul.list > li')
+        row_links = [row.select(selector) for row in rows]
+        if (len(boxes) > 1 or (boxes and boxes[0].select_one('ul.list') is None)
+                or len(rows) != len(attachments)
+                or any(len({parse_qs(urlsplit(link['href']).query).get('file_seq', [''])[0]
+                            for link in links}) != 1 for links in row_links)
+                or sum(map(len, row_links)) != len(view.select(selector))):
+            raise CollectionError('incomplete_attachment_manifest')
+
+        record['attachment_manifest'] = [item['file_id'] for item in attachments]
+
+    return record
 
 
 def discover(client, known, *, limit=None, max_pages=1000, board_url, refresh_pages=0):
@@ -219,6 +235,8 @@ def complete_record(root, key):
 def unchanged_record(path, record):
     try:
         previous = json.loads(path.read_text(encoding='utf-8'))
+        if 'attachment_manifest' in previous and 'attachment_manifest' not in record:
+            raise CollectionError('incomplete_attachment_manifest')
         previous.pop('collected_at', None)
         for attachment in previous['attachments']:
             attachment.pop('sha256', None)
@@ -280,7 +298,12 @@ def collect_board(board, board_url, parse_post, *, root, client=None, baseline_s
                 html = client.html(entry['post']['source_url'])
                 record = parse_post(html, entry['post'])
 
-                if healthy and unchanged_record(output, record):
+                if output.is_file() and unchanged_record(output, record) and healthy:
+                    if 'attachment_manifest' in record:
+                        digest = file_hash(output)
+                        if entry.get('record_sha256') != digest:
+                            entry['record_sha256'] = digest
+                            write_json(state_path, state)
                     summary['skipped'] += 1
                     continue
 
@@ -298,9 +321,12 @@ def collect_board(board, board_url, parse_post, *, root, client=None, baseline_s
                 write_json(output, record)
                 entry.update(status='complete')
                 entry.pop('error', None)
+                if 'attachment_manifest' in record:
+                    entry['record_sha256'] = file_hash(output)
                 summary['collected'] += 1
             except (CollectionError, OSError) as error:
                 entry.update(status='failed', error=str(error) if isinstance(error, CollectionError) else 'local_io_error')
+                entry.pop('record_sha256', None)
                 summary['failed'] += 1
 
             write_json(state_path, state)

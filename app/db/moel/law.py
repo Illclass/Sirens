@@ -7,7 +7,7 @@ from psycopg.types.json import Jsonb
 
 from app.db.moel.press import (
     EMBEDDING_DIMENSIONS, get_content_date, upsert_attachment, upsert_document,
-    upsert_feed, validate_attachment,
+    upsert_feed, validate_document,
 )
 
 
@@ -87,10 +87,38 @@ def upsert_chunks(cur, document_id, content_id, attachment_id, attachment):
     return result
 
 
-def save_law_document(feed, article, attachments, connection, *, save_details=None):
+def deactivate_removed_attachments(cur, document_id, attachments):
+    cur.execute(
+        """
+        UPDATE document_attachment SET processing_status = 'skipped'
+        WHERE document_id = %s AND external_file_key <> ALL(%s::text[])
+        RETURNING attachment_id
+        """,
+        (document_id, [item["external_file_key"] for item in attachments]),
+    )
+    removed = [row[0] for row in cur.fetchall()]
+
+    if removed:
+        cur.execute(
+            "UPDATE document_chunks SET is_current = FALSE WHERE attachment_id = ANY(%s) AND is_current",
+            (removed,),
+        )
+
+
+def save_law_document(feed, article, attachments, connection, *, board="revision", save_details=None,
+                      complete_manifest=False):
+    validate_document(feed, article, attachments, board=board)
+
     for attachment in attachments:
-        # 법령 S3 키는 업로더에서 검증하고 공통 벡터·페이지 검사 재사용
-        validate_attachment({**attachment, "storage_key": None})
+        key = attachment.get("storage_key")
+        if key is None and attachment.get("chunks"):
+            raise ValueError("청크가 있는 첨부의 원본 S3 키가 필요합니다.")
+
+        if key is not None:
+            prefix = (f"moel/{board}/originals/{article['external_id']}/"
+                      f"{attachment['external_file_key']}/{attachment.get('sha256')}.")
+            if not key.startswith(prefix):
+                raise ValueError("원본 S3 키가 게시물 ID·첨부 ID 또는 SHA-256과 다릅니다.")
 
     models = {a["embedding_model"] for a in attachments if a.get("chunks")}
 
@@ -119,8 +147,11 @@ def save_law_document(feed, article, attachments, connection, *, save_details=No
                 attachment_id = upsert_attachment(cur, document_id, content_id, attachment)
                 chunk_ids.update(upsert_chunks(cur, document_id, content_id, attachment_id, attachment))
 
+            if complete_manifest:
+                deactivate_removed_attachments(cur, document_id, attachments)
+
             if save_details is not None:
-                save_details(cur, document_id, content_id, article, attachments)
+                save_details(cur, content_id, article)
 
             cur.execute(
                 """

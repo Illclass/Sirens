@@ -1,10 +1,10 @@
 from copy import deepcopy
 from datetime import datetime
 import unittest
-from unittest.mock import MagicMock, patch
+from unittest.mock import MagicMock, Mock, patch
 from uuid import uuid4
 
-from app.db.moel import press as moel
+from app.db.moel import law, press as moel
 
 
 def attachment():
@@ -15,6 +15,36 @@ def attachment():
                     "chunk_version": "v1", "input_hash": "hash", "text": "본문",
                     "page_start": 1, "page_end": 1, "embedding": [0.1] * 1536}],
     }
+
+
+class LawDatabaseTests(unittest.TestCase):
+    def test_invalid_document_is_rejected_before_transaction(self):
+        feed = {"code": "MOEL_REVISION", "organization": "MOEL", "name": "법령",
+                "dataset_type": "LAW", "list_url": "https://example.com"}
+        article = {"external_id": "12", "source_url": "https://example.com/12",
+                   "title": "법령", "published_date": "2026-11-20"}
+        digest = "a" * 64
+        item = {**attachment(), "sha256": digest, "storage_key": f"moel/revision/originals/12/1/{digest}.pdf"}
+        duplicate = {**item, "external_file_key": "2", "storage_key": f"moel/revision/originals/12/2/{digest}.pdf"}
+        connection = Mock()
+
+        cases = [
+            ({**feed, "code": ""}, article, [item], "code"),
+            (feed, {**article, "source_url": ""}, [item], "source_url"),
+            (feed, {**article, "title": "가" * 501}, [item], "길이"),
+            (feed, article, [item, duplicate], "청크 UUID"),
+            (feed, article, [{**item, "storage_key": None}], "원본 S3 키"),
+            (feed, article, [{**item, "storage_key": "/tmp/file.pdf"}], "원본 S3 키"),
+            (feed, article, [{**item, "storage_key": item["storage_key"].replace("revision", "lawmaking")}], "원본 S3 키"),
+            (feed, article, [{**item, "storage_key": item["storage_key"].replace("/12/", "/13/")}], "게시물 ID"),
+            (feed, article, [{**item, "storage_key": item["storage_key"].replace("/1/", "/2/")}], "첨부 ID"),
+            (feed, article, [{**item, "sha256": "b" * 64}], "SHA-256"),
+        ]
+        for source, post, attachments, error in cases:
+            with self.subTest(error=error), self.assertRaisesRegex(ValueError, error):
+                law.save_law_document(source, post, attachments, connection)
+
+        connection.transaction.assert_not_called()
 
 
 class MoelDatabaseTests(unittest.TestCase):

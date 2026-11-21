@@ -6,11 +6,11 @@
 |---|---|---|
 | KOSHA 사이렌 | 수집 → 로컬 OCR → GPT 구조화 → 선택적 S3 보관 → 임베딩 → DB 적재 | `scripts/sirens/` |
 | MOEL 보도자료 | 수집 → PDF 구조화 → 청킹 → 임베딩 → S3 원본 보관 → DB 적재 | `scripts/moel/press/` |
-| MOEL 최근 제·개정 법령 | 최초 100건 및 이후 신규 게시물·첨부 수집 → PDF·HWPX 구조화 → 청킹 → 임베딩 → S3 보관·DB 적재 | `scripts/moel/revision/` |
-| MOEL 입법·행정예고 | 최초 100건 및 이후 신규 게시물·첨부 수집 | `scripts/moel/lawmaking/` |
+| MOEL 최근 제·개정 법령 | 최초 100건과 이후 신규·정정 게시물 수집, PDF·HWPX 구조화·청킹, S3 원본 보관, 임베딩, DB 적재 | `scripts/moel/revision/` |
+| MOEL 입법·행정예고 | 최초 100건과 이후 신규·정정 게시물 수집, PDF·HWPX 구조화·청킹, S3 원본 보관, 임베딩, 예고 상세·청크 적재 | `scripts/moel/lawmaking/` |
 | 구형 법령·검색 평가 | 기존 XML·청크·BGE 벡터와 실행 코드 유지, 현재 수집 파이프라인과 미연결 | `scripts/laws/`, `scripts/evaluation/` |
 
-입법·행정예고의 구조화 이후 단계, 훈령·예규·고시, 재해조사보고서 전용 파이프라인과 담당 분야 분류, 보고서 생성·게시·메일 발송은 미구현입니다. 빈 구현 예정 파일은 만들지 않습니다.
+훈령·예규·고시와 재해조사보고서 전용 파이프라인, 담당 분야 분류, 보고서 생성·게시·메일 발송은 향후 구현 범위입니다.
 
 ## 폴더 구조
 
@@ -22,9 +22,11 @@ app/
 │   └── moel/
 │       ├── client.py          # 보도자료·법령 웹 요청과 첨부 다운로드
 │       ├── state.py           # 원자적 상태 저장·파일 잠금
-│       ├── storage.py         # 보도자료 원본 S3 저장·키 검증
+│       ├── storage.py         # 보도자료 원본 S3 저장과 MOEL S3 키 검증
 │       ├── press.py           # 보도자료 목록·상세 파싱
-│       └── revision.py        # 최근 제·개정 법령 수집
+│       ├── law_board.py       # 법령 게시판 공통 수집·첨부 검증
+│       ├── revision.py        # 최근 제·개정 법령 수집
+│       └── lawmaking.py       # 입법·행정예고 수집
 ├── documents/
 │   ├── pdf/                   # 자료 종류와 무관한 PDF 처리
 │   │   ├── __init__.py
@@ -33,23 +35,25 @@ app/
 │   │   ├── layout.py          # 글꼴·좌표 기반 제목 후보 분석
 │   │   └── normalize.py       # 페이지를 제목 후보·문단·표 요소로 정규화
 │   ├── hwpx.py                # HWPX XML 본문·표·병합 셀 추출
-│   └── chunkers/press.py      # 보도자료 전용 제목·붙임·본문·표 청킹
+│   └── chunkers/              # press, revision, lawmaking 청킹과 공통 법령 도구
 ├── db/
 │   ├── sirens/                # 사이렌 적재·중복 조회·출처·이미지 키 동기화
-│   └── moel/press.py          # 보도자료 게시물 단위 트랜잭션 적재
+│   └── moel/                  # 보도자료·법령·예고 적재와 법령 검색
 ├── ocr/                       # 사이렌 로컬 OCR·구조화·검증
 ├── sirens/
 │   ├── accident_types.py      # 재해유형 후보 매칭
+│   ├── embeddings.py          # 사이렌 적재·검색 임베딩
 │   ├── image_keys.py          # 원본 이미지 S3 키 검증
 │   ├── images.py              # S3 보관·JSON·DB 이미지 키 동기화
 │   └── processing.py          # 원자적 JSON 저장·실패 이력·재시도 제한
-└── rag/                       # 기존 검색 초안·현재 사용 중인 사이렌 임베딩 모듈
+└── rag/                       # 사이렌 검색과 기존 검색 초안
 scripts/
 ├── sirens/                    # collect, run, upload_images, check_schema
 ├── moel/
 │   ├── press/                 # collect, structure, chunk, embed, load, run
-│   ├── revision/              # 최근 제·개정 법령 collect, structure, chunk, embed, load, run
-│   └── lawmaking/             # 입법·행정예고 collect
+│   ├── revision/              # 최근 제·개정 법령
+│   ├── lawmaking/             # 입법·행정예고
+│   └── law_*.py               # 법령 공통 첨부 구조화·임베딩·적재
 ├── checks/local_ocr.py        # OCR 모델 준비·단일 이미지 진단
 ├── laws/                      # 구형 법령 수집·청킹·비교·BGE 임베딩
 └── evaluation/evaluate.py     # 기존 CSV 기반 검색 평가
@@ -64,15 +68,15 @@ archive/                      # 복구용 백업·과거 유지보수 코드, Gi
 
 ## 문서 처리 모듈의 범위
 
-`documents/pdf/`의 `extract.py`, `tables.py`, `layout.py`, `normalize.py`는 기관명·게시판명이 없는 공통 PDF 처리 계층입니다. 호출 경로는 `app.documents.pdf.extract`·`app.documents.pdf.layout`·`app.documents.pdf.normalize`이며, 기존 `scripts.moel.press.*` 실행 명령과 데이터 경로는 유지합니다. 현재 보도자료 PDF로 검증했으며, 고용노동부의 모든 자료 형식에 검증된 것은 아닙니다. 스캔 PDF의 OCR과 구형 HWP 텍스트 추출은 수행하지 않습니다.
+`documents/pdf/`의 `extract.py`, `tables.py`, `layout.py`, `normalize.py`는 공통 PDF 처리 계층입니다. 보도자료, 제·개정 법령, 입법·행정예고에서 사용합니다. 텍스트가 있는 PDF와 HWPX를 구조화하며, 구형 HWP는 법령 파이프라인에서 원본과 첨부 메타데이터를 보관합니다.
 
-다른 게시판에서도 PDF의 텍스트·표 추출은 우선 재사용할 수 있습니다. 제목 후보·문단 병합 규칙은 해당 소스로 검증한 뒤 적용하고, 조문·별표·개정문 같은 의미 해석과 청킹은 소스별 모듈로 구현합니다. 보도자료 전용 규칙은 `chunkers/press.py`에 있으며 이를 다른 자료에 그대로 적용하지 않습니다. 최근 제·개정 법령 PDF는 같은 PDF 처리 계층을 사용하며 청킹 규칙은 `chunkers/revision.py`에 따로 둡니다.
+청킹 규칙은 소스별로 둡니다. 보도자료는 제목·붙임·본문·표를 처리합니다. 제·개정 법령은 조문·부제목·별표로 나누고, 입법·행정예고는 예고 항목과 개정 조문을 나눕니다. HWPX 대비표는 대응이 명확한 현행·개정안 셀을 묶고, 대응이 불확실한 PDF 대비표는 페이지와 원문 텍스트를 보존합니다.
 
 `hwpx.py`는 추가 의존성이나 OCR 없이 HWPX XML의 본문·표를 `sections[].elements` 구조로 직접 추출합니다. 문서 순서는 패키지의 spine을 따르고, 표는 `rows[].cells[]`에 셀 위치와 `row_span`·`col_span`을 보존합니다. 병합된 영역의 나머지 칸은 `text: null`, `covered_by: <기준 cell_id>`로 표시해 내용을 중복하지 않습니다. 중첩 표는 해당 셀의 `elements`에 유지합니다. 제목·표 헤더의 의미는 임의로 확정하지 않습니다.
 
-본문과 표 셀의 문단에는 `spans`로 구간별 텍스트·`char_style_id`·`font_size`(pt)·`bold`를 보존합니다. `Contents/header.xml`의 문자 서식을 run의 `charPrIDRef`로 연결하며, `font_size`는 `charPr.height / 100`인 기본 글자 크기입니다. 문단의 공백 아닌 구간이 모두 같은 서식일 때만 문단에도 해당 `font_size`·`bold`를 제공합니다. 서식 참조를 확인할 수 없으면 크기·볼드 값을 추측하지 않고 생략합니다. 실제 4개 표본의 부제목은 15pt 볼드, 본문은 주로 14pt 일반체이며, ‘부칙’은 14pt 볼드이므로 크기만으로 제목을 확정할 수 없습니다. 제목 분류·청킹은 아직 적용하지 않습니다.
+본문과 표 셀의 문단에는 `spans`로 구간별 텍스트·`char_style_id`·`font_size`(pt)·`bold`를 보존합니다. `Contents/header.xml`의 문자 서식을 run의 `charPrIDRef`로 연결하며, `font_size`는 `charPr.height / 100`인 기본 글자 크기입니다. 문단의 공백 아닌 구간이 모두 같은 서식일 때만 문단에도 해당 `font_size`·`bold`를 제공합니다. 법령 청커는 조문·별표·부칙 표시와 HWPX 문단의 서식을 함께 사용해 제목 후보를 판단합니다.
 
-HWPX에는 PDF 전용 페이지·좌표·블록 연결용 빈 필드를 넣지 않습니다. `sections`의 각 항목은 `section_index`·`source_section`으로 구분하고 요소·셀 ID로 출처를 연결합니다. DB 연결에 사용할 `source_file`, 원본 전체 파일의 `source_sha256`, `mime_type`, `extraction_version`은 보존합니다. 게시물·첨부 ID와 원본 URL은 수집 JSON에서 결합하고, S3 키는 업로드 후 정합니다. 페이지 값이 필요한 DB 적재 단계에서만 해당 값을 `NULL`로 전달하며 섹션 번호를 실제 페이지 번호로 사용하지 않습니다. 이번 출력 형식은 `hwpx-v3`이며 DB 로더 자체는 변경하지 않았습니다.
+HWPX의 `sections`는 `section_index`·`source_section`으로 구분하고 요소·셀 ID를 청크 JSON의 출처에 연결합니다. DB에는 원본 S3 키와 SHA-256, 청크 텍스트를 저장하며 HWPX의 페이지 값은 `NULL`입니다. 출력 형식은 `hwpx-v3`입니다.
 
 ```python
 from app.documents.hwpx import extract_hwpx
@@ -98,14 +102,14 @@ cp .env.example .env
 | 설정 | 용도 |
 |---|---|
 | `DATABASE_URL` | 준비된 PostgreSQL·pgvector DB |
-| `OPENAI_API_KEY` | 사이렌 GPT 구조화·사이렌 및 보도자료 임베딩 |
+| `OPENAI_API_KEY` | 사이렌 GPT 구조화와 사이렌·MOEL 임베딩 |
 | `OCR_MODEL_DIR` | 프로젝트 기준 상대 경로 또는 절대 경로의 OCR 모델 폴더 |
-| `S3_BUCKET`, `AWS_REGION` | 보도자료 원본 및 사이렌 이미지 보관 |
+| `S3_BUCKET`, `AWS_REGION` | MOEL 원본 및 사이렌 이미지 보관 |
 | AWS 인증 설정 | 환경변수 또는 SDK 프로필·역할 인증 |
 | `S3_PREFIX` | 사이렌만 사용, 기본 `sirens/originals` |
 | `S3_PUBLIC_BASE_URL` | 사이렌 접근 URL 조합용 선택 설정 |
 
-사이렌·보도자료의 현재 임베딩은 `text-embedding-3-small`, 1536차원입니다. MOEL 로더도 같은 모델만 허용합니다. 구형 법령의 BGE-M3·1024차원 파일은 별도 자료이며 이 DB 적재 경로에 섞지 않습니다.
+사이렌과 MOEL 파이프라인의 임베딩은 `text-embedding-3-small`, 1536차원입니다. 구형 법령 자료의 BGE-M3·1024차원 벡터는 별도 파일로 관리합니다.
 
 DB 스키마를 실행 중에 생성·변경하지 않습니다. MOEL 파이프라인은 사용하는 필수 테이블·컬럼 및 `vector(1536)` 정의를 수집 전에 검사합니다. 담당 분야 M1~M7과 `route_code` 자동 분류는 아직 적재하지 않습니다.
 
@@ -144,7 +148,7 @@ PDF 없는 게시물도 본문·첨부 메타데이터는 적재합니다. HWP/H
 .venv/bin/python -B -m scripts.moel.revision.collect --baseline-size 100 --max-pages 1000
 ```
 
-최초 수집 대상과 이후 신규 글을 상태 파일로 관리합니다. 실패한 글·손상된 첨부는 재실행 시 재시도합니다. 데이터와 상태는 실행 시 `data/moel/revision/`에 생성합니다. 수집 기록 `structured/<게시물ID>.json`을 읽어 PDF·HWPX를 구조화합니다.
+데이터와 상태는 `data/moel/revision/`에 저장합니다. 수집 기록 `structured/<게시물ID>.json`을 읽어 PDF·HWPX를 구조화합니다. 적재된 조문·별표는 `app/db/moel/revision_search.py`에서 벡터 유사도, 별표 번호, 키워드를 함께 사용해 검색할 수 있습니다.
 
 ```bash
 .venv/bin/python -B -m scripts.moel.revision.structure
@@ -168,15 +172,22 @@ PDF 없는 게시물도 본문·첨부 메타데이터는 적재합니다. HWP/H
 .venv/bin/python -B -m scripts.moel.revision.run 20261000894 --skip-collection --max-embeddings 0
 ```
 
-`--max-embeddings`는 새 API 요청이 필요한 첨부 수를 제한합니다. 저장된 임베딩은 한도에 포함하지 않습니다. 완료 상태는 `pipeline/state.json`에 저장하며, 수집 기록과 처리 버전이 같은 완료 건은 원본·S3·DB 적재를 건너뜁니다. 원본이나 산출물을 다시 검증하려면 `--force`를 사용합니다. 처리 실패·대기는 종료 코드 1로 보고합니다. 동일 DB의 법령 배치는 PostgreSQL 세션 잠금으로 실행을 직렬화합니다.
-
 ### MOEL 입법·행정예고
 
 ```bash
 .venv/bin/python -B -m scripts.moel.lawmaking.collect
+.venv/bin/python -B -m scripts.moel.lawmaking.run --max-embeddings 5
+.venv/bin/python -B -m scripts.moel.lawmaking.run 20261100364 --skip-collection --max-embeddings 0
 ```
 
-게시물은 `data/moel/lawmaking/structured/<게시물ID>.json`에 저장합니다. `notice_kind`는 상세 페이지의 `입법` 또는 `행정`이며, 첨부는 `attachments/`에 보관합니다. `--baseline-size`는 최초 수집 대상 수를 조절하고, 이후 실행은 신규 게시물과 실패·누락·손상된 첨부를 처리합니다.
+게시물은 `data/moel/lawmaking/structured/<게시물ID>.json`, 공고번호·의견 제출 마감일과 원문 근거는 `notices/<게시물ID>.json`에 저장합니다. 예고 구분, 공고번호, 의견 제출 마감일은 `legal_notices`에 적재하고, 마감일 근거는 `source_document.metadata`에 보존합니다.
+
+### 제·개정 법령과 입법·행정예고 공통 운영
+
+- `--baseline-size`는 최초 수집 대상 수를 정하며 기본값은 100건입니다. 이후에는 최근 2페이지의 기존 글 상세를 다시 읽고, 신규 글이 이어지면 뒤쪽 목록도 확인합니다. 실패 건과 발견된 누락·손상 첨부는 재시도합니다.
+- 새 임베딩 요청 전에 원본을 S3에 보관하고 검증합니다. S3 키는 `moel/<revision|lawmaking>/originals/<게시물ID>/<첨부ID>/<SHA-256>.<확장자>` 형식입니다. `--max-embeddings`는 새 API 요청이 필요한 첨부 수를 제한하며, `0`을 지정하면 저장된 임베딩만 사용합니다.
+- `pipeline/state.json`과 대상 DB의 적재 버전을 확인해 같은 버전의 완료 건을 건너뜁니다. `--skip-collection`은 저장된 수집 기록을 사용하고, `--force`는 완료 건도 재검증합니다. 실패·대기가 있으면 종료 코드 1을 반환합니다.
+- 수집에 성공한 전체 첨부 목록과 저장 기록의 해시가 일치하는 경우, 목록에서 빠진 첨부를 `skipped`로 표시하고 해당 청크를 현재 검색에서 제외합니다. 원본과 기존 청크 UUID는 이력으로 보존합니다.
 
 ### KOSHA 사이렌
 
@@ -211,7 +222,7 @@ PDF 없는 게시물도 본문·첨부 메타데이터는 적재합니다. HWP/H
 
 원본·현재 처리 결과·버전 이력·수집 상태는 보존합니다. 일회성 적재·검색 평가 보고서와 감사·내보내기 산출물은 정리했으며 복구용 DB 덤프는 `archive/backups/db/`에 모았습니다. 구형 법령 데이터와 검색 평가 스크립트는 유지합니다. 자세한 경로는 [데이터 안내](data/README.md)를 참고합니다.
 
-파일 잠금은 동일 파일시스템에서의 실행만 제어합니다. 인프라의 K8s CronJob에는 `concurrencyPolicy: Forbid`를 적용해야 하며, 별도 Job·수동 실행까지 포함한 분산 중복 방지는 후속 과제입니다.
+파일 잠금은 동일 파일시스템의 실행을 제어합니다. 두 법령 파이프라인은 PostgreSQL 세션 잠금으로 동일 DB를 쓰는 같은 배치의 동시 실행도 제어합니다. K8s CronJob에는 `concurrencyPolicy: Forbid`를 적용합니다.
 
 ## 테스트
 

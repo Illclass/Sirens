@@ -14,7 +14,7 @@ from app.documents.chunkers.lawmaking import CHUNK_VERSION
 from app.sirens.images import error_code
 from scripts.moel.law_attachments import HWPX_VERSION, PDF_VERSION
 from scripts.moel.law_embeddings import DIMENSIONS, MODEL, embed_chunks
-from scripts.moel.law_load import numeric_id, read_file, read_post, store_originals
+from scripts.moel.law_load import completed_versions, numeric_id, read_file, read_post, store_originals
 from scripts.moel.lawmaking import chunk, load, structure
 from scripts.moel.press.run import check_database
 
@@ -55,22 +55,6 @@ def source_version(post):
     payload = [source, PDF_VERSION, HWPX_VERSION, CHUNK_VERSION, MODEL, DIMENSIONS]
 
     return hashlib.sha256(json.dumps(payload, ensure_ascii=False, sort_keys=True).encode("utf-8")).hexdigest()
-
-
-def completed_versions(connection, keys):
-    if not keys:
-        return {}
-
-    return dict(connection.execute(
-        """
-        SELECT d.external_id, d.metadata->>'pipeline_version'
-        FROM source_document d JOIN source_feed f USING (feed_id)
-        JOIN content_document cd ON cd.document_id = d.document_id AND cd.item_key = d.external_id
-        JOIN legal_notices n USING (content_id)
-        WHERE f.code = %s AND d.processing_status = 'processed' AND d.external_id = ANY(%s::text[])
-        """,
-        (load.FEED["code"], keys),
-    ).fetchall())
 
 
 def run_pipeline(*, root=DEFAULT_ROOT, post_id=None, skip_collection=False, force=False,
@@ -123,9 +107,10 @@ def run_pipeline(*, root=DEFAULT_ROOT, post_id=None, skip_collection=False, forc
         collected = read_state(root / "collection" / "state.json", board="lawmaking")["posts"]
         records = root / "structured"
         keys = [post_id] if post_id else sorted(collected.keys() | {path.stem for path in records.glob("*.json")})
-        completed = completed_versions(connection, [
-            key for key in keys if not force and state.get(key, {}).get("status") == "completed"
-        ])
+        completed = completed_versions(
+            connection, [key for key in keys if not force and state.get(key, {}).get("status") == "completed"],
+            feed_code=load.FEED["code"], require_notice=True,
+        )
 
         for key in keys:
             path = records / f"{key}.json"

@@ -7,10 +7,9 @@ from pathlib import Path
 from app.sirens.images import S3Settings, create_s3_client, error_code
 
 
-def validate_storage_key(key):
-    if not isinstance(key, str) or not re.fullmatch(
-        r"moel/press/originals/[0-9]+/[0-9]+/[a-f0-9]{64}\.(pdf|hwp|hwpx)", key,
-    ):
+def validate_storage_key(key, *, board="press"):
+    if (board not in {"press", "revision", "lawmaking"} or not isinstance(key, str)
+            or not re.fullmatch(rf"moel/{board}/originals/[0-9]+/[0-9]+/[a-f0-9]{{64}}\.(pdf|hwp|hwpx)", key)):
         raise ValueError("MOEL 원본 S3 키가 올바르지 않습니다.")
 
     return key
