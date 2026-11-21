@@ -1,5 +1,4 @@
 """입법·행정예고 원본을 S3에 보관하고 게시물·청크를 DB에 적재"""
-import argparse
 import hashlib
 import json
 from datetime import date
@@ -9,6 +8,7 @@ from app.collectors.moel.law_board import attachment_path, verify_attachment
 from app.collectors.moel.lawmaking import BOARD_URL, DEFAULT_ROOT
 from app.db.moel.lawmaking import upsert_legal_notice
 from app.documents.chunkers.lawmaking import chunk_document
+from scripts.moel.law_cli import batch_main
 from scripts.moel.law_load import load_document, read_file, read_post
 from scripts.moel.law_load import run_load as load_documents
 from scripts.moel.lawmaking.structure import notice_descriptions, notice_paragraphs, notice_submissions, pdf_layout_sources
@@ -109,20 +109,7 @@ def run_load(root=DEFAULT_ROOT, post_id=None, connection=None):
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("post_id", nargs="?", help="생략하면 수집된 전체 게시물 처리")
-    parser.add_argument("--data-dir", type=Path, default=DEFAULT_ROOT)
-    args = parser.parse_args()
-
-    try:
-        result = run_load(args.data_dir, args.post_id)
-    except Exception as error:
-        print(json.dumps({"error": type(error).__name__}, ensure_ascii=False))
-        return 1
-
-    print(json.dumps(result, ensure_ascii=False, indent=2))
-
-    return int(result["failed"] > 0)
+    return batch_main(run_load, DEFAULT_ROOT, __doc__, redact_errors=True)
 
 
 if __name__ == "__main__":

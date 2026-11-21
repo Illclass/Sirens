@@ -82,11 +82,21 @@ def iter_tables(element):
                     yield from iter_tables(child)
 
 
-def table_items(table, location, limit):
+def table_items(table, location, limit, *, include_row_context=False):
+    anchors = {
+        cell["cell_id"]: (row["row_index"], cell)
+        for row in table["rows"] for cell in row["cells"]
+        if include_row_context and cell.get("cell_id") and not cell.get("covered_by")
+    }
     for row in table["rows"]:
         cells = []
 
-        for cell in row["cells"]:
+        for slot in row["cells"]:
+            cell = slot
+            if anchor := anchors.get(slot.get("covered_by")):
+                source_row, source_cell = anchor
+                if source_row < row["row_index"] and source_cell["column_index"] == slot["column_index"]:
+                    cell = source_cell
             value = (cell.get("text") or "").strip()
 
             if cell.get("covered_by") or not value:
@@ -111,3 +121,60 @@ def table_items(table, location, limit):
         for label, value, key in cells:
             yield {**location, "marker": marker + label, "text": value,
                    "cell_ids": [key] if key else []}
+
+
+def comparison_columns(table):
+    """첫 행의 두 표제가 명시된 표에서만 현행·개정안 열 확인"""
+
+    if not table["rows"]:
+        return None
+
+    headers = [
+        (re.sub(r"[\sㆍ·․]", "", cell.get("text") or ""), cell["column_index"])
+        for cell in table["rows"][0]["cells"]
+        if not cell.get("covered_by") and cell.get("col_span", 1) == cell.get("row_span", 1) == 1
+    ]
+    before = [col for label, col in headers if label in {"현행", "개정전"}]
+    after = [col for label, col in headers if label in {"개정안", "개정후"}]
+
+    if len(before) == len(after) == 1 and before[0] != after[0]:
+        return before[0], after[0]
+
+    return None
+
+
+def comparison_rows(table, location, limit, columns):
+    """Yield each confirmed comparison pair or independently cited cell text."""
+    table_id = table.get("source_table_id") or table["element_id"]
+    labels = dict(zip(columns or (), ("현행", "개정안")))
+    for row in table["rows"][1:] if columns else table["rows"]:
+        cells = {cell["column_index"]: cell for cell in row["cells"] if not cell.get("covered_by")}
+        sides = []
+
+        for col, label in labels.items():
+            cell = cells.get(col, {})
+            value = (cell.get("text") or "").strip()
+            if value:
+                sides.append((label, value, cell))
+
+        row_info = {"source_table_id": table_id, "source_row_index": row["row_index"]}
+        paired = "\n".join(f"{label}: {value}" for label, value, _ in sides)
+
+        if (len(sides) == len(cells) == 2 and len(paired) <= limit and all(
+                cell.get("cell_id") and cell.get("col_span", 1) == cell.get("row_span", 1) == 1
+                for _, _, cell in sides)):
+            cell_ids = [cell["cell_id"] for _, _, cell in sides]
+            articles = [ARTICLE_TITLE.match(value.splitlines()[0]) for _, value, _ in sides]
+            before, after = [re.sub(r"\s+", "", match[1]) if match else None for match in articles]
+            yield ({**location, "text": paired, "cell_ids": cell_ids}, "comparison_row",
+                   {**row_info, "comparison_status": "paired", "before_article": before, "after_article": after})
+        else:
+            # 긴 행이나 병합 행은 원본 셀 단위로 보존하고 대응 관계는 붙이지 않음
+            for cell in cells.values():
+                value = (cell.get("text") or "").strip()
+                if value:
+                    col = cell["column_index"]
+                    label = labels.get(col, f"열 {col + 1}")
+                    cell_ids = [cell["cell_id"]] if cell.get("cell_id") else []
+                    yield ({**location, "text": value, "marker": f"{label}: ", "cell_ids": cell_ids},
+                           "comparison_text", {**row_info, "comparison_status": "unpaired"})

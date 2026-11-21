@@ -8,7 +8,7 @@ from app.collectors.moel.law_board import (
     AttachmentIntegrityError, attachment_format, attachment_path, verify_attachment,
 )
 from app.collectors.moel.state import read_state
-from app.db.moel.press import get_connection, validate_document
+from app.db.moel.source import get_connection, validate_document
 from app.db.moel.law import save_law_document
 from app.sirens.images import S3Settings, create_s3_client, error_code
 from scripts.moel.law_embeddings import DIMENSIONS, MODEL, read_saved

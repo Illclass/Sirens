@@ -8,7 +8,8 @@ from pathlib import Path
 from app.collectors.moel.client import is_valid_file
 from app.collectors.moel.press import URL
 from app.collectors.moel.storage import upload_original
-from app.db.moel.press import EMBEDDING_DIMENSIONS, EMBEDDING_MODELS, save_moel_document, validate_attachment
+from app.db.moel.press import save_moel_document
+from app.db.moel.source import EMBEDDING_DIMENSIONS, EMBEDDING_MODELS, validate_attachment
 from app.documents.chunkers.press import chunk_document
 from app.paths import PROJECT_ROOT
 

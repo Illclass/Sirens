@@ -1,30 +1,11 @@
 """고용노동부 훈령·예규·고시 수집 실행"""
-import argparse
-import json
-import sys
-from pathlib import Path
-
-from app.collectors.moel.client import CollectionError
 from app.collectors.moel.instruction import DEFAULT_ROOT, collect
+from scripts.moel.law_cli import collect_main
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--data-dir', type=Path, default=DEFAULT_ROOT)
-    parser.add_argument('--baseline-size', type=int, default=100, help='최초 실행에만 적용 (기본 100건)')
-    parser.add_argument('--max-pages', type=int, default=1000, help='목록 조회 한도')
-    args = parser.parse_args()
-
-    try:
-        result = collect(root=args.data_dir, baseline_size=args.baseline_size, max_pages=args.max_pages,
-                         progress=lambda key, status: print(f'{key}: {status}', file=sys.stderr, flush=True))
-    except (CollectionError, ValueError) as error:
-        print(json.dumps({'error': str(error)}, ensure_ascii=False))
-        return 1
-
-    print(json.dumps(result, ensure_ascii=False, indent=2))
-    return int(result['failed'] > 0)
+    return collect_main(collect, DEFAULT_ROOT, __doc__)
 
 
-if __name__ == '__main__':
-    sys.exit(main())
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -4,15 +4,14 @@
 
 | 경로 | 내용 | 유지 이유 |
 |---|---|---|
-| `moel/press/raw/` | 보도자료 원문 JSON·HTML·수정본 | 출처 확인·최신 원문 선택 |
-| `moel/press/attachments/` | PDF·HWP/HWPX 원본 | 추출·원문 제공·S3 보관 |
-| `moel/press/structured/` | 첨부별 PDF 구조화 JSON | 해시 기반 재사용 |
-| `moel/press/chunks/` | 첨부별 청크 JSON·과거 버전 | UUID·페이지·근거 버전 유지 |
-| `moel/press/embeddings/` | 첨부별 임베딩 JSON·과거 버전 | API 재호출 비용 절약 |
-| `moel/press/collection/` | 수집 상태·잠금 | 최초 수집 구간·실패 복구 |
-| `moel/press/pipeline/` | 단계별 성공·대기·실패 | 파이프라인 재실행 |
-| `moel/revision/` | 최근 제·개정 법령 원문·첨부·수집 상태 | 수집기 실행 시 생성 |
-| `moel/instruction/` | 훈령·예규·고시 상세 HTML·본문 JSON·첨부 원본·수집 상태 | 출처 확인·재실행 |
+| `moel/<소스>/raw/` | 상세 HTML·원문 | 출처 확인 |
+| `moel/<소스>/attachments/<게시물ID>/` | 첨부 원본 | 추출·원문 제공 |
+| `moel/<소스>/structured/<게시물ID>/<첨부ID>.json` | 첨부별 구조화 JSON | 해시 기반 재사용 |
+| `moel/<소스>/chunks/<게시물ID>/<첨부ID>.json` | 첨부별 청크 JSON | UUID·페이지·원문 근거 유지 |
+| `moel/<소스>/embeddings/<게시물ID>/<첨부ID>.json` | 임베딩을 실행하는 소스의 첨부별 벡터 | API 재호출 비용 절약 |
+| `moel/<소스>/collection/` | 수집 상태·잠금 | 최초 수집 구간·실패 복구 |
+| `moel/<소스>/pipeline/` | 배치 잠금 및 적재 파이프라인 상태 | 동시 실행 방지·재실행 |
+| `moel/lawmaking/notices/<게시물ID>.json` | 공고번호·의견 제출 정보와 출처 | 예고 단위 조회·적재 |
 | `sirens/all_accidents.json` | 사이렌 기준 JSON | 기존 자료·중복 확인 |
 | `sirens/downloaded_cards/` | 원본 이미지 | OCR·출처 확인·S3 보관 |
 | `sirens/raw_local/` | 로컬 OCR 캐시 | 재처리 비용·시간 절약 |
@@ -21,7 +20,9 @@
 | `models/ocr/` | OCR 모델·런타임 캐시 | 사이렌 OCR 실행 |
 | `laws/`, `chunked_laws/`, `embeddings/` | 구형 법령 XML·청크·BGE 벡터 | 이번 정리에서 유지한 기존 법령 자료 |
 
-보도자료는 `raw/<게시물ID>.json`, 나머지 처리 결과는 `<단계>/<게시물ID>/<첨부ID>.json` 구조입니다. 청크 JSON 하나에 해당 첨부의 여러 청크가 들어 있습니다. 첨부별 폴더를 따로 만드는 구조는 아닙니다.
+MOEL 소스명은 `press`(보도자료), `revision`(최근 제·개정 법령), `lawmaking`(입법·행정예고), `instruction`(훈령·예규·고시)입니다. 네 소스의 첨부 산출물은 `<단계>/<게시물ID>/<첨부ID>.json`에 저장하며, 청크 JSON 하나에 해당 첨부의 여러 청크가 들어 있습니다.
+
+게시물 단위의 수집 JSON은 보도자료의 경우 `raw/<게시물ID>.json`, 법령 게시판 세 곳은 `structured/<게시물ID>.json`에 둡니다. 훈령·예규·고시는 `chunks/`까지 생성합니다. 보도자료의 원문 수정본과 처리 이력은 해당 단계의 `revisions/` 경로에서 보존합니다.
 
 `revisions/`는 한 번 쓰고 버리는 검증 데이터가 아닙니다. 수정 전 원문·청크·벡터를 보존하므로 일괄 삭제하지 않습니다. 원본 이미지는 오래됐다는 이유만으로 삭제하지 않습니다. OCR 모델 내부 캐시도 실행 환경에 영향을 줄 수 있어 이번 정리 대상에서 제외했습니다.
 

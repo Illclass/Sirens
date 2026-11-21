@@ -1,5 +1,4 @@
 """입법·행정예고 구조화 JSON을 청크로 저장"""
-import argparse
 import json
 import re
 from pathlib import Path
@@ -7,6 +6,7 @@ from pathlib import Path
 from app.collectors.moel.lawmaking import DEFAULT_ROOT
 from app.collectors.moel.state import write_json
 from app.documents.chunkers.lawmaking import chunk_document
+from scripts.moel.law_cli import batch_main
 
 
 def process_attachment(root, notice, attachment):
@@ -84,20 +84,7 @@ def run_chunk(root=DEFAULT_ROOT, post_id=None):
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("post_id", nargs="?", help="생략하면 구조화된 전체 게시물 처리")
-    parser.add_argument("--data-dir", type=Path, default=DEFAULT_ROOT)
-    args = parser.parse_args()
-
-    try:
-        result = run_chunk(args.data_dir, args.post_id)
-    except ValueError as error:
-        print(json.dumps({"error": str(error)}, ensure_ascii=False))
-        return 1
-
-    print(json.dumps(result, ensure_ascii=False, indent=2))
-
-    return int(result["failed"] > 0)
+    return batch_main(run_chunk, DEFAULT_ROOT, __doc__)
 
 
 if __name__ == "__main__":

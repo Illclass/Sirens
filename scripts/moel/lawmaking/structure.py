@@ -1,5 +1,4 @@
 """입법·행정예고 첨부 구조화와 공고 정보 추출"""
-import argparse
 import json
 import re
 from collections import defaultdict
@@ -13,6 +12,7 @@ from app.collectors.moel.law_board import attachment_format, attachment_path
 from app.collectors.moel.state import write_json
 from app.documents.chunkers.lawmaking import NOTICE_DATE, NOTICE_HEADINGS
 from scripts.moel.law_attachments import process_attachment
+from scripts.moel.law_cli import batch_main
 
 
 NOTICE_NUMBER = re.compile(r"고용노동부공고제([0-9]{4})[-‐–]([0-9]+)호")
@@ -371,20 +371,7 @@ def run_structure(root=DEFAULT_ROOT, post_id=None):
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("post_id", nargs="?", help="생략하면 수집된 예고 게시물 전체 처리")
-    parser.add_argument("--data-dir", type=Path, default=DEFAULT_ROOT)
-    args = parser.parse_args()
-
-    try:
-        result = run_structure(args.data_dir, args.post_id)
-    except ValueError as error:
-        print(json.dumps({"error": str(error)}, ensure_ascii=False))
-        return 1
-
-    print(json.dumps(result, ensure_ascii=False, indent=2))
-
-    return int(result["failed"] > 0)
+    return batch_main(run_structure, DEFAULT_ROOT, __doc__)
 
 
 if __name__ == "__main__":

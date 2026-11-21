@@ -8,10 +8,10 @@
 | MOEL 보도자료 | 수집 → PDF 구조화 → 청킹 → 임베딩 → S3 원본 보관 → DB 적재 | `scripts/moel/press/` |
 | MOEL 최근 제·개정 법령 | 최초 100건과 이후 신규·정정 게시물 수집, PDF·HWPX 구조화·청킹, S3 원본 보관, 임베딩, DB 적재 | `scripts/moel/revision/` |
 | MOEL 입법·행정예고 | 최초 100건과 이후 신규·정정 게시물 수집, PDF·HWPX 구조화·청킹, S3 원본 보관, 임베딩, 예고 상세·청크 적재 | `scripts/moel/lawmaking/` |
-| MOEL 훈령·예규·고시 | 최초 100건과 이후 신규·정정 게시물 수집, 본문·첨부 원본 로컬 저장 | `scripts/moel/instruction/` |
+| MOEL 훈령·예규·고시 | 최초 100건과 이후 신규·정정 게시물 수집, PDF·HWPX 구조화·청킹 | `scripts/moel/instruction/` |
 | 구형 법령·검색 평가 | 기존 XML·청크·BGE 벡터와 실행 코드 유지, 현재 수집 파이프라인과 미연결 | `scripts/laws/`, `scripts/evaluation/` |
 
-훈령·예규·고시의 문서 처리·적재, 재해조사보고서 전용 파이프라인, 담당 분야 분류, 보고서 생성·게시·메일 발송은 향후 구현 범위입니다.
+훈령·예규·고시의 임베딩·적재, 재해조사보고서 전용 파이프라인, 담당 분야 분류, 보고서 생성·게시·메일 발송은 향후 구현 범위입니다.
 
 ## 폴더 구조
 
@@ -37,10 +37,10 @@ app/
 │   │   ├── layout.py          # 글꼴·좌표 기반 제목 후보 분석
 │   │   └── normalize.py       # 페이지를 제목 후보·문단·표 요소로 정규화
 │   ├── hwpx.py                # HWPX XML 본문·표·병합 셀 추출
-│   └── chunkers/              # press, revision, lawmaking 청킹과 공통 법령 도구
+│   └── chunkers/              # 소스별 청킹 규칙과 공통 법령 도구
 ├── db/
 │   ├── sirens/                # 사이렌 적재·중복 조회·출처·이미지 키 동기화
-│   └── moel/                  # 보도자료·법령·예고 적재와 법령 검색
+│   └── moel/                  # 공통 원문 적재·스키마 검사와 소스별 콘텐츠 적재
 ├── ocr/                       # 사이렌 로컬 OCR·구조화·검증
 ├── sirens/
 │   ├── accident_types.py      # 재해유형 후보 매칭
@@ -55,8 +55,8 @@ scripts/
 │   ├── press/                 # collect, structure, chunk, embed, load, run
 │   ├── revision/              # 최근 제·개정 법령
 │   ├── lawmaking/             # 입법·행정예고
-│   ├── instruction/           # 훈령·예규·고시 수집
-│   └── law_*.py               # 법령 공통 첨부 구조화·임베딩·적재
+│   ├── instruction/           # collect, structure, chunk, run
+│   └── law_*.py               # 법령 공통 명령·첨부 처리·청크 저장·임베딩·적재
 ├── checks/local_ocr.py        # OCR 모델 준비·단일 이미지 진단
 ├── laws/                      # 구형 법령 수집·청킹·비교·BGE 임베딩
 └── evaluation/evaluate.py     # 기존 CSV 기반 검색 평가
@@ -71,7 +71,9 @@ archive/                      # 복구용 백업·과거 유지보수 코드, Gi
 
 ## 문서 처리 모듈의 범위
 
-`documents/pdf/`의 `extract.py`, `tables.py`, `layout.py`, `normalize.py`는 공통 PDF 처리 계층입니다. 보도자료, 제·개정 법령, 입법·행정예고에서 사용합니다. 텍스트가 있는 PDF와 HWPX를 구조화하며, 구형 HWP는 법령 파이프라인에서 원본과 첨부 메타데이터를 보관합니다.
+`documents/pdf/`와 `documents/hwpx.py`가 PDF·HWPX의 본문, 표, 원본 위치를 추출합니다. 법령 게시판의 첨부 해시 검증, 구조화 JSON과 청크 저장, 명령 입출력은 `scripts/moel/law_*.py`에서 공유합니다. 공통 DB 연결·원문/첨부 적재는 `app/db/moel/source.py`, 공통 스키마 검사는 `app/db/moel/schema.py`에서 처리합니다.
+
+게시판 파싱, 보도자료의 원본 이력, 조문·변경 지시·표의 청킹 경계, 예고의 제출 정보, 콘텐츠 적재 규칙은 각 소스 모듈에서 처리합니다. 훈령·예규·고시의 위임전결표 머리글과 PDF 열 순서 보정은 `instruction_layout.py`에 있습니다. PDF 보정은 훈령·예규·고시 구조화에서 선택적으로 활성화됩니다.
 
 청킹 규칙은 소스별로 둡니다. 보도자료는 제목·붙임·본문·표를 처리합니다. 제·개정 법령은 조문·부제목·별표로 나누고, 입법·행정예고는 예고 항목과 개정 조문을 나눕니다. HWPX 대비표는 대응이 명확한 현행·개정안 셀을 묶고, 대응이 불확실한 PDF 대비표는 페이지와 원문 텍스트를 보존합니다.
 
@@ -119,6 +121,8 @@ DB 스키마를 실행 중에 생성·변경하지 않습니다. MOEL 파이프�
 ## 실행
 
 프로젝트 루트에서 실행합니다.
+
+네 소스 모두 `scripts.moel.<소스>.run [게시물ID]` 형태로 실행합니다. `--skip-collection`을 붙이면 저장된 수집 기록부터 처리합니다. 보도자료·최근 제·개정 법령·입법·행정예고는 적재까지 실행하고, 훈령·예규·고시는 청킹까지 실행합니다.
 
 ### MOEL 보도자료
 
@@ -195,12 +199,21 @@ PDF 없는 게시물도 본문·첨부 메타데이터는 적재합니다. HWP/H
 ### MOEL 훈령·예규·고시
 
 ```bash
+# 수집 → 구조화 → 청킹
+.venv/bin/python -B -m scripts.moel.instruction.run
+.venv/bin/python -B -m scripts.moel.instruction.run 20261100126 --skip-collection
+
+# 단계별 실행
 .venv/bin/python -B -m scripts.moel.instruction.collect
+.venv/bin/python -B -m scripts.moel.instruction.structure
+.venv/bin/python -B -m scripts.moel.instruction.chunk
 ```
 
 고용노동부 훈령·예규·고시 통합 게시판에서 최초 100건을 수집합니다. 이후에는 최근 2페이지에서 신규·정정 게시물을 확인하고, 신규 글이 이어지면 뒤쪽 목록도 조회합니다. 실패한 게시물과 누락·손상된 첨부는 재실행 시 다시 수집합니다.
 
 `data/moel/instruction/`에 상세 HTML, 본문·게시물 유형·목록에 표시된 행정규칙번호를 담은 JSON, 첨부 원본과 수집 상태를 저장합니다. 행정규칙번호와 본문의 발령번호 표기가 다르면 두 원문 표기가 각각 보존됩니다.
+
+구조화와 청킹 명령에는 게시물 ID를 선택적으로 전달할 수 있습니다. PDF·HWPX 결과는 각각 `structured/<게시물ID>/<첨부ID>.json`, `chunks/<게시물ID>/<첨부ID>.json`에 저장됩니다. 조문, 변경 지시, 부칙, 별표·별지 경계를 구분하고, 대응이 명확한 HWPX 대비표는 현행과 개정안 셀을 같은 청크에 넣습니다. PDF 표는 선으로 확인한 격자와 병합 셀 관계를 보존합니다. 구형 HWP와 XLSX는 수집 원본으로 보관합니다.
 
 ### KOSHA 사이렌
 

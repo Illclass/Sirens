@@ -3,7 +3,7 @@ from app.documents.pdf.tables import extract_tables
 import pymupdf
 
 
-def extract_page(page) -> dict:
+def extract_page(page, *, recover_table_geometry=False) -> dict:
     # 이미지 바이너리 제외, 텍스트 구조 추출
     flags = (
         pymupdf.TEXTFLAGS_DICT
@@ -69,7 +69,7 @@ def extract_page(page) -> dict:
     table_error = None
 
     try:
-        tables = extract_tables(page)
+        tables = extract_tables(page, recover_geometry=recover_table_geometry)
     except Exception as error:
         table_error = str(error)
         tables = []
@@ -86,7 +86,7 @@ def extract_page(page) -> dict:
     }
 
 
-def extract_pdf(pdf_path: str | Path) -> dict:
+def extract_pdf(pdf_path: str | Path, *, recover_table_geometry=False) -> dict:
     pdf_path = Path(pdf_path)
 
     if not pdf_path.is_file():
@@ -103,7 +103,7 @@ def extract_pdf(pdf_path: str | Path) -> dict:
             )
 
         for page in doc:
-            pages.append(extract_page(page))
+            pages.append(extract_page(page, recover_table_geometry=recover_table_geometry))
 
     return {
         "source_file": str(pdf_path),

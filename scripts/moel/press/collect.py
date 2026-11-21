@@ -1,3 +1,5 @@
+"""고용노동부 보도자료 수집 실행."""
+import argparse
 import hashlib
 import json
 import os
@@ -330,7 +332,8 @@ def run_collection():
     return 1 if failed else 0
 
 
-def main():
+def main(argv=None):
+    argparse.ArgumentParser(description=__doc__).parse_args(argv)
     try:
         with collection_lock(STATE_PATH.with_suffix(".lock")):
             return run_collection()

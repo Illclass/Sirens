@@ -14,9 +14,11 @@ from app.documents.pdf.normalize import normalize_document
 
 
 PDF_VERSION = "pdf-v1"
+PDF_TABLE_GEOMETRY_VERSION = "pdf-table-geometry-v1"
 
 
-def process_attachment(root: Path, post: dict, attachment: dict) -> tuple[Path, bool]:
+def process_attachment(root: Path, post: dict, attachment: dict, *,
+                       recover_table_geometry=False) -> tuple[Path, bool]:
     """첨부 구조화 JSON의 경로와 재사용 여부 반환"""
 
     root = Path(root).resolve()
@@ -34,6 +36,7 @@ def process_attachment(root: Path, post: dict, attachment: dict) -> tuple[Path, 
         raise ValueError("게시물 또는 첨부 원본 URL이 없습니다.")
 
     is_pdf = suffix == ".pdf"
+    pdf_version = PDF_TABLE_GEOMETRY_VERSION if recover_table_geometry else PDF_VERSION
     units_key = "pages" if is_pdf else "sections"
     output = root / "structured" / post_id / f"{file_id}.json"
 
@@ -52,7 +55,7 @@ def process_attachment(root: Path, post: dict, attachment: dict) -> tuple[Path, 
         "source_sha256": source_hash,
         "source_format": "pdf" if is_pdf else "hwpx",
         "mime_type": "application/pdf" if is_pdf else "application/hwp+zip",
-        "extraction_version": PDF_VERSION if is_pdf else HWPX_VERSION,
+        "extraction_version": pdf_version if is_pdf else HWPX_VERSION,
     }
 
     if output.is_file():
@@ -70,7 +73,8 @@ def process_attachment(root: Path, post: dict, attachment: dict) -> tuple[Path, 
                 return output, True
 
     if is_pdf:
-        document = normalize_document(analyze_layout(extract_pdf(source)))
+        extracted = extract_pdf(source, recover_table_geometry=True) if recover_table_geometry else extract_pdf(source)
+        document = normalize_document(analyze_layout(extracted))
 
         verify_attachment(source, source_hash)
     else:

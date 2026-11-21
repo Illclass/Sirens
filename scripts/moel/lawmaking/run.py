@@ -9,14 +9,14 @@ from app.collectors.moel.client import CollectionError
 from app.collectors.moel.law_board import AttachmentIntegrityError
 from app.collectors.moel.lawmaking import DEFAULT_ROOT, collect
 from app.collectors.moel.state import load_state, locked, read_state, write_json
-from app.db.moel.press import get_connection
+from app.db.moel.schema import check_database
+from app.db.moel.source import get_connection
 from app.documents.chunkers.lawmaking import CHUNK_VERSION
 from app.sirens.images import error_code
 from scripts.moel.law_attachments import HWPX_VERSION, PDF_VERSION
 from scripts.moel.law_embeddings import DIMENSIONS, MODEL, embed_chunks
 from scripts.moel.law_load import completed_versions, numeric_id, read_file, read_post, store_originals
 from scripts.moel.lawmaking import chunk, load, structure
-from scripts.moel.press.run import check_database
 
 
 LOCK_KEY = 73459211026
