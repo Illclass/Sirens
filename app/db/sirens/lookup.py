@@ -1,4 +1,4 @@
-"""유료 처리 전 사이렌 식별자와 DB 분류 목록을 조회합니다."""
+"""유료 처리 전 사이렌 식별자와 DB 분류 목록을 조회"""
 import os
 from contextlib import contextmanager
 
@@ -11,8 +11,10 @@ from app.paths import ENV_FILE
 @contextmanager
 def open_siren_database():
     load_dotenv(ENV_FILE)
+
     if not os.getenv("DATABASE_URL"):
         raise ValueError("DATABASE_URL이 설정되지 않았습니다.")
+
     with psycopg.connect(
         os.environ["DATABASE_URL"], connect_timeout=5, autocommit=True,
         options="-c default_transaction_read_only=on",

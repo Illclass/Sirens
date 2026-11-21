@@ -205,12 +205,11 @@ def normalize_document(layout_data: dict) -> dict:
     }
 
 
-
 def merge_paragraphs(
     elements: list,
     body_font_size: float | None,
 ) -> list:
-    """같은 문단에 속하는 연속 텍스트 블록 병합"""
+    """같은 문단의 연속 텍스트 블록 병합"""
 
     merged = []
     font_size = body_font_size or 12.0

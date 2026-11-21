@@ -1,4 +1,4 @@
-"""KOSHA image collection CLI. No OCR, embedding, DB write or scheduling."""
+"""OCR·임베딩·DB 적재를 제외한 KOSHA 이미지 수집 실행"""
 import argparse
 import json
 
@@ -15,6 +15,7 @@ def main():
     result = collect_sirens(client=KoshaClient(interval=args.interval),
                             max_downloads=args.max_downloads, max_pages=args.max_pages)
     print(json.dumps(result.to_dict(), ensure_ascii=False, indent=2))
+
     return 1 if result.status == 'failed' else 0
 
 

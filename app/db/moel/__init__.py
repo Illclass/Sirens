@@ -1,4 +1,4 @@
-"""기존 보도자료 DB 적재 import 경로를 유지합니다."""
+"""기존 보도자료 DB 적재 import 경로를 유지"""
 from app.db.moel.press import (
     EMBEDDING_DIMENSIONS, EMBEDDING_MODELS, KST,
     get_connection, get_content_date, validate_attachment,

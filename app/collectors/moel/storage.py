@@ -1,4 +1,4 @@
-"""MOEL 원본을 내용 해시 기반 S3 키로 보관합니다."""
+"""MOEL 원본을 내용 해시 기반 S3 키로 보관"""
 import hashlib
 import mimetypes
 import re
@@ -7,10 +7,9 @@ from pathlib import Path
 from app.sirens.images import S3Settings, create_s3_client, error_code
 
 
-def validate_storage_key(key):
-    if not isinstance(key, str) or not re.fullmatch(
-        r"moel/press/originals/[0-9]+/[0-9]+/[a-f0-9]{64}\.(pdf|hwp|hwpx)", key,
-    ):
+def validate_storage_key(key, *, board="press"):
+    if (board not in {"press", "revision", "lawmaking"} or not isinstance(key, str)
+            or not re.fullmatch(rf"moel/{board}/originals/[0-9]+/[0-9]+/[a-f0-9]{{64}}\.(pdf|hwp|hwpx)", key)):
         raise ValueError("MOEL 원본 S3 키가 올바르지 않습니다.")
 
     return key
@@ -21,6 +20,7 @@ def upload_original(path, document_id, file_id, digest, *, settings=None, client
     key = validate_storage_key(f"moel/press/originals/{document_id}/{file_id}/{digest}{path.suffix.lower()}")
 
     contents = path.read_bytes()
+
     if hashlib.sha256(contents).hexdigest() != digest:
         raise ValueError("업로드 전에 원본 파일이 변경됐습니다.")
 
@@ -37,6 +37,7 @@ def upload_original(path, document_id, file_id, digest, *, settings=None, client
             raise
 
     saved = head()
+
     if saved is None:
         try:
             client.put_object(

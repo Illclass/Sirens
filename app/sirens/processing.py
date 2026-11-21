@@ -1,4 +1,4 @@
-"""사이렌 처리 결과를 원자적으로 저장하고 단계별 재시도를 제한합니다."""
+"""사이렌 처리 결과를 원자적으로 저장하고 단계별 재시도를 제한"""
 import hashlib
 import json
 import os
@@ -8,7 +8,7 @@ from pathlib import Path
 
 
 class RecordError(ValueError):
-    """비밀정보 없이 기록할 수 있는 건별 검증 실패 코드입니다."""
+    """비밀정보 없이 기록할 수 있는 건별 검증 실패 코드"""
 
 
 def save_json(path: Path, data: dict | list):
@@ -44,6 +44,7 @@ class FailureHistory:
         self.max_attempts = max_attempts
         self.retry_failed = retry_failed
         self.records = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
+
         if not isinstance(self.records, dict) or any(
             not isinstance(row, dict)
             or type(row.get("attempts")) is not int
@@ -70,7 +71,7 @@ class FailureHistory:
             "fingerprint": fingerprint,
             "attempts": attempts + 1,
             "stage": stage,
-            # 드라이버·API 예외 원문은 URL·인증정보를 포함할 수 있습니다.
+            # 드라이버·API 예외 원문은 URL·인증정보를 포함할 수 있음
             "reason": str(error) if isinstance(error, RecordError) else f"{stage}_failed",
             "error_type": type(error).__name__,
             "last_failed_at": datetime.now(timezone.utc).isoformat(),

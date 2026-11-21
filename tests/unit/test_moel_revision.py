@@ -58,6 +58,15 @@ class RevisionTests(unittest.TestCase):
         self.assertIn('시행 : 2026.10.27.', record['body'])
         self.assertEqual(len(record['attachments']), 1)
         self.assertEqual(record['attachments'][0]['file_id'], '20261001503')
+        self.assertEqual(record['attachment_manifest'], ['20261001503'])
+
+    def test_attachment_row_without_download_link_fails_manifest(self):
+        posts = parse_list((FIXTURES / 'revision_list.html').read_text())
+        html = (FIXTURES / 'revision_detail.html').read_text().replace(
+            '<ul class="list">', '<ul class="list"><li>다운로드 링크 누락</li>',
+        )
+        with self.assertRaisesRegex(CollectionError, 'incomplete_attachment_manifest'):
+            parse_detail(html, posts[1])
 
     def test_default_100_then_new_only_and_repeat(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -71,7 +80,8 @@ class RevisionTests(unittest.TestCase):
             client.details.clear()
             result = collect(root=root, client=client)
             self.assertEqual(result['collected'], 2)
-            self.assertEqual(client.details, ['152', '151'])
+            self.assertEqual(set(client.details), {'152', '151', *(str(i) for i in range(133, 151))})
+            self.assertEqual(client.downloads, 102)
             result = collect(root=root, client=client)
             self.assertEqual(result['collected'], 0)
             self.assertEqual(result['total_complete'], 102)
@@ -90,8 +100,8 @@ class RevisionTests(unittest.TestCase):
             state = read_state(root / 'collection/state.json')
             self.assertEqual(state['baseline_ids'], ['3', '2'])
             self.assertTrue(result['baseline_complete'])
-            self.assertEqual(result['collected'], 2)
-            self.assertNotIn('1', state['posts'])
+            self.assertEqual(result['collected'], 3)
+            self.assertEqual(state['posts']['1']['status'], 'complete')
 
     def test_missing_and_corrupt_attachment_are_repaired(self):
         with tempfile.TemporaryDirectory() as tmp:

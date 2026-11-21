@@ -1,4 +1,4 @@
-"""사이렌 수집부터 로컬 OCR, GPT 구조화, 임베딩, DB 적재까지 실행합니다."""
+"""사이렌 수집부터 로컬 OCR, GPT 구조화, 임베딩, DB 적재까지 실행"""
 import argparse
 import fcntl
 import json
@@ -18,7 +18,8 @@ LOCK_PATH = DATA_DIR / "sirens/pipeline.lock"
 
 @contextmanager
 def pipeline_lock():
-    """동시 실행으로 OCR 비용이나 DB 작업이 중복되지 않게 잠급니다."""
+    """동시 실행으로 OCR 비용이나 DB 작업이 중복되지 않게 잠급니다"""
+
     LOCK_PATH.parent.mkdir(parents=True, exist_ok=True)
 
     with LOCK_PATH.open("a") as lock:
@@ -43,7 +44,7 @@ def run_pipeline(
     upload_images: bool = False,
 ) -> dict:
     validate_attempts(max_attempts)
-    # 1. 신규 이미지를 수집하고 DB 중복 확인 상태를 검사합니다.
+    # 1. 신규 이미지를 수집하고 DB 중복 확인 상태를 검사
     collection = collect_sirens(
         max_downloads=max_downloads,
         max_pages=max_pages,
@@ -54,23 +55,27 @@ def run_pipeline(
             "DB 중복 확인에 실패했습니다. DB 연결을 확인한 뒤 다시 실행하세요."
         )
 
-    # 게시판 조회가 실패해도 이미 수집된 미처리 파일은 계속 처리합니다.
+    # 게시판 조회가 실패해도 이미 수집된 미처리 파일은 계속 처리
     if collection.errors or collection.failed:
         print("수집 중 일부 오류가 있습니다. 기존 대기 건의 처리를 이어갑니다.")
 
-    # 2. 로컬 한국어 OCR과 GPT 구조화 결과를 파일로 저장합니다.
+    # 2. 로컬 한국어 OCR과 GPT 구조화 결과를 파일로 저장
     ocr = run_ocr(max_images=max_ocr, max_attempts=max_attempts, retry_failed=retry_failed)
 
-    # 3. 선택 시 기존·신규 구조화 JSON의 원본 카드를 업로드합니다.
+    # 3. 선택 시 기존·신규 구조화 JSON의 원본 카드를 업로드
     images = None
+
     if upload_images:
         images = process_images(paths=[DATA_DIR / "sirens/structured"], apply=True,
                                 sync_database=False)
-    # 4. 업로드 모드에서는 검증된 S3 객체 키가 없는 사고의 신규 적재를 막습니다.
+
+    # 4. 업로드 모드에서는 검증된 S3 객체 키가 없는 사고의 신규 적재를 방지
     insert_options = {"max_attempts": max_attempts, "retry_failed": retry_failed}
+
     if upload_images:
         insert_options["require_image_key"] = True
         insert_options["allowed_files"] = set(images["ready_files"])
+
     database = run_insert(**insert_options)
 
     has_errors = bool(
@@ -152,7 +157,7 @@ def main(argv=None) -> int:
 
     try:
         with pipeline_lock():
-            # 유료 구조화를 시작하기 전에 공통 테이블과 연결 키를 확인합니다.
+            # 유료 구조화를 시작하기 전에 공통 테이블과 연결 키를 확인
             check_database_schema()
             result = run_pipeline(
                 max_downloads=args.max_downloads,
@@ -163,7 +168,7 @@ def main(argv=None) -> int:
                 upload_images=args.upload_images,
             )
     except Exception as error:
-        # DB 드라이버 오류 등에 포함될 수 있는 접속 비밀정보는 출력하지 않습니다.
+        # DB 드라이버 오류 등에 포함될 수 있는 접속 비밀정보는 출력하지 않음
         if isinstance(error, (ValueError, RuntimeError, FileNotFoundError)):
             print(f"파이프라인 중단: {error}")
         else:

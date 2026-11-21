@@ -30,6 +30,7 @@ def compare_laws(old_path: Path, new_path: Path):
 
     if old_msts == new_msts:
         print("동일한 MST입니다. 비교를 건너뜁니다.")
+
         return []
 
     changes = []
@@ -75,10 +76,12 @@ def save_changes(old_path: Path, new_path: Path, output_path: Path):
 
     if old_mst == new_mst:
         print("동일한 MST입니다. 저장을 건너뜁니다.")
+
         return
 
     if output_path.exists():
         print(f"이미 저장된 개정 이력: {output_path.name}")
+
         return
 
     result = {

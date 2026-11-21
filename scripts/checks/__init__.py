@@ -1,1 +1,1 @@
-"""Single-image OCR checks and local model preparation."""
+"""단일 이미지 OCR 점검과 로컬 모델 준비"""

@@ -1,7 +1,7 @@
 from copy import deepcopy
 from statistics import median
 
-from app.documents.normalize import find_containing_table
+from app.documents.pdf.normalize import find_containing_table
 
 
 def analyze_page(page_data: dict) -> dict:
@@ -55,6 +55,7 @@ def analyze_page(page_data: dict) -> dict:
             })
 
     result["headings"] = merge_headings(line_blocks)
+
     return result
 
 
@@ -98,8 +99,10 @@ def merge_headings(blocks: list) -> list:
                 and abs(font_size - current["font_size"]) <= 2
             ):
                 current["text"] += " " + block["text"].strip()
+
                 if block["block_id"] not in current["block_ids"]:
                     current["block_ids"].append(block["block_id"])
+
                 current["line_refs"].append(
                     (block["block_id"], block["line_index"])
                 )

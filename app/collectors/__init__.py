@@ -1,1 +1,1 @@
-"""Collection only: no OCR, embeddings or PostgreSQL writes."""
+"""원문·첨부 수집 전용 모듈"""

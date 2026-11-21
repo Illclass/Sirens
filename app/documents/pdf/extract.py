@@ -1,5 +1,5 @@
 from pathlib import Path
-from app.documents.tables import extract_tables
+from app.documents.pdf.tables import extract_tables
 import pymupdf
 
 
@@ -67,6 +67,7 @@ def extract_page(page) -> dict:
         })
 
     table_error = None
+
     try:
         tables = extract_tables(page)
     except Exception as error:
