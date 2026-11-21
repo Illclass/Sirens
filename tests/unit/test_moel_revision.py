@@ -2,8 +2,10 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import mock_open, patch
 
 from app.collectors.moel.client import CollectionError
+from app.collectors.moel.law_board import attachment_format
 from app.collectors.moel.revision import collect, discover, parse_detail, parse_list
 from app.collectors.moel.state import read_state
 
@@ -49,6 +51,19 @@ class FakeClient:
 
 
 class RevisionTests(unittest.TestCase):
+    def test_hwpx_with_hwp_fileheader_stream_uses_hwp_format(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "첨부.hwpx"
+            path.write_bytes(bytes.fromhex("d0cf11e0a1b11ae1"))
+            with patch("app.collectors.moel.law_board.OleFileIO") as ole:
+                opened = ole.return_value.__enter__.return_value
+                opened.openstream.side_effect = mock_open(read_data=b"HWP Document File\0")
+                self.assertEqual(attachment_format(path, path.name), ".hwp")
+                opened.openstream.assert_called_once_with("FileHeader")
+
+                opened.openstream.side_effect = OSError
+                self.assertEqual(attachment_format(path, path.name), ".hwpx")
+
     def test_verified_html_and_attachment_deduplication(self):
         posts = parse_list((FIXTURES / 'revision_list.html').read_text())
         self.assertEqual(len(posts), 10)

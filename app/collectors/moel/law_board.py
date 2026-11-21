@@ -7,6 +7,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, urljoin, urlsplit
 
 from bs4 import BeautifulSoup
+from olefile import OleFileIO
 
 from .client import CollectionError, MoelClient, ORIGIN
 from .state import locked, read_state, write_json
@@ -41,12 +42,18 @@ def attachment_format(source, filename):
 
     try:
         with source.open("rb") as file:
-            header = file.read(4096)
+            if file.read(8) != bytes.fromhex("d0cf11e0a1b11ae1"):
+                return suffix
+
+            file.seek(0)
+            try:
+                with OleFileIO(file) as compound, compound.openstream("FileHeader") as stream:
+                    if stream.read(32).startswith(b"HWP Document File"):
+                        return ".hwp"
+            except OSError:
+                return suffix
     except FileNotFoundError as error:
         raise AttachmentIntegrityError("첨부 원본이 없습니다.") from error
-
-    if header.startswith(bytes.fromhex("d0cf11e0a1b11ae1")) and b"HWP Document File" in header:
-        return ".hwp"
 
     return suffix
 
