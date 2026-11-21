@@ -15,10 +15,10 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout code
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
       - name: Set up JDK 21
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           java-version: '21'
           distribution: 'temurin'
@@ -33,7 +33,7 @@ jobs:
 
       # 만들어진 JAR 파일을 2단계(build-and-push) 컴퓨터로 전달
       - name: Upload built JAR
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: backend-jar
           path: build/libs/*.jar
@@ -45,11 +45,11 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout code
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
       # 1단계에서 만든 JAR 파일 내려받기
       - name: Download built JAR
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: backend-jar
           path: build/libs
@@ -74,15 +74,13 @@ jobs:
             harbor.skala-us.com/u2-3/backend:latest
             harbor.skala-us.com/u2-3/backend:${{ github.sha }}
 
-  # 3단계: ArgoCD 롤링 배포 및 클러스터 Healthy 대기 (CD)
-  # deploy:
-  #   needs: build-and-push
-  #   runs-on: ubuntu-latest
-  #   steps:
-  #     - name: Trigger ArgoCD Rolling Restart and Wait for Health
-  #       run: |
-  #         curl -sSL -o argocd https://github.com/argoproj/argo-cd/releases/latest/download/argocd-linux-amd64
-  #         chmod +x argocd
-  #         ./argocd app sync u2-3-safesiren --server argocd.skala-us.com --grpc-web --auth-token "${{ secrets.ARGOCD_CI_TOKEN }}"
-  #         ./argocd app actions run u2-3-safesiren restart --kind Deployment --resource-name spring-deploy --server argocd.skala-us.com --grpc-web --auth-token "${{ secrets.ARGOCD_CI_TOKEN }}"
-  #         ./argocd app wait u2-3-safesiren --server argocd.skala-us.com --grpc-web --auth-token "${{ secrets.ARGOCD_CI_TOKEN }}" --health --timeout 180
+  # 3단계: 내 맥북(Self-Hosted Runner)에서 쿠버네티스 롤링 배포 실행 (CD)
+  deploy:
+    needs: build-and-push
+    runs-on: self-hosted
+    steps:
+      - name: Rolling Restart on EKS
+        run: |
+          export PATH="/opt/homebrew/bin:/usr/local/bin:$PATH"
+          kubectl rollout restart deployment/spring-deploy -n u2-3
+          kubectl rollout status deployment/spring-deploy -n u2-3 --timeout=180s
