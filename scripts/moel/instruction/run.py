@@ -1,48 +1,177 @@
-"""고용노동부 훈령·예규·고시 수집부터 청킹까지 실행."""
+"""고용노동부 훈령·예규·고시 수집부터 DB 적재까지 실행."""
 import argparse
+import hashlib
+import json
+from contextlib import contextmanager
 from pathlib import Path
+
+from openai import APIStatusError
 
 from app.collectors.moel.client import CollectionError
 from app.collectors.moel.instruction import DEFAULT_ROOT, collect
-from app.collectors.moel.state import locked
-from scripts.moel.instruction import chunk, structure
+from app.collectors.moel.law_board import AttachmentIntegrityError, attachment_format, attachment_path
+from app.collectors.moel.state import load_state, locked, read_state, write_json
+from app.db.moel.schema import check_database
+from app.db.moel.source import get_connection
+from app.documents.chunkers.instruction import CHUNK_VERSION, LAYOUT_CHUNK_VERSION
+from app.sirens.images import error_code
+from scripts.moel.instruction import chunk, load, structure
 from scripts.moel.law_cli import print_result
+from scripts.moel.law_embeddings import DIMENSIONS, MODEL, embed_chunks
+from scripts.moel.law_load import completed_versions, numeric_id, read_post, store_originals
 
 
-def run_pipeline(*, root=DEFAULT_ROOT, post_id=None, skip_collection=False, baseline_size=100, max_pages=1000):
-    if post_id is not None and not (isinstance(post_id, str) and post_id.isascii() and post_id.isdigit()):
-        raise ValueError("게시물 ID가 올바르지 않습니다.")
-    if baseline_size < 1 or max_pages < 1:
-        raise ValueError("수집 한도가 올바르지 않습니다.")
+LOCK_KEY = 73459211027
 
-    root = Path(root).resolve()
+
+class EmbeddingPending(Exception):
+    """신규 임베딩 한도에 도달했습니다."""
+
+
+@contextmanager
+def database_lock(connection):
+    if not connection.execute("SELECT pg_try_advisory_lock(%s)", (LOCK_KEY,)).fetchone()[0]:
+        raise RuntimeError("훈령·예규·고시 파이프라인이 이미 실행 중입니다.")
+    try:
+        yield
+    finally:
+        connection.execute("SELECT pg_advisory_unlock(%s)", (LOCK_KEY,))
+
+
+def source_version(post):
+    source = {key: value for key, value in post.items() if key != "collected_at"}
+    payload = [source, structure.PDF_VERSION, structure.HWPX_VERSION,
+               CHUNK_VERSION, LAYOUT_CHUNK_VERSION, MODEL, DIMENSIONS]
+    return hashlib.sha256(json.dumps(payload, ensure_ascii=False, sort_keys=True).encode("utf-8")).hexdigest()
+
+
+def run_local(root, post_id, *, skip_collection, baseline_size, max_pages):
     with locked(root / "pipeline" / "state.json"):
-        collection = None if skip_collection else collect(
-            root=root, baseline_size=baseline_size, max_pages=max_pages,
-        )
+        collected = None if skip_collection else collect(root=root, baseline_size=baseline_size, max_pages=max_pages)
         structured = structure.run_structure(root, post_id)
         chunked = chunk.run_chunk(root, post_id, structured_paths=structured["outputs"])
-        failed = sum(stage["failed"] for stage in (collection, structured, chunked) if stage is not None)
-    return {"collection": collection, "structure": structured, "chunk": chunked, "failed": failed}
+    failed = sum(stage["failed"] for stage in (collected, structured, chunked) if stage is not None)
+    return {"collection": collected, "structure": structured, "chunk": chunked, "failed": failed}
+
+
+def run_pipeline(*, root=DEFAULT_ROOT, post_id=None, skip_collection=False, baseline_size=100, max_pages=1000,
+                 max_embeddings=None, force=False, local_only=False, connection=None):
+    if post_id is not None and not numeric_id(post_id):
+        raise ValueError("게시물 ID가 올바르지 않습니다.")
+    if baseline_size < 1 or max_pages < 1 or (max_embeddings is not None and max_embeddings < 0):
+        raise ValueError("수집 또는 임베딩 한도가 올바르지 않습니다.")
+    root = Path(root).resolve()
+    if local_only:
+        return run_local(root, post_id, skip_collection=skip_collection, baseline_size=baseline_size, max_pages=max_pages)
+    if connection is None:
+        with get_connection() as connection:
+            return run_pipeline(root=root, post_id=post_id, skip_collection=skip_collection,
+                                baseline_size=baseline_size, max_pages=max_pages,
+                                max_embeddings=max_embeddings, force=force, connection=connection)
+
+    state_path = root / "pipeline" / "state.json"
+    summary = {"collection": None, "completed": 0, "skipped": 0, "pending": 0, "failed": 0,
+               "embedding_attachments": 0, "total_tokens": 0, "documents": []}
+
+    def reserve_embedding():
+        nonlocal stage, storage_keys
+        if max_embeddings is not None and summary["embedding_attachments"] >= max_embeddings:
+            raise EmbeddingPending("신규 임베딩 처리 한도에 도달했습니다.")
+        if storage_keys is None:
+            stage = "storage"
+            storage_keys = store_originals(root, post, board=load.BOARD)
+            stage = "embedding"
+        summary["embedding_attachments"] += 1
+
+    with database_lock(connection), locked(state_path):
+        check_database(connection)
+        state = load_state(state_path)
+        if not skip_collection:
+            try:
+                summary["collection"] = collect(root=root, baseline_size=baseline_size, max_pages=max_pages)
+            except (CollectionError, OSError, ValueError) as error:
+                summary["collection"] = {"failed": 1, "error": type(error).__name__}
+
+        collected = read_state(root / "collection" / "state.json", board=load.BOARD)["posts"]
+        directory = root / "structured"
+        paths = [directory / f"{post_id}.json"] if post_id else sorted(directory.glob("*.json"))
+        if not paths:
+            raise ValueError("수집 기록이 없습니다.")
+        completed = completed_versions(
+            connection, [p.stem for p in paths if not force and state.get(p.stem, {}).get("status") == "completed"],
+            feed_code=load.FEED["code"],
+        )
+
+        for path in paths:
+            key = path.stem
+            stage, version, storage_keys = "collection", None, None
+            try:
+                if collected.get(key, {}).get("status", "complete") != "complete":
+                    raise ValueError("수집이 완료되지 않았습니다.")
+                post, _ = read_post(path)
+                version = source_version(post)
+                if completed.get(key) == version:
+                    summary["skipped"] += 1
+                    summary["documents"].append({"post_id": key, "status": "skipped"})
+                    continue
+
+                for item in post["attachments"]:
+                    stage = "structure"
+                    source = attachment_path(root, key, item)
+                    if attachment_format(source, item["filename"]) not in {".pdf", ".hwpx"}:
+                        continue
+                    structured, _ = structure.process_attachment(root, post, item)
+                    stage = "chunk"
+                    chunked, _ = chunk.process_document(root, structured)
+                    stage = "embedding"
+                    output = root / "embeddings" / key / chunked.name
+                    _, tokens = embed_chunks(chunked, output, before_request=reserve_embedding)
+                    summary["total_tokens"] += tokens
+
+                stage = "load"
+                saved = load.load_article(root, path, connection, storage_keys=storage_keys, pipeline_version=version)
+                record = {"post_id": key, "status": "completed", "stage": stage, "version": version,
+                          "document_id": saved["document_id"], "chunk_count": saved["chunk_count"]}
+            except Exception as error:
+                status = "pending" if isinstance(error, EmbeddingPending) else "failed"
+                detail = str(error) if isinstance(error, (EmbeddingPending, AttachmentIntegrityError, ValueError)) else type(error).__name__
+                code = (f"HTTP {error.status_code}" if isinstance(error, APIStatusError)
+                        else error_code(error) if isinstance(getattr(error, "response", None), dict) else "")
+                if code:
+                    detail = f"{detail} ({code})"
+                record = {"post_id": key, "status": status, "stage": stage, "version": version, "error": detail}
+            state[key] = record
+            write_json(state_path, state)
+            summary[record["status"]] += 1
+            summary["documents"].append(record)
+
+        summary["status"] = "partial" if summary["failed"] or summary["pending"] or (
+            summary["collection"] or {}
+        ).get("failed") else "success"
+    return summary
 
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("post_id", nargs="?", help="구조화·청킹할 게시물 ID")
+    parser.add_argument("post_id", nargs="?", help="처리할 게시물 ID")
     parser.add_argument("--data-dir", type=Path, default=DEFAULT_ROOT)
     parser.add_argument("--skip-collection", action="store_true", help="저장된 수집 기록부터 처리")
     parser.add_argument("--baseline-size", type=int, default=100)
     parser.add_argument("--max-pages", type=int, default=1000)
+    parser.add_argument("--max-embeddings", type=int, help="신규 API 요청이 필요한 첨부 수 한도")
+    parser.add_argument("--force", action="store_true", help="적재 완료 건도 재검증")
+    parser.add_argument("--local-only", action="store_true", help="구조화·청킹까지만 실행")
     args = parser.parse_args(argv)
-
     try:
         result = run_pipeline(root=args.data_dir, post_id=args.post_id, skip_collection=args.skip_collection,
-                              baseline_size=args.baseline_size, max_pages=args.max_pages)
-    except (CollectionError, OSError, ValueError) as error:
-        print_result({"error": str(error)})
+                              baseline_size=args.baseline_size, max_pages=args.max_pages,
+                              max_embeddings=args.max_embeddings, force=args.force, local_only=args.local_only)
+    except Exception as error:
+        detail = str(error) if type(error) in (CollectionError, ValueError, RuntimeError) else type(error).__name__
+        print_result({"error": detail})
         return 1
     print_result(result)
-    return int(result["failed"] > 0)
+    return int(result.get("status", "success") != "success" or result["failed"] > 0)
 
 
 if __name__ == "__main__":

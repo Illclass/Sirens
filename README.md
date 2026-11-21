@@ -8,10 +8,10 @@
 | MOEL 보도자료 | 수집 → PDF 구조화 → 청킹 → 임베딩 → S3 원본 보관 → DB 적재 | `scripts/moel/press/` |
 | MOEL 최근 제·개정 법령 | 최초 100건과 이후 신규·정정 게시물 수집, PDF·HWPX 구조화·청킹, S3 원본 보관, 임베딩, DB 적재 | `scripts/moel/revision/` |
 | MOEL 입법·행정예고 | 최초 100건과 이후 신규·정정 게시물 수집, PDF·HWPX 구조화·청킹, S3 원본 보관, 임베딩, 예고 상세·청크 적재 | `scripts/moel/lawmaking/` |
-| MOEL 훈령·예규·고시 | 최초 100건과 이후 신규·정정 게시물 수집, PDF·HWPX 구조화·청킹 | `scripts/moel/instruction/` |
+| MOEL 훈령·예규·고시 | 최초 100건과 이후 신규·정정 게시물 수집, PDF·HWPX 구조화·청킹, 임베딩·DB 적재 | `scripts/moel/instruction/` |
 | 구형 법령·검색 평가 | 기존 XML·청크·BGE 벡터와 실행 코드 유지, 현재 수집 파이프라인과 미연결 | `scripts/laws/`, `scripts/evaluation/` |
 
-훈령·예규·고시의 임베딩·적재, 재해조사보고서 전용 파이프라인, 담당 분야 분류, 보고서 생성·게시·메일 발송은 향후 구현 범위입니다.
+재해조사보고서 전용 파이프라인, 담당 분야 분류, 보고서 생성·게시·메일 발송은 향후 구현 범위입니다.
 
 ## 폴더 구조
 
@@ -55,7 +55,7 @@ scripts/
 │   ├── press/                 # collect, structure, chunk, embed, load, run
 │   ├── revision/              # 최근 제·개정 법령
 │   ├── lawmaking/             # 입법·행정예고
-│   ├── instruction/           # collect, structure, chunk, run
+│   ├── instruction/           # collect, structure, chunk, embed, load, run
 │   └── law_*.py               # 법령 공통 명령·첨부 처리·청크 저장·임베딩·적재
 ├── checks/local_ocr.py        # OCR 모델 준비·단일 이미지 진단
 ├── laws/                      # 구형 법령 수집·청킹·비교·BGE 임베딩
@@ -124,7 +124,7 @@ DB 스키마를 실행 중에 생성·변경하지 않습니다. MOEL 파이프�
 
 프로젝트 루트에서 실행합니다.
 
-네 소스 모두 `scripts.moel.<소스>.run [게시물ID]` 형태로 실행합니다. `--skip-collection`을 붙이면 저장된 수집 기록부터 처리합니다. 보도자료·최근 제·개정 법령·입법·행정예고는 적재까지 실행하고, 훈령·예규·고시는 청킹까지 실행합니다.
+네 소스 모두 `scripts.moel.<소스>.run [게시물ID]` 형태로 적재까지 실행합니다. `--skip-collection`을 붙이면 저장된 수집 기록부터 처리합니다.
 
 ### MOEL 보도자료
 
@@ -201,14 +201,17 @@ PDF 없는 게시물도 본문·첨부 메타데이터는 적재합니다. HWP/H
 ### MOEL 훈령·예규·고시
 
 ```bash
-# 수집 → 구조화 → 청킹
+# 수집 → 구조화 → 청킹 → 임베딩 → DB 적재
 .venv/bin/python -B -m scripts.moel.instruction.run
-.venv/bin/python -B -m scripts.moel.instruction.run 20261100126 --skip-collection
+.venv/bin/python -B -m scripts.moel.instruction.run 20261100126 --skip-collection --max-embeddings 2
+.venv/bin/python -B -m scripts.moel.instruction.run 20261100126 --skip-collection --local-only
 
 # 단계별 실행
 .venv/bin/python -B -m scripts.moel.instruction.collect
 .venv/bin/python -B -m scripts.moel.instruction.structure
 .venv/bin/python -B -m scripts.moel.instruction.chunk
+.venv/bin/python -B -m scripts.moel.instruction.embed 20261100126
+.venv/bin/python -B -m scripts.moel.instruction.load 20261100126
 ```
 
 고용노동부 훈령·예규·고시 통합 게시판에서 최초 100건을 수집합니다. 이후에는 최근 2페이지에서 신규·정정 게시물을 확인하고, 신규 글이 이어지면 뒤쪽 목록도 조회합니다. 실패한 게시물과 누락·손상된 첨부는 재실행 시 다시 수집합니다.
@@ -216,6 +219,8 @@ PDF 없는 게시물도 본문·첨부 메타데이터는 적재합니다. HWP/H
 `data/moel/instruction/`에 상세 HTML, 본문·게시물 유형·목록에 표시된 행정규칙번호를 담은 JSON, 첨부 원본과 수집 상태를 저장합니다. 행정규칙번호와 본문의 발령번호 표기가 다르면 두 원문 표기가 각각 보존됩니다.
 
 구조화와 청킹 명령에는 게시물 ID를 선택적으로 전달할 수 있습니다. PDF·HWPX 결과는 각각 `structured/<게시물ID>/<첨부ID>.json`, `chunks/<게시물ID>/<첨부ID>.json`에 저장됩니다. 조문, 변경 지시, 부칙, 별표·별지 경계를 구분하고, 대응이 명확한 HWPX 대비표는 현행과 개정안 셀을 같은 청크에 넣습니다. PDF 표는 선으로 확인한 격자와 병합 셀 관계를 보존합니다. 구형 HWP와 XLSX는 수집 원본으로 보관합니다.
+
+임베딩은 `embeddings/<게시물ID>/<첨부ID>.json`에 저장합니다. 적재는 `MOEL_INSTRUCTION` 피드에 훈령·예규·고시 구분과 행정규칙번호를 기록합니다. PDF·HWPX·구형 HWP는 `moel/instruction/originals/<게시물ID>/<첨부ID>/<SHA-256>.<확장자>`에 보관하고, XLSX는 원본 다운로드 URL과 메타데이터를 적재합니다. `--max-embeddings 0`으로 실행하면 완성된 벡터를 재사용하며 신규 요청이 필요한 게시물은 대기로 표시합니다. `--local-only`는 청킹까지 실행합니다.
 
 ### KOSHA 사이렌
 
