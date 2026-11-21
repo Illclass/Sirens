@@ -1,12 +1,19 @@
 """수집된 제·개정 법령의 PDF·HWPX 첨부 구조화"""
+from functools import partial
+
 from app.collectors.moel.revision import DEFAULT_ROOT
-from scripts.moel.law_attachments import HWPX_VERSION, PDF_VERSION, process_attachment
+from app.documents.pdf.moel.revision import structure_revision_pdf
+from scripts.moel.law_attachments import HWPX_VERSION, process_attachment as structure_attachment
 from scripts.moel.law_structure import run_structure as run_batch
 from scripts.moel.law_cli import batch_main
 
 
-def run_structure(root=DEFAULT_ROOT, post_id=None, *, recover_table_geometry=False):
-    return run_batch(root, post_id, recover_table_geometry=recover_table_geometry)
+PDF_VERSION = "pdf-v1"
+process_attachment = partial(structure_attachment, structure_pdf=structure_revision_pdf, pdf_version=PDF_VERSION)
+
+
+def run_structure(root=DEFAULT_ROOT, post_id=None):
+    return run_batch(root, post_id, process_attachment=process_attachment)
 
 
 def main():

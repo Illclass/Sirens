@@ -20,7 +20,7 @@ def overlap_ratio(bbox1: list, bbox2: list) -> float:
 
 
 def find_containing_table(
-    bbox: list, tables: list, threshold: float = 0.6
+    bbox: list, tables: list, *, threshold: float
 ) -> str | None:
     """텍스트 줄이 표 영역에 포함되는지 판단"""
 
@@ -45,7 +45,7 @@ def find_containing_table(
     return best_table_id
 
 
-def normalize_page(page_data: dict) -> dict:
+def normalize_page(page_data: dict, *, order_elements, join_paragraphs, table_overlap) -> dict:
     """페이지의 제목·문단·표·이미지를 공통 구조로 통합"""
 
     page_number = page_data["page_number"]
@@ -64,7 +64,7 @@ def normalize_page(page_data: dict) -> dict:
 
         for line_index, line in enumerate(block["lines"]):
             table_id = find_containing_table(
-                line["bbox"], tables
+                line["bbox"], tables, threshold=table_overlap
             )
 
             if table_id is not None:
@@ -157,19 +157,7 @@ def normalize_page(page_data: dict) -> dict:
             "status": "unprocessed",
         })
 
-    # 6. 임시 읽기 순서: 위쪽 → 왼쪽
-    elements.sort(
-        key=lambda element: (
-            element["bbox"][1],
-            element["bbox"][0],
-        )
-    )
-
-    # 7. 연속된 텍스트 블록을 문단 단위로 병합
-    elements = merge_paragraphs(
-        elements,
-        page_data.get("body_font_size"),
-    )
+    elements = join_paragraphs(order_elements(elements), page_data.get("body_font_size"))
 
     # 7. 페이지 내 고유 ID 및 순서 부여
     for index, element in enumerate(elements):
@@ -190,34 +178,24 @@ def normalize_page(page_data: dict) -> dict:
     }
 
 
-def normalize_document(layout_data: dict) -> dict:
-    """PDF 전체를 정규화된 문서 구조로 변환"""
-
-    pages = [
-        normalize_page(page_data)
-        for page_data in layout_data["pages"]
-    ]
-
-    return {
-        "source_file": layout_data["source_file"],
-        "page_count": layout_data["page_count"],
-        "pages": pages,
-    }
+def top_left_order(elements):
+    return sorted(elements, key=lambda element: (element["bbox"][1], element["bbox"][0]))
 
 
 def merge_paragraphs(
     elements: list,
     body_font_size: float | None,
+    *,
+    gap_ratio: float,
+    indent_ratio: float,
+    start_markers: tuple[str, ...],
 ) -> list:
     """같은 문단의 연속 텍스트 블록 병합"""
 
     merged = []
     font_size = body_font_size or 12.0
-    max_gap = font_size * 1.05
-    max_indent = font_size * 1.7
-
-    # 새 문단 또는 목록 항목이 시작되는 기호
-    start_markers = ("○", "□", "※", "•", "▪", "v (", "- ")
+    max_gap = font_size * gap_ratio
+    max_indent = font_size * indent_ratio
 
     for element in elements:
         current = deepcopy(element)
@@ -248,11 +226,6 @@ def merge_paragraphs(
         ):
             previous_text = previous["text"]
             current_text = current["text"].strip()
-
-            # 원본 줄 끝에 공백이 있으면 단어 사이 공백 유지
-            separator = " " if previous_text.endswith(
-                (" ", "\t", "\n")
-            ) else ""
 
             previous["text"] = (
             previous_text.rstrip()

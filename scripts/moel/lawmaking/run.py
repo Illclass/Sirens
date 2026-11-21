@@ -13,7 +13,6 @@ from app.db.moel.schema import check_database
 from app.db.moel.source import get_connection
 from app.documents.chunkers.lawmaking import CHUNK_VERSION
 from app.sirens.images import error_code
-from scripts.moel.law_attachments import HWPX_VERSION, PDF_VERSION
 from scripts.moel.law_embeddings import DIMENSIONS, MODEL, embed_chunks
 from scripts.moel.law_load import completed_versions, numeric_id, read_file, read_post, store_originals
 from scripts.moel.lawmaking import chunk, load, structure
@@ -54,7 +53,7 @@ def check_notice_database(connection):
 
 def source_version(post):
     source = {key: value for key, value in post.items() if key != "collected_at"}
-    payload = [source, PDF_VERSION, HWPX_VERSION, CHUNK_VERSION, MODEL, DIMENSIONS]
+    payload = [source, structure.PDF_VERSION, structure.HWPX_VERSION, CHUNK_VERSION, MODEL, DIMENSIONS]
 
     return hashlib.sha256(json.dumps(payload, ensure_ascii=False, sort_keys=True).encode("utf-8")).hexdigest()
 

@@ -8,17 +8,10 @@ from app.collectors.moel.law_board import (
 from app.collectors.moel.state import write_json
 from app.documents.hwpx import EXTRACTION_VERSION as HWPX_VERSION
 from app.documents.hwpx import extract_hwpx
-from app.documents.pdf.extract import extract_pdf
-from app.documents.pdf.layout import analyze_layout
-from app.documents.pdf.normalize import normalize_document
-
-
-PDF_VERSION = "pdf-v1"
-PDF_TABLE_GEOMETRY_VERSION = "pdf-table-geometry-v1"
 
 
 def process_attachment(root: Path, post: dict, attachment: dict, *,
-                       recover_table_geometry=False) -> tuple[Path, bool]:
+                       structure_pdf, pdf_version) -> tuple[Path, bool]:
     """첨부 구조화 JSON의 경로와 재사용 여부 반환"""
 
     root = Path(root).resolve()
@@ -36,7 +29,6 @@ def process_attachment(root: Path, post: dict, attachment: dict, *,
         raise ValueError("게시물 또는 첨부 원본 URL이 없습니다.")
 
     is_pdf = suffix == ".pdf"
-    pdf_version = PDF_TABLE_GEOMETRY_VERSION if recover_table_geometry else PDF_VERSION
     units_key = "pages" if is_pdf else "sections"
     output = root / "structured" / post_id / f"{file_id}.json"
 
@@ -73,8 +65,7 @@ def process_attachment(root: Path, post: dict, attachment: dict, *,
                 return output, True
 
     if is_pdf:
-        extracted = extract_pdf(source, recover_table_geometry=True) if recover_table_geometry else extract_pdf(source)
-        document = normalize_document(analyze_layout(extracted))
+        document = structure_pdf(source)
 
         verify_attachment(source, source_hash)
     else:

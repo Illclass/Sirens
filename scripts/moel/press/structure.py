@@ -7,9 +7,7 @@ import tempfile
 from pathlib import Path
 
 
-from app.documents.pdf.extract import extract_pdf
-from app.documents.pdf.layout import analyze_layout
-from app.documents.pdf.normalize import normalize_document
+from app.documents.pdf.moel.press import structure_press_pdf
 from app.paths import PROJECT_ROOT as ROOT
 
 
@@ -56,14 +54,7 @@ def process_pdf(pdf_path: str | Path) -> Path:
         except (ValueError, AttributeError):
             pass
 
-    # 1. PDF 추출
-    pdf_data = extract_pdf(pdf_path)
-
-    # 2. 레이아웃 분석
-    layout_data = analyze_layout(pdf_data)
-
-    # 3. 정규화
-    document = normalize_document(layout_data)
+    document = structure_press_pdf(pdf_path)
 
     # 4. 문서 식별 정보 추가
     document["external_id"] = article_id

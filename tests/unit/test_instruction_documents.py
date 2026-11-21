@@ -5,11 +5,10 @@ from unittest.mock import patch
 import pymupdf
 
 from app.documents.chunkers.instruction import chunk_document
-from app.documents.chunkers.instruction_layout import (
-    comparison_continuations, delegation_table_header, landscape_reading_order,
-)
-from app.documents.chunkers.legal import table_items
-from app.documents.pdf.tables import extract_tables, link_merged_cells
+from app.documents.chunkers.instruction_layout import delegation_table_header
+from app.documents.chunkers.legal import PDF_FOOTER, table_items
+from app.documents.pdf.moel.instruction import comparison_continuations, landscape_reading_order
+from app.documents.pdf.moel.instruction_tables import detect_instruction_tables, link_merged_cells
 
 
 class InstructionDocumentTests(unittest.TestCase):
@@ -47,8 +46,8 @@ class InstructionDocumentTests(unittest.TestCase):
                 {"type": "paragraph", "text": "-6-", "bbox": [280, 790, 310, 802]},
             ]},
         ]
-        self.assertEqual(comparison_continuations(pages), {6: (left, right)})
-        self.assertEqual(comparison_continuations(pages[1:]), {})
+        self.assertEqual(comparison_continuations(pages, is_footer=PDF_FOOTER.fullmatch), {6: (left, right)})
+        self.assertEqual(comparison_continuations(pages[1:], is_footer=PDF_FOOTER.fullmatch), {})
 
     def test_provisions_insertions_and_table_annex_get_distinct_boundaries(self):
         lines = [
@@ -101,7 +100,7 @@ class InstructionDocumentTests(unittest.TestCase):
                                (70, 150, "All"), (170, 150, "10,700")):
                 page.insert_text((x, y), text)
             with patch.object(page, "find_tables", return_value=SimpleNamespace(tables=[])):
-                table, = extract_tables(page, recover_geometry=True)
+                table, = detect_instruction_tables(page)
 
         self.assertEqual([[c["text"] for c in row["cells"]] for row in table["rows"]],
                          [["Industry", "Rate"], ["All", "10,700"]])

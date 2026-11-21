@@ -3,11 +3,10 @@ import json
 from pathlib import Path
 
 from app.collectors.moel.law_board import attachment_format, attachment_path
-from scripts.moel.law_attachments import process_attachment
 
 
 def run_structure(root: Path, post_id: str | None = None, *,
-                  recover_table_geometry=False) -> dict:
+                  process_attachment) -> dict:
     root = Path(root).resolve()
     records_dir = root / "structured"
 
@@ -45,9 +44,7 @@ def run_structure(root: Path, post_id: str | None = None, *,
                     result["skipped"] += 1
                     continue
 
-                output, reused = process_attachment(
-                    root, post, attachment, recover_table_geometry=recover_table_geometry,
-                )
+                output, reused = process_attachment(root, post, attachment)
             except (OSError, ValueError, KeyError, TypeError, RuntimeError) as error:
                 fail(path, error, file_id)
                 continue

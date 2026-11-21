@@ -4,7 +4,7 @@ from statistics import median
 from app.documents.pdf.normalize import find_containing_table
 
 
-def analyze_page(page_data: dict) -> dict:
+def analyze_page(page_data: dict, *, heading_ratio, table_overlap) -> dict:
     # 원본 추출 결과를 변경하지 않도록 복사
     result = deepcopy(page_data)
 
@@ -13,7 +13,7 @@ def analyze_page(page_data: dict) -> dict:
     for block in result["blocks"]:
         for line in block["lines"]:
             if find_containing_table(
-                line["bbox"], result.get("tables", []),
+                line["bbox"], result.get("tables", []), threshold=table_overlap,
             ) is not None:
                 continue
 
@@ -41,7 +41,7 @@ def analyze_page(page_data: dict) -> dict:
             is_heading = (
                 sizes
                 and body_size is not None
-                and median(sizes) >= body_size * 1.3
+                and median(sizes) >= body_size * heading_ratio
                 and len(line["text"]) <= 120
             )
 
@@ -58,18 +58,6 @@ def analyze_page(page_data: dict) -> dict:
 
     return result
 
-
-def analyze_layout(pdf_data: dict) -> dict:
-    pages = []
-
-    for page_data in pdf_data["pages"]:
-        pages.append(analyze_page(page_data))
-
-    return {
-        "source_file": pdf_data["source_file"],
-        "page_count": pdf_data["page_count"],
-        "pages": pages,
-    }
 
 def merge_headings(blocks: list) -> list:
     headings = []

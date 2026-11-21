@@ -5,7 +5,8 @@ import re
 import uuid
 from collections import Counter
 
-from .instruction_layout import comparison_continuations, delegation_table_header, landscape_reading_order
+from app.documents.pdf.moel.instruction import comparison_continuations, landscape_reading_order
+from .instruction_layout import delegation_table_header
 from .legal import (
     ARTICLE, MAX_SIZE, PDF_FOOTER, batches, comparison_columns, comparison_rows,
     heading, iter_tables, table_items,
@@ -51,7 +52,7 @@ def chunk_document(document, metadata=None):
     else:
         page_orders = {page["page_number"]: order for page in units
                        if (order := landscape_reading_order(page))}
-        continuation_columns = comparison_continuations(units)
+        continuation_columns = comparison_continuations(units, is_footer=PDF_FOOTER.fullmatch)
     version = LAYOUT_CHUNK_VERSION if table_headers or page_orders or continuation_columns else CHUNK_VERSION
     payload = json.dumps([version, document, metadata], ensure_ascii=False, sort_keys=True)
     input_hash = hashlib.sha256(payload.encode("utf-8")).hexdigest()
