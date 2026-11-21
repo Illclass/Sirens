@@ -61,11 +61,11 @@ spec:
 
           resources:
             requests:
-              memory: "512Mi"
-              cpu: "200m"
+              memory: "384Mi"
+              cpu: "150m"
             limits:
-              memory: "1024Mi"
-              cpu: "600m"
+              memory: "768Mi"
+              cpu: "400m"
 
           readinessProbe:
             httpGet:
