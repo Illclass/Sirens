@@ -126,6 +126,22 @@ DB 스키마를 실행 중에 생성·변경하지 않습니다. MOEL 파이프�
 
 네 소스 모두 `scripts.moel.<소스>.run [게시물ID]` 형태로 적재까지 실행합니다. `--skip-collection`을 붙이면 저장된 수집 기록부터 처리합니다.
 
+### 중대재해 알림e 조사통계
+
+재해조사 대상 사망사고의 발생건수와 사망자수를 수동으로 수집합니다. 업종·산업, 재해유형, 사업장 규모, 시·도별 집계를 숫자로 제공합니다. 규모는 건설업 공사금액과 업종별 근로자 수를 구분합니다.
+
+```bash
+# 수집 및 검증 결과를 JSON으로 출력
+.venv/bin/python -m scripts.moel.fatal_accident_statistics.run provisional 2026 --quarter 3
+.venv/bin/python -m scripts.moel.fatal_accident_statistics.run final 2024
+
+# 대상 PostgreSQL에 app/db/moel/fatal_accident_statistics.sql을 1회 적용한 뒤 실행
+.venv/bin/python -m scripts.moel.fatal_accident_statistics.run provisional 2026 --quarter 3 --load
+.venv/bin/python -m scripts.moel.fatal_accident_statistics.run final 2024 --load
+```
+
+잠정통계는 해당 연도 1월부터 선택한 분기 말까지의 누계입니다. 확정통계는 연간 집계입니다. 발표 후 해당 기간을 실행합니다. 전국 총계가 비어 있거나 0으로 반환된 기간은 공표 여부 확인을 위해 실패 처리합니다. 적재 시 `DATABASE_URL`의 `moel_fatal_accident_statistics`에서 해당 집계 구분과 기간을 한 트랜잭션으로 갱신합니다. 집계표별 총계는 `is_total`로 표시합니다. 출처 URL, 응답 SHA-256, 수집 시각을 각 행에 저장합니다.
+
 ### MOEL 보도자료
 
 ```bash
