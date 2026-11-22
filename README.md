@@ -159,6 +159,22 @@ DB 스키마를 실행 중에 생성·변경하지 않습니다. MOEL 파이프�
 
 `collect`, `structure`, `chunk`를 개별 실행할 수 있습니다. `--page`와 `--post-id`는 반복 지정할 수 있습니다. 청크는 PDF 뷰어의 1부터 시작하는 페이지 번호, 원문 줄 좌표, 추정·진술 등 원문 표현에서 감지한 표지를 포함합니다. 표·캡션·사진 위치를 기록하며 사진의 내용 판독과 OCR은 추후 단계입니다. PDF의 사고일이 게시판과 다르거나 주요 절을 찾지 못한 보고서는 결과의 `warnings`에 표시합니다.
 
+단계별 명령은 `scripts.moel.investigation.collect`, `scripts.moel.investigation.structure`, `scripts.moel.investigation.chunk`로도 실행할 수 있습니다. 배치는 게시물·첨부별 실패를 결과 JSON에 기록하고 처리 가능한 보고서는 계속 처리합니다. 실패가 하나라도 있으면 종료 코드 1을 반환합니다. 예전 버전의 구조화 JSON은 `structure`를 다시 실행한 뒤 청킹합니다.
+
+```bash
+# 현재 원본과 일치하는 청크만 검증해 로컬에 임베딩
+.venv/bin/python -m scripts.moel.investigation.embed 20261000311
+```
+
+임베딩은 기존 MOEL 모델과 체크포인트를 사용합니다. 완료 벡터는 `embeddings/<게시물ID>/<첨부ID>.json`에 저장하며 입력과 일치하면 재실행에서 재사용합니다.
+
+```bash
+# 준비된 PostgreSQL의 기존 사고 사례·문서 청크 테이블로 적재
+.venv/bin/python -m scripts.moel.investigation.load 20261000311
+```
+
+적재는 `DATABASE_URL`을 사용합니다. 사고일은 `accident_cases`, 공개일은 `source_document`에 기록합니다. 검증된 로컬 청크 ID, 페이지 범위, 벡터는 `document_chunks`에 저장하며 PDF 출처는 첨부의 공개 URL과 SHA-256으로 연결합니다. 보고서 한 건의 적재는 한 트랜잭션으로 실행합니다.
+
 ### MOEL 보도자료
 
 ```bash

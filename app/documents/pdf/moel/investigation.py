@@ -1,13 +1,12 @@
 """조사보고서의 본문 구획과 PDF 근거 위치를 구조화한다."""
-
-from datetime import date
 import re
+from datetime import date
 
 from app.documents.pdf.extract import extract_page, open_pdf
 from app.documents.pdf.tables import read_table_cells
 
 
-VERSION = "moel-investigation-v2"
+VERSION = "moel-investigation-v3"
 TOP_HEADINGS = (
     (r"(?:재해발생)?사업장개요", "workplace"),
     (r"(?:재해자|피재자)인적사항", "personal"),
@@ -16,10 +15,16 @@ TOP_HEADINGS = (
     (r"(?:재해)?조사자(?:의견|소견)", "opinion"),
 )
 CAUSE = re.compile(r"(?:(?:재해|사고)발생|재해|사고)?원인(?:분석)?$")
-PREVENTION = re.compile(r"(?:(?:동종)?재해)?(?:재발방지|예방)대책$|안전조치권고$")
+PREVENTION = re.compile(
+    r"(?:(?:동종)?재해)?(?:재발방지|예방)대책$|안전조치권고$"
+)
 CHRONOLOGY = re.compile(r"(?:재해|사고)(?:발생)?(?:의)?(?:경위|과정)(?:\(.*\))?$")
-CAPTION = re.compile(r"^(?:[【\[〈<（(]\s*)?(?:사진|그림|도면|표)\s*\d+(?:[.-]\d+)*\s*(?:[】\]〉>）).:]|\s)")
-BULLET = re.compile(r"^(?:[❍○◦●▪■□◇▶▷※·•–­]|[m] |[-–]\s*[^\d]|\(?\d+\)|[가-하][.)]|[①-⑳])")
+CAPTION = re.compile(
+    r"^(?:[【\[〈<（(]\s*)?(?:사진|그림|도면|표)\s*\d+(?:[.-]\d+)*\s*(?:[】\]〉>）).:]|\s)"
+)
+BULLET = re.compile(
+    r"^(?:[❍○◦●▪■□◇▶▷※·•–­]|m |[-–]\s*[^\d]|\(?\d+\)|[가-하][.)]|[①-⑳])"
+)
 DATE_PATTERN = re.compile(
     r"(?<!\d)(20\d\d|[‘’'′]\s*\d{2})\s*(?:년|[.\-/])\s*"
     r"(\d{1,2})\s*(?:월|[.\-/])\s*(\d{1,2})(?!\d)"
@@ -29,6 +34,7 @@ DATE_PATTERN = re.compile(
 def _heading(text, current):
     compact = re.sub(r"\s+", "", text)
     major = re.match(r"^([1-5])[.]([^\d].*)$", compact)
+
     if major:
         number = int(major[1])
         pattern, kind = TOP_HEADINGS[number - 1]
@@ -37,6 +43,7 @@ def _heading(text, current):
 
     if current < 4:
         return None
+
     subdivision = re.match(rf"^{current}-\d+[.](.+)$", compact)
     label = subdivision or re.match(r"^(?:[가-하][.)]|\(?\d+\)|[■□❍○])(.+)$", compact)
     if not label:
@@ -44,6 +51,7 @@ def _heading(text, current):
             return current, "policy_proposal"
         return None
     value = label[1].rstrip(".:")
+
     if current == 5:
         if CAUSE.fullmatch(value):
             return current, "cause"
@@ -54,7 +62,11 @@ def _heading(text, current):
     elif current == 4:
         if CHRONOLOGY.fullmatch(value):
             return current, "chronology"
-        if subdivision or re.match(r"^[가-하][.]", compact) or re.fullmatch(r".{0,45}원인추정|결론", value):
+        if (
+            subdivision
+            or re.match(r"^[가-하][.]", compact)
+            or re.fullmatch(r".{0,45}원인추정|결론", value)
+        ):
             return current, "evidence"
     return None
 
@@ -62,13 +74,18 @@ def _heading(text, current):
 def _assessment(text):
     compact = re.sub(r"\s+", "", text)
     markers = {
-        "uncertain": r"확인(?:이|할수)?(?:불가|곤란|없)|알수없|기억하지못|미확인|특정할수없",
-        "inferred": r"추정|사료|개연성|가능성|것으로(?:보임|보여|판단|파악|생각)|가정하면",
+        "uncertain": (
+            r"확인(?:이|할수)?(?:불가|곤란|없)|알수없|기억하지못|미확인|특정할수없"
+        ),
+        "inferred": (
+            r"추정|사료|개연성|가능성|것으로(?:보임|보여|판단|파악|생각)|가정하면"
+        ),
         "cctv": r"(?i:CCTV)|영상(?:을|에서|으로)",
         "statement": r"진술|면담|인터뷰|증언",
         "inspection": r"현장(?:조사|확인)|실측|측정|시험결과",
         "record": r"작업지시서|작업일지|기록(?:에|을|에서)",
     }
+
     return [name for name, pattern in markers.items() if re.search(pattern, compact)]
 
 
@@ -102,16 +119,25 @@ def _sections(pages, tables):
         number = page["page_number"]
         page_tables = tables.get(number, [])
         contained = set()
+
         for table in page_tables:
+            left, top, right, bottom = table["bbox"]
             for block in page["blocks"]:
                 for i, line in enumerate(block["lines"]):
                     x0, y0, x1, y1 = line["bbox"]
-                    if (table["bbox"][0] - 1 <= x0 <= x1 <= table["bbox"][2] + 1
-                            and table["bbox"][1] - 1 <= y0 <= y1 <= table["bbox"][3] + 1):
+                    if left - 1 <= x0 <= x1 <= right + 1 and top - 1 <= y0 <= y1 <= bottom + 1:
                         contained.add((block["block_id"], i))
+
         lines = [
-            {"page": number, "block": block["block_id"], "line": i, "bbox": line["bbox"], "text": line["text"].strip()}
-            for block in page["blocks"] for i, line in enumerate(block["lines"])
+            {
+                "page": number,
+                "block": block["block_id"],
+                "line": i,
+                "bbox": line["bbox"],
+                "text": line["text"].strip(),
+            }
+            for block in page["blocks"]
+            for i, line in enumerate(block["lines"])
         ]
         section_positions = []
         if section:
@@ -124,7 +150,12 @@ def _sections(pages, tables):
             if boundary:
                 flush()
                 major, kind = boundary
-                section = {"kind": kind, "heading": line, "heading_labels": _assessment(text), "elements": []}
+                section = {
+                    "kind": kind,
+                    "heading": line,
+                    "heading_labels": _assessment(text),
+                    "elements": [],
+                }
                 sections.append(section)
                 section_positions.append((line["bbox"][1], section))
                 continue
@@ -181,14 +212,19 @@ def _date_evidence(sections, board_date):
 
 
 def _case_evidence(sections):
-    # 표제와 본문에서 실제로 읽은 후보를 보존한다. 정규화된 설비명·작업 단계는 별도 판독 대상이다.
+    # 원문에서 찾은 설비·작업 단계 후보를 근거와 함께 보존한다.
     equipment = re.compile(r"기인물|(?:재해|사고)발생설비")
     task = re.compile(r"(?:재해|사고)발생(?:관련)?(?:작업|공정|공종)")
+    headings = [(section["heading"], re.sub(r"\s+", "", section["heading"]["text"])) for section in sections]
+
     return {
-        "equipment_headings": [s["heading"] for s in sections if equipment.search(re.sub(r"\s+", "", s["heading"]["text"]))],
-        "task_headings": [s["heading"] for s in sections if task.search(re.sub(r"\s+", "", s["heading"]["text"]))],
-        "mechanism_passages": [e for s in sections if s["kind"] == "overview" for e in s["elements"]
-                               if e["kind"] == "paragraph"],
+        "equipment_headings": [heading for heading, text in headings if equipment.search(text)],
+        "task_headings": [heading for heading, text in headings if task.search(text)],
+        "mechanism_passages": [
+            element
+            for section in sections if section["kind"] == "overview"
+            for element in section["elements"] if element["kind"] == "paragraph"
+        ],
     }
 
 
@@ -196,12 +232,23 @@ def structure_pdf(path, post):
     with open_pdf(path) as pdf:
         pages = [extract_page(page) for page in pdf]
         tables = {page.number + 1: _table_grids(page) for page in pdf if page.number >= 2}
+
     sections = _sections(pages, tables)
     pdf_date = _date_evidence(sections, post["accident_date"])
     visible = {"overview", "chronology", "evidence", "cause", "prevention", "opinion", "policy_proposal"}
     sections = [section for section in sections if section["kind"] in visible]
-    warnings = [f"missing_{kind}" for kind in ("overview", "cause", "prevention")
-                if not any(section["kind"] == kind and section["elements"] for section in sections)]
+    present = {
+        section["kind"] for section in sections
+        if section.get("tables") or any(e["kind"] == "paragraph" for e in section["elements"])
+    }
+    warnings = [
+        f"missing_{kind}"
+        for kind in ("overview", "chronology", "cause", "prevention")
+        if kind not in present
+    ]
+
+    if not any(page["blocks"] for page in pages):
+        warnings.append("no_extractable_text")
     if pdf_date["status"] != "match":
         warnings.append(f"accident_date_{pdf_date['status']}")
     return {

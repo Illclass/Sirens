@@ -1,9 +1,15 @@
+import json
+from hashlib import sha256
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from unittest import TestCase
+from unittest.mock import Mock, patch
 
 from app.collectors.moel.client import CollectionError
-from app.collectors.moel.investigation import LIST_URL, parse_detail, parse_list
+from app.collectors.moel.investigation import DETAIL_URL, LIST_URL, collect, parse_detail, parse_list
 from app.documents.chunkers.investigation import chunk_document
 from app.documents.pdf.moel.investigation import VERSION, _date_evidence, _sections
+from scripts.moel.investigation.run import process
 
 
 def page(number, *texts):
@@ -70,3 +76,53 @@ class InvestigationTests(TestCase):
         self.assertEqual((prevention["page_start"], prevention["page_end"]), (5, 6))
         self.assertNotIn("검사기준", prevention["chunk_text"])
         self.assertEqual(result["post"]["published_date"], "2026-05-26")
+
+    def test_collection_reports_post_failure_and_continues(self):
+        entries = [{"post_id": "123"}, {"post_id": "456"}]
+
+        with (
+            TemporaryDirectory() as directory,
+            patch("app.collectors.moel.investigation.parse_list", return_value=entries),
+            patch(
+                "app.collectors.moel.investigation._collect_post",
+                side_effect=[CollectionError("invalid_investigation_pdf"), {}],
+            ) as download,
+        ):
+            result = collect(directory, client=Mock())
+
+        self.assertEqual(result["completed_post_ids"], ["456"])
+        self.assertEqual(result["post_ids"], ["123", "456"])
+        self.assertEqual(result["errors"], [{"post_id": "123", "error": "invalid_investigation_pdf"}])
+        self.assertEqual(download.call_count, 2)
+
+    def test_failed_manifest_does_not_block_cached_valid_report(self):
+        pdf = b"test PDF fixture bytes"
+        post = {
+            "post_id": "456",
+            "title": "사례",
+            "source_url": f"{DETAIL_URL}?bbs_seq=456",
+            "list_url": f"{LIST_URL}?pageIndex=2",
+            "accident_date": "2024-05-29",
+            "published_date": "2026-05-26",
+            "attachments": [{"file_id": "12", "sha256": sha256(pdf).hexdigest()}],
+        }
+
+        with TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            (root / "raw").mkdir()
+            (root / "raw" / "123.json").write_text("[invalid", encoding="utf-8")
+            (root / "raw" / "456.json").write_text(json.dumps(post), encoding="utf-8")
+            (root / "attachments" / "456").mkdir(parents=True)
+            (root / "attachments" / "456" / "12.pdf").write_bytes(pdf)
+
+            with (
+                patch("scripts.moel.investigation.structure.structure_pdf", return_value={"warnings": []}),
+                patch("scripts.moel.investigation.chunk.process_document", return_value={"chunks": [{}]}),
+            ):
+                result = process(root, "run", ["123"], failed_pages=[post["list_url"]])
+
+        self.assertEqual(result["processed"], 1)
+        self.assertEqual(result["failed"], 1)
+        self.assertEqual(result["chunk_count"], 1)
+        self.assertEqual(result["documents"][0]["post_id"], "456")
+        self.assertEqual(result["errors"][0]["stage"], "manifest")

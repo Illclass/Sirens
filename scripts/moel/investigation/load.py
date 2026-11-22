@@ -1,0 +1,175 @@
+"""검증된 재해조사보고서와 로컬 벡터를 PostgreSQL에 적재."""
+import argparse
+import hashlib
+import json
+import re
+from datetime import date
+from pathlib import Path
+
+import psycopg
+
+from app.collectors.moel.client import CollectionError
+from app.collectors.moel.investigation import DEFAULT_ROOT, LIST_URL, local_path, read_post
+from app.collectors.moel.state import locked
+from app.db.moel.investigation import check_investigation_database, save_investigation
+from app.db.moel.source import get_connection
+from scripts.moel.investigation.embed import prepare_document
+from scripts.moel.law_common.embed_chunks import DIMENSIONS, MODEL, read_saved
+
+
+FEED = {
+    "code": "MOEL_ACCIDENT_INVESTIGATION",
+    "organization": "MOEL",
+    "name": "고용노동부 재해조사보고서",
+    "dataset_type": "MOEL",
+    "list_url": LIST_URL,
+}
+
+
+def _prepare_attachment(root, post, attachment):
+    post_id = post["post_id"]
+    file_id = attachment["file_id"]
+    filename = f"{file_id}.json"
+    path = local_path(root, "chunks", post_id, filename)
+    raw = path.read_bytes()
+    document = json.loads(raw)
+    prepared = prepare_document(root, path, document)
+    saved = read_saved(
+        local_path(root, "embeddings", post_id, filename),
+        {
+            "model": MODEL,
+            "dimensions": DIMENSIONS,
+            "input_file_hash": hashlib.sha256(raw).hexdigest(),
+            "external_id": post_id,
+            "attachment_file_id": file_id,
+            "chunk_version": prepared["chunk_version"],
+            "input_hash": prepared["input_hash"],
+        },
+        prepared["chunks"],
+    )
+    if saved is None:
+        raise ValueError("완성된 임베딩 파일이 현재 청크와 일치하지 않습니다.")
+
+    chunks = []
+    for index, (chunk, vector) in enumerate(zip(document["chunks"], saved["embeddings"], strict=True)):
+        start, end = chunk["page_start"], chunk["page_end"]
+        if type(start) is not int or type(end) is not int or not 1 <= start <= end <= document["page_count"]:
+            raise ValueError("청크 근거 페이지가 PDF 범위를 벗어났습니다.")
+        chunks.append({
+            "chunk_id": chunk["chunk_id"],
+            "chunk_index": index,
+            "chunk_version": prepared["chunk_version"],
+            "input_hash": prepared["input_hash"],
+            "page_start": start,
+            "page_end": end,
+            "text": vector["text"],
+            "embedding": vector["embedding"],
+        })
+
+    return {
+        "external_file_key": file_id,
+        "original_filename": attachment["original_filename"],
+        "source_url": attachment["source_url"],
+        "mime_type": "application/pdf",
+        "sha256": attachment["sha256"],
+        "extraction_version": document["structure_version"],
+        "embedding_model": MODEL,
+        "chunks": chunks,
+    }, document
+
+
+def _case_details(post, documents):
+    passages = {"overview": [], "cause": [], "prevention": []}
+    for document in documents:
+        for chunk in document["chunks"]:
+            if chunk["kind"] in passages:
+                passages[chunk["kind"]].extend(
+                    element["text"] for element in chunk["evidence"] if element["kind"] == "paragraph"
+                )
+
+    severity = post.get("severity") or ""
+    minimum = re.search(r"(\d+)\s*(?:인|명)\s*이상\s*사망", severity)
+    return {
+        **post,
+        "accident_date": date.fromisoformat(post["accident_date"]),
+        "fatality_count": 0 if "사망자 없음" in severity else None,
+        "fatality_count_min": int(minimum[1]) if minimum else None,
+        "accident_summary": "\n".join(passages["overview"]) or None,
+        "causes": "\n".join(passages["cause"]) or None,
+        "prevention_measures": "\n".join(passages["prevention"]) or None,
+    }
+
+
+def load_post(root, post_id, connection):
+    post = read_post(root, post_id)
+    prepared = [_prepare_attachment(root, post, item) for item in post["attachments"]]
+    attachments, documents = zip(*prepared, strict=True)
+    case = _case_details(post, documents)
+    raw = local_path(root, "raw", f"{post_id}.json").read_bytes()
+    article = {
+        "external_id": post_id,
+        "source_url": post["source_url"],
+        "title": post["title"],
+        "document_kind": "accident_investigation",
+        "source_category": post.get("accident_type"),
+        "published_date": date.fromisoformat(post["published_date"]),
+        "body_text": case["accident_summary"],
+        "metadata": {
+            "date_checks": {
+                document["attachment"]["file_id"]: document["accident_date_check"]["status"]
+                for document in documents
+            },
+        },
+        "raw_payload": post,
+        "payload_hash": hashlib.sha256(raw).hexdigest(),
+    }
+    return save_investigation(FEED, article, attachments, case, connection)
+
+
+def run_load(root=DEFAULT_ROOT, post_id=None, *, connection):
+    root = Path(root).resolve()
+    if post_id is not None and (not post_id.isascii() or not post_id.isdigit()):
+        raise ValueError("게시물 ID는 숫자만 지정하세요.")
+
+    result = {"processed": 0, "failed": 0, "documents": [], "errors": []}
+    with locked(local_path(root, "collection", "investigation.json")):
+        directory = local_path(root, "raw")
+        keys = [post_id] if post_id else sorted(path.stem for path in directory.glob("*.json"))
+        if not keys:
+            raise ValueError("수집 기록이 없습니다.")
+
+        check_investigation_database(connection)
+        for key in keys:
+            try:
+                saved = load_post(root, key, connection)
+            except (CollectionError, OSError, ValueError, TypeError, KeyError, psycopg.Error) as error:
+                result["failed"] += 1
+                detail = str(error) if isinstance(error, (CollectionError, ValueError)) else type(error).__name__
+                result["errors"].append({"post_id": key, "error": detail})
+                continue
+
+            result["processed"] += 1
+            result["documents"].append({"post_id": key, **saved})
+    return result
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("post_id", nargs="?", help="생략하면 전체 수집 기록 처리")
+    parser.add_argument("--data-dir", "--root", dest="root", type=Path, default=DEFAULT_ROOT)
+    args = parser.parse_args()
+
+    try:
+        with get_connection() as connection:
+            result = run_load(args.root, args.post_id, connection=connection)
+    except (CollectionError, OSError, ValueError, psycopg.Error) as error:
+        detail = str(error) if isinstance(error, (CollectionError, ValueError)) else type(error).__name__
+        print(json.dumps({"error": detail}, ensure_ascii=False))
+        return 1
+
+    print(json.dumps(result, ensure_ascii=False, indent=2))
+    return int(result["failed"] > 0)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
