@@ -168,7 +168,13 @@ def collect(period):
 
     if any(totals[scope] != national for scope in ("province", "accident_industry", "economic_activity", "all")):
         raise ValueError("알림e 전국 분류별 총계가 일치하지 않습니다.")
-    for scope in ("construction", "manufacturing", "other"):
+    # 일부 과거 공표본은 건설업 사고가 있어도 근로자 수 규모표 전체를 0으로 반환한다.
+    construction_employee_scope = "construction_employee_count"
+    if totals[construction_employee_scope] != totals["construction"]:
+        if totals[construction_employee_scope] != (0, 0):
+            raise ValueError("알림e 건설업 유형·근로자 수 규모 총계가 일치하지 않습니다.")
+        rows = [row for row in rows if row.scope != construction_employee_scope]
+    for scope in ("manufacturing", "other"):
         if totals[f"{scope}_employee_count"] != totals[scope]:
             raise ValueError(f"알림e {scope} 유형·규모 총계가 일치하지 않습니다.")
     if totals["construction_contract_amount"] != totals["construction"]:

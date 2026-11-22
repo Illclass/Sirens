@@ -33,7 +33,7 @@ def load(connection, collection):
         cursor.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))", (lock_key,))
         cursor.execute(
             """
-            SELECT max(collected_at) FROM moel_fatal_accident_statistics
+            SELECT max(collected_at) FROM public.moel_fatal_accident_statistics
             WHERE statistics_kind = %s AND period_start = %s AND period_end = %s
             """,
             period_key,
@@ -43,14 +43,14 @@ def load(connection, collection):
             raise ValueError("이미 더 최근에 수집한 같은 기간의 통계가 적재돼 있습니다.")
         cursor.execute(
             """
-            DELETE FROM moel_fatal_accident_statistics
+            DELETE FROM public.moel_fatal_accident_statistics
             WHERE statistics_kind = %s AND period_start = %s AND period_end = %s
             """,
             period_key,
         )
         cursor.executemany(
             """
-            INSERT INTO moel_fatal_accident_statistics (
+            INSERT INTO public.moel_fatal_accident_statistics (
                 statistics_kind, period_start, period_end, dimension, scope, category_code, category_name,
                 is_total, accident_count, fatality_count, source_url, response_sha256, collected_at
             ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
