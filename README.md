@@ -144,6 +144,21 @@ DB 스키마를 실행 중에 생성·변경하지 않습니다. MOEL 파이프�
 
 일부 과거 공표본은 건설업 사고가 있어도 근로자 수 기준 건설업 규모표가 전부 0입니다. 이 경우 해당 규모표를 미제공으로 처리하고, 건설업 공사금액별 규모표와 나머지 집계표를 적재합니다.
 
+### MOEL 재해조사보고서
+
+고용노동부 공개 게시판의 사고일·등록일과 PDF를 수집하고, 본문을 사고 경위·조사 근거·원인·예방대책으로 구조화합니다. 자료는 `data/moel/investigation/`에 저장합니다.
+
+```bash
+# 지정한 게시판 페이지에서 한 보고서를 수집해 청킹까지 실행
+.venv/bin/python -m scripts.moel.investigation.run run --page 1 --post-id 20261000311
+
+# 이미 수집한 보고서 재처리
+.venv/bin/python -m scripts.moel.investigation.run structure
+.venv/bin/python -m scripts.moel.investigation.run chunk
+```
+
+`collect`, `structure`, `chunk`를 개별 실행할 수 있습니다. `--page`와 `--post-id`는 반복 지정할 수 있습니다. 청크는 PDF 뷰어의 1부터 시작하는 페이지 번호, 원문 줄 좌표, 추정·진술 등 원문 표현에서 감지한 표지를 포함합니다. 표·캡션·사진 위치를 기록하며 사진의 내용 판독과 OCR은 추후 단계입니다. PDF의 사고일이 게시판과 다르거나 주요 절을 찾지 못한 보고서는 결과의 `warnings`에 표시합니다.
+
 ### MOEL 보도자료
 
 ```bash
