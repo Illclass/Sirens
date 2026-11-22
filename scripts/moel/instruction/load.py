@@ -9,9 +9,9 @@ from app.collectors.moel.law_board import AttachmentIntegrityError
 from app.collectors.moel.state import locked
 from app.documents.chunkers.instruction import chunk_document
 from scripts.moel.instruction.structure import HWPX_VERSION, PDF_VERSION
-from scripts.moel.law_cli import batch_main
-from scripts.moel.law_load import load_document, read_post
-from scripts.moel.law_load import run_load as load_documents
+from scripts.moel.law_common.cli import batch_main
+from scripts.moel.law_common.load_post import load_document, read_post
+from scripts.moel.law_common.load_post import run_load as load_documents
 
 
 BOARD = "instruction"

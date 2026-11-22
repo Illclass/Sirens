@@ -17,6 +17,17 @@ class AttachmentIntegrityError(ValueError):
     """누락 또는 손상된 수집 기록이나 첨부"""
 
 
+def numeric_id(value):
+    return isinstance(value, str) and re.fullmatch(r"[0-9]+", value) is not None
+
+
+def read_file(path):
+    if path.resolve() != path:
+        raise ValueError("입력 경로에 심볼릭 링크가 포함되어 있습니다.")
+
+    return path.read_bytes()
+
+
 def attachment_path(root, post_id, attachment):
     file_id = attachment["file_id"]
     local = Path(attachment["local_path"])

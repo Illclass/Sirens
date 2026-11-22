@@ -1,9 +1,9 @@
 """제·개정 법령 구조화 JSON을 청크로 저장"""
 from app.collectors.moel.revision import DEFAULT_ROOT
 from app.documents.chunkers.revision import chunk_document
-from scripts.moel.law_chunk import process_document as save_chunks
-from scripts.moel.law_chunk import run_chunk as run_batch
-from scripts.moel.law_cli import batch_main
+from scripts.moel.law_common.chunk_files import process_document as save_chunks
+from scripts.moel.law_common.chunk_files import run_chunk as run_batch
+from scripts.moel.law_common.cli import batch_main
 
 
 def process_document(root, path, *, chunker=chunk_document):

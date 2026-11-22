@@ -4,7 +4,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from app.collectors.moel.storage import upload_original, validate_storage_key
+from app.collectors.moel.storage import resolve_original_keys, upload_original, validate_storage_key
 from app.sirens.images import S3Settings
 from tests.unit.test_siren_images import S3, S3Error
 
@@ -33,6 +33,20 @@ class MoelStorageTests(unittest.TestCase):
         self.digest = hashlib.sha256(self.path.read_bytes()).hexdigest()
         self.assertNotEqual(self.upload(), key)
         self.assertEqual(len(self.client.objects), 2)
+
+    def test_law_original_reuses_only_the_verified_board_key(self):
+        item = {"external_file_key": "201", "sha256": self.digest, "mime_type": "application/pdf"}
+        prepared = [(self.path.resolve(), ".pdf", item)]
+        key = f"moel/instruction/originals/101/201/{self.digest}.pdf"
+        result = resolve_original_keys(prepared, "101", board="instruction",
+                                       settings=self.settings, client=self.client)
+        self.assertEqual(result, {"201": key})
+        with patch.object(self.client, "head_object", side_effect=AssertionError("storage access forbidden")):
+            self.assertEqual(resolve_original_keys(prepared, "101", board="instruction",
+                                                   client=self.client, verified_keys=result), result)
+            with self.assertRaisesRegex(ValueError, "현재 첨부와 다릅니다"):
+                resolve_original_keys(prepared, "101", board="revision", client=self.client, verified_keys=result)
+        self.assertEqual(len(self.client.puts), 1)
 
     def test_lost_upload_response_recovers_without_second_put(self):
         original = self.client.put_object

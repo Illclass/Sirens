@@ -4,13 +4,13 @@ import json
 from datetime import date
 from pathlib import Path
 
-from app.collectors.moel.law_board import attachment_path, verify_attachment
+from app.collectors.moel.law_board import attachment_path, read_file, verify_attachment
 from app.collectors.moel.lawmaking import BOARD_URL, DEFAULT_ROOT
 from app.db.moel.lawmaking import upsert_legal_notice
 from app.documents.chunkers.lawmaking import chunk_document
-from scripts.moel.law_cli import batch_main
-from scripts.moel.law_load import load_document, read_file, read_post
-from scripts.moel.law_load import run_load as load_documents
+from scripts.moel.law_common.cli import batch_main
+from scripts.moel.law_common.load_post import load_document, read_post
+from scripts.moel.law_common.load_post import run_load as load_documents
 from scripts.moel.lawmaking.structure import notice_descriptions, notice_paragraphs, notice_submissions, pdf_layout_sources
 
 

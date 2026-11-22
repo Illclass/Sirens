@@ -104,7 +104,7 @@ class InstructionRunTests(TestCase):
                 "attachments": [],
             })
             write_json(root / "chunks" / "123" / "456.json", {"chunks": [{"text": "삭제된 첨부"}]})
-            with patch("scripts.moel.law_embeddings.embed_chunks") as request:
+            with patch("scripts.moel.law_common.embed_chunks.embed_chunks") as request:
                 result = embed.run_embed(root, "123")
         self.assertEqual(result["failed"], 1)
         request.assert_not_called()

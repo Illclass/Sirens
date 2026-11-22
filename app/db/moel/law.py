@@ -167,3 +167,18 @@ def save_law_document(feed, article, attachments, connection, *, board="revision
 
     return {"document_id": document_id, "content_id": content_id,
             "attachment_count": len(attachments), "chunk_count": len(chunk_ids), "chunk_ids": chunk_ids}
+
+
+def completed_versions(connection, keys, *, feed_code):
+    if not keys:
+        return {}
+
+    return dict(connection.execute(
+        """
+        SELECT d.external_id, d.metadata->>'pipeline_version'
+        FROM source_document d JOIN source_feed f USING (feed_id)
+        JOIN content_document cd ON cd.document_id = d.document_id AND cd.item_key = d.external_id
+        WHERE f.code = %s AND d.processing_status = 'processed' AND d.external_id = ANY(%s::text[])
+        """,
+        (feed_code, keys),
+    ).fetchall())

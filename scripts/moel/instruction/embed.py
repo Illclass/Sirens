@@ -7,10 +7,11 @@ from app.collectors.moel.client import CollectionError
 from app.collectors.moel.instruction import DEFAULT_ROOT
 from app.collectors.moel.law_board import validate_collection_manifest
 from app.collectors.moel.state import locked, read_state
+from app.collectors.moel.storage import prepare_original
 from scripts.moel.instruction.load import BOARD, expected_chunks
-from scripts.moel.law_cli import batch_main, print_result
-from scripts.moel.law_embeddings import run_embed as embed_documents
-from scripts.moel.law_load import prepare_original, read_post, read_verified_chunks
+from scripts.moel.law_common.cli import batch_main, print_result
+from scripts.moel.law_common.embed_chunks import run_embed as embed_documents
+from scripts.moel.law_common.load_post import read_post, read_verified_chunks
 
 
 def run_embed(root=DEFAULT_ROOT, post_id=None):

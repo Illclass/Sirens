@@ -2,11 +2,12 @@
 import hashlib
 from datetime import date
 
+from app.collectors.moel.law_board import numeric_id
 from app.collectors.moel.revision import BOARD_URL, DEFAULT_ROOT
 from app.documents.chunkers.revision import chunk_document
-from scripts.moel.law_cli import batch_main
-from scripts.moel.law_load import load_document, numeric_id, read_post
-from scripts.moel.law_load import run_load as load_documents
+from scripts.moel.law_common.cli import batch_main
+from scripts.moel.law_common.load_post import load_document, read_post
+from scripts.moel.law_common.load_post import run_load as load_documents
 
 
 FEED = {

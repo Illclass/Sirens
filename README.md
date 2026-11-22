@@ -56,7 +56,7 @@ scripts/
 │   ├── revision/              # 최근 제·개정 법령
 │   ├── lawmaking/             # 입법·행정예고
 │   ├── instruction/           # collect, structure, chunk, embed, load, run
-│   └── law_*.py               # 법령 공통 명령·첨부 처리·청크 저장·임베딩·적재
+│   └── law_common/            # cli, structure_attachment, structure_batch, chunk_files, embed_chunks, load_post
 ├── checks/local_ocr.py        # OCR 모델 준비·단일 이미지 진단
 ├── laws/                      # 구형 법령 수집·청킹·비교·BGE 임베딩
 └── evaluation/evaluate.py     # 기존 CSV 기반 검색 평가
@@ -73,7 +73,7 @@ archive/                      # 복구용 백업·과거 유지보수 코드, Gi
 
 `documents/pdf/extract.py`는 원본 텍스트·글꼴·좌표·이미지 경계를 읽고, `documents/hwpx.py`는 XML에 명시된 문단과 셀을 읽습니다. PDF의 표 감지, 문단 병합, 일반 읽기 순서는 소스별로 `documents/pdf/moel/`에서 설정합니다. `documents/pdf/structure.py`는 선택된 규칙으로 페이지를 조립합니다.
 
-법령 게시판의 첨부 해시 검증, 구조화 JSON과 청크 저장, 명령 입출력은 `scripts/moel/law_*.py`에서 공유합니다. 공통 DB 연결·원문/첨부 적재는 `app/db/moel/source.py`, 공통 스키마 검사는 `app/db/moel/schema.py`에서 처리합니다.
+법령 게시판의 명령 입출력, 첨부 구조화, 청크·임베딩 파일 저장, 게시물 적재는 `scripts/moel/law_common/`에서 공유합니다. 원본 보관은 `app/collectors/moel/storage.py`에서 처리합니다. 공통 DB 연결·원문/첨부 적재는 `app/db/moel/source.py`, 공통 스키마 검사는 `app/db/moel/schema.py`에 있습니다. 예고 상세가 적재됐는지 확인하는 조회는 `app/db/moel/lawmaking.py`에 있습니다.
 
 게시판 파싱, 보도자료의 원본 이력, 조문·변경 지시·표의 청킹 경계, 예고의 제출 정보, 콘텐츠 적재 규칙은 각 소스 모듈에서 처리합니다. 훈령·예규·고시 PDF는 선으로 확인한 격자와 병합 셀을 복구하고, 청킹할 때 좌우가 확인된 대비표 연속 페이지와 가로형 2단 문서에 별도 읽기 순서를 적용합니다. HWPX 위임전결표 머리글 규칙은 `chunkers/instruction_layout.py`에 있습니다.
 

@@ -6,15 +6,17 @@ from contextlib import contextmanager
 from pathlib import Path
 
 from app.collectors.moel.client import CollectionError
-from app.collectors.moel.law_board import AttachmentIntegrityError
+from app.collectors.moel.law_board import AttachmentIntegrityError, numeric_id, read_file
 from app.collectors.moel.lawmaking import DEFAULT_ROOT, collect
 from app.collectors.moel.state import load_state, locked, read_state, write_json
+from app.collectors.moel.storage import store_originals
+from app.db.moel.lawmaking import completed_versions
 from app.db.moel.schema import check_database
 from app.db.moel.source import get_connection
 from app.documents.chunkers.lawmaking import CHUNK_VERSION
 from app.sirens.images import error_code
-from scripts.moel.law_embeddings import DIMENSIONS, MODEL, embed_chunks
-from scripts.moel.law_load import completed_versions, numeric_id, read_file, read_post, store_originals
+from scripts.moel.law_common.embed_chunks import DIMENSIONS, MODEL, embed_chunks
+from scripts.moel.law_common.load_post import read_post
 from scripts.moel.lawmaking import chunk, load, structure
 
 
@@ -110,7 +112,7 @@ def run_pipeline(*, root=DEFAULT_ROOT, post_id=None, skip_collection=False, forc
         keys = [post_id] if post_id else sorted(collected.keys() | {path.stem for path in records.glob("*.json")})
         completed = completed_versions(
             connection, [key for key in keys if not force and state.get(key, {}).get("status") == "completed"],
-            feed_code=load.FEED["code"], require_notice=True,
+            feed_code=load.FEED["code"],
         )
 
         for key in keys:

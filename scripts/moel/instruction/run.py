@@ -10,17 +10,19 @@ from openai import APIStatusError
 from app.collectors.moel.client import CollectionError
 from app.collectors.moel.instruction import DEFAULT_ROOT, collect
 from app.collectors.moel.law_board import (
-    AttachmentIntegrityError, attachment_format, attachment_path, validate_collection_manifest,
+    AttachmentIntegrityError, attachment_format, attachment_path, numeric_id, validate_collection_manifest,
 )
 from app.collectors.moel.state import load_state, locked, read_state, write_json
+from app.collectors.moel.storage import store_originals
+from app.db.moel.law import completed_versions
 from app.db.moel.schema import check_database
 from app.db.moel.source import get_connection
 from app.documents.chunkers.instruction import CHUNK_VERSION, LAYOUT_CHUNK_VERSION
 from app.sirens.images import error_code
 from scripts.moel.instruction import chunk, load, structure
-from scripts.moel.law_cli import print_result
-from scripts.moel.law_embeddings import DIMENSIONS, MODEL, embed_chunks
-from scripts.moel.law_load import completed_versions, numeric_id, read_post, store_originals
+from scripts.moel.law_common.cli import print_result
+from scripts.moel.law_common.embed_chunks import DIMENSIONS, MODEL, embed_chunks
+from scripts.moel.law_common.load_post import read_post
 
 
 LOCK_KEY = 73459211027

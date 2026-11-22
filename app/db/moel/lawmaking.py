@@ -26,3 +26,19 @@ def upsert_legal_notice(cur, content_id, article):
          article.get("opinion_submission_url"), article.get("opinion_submission_email"),
          article.get("opinion_submission_address")),
     )
+
+
+def completed_versions(connection, keys, *, feed_code):
+    if not keys:
+        return {}
+
+    return dict(connection.execute(
+        """
+        SELECT d.external_id, d.metadata->>'pipeline_version'
+        FROM source_document d JOIN source_feed f USING (feed_id)
+        JOIN content_document cd ON cd.document_id = d.document_id AND cd.item_key = d.external_id
+        JOIN legal_notices n USING (content_id)
+        WHERE f.code = %s AND d.processing_status = 'processed' AND d.external_id = ANY(%s::text[])
+        """,
+        (feed_code, keys),
+    ).fetchall())

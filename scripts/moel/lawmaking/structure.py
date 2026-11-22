@@ -13,8 +13,8 @@ from app.collectors.moel.law_board import attachment_format, attachment_path
 from app.collectors.moel.state import write_json
 from app.documents.chunkers.lawmaking import NOTICE_DATE, NOTICE_HEADINGS
 from app.documents.pdf.moel.lawmaking import structure_lawmaking_pdf
-from scripts.moel.law_attachments import HWPX_VERSION, process_attachment as structure_attachment
-from scripts.moel.law_cli import batch_main
+from scripts.moel.law_common.structure_attachment import HWPX_VERSION, process_attachment as structure_attachment
+from scripts.moel.law_common.cli import batch_main
 
 
 PDF_VERSION = "pdf-v1"

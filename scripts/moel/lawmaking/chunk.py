@@ -6,7 +6,7 @@ from pathlib import Path
 from app.collectors.moel.lawmaking import DEFAULT_ROOT
 from app.collectors.moel.state import write_json
 from app.documents.chunkers.lawmaking import chunk_document
-from scripts.moel.law_cli import batch_main
+from scripts.moel.law_common.cli import batch_main
 
 
 def process_attachment(root, notice, attachment):

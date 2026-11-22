@@ -10,11 +10,13 @@ from app.collectors.moel.revision import (
     DEFAULT_ROOT, AttachmentIntegrityError, attachment_format, attachment_path, collect,
 )
 from app.collectors.moel.state import load_state, locked, read_state, write_json
+from app.collectors.moel.storage import store_originals
+from app.db.moel.law import completed_versions
 from app.db.moel.schema import check_database
 from app.db.moel.source import get_connection
 from app.documents.chunkers.revision import CHUNK_VERSION
 from app.sirens.images import error_code
-from scripts.moel.law_load import completed_versions, read_post, store_originals
+from scripts.moel.law_common.load_post import read_post
 from scripts.moel.revision import chunk, embed, load, structure
 
 

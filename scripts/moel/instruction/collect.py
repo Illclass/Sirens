@@ -1,6 +1,6 @@
 """고용노동부 훈령·예규·고시 수집 실행"""
 from app.collectors.moel.instruction import DEFAULT_ROOT, collect
-from scripts.moel.law_cli import collect_main
+from scripts.moel.law_common.cli import collect_main
 
 
 def main():
