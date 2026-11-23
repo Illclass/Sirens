@@ -20,6 +20,7 @@ LIST_URL = f"{BOARD_URL}/list.do"
 DETAIL_URL = f"{BOARD_URL}/view.do"
 DOWNLOAD_URL = f"{ORIGIN}/common/downloadFile.do"
 DEFAULT_ROOT = DATA_DIR / "moel" / "investigation"
+INCREMENTAL_PAGES = 3
 
 DETAIL_FIELDS = {
     "업종": "industry",
@@ -201,14 +202,17 @@ def _collect_post(client, root, entry):
     return post
 
 
-def collect(root=DEFAULT_ROOT, *, pages=(1,), post_ids=(), client=None):
-    pages = tuple(dict.fromkeys(pages))
-    if not pages or any(page < 1 for page in pages):
+def collect(root=DEFAULT_ROOT, *, pages=None, post_ids=(), baseline_size=100, max_pages=1000, client=None):
+    pages = tuple(dict.fromkeys(pages or ()))
+    if any(page < 1 for page in pages):
         raise ValueError("게시판 페이지는 1 이상이어야 합니다.")
     requested = list(dict.fromkeys(_id(post_id) for post_id in post_ids))
     root = Path(root).resolve()
-    if client is None:
-        client = MoelClient()
+    if baseline_size < 1 or max_pages < 1:
+        raise ValueError("최초 수집 건수와 최대 페이지는 1 이상이어야 합니다.")
+    client = client or MoelClient()
+    if not pages and not requested:
+        return _collect_incremental(root, client, baseline_size, max_pages)
 
     completed, errors, failed_pages = [], [], []
 
@@ -226,6 +230,15 @@ def collect(root=DEFAULT_ROOT, *, pages=(1,), post_ids=(), client=None):
 
             for entry in posts:
                 entries.setdefault(entry["post_id"], entry)
+
+        if not pages:
+            targets = set(requested)
+            for _, posts in _list_pages(client, max_pages):
+                for post in posts:
+                    if post["post_id"] in targets:
+                        entries[post["post_id"]] = post
+                if targets <= entries.keys():
+                    break
 
         selected = requested or list(entries)
         for post_id in selected:
@@ -249,8 +262,8 @@ def collect(root=DEFAULT_ROOT, *, pages=(1,), post_ids=(), client=None):
     }
 
 
-def _discover_all(client, max_pages):
-    entries = {}
+def _list_pages(client, max_pages):
+    seen = set()
     total = None
     last_page = None
 
@@ -268,97 +281,155 @@ def _discover_all(client, max_pages):
         if page == 1:
             total = page_total
             last_page = page_count if page_count is not None else (1 if total == len(rows) else None)
-            if last_page is None or not 0 <= last_page <= max_pages or (last_page == 0 and total):
+            if last_page is None or (last_page == 0 and total):
                 raise CollectionError("investigation_page_limit_or_layout")
         elif page_total != total or page_count != last_page:
             raise CollectionError("investigation_list_changed_during_scan")
 
         for entry in rows:
             post_id = entry["post_id"]
-            if post_id in entries:
+            if post_id in seen:
                 raise CollectionError("investigation_list_repeated_id")
-            entries[post_id] = entry
+            seen.add(post_id)
 
+        if page >= last_page and len(seen) != total:
+            raise CollectionError("investigation_list_count_mismatch")
+        if not rows and page < last_page:
+            raise CollectionError("investigation_list_empty_page")
+
+        yield page, rows
         if page >= last_page:
-            if len(entries) != total:
-                raise CollectionError("investigation_list_count_mismatch")
-            return list(entries.values()), page
+            return
+
+    raise CollectionError("investigation_page_limit_before_overlap")
 
 
-def _current_report(root, entry):
+def _current_report(root, post_id, entry=None):
     try:
-        post = read_post(root, entry["post_id"])
-        if any(post[field] != entry[field] for field in ("accident_date", "published_date")):
+        post = read_post(root, post_id)
+        if entry and any(post[field] != entry[field] for field in ("accident_date", "published_date")):
             return False
         return all(
-            pdf_sha256(original_path(root, entry["post_id"], item["file_id"])) == item["sha256"]
+            pdf_sha256(original_path(root, post_id, item["file_id"])) == item["sha256"]
             for item in post["attachments"]
         )
     except (CollectionError, OSError, ValueError):
         return False
 
 
-def sync_reports(root=DEFAULT_ROOT, *, baseline_size=100, max_pages=1000, client=None):
-    if baseline_size < 1 or max_pages < 1:
-        raise ValueError("최초 수집 건수와 최대 페이지는 1 이상이어야 합니다.")
+def _read_incremental_state(root, path):
+    state = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(state, dict) or not isinstance(state.get("baseline_ids"), list):
+        raise CollectionError("invalid_investigation_collection_state")
 
-    root = Path(root).resolve()
-    client = client or MoelClient()
+    baseline = {_id(key) for key in state["baseline_ids"]}
+    if state.get("version") == 1 and isinstance(state.get("excluded_ids"), list):
+        excluded = {_id(key) for key in state["excluded_ids"]}
+        if not baseline or baseline & excluded:
+            raise CollectionError("invalid_investigation_collection_state")
+
+        # 이전 형식에서는 다운로드 실패가 별도로 저장되지 않았다.
+        missing = {key for key in baseline if not _current_report(root, key)}
+        return baseline, baseline | excluded, excluded, {}, missing
+
+    if (
+        state.get("version") != 2
+        or not isinstance(state.get("seen_ids"), list)
+        or not isinstance(state.get("excluded_ids"), list)
+        or not isinstance(state.get("pending"), dict)
+    ):
+        raise CollectionError("invalid_investigation_collection_state")
+
+    seen = {_id(key) for key in state["seen_ids"]}
+    excluded = {_id(key) for key in state["excluded_ids"]}
+    pending = state["pending"]
+    if (
+        not baseline or not baseline <= seen or not excluded <= seen
+        or baseline & excluded or not pending.keys() <= seen - excluded
+    ):
+        raise CollectionError("invalid_investigation_collection_state")
+
+    for key, entry in pending.items():
+        if (
+            not isinstance(entry, dict) or entry.get("post_id") != key
+            or entry.get("source_url") != f"{DETAIL_URL}?bbs_seq={key}"
+            or any(not isinstance(entry.get(field), str) for field in ("accident_date", "published_date"))
+        ):
+            raise CollectionError("invalid_investigation_collection_state")
+
+    return baseline, seen, excluded, pending, set()
+
+
+def _collect_incremental(root, client, baseline_size, max_pages):
     state_path = local_path(root, "collection", "sync.json")
 
     with locked(local_path(root, "collection", "investigation.json")):
-        if state_path.exists():
-            state = json.loads(state_path.read_text(encoding="utf-8"))
-            if (
-                not isinstance(state, dict) or state.get("version") != 1
-                or not isinstance(state.get("baseline_ids"), list)
-                or not isinstance(state.get("excluded_ids"), list)
-            ):
-                raise CollectionError("invalid_investigation_sync_state")
-            baseline = {_id(key) for key in state["baseline_ids"]}
-            excluded = {_id(key) for key in state["excluded_ids"]}
-            if not baseline or baseline & excluded:
-                raise CollectionError("invalid_investigation_sync_state")
-        else:
-            state = None
+        initial = not state_path.exists()
+        baseline, seen, excluded, pending, missing = (
+            (set(), set(), set(), {}, set()) if initial else _read_incremental_state(root, state_path)
+        )
+        entries = {}
 
-        entries, page_count = _discover_all(client, max_pages)
-        if state is None:
+        for page, rows in _list_pages(client, max_pages):
+            entries.update((entry["post_id"], entry) for entry in rows)
+            if initial and page >= min(INCREMENTAL_PAGES, max_pages) and len(entries) >= baseline_size:
+                break
+            if (
+                not initial
+                and page >= INCREMENTAL_PAGES
+                and rows
+                and all(entry["post_id"] in seen for entry in rows)
+                and missing <= entries.keys()
+            ):
+                break
+
+        if initial:
             if not entries:
                 raise CollectionError("no_investigation_baseline_posts")
-            recent = sorted(entries, key=lambda item: item["published_date"], reverse=True)
-            baseline = {entry["post_id"] for entry in recent[:baseline_size]}
-            excluded = {entry["post_id"] for entry in recent[baseline_size:]}
-            write_json(state_path, {
-                "version": 1,
-                "baseline_ids": sorted(baseline),
-                "excluded_ids": sorted(excluded),
-            })
+            baseline = set(list(entries)[:baseline_size])
+            excluded = entries.keys() - baseline
+            pending.update((key, entries[key]) for key in entries if key in baseline)
+        else:
+            if not missing <= entries.keys():
+                raise CollectionError("investigation_previous_baseline_post_missing")
+            pending.update(
+                (key, entry) for key, entry in entries.items()
+                if key not in excluded
+            )
 
-        completed, errors = [], []
-        skipped = 0
-        for entry in entries:
-            post_id = entry["post_id"]
-            if post_id in excluded:
-                continue
-            if _current_report(root, entry):
-                skipped += 1
-                continue
-            try:
-                _collect_post(client, root, entry)
-            except (CollectionError, OSError, ValueError) as error:
-                errors.append({"post_id": post_id, "error": str(error)})
-                continue
-            completed.append(post_id)
+        state = {
+            "version": 2,
+            "baseline_ids": sorted(baseline),
+            "seen_ids": sorted(seen | entries.keys()),
+            "excluded_ids": sorted(excluded),
+            "pending": pending,
+        }
+        write_json(state_path, state)
+
+        completed, current, errors = [], [], []
+        for post_id, entry in list(pending.items()):
+            if _current_report(root, post_id, entry):
+                current.append(post_id)
+            else:
+                try:
+                    _collect_post(client, root, entry)
+                except (CollectionError, OSError, ValueError) as error:
+                    errors.append({"post_id": post_id, "error": str(error)})
+                    continue
+                completed.append(post_id)
+            del pending[post_id]
+        write_json(state_path, state)
 
     return {
-        "mode": "baseline" if state is None else "incremental",
-        "pages": page_count,
+        "mode": "baseline" if initial else "incremental",
+        "pages": page,
         "listed": len(entries),
         "baseline_size": len(baseline),
         "processed": len(completed),
-        "skipped": skipped,
+        "skipped": len(current),
         "failed": len(errors),
+        "post_ids": completed + current,
         "completed_post_ids": completed,
+        "failed_pages": [],
         "errors": errors,
     }

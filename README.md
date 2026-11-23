@@ -150,11 +150,15 @@ DB 스키마를 실행 중에 생성·변경하지 않습니다. MOEL 파이프�
 고용노동부 공개 게시판의 사고일·등록일과 PDF를 수집하고, 본문을 사고 경위·조사 근거·원인·예방대책으로 구조화합니다. 자료는 `data/moel/investigation/`에 저장합니다.
 
 ```bash
-# 최초에는 공개일 기준 최신 100건, 이후에는 신규 게시물과 실패 건을 수집
-.venv/bin/python -B -m scripts.moel.investigation.sync --baseline-size 100
+# 최초에는 게시판 앞 100건, 이후에는 신규 게시물과 실패 건을 수집
+.venv/bin/python -B -m scripts.moel.investigation.collect
+
+# 지정한 페이지 또는 특정 게시물만 수동 수집
+.venv/bin/python -B -m scripts.moel.investigation.collect --page 3
+.venv/bin/python -B -m scripts.moel.investigation.collect --post-id 20261000311
 ```
 
-서버 스케줄러에서 같은 명령을 실행합니다. 컨테이너에서는 `--data-dir`로 영속 볼륨을 지정해 수집 대상 기록(`collection/sync.json`)과 게시물 정보·원본 PDF를 보존합니다. 매번 전체 목록에서 게시물 ID를 확인하므로 뒤 페이지에 올라온 신규 게시물도 수집합니다. 기존 원본의 SHA-256이 일치하면 PDF를 다시 받지 않습니다.
+서버 스케줄러에서 옵션 없이 `collect`를 실행합니다. 최초 100건 수집 이후에는 최신 3페이지를 확인합니다. 3페이지째에도 미확인 게시물이 있으면 이미 확인한 페이지가 나올 때까지 더 조회합니다. 다운로드에 실패한 게시물은 다음 실행에서 다시 시도합니다. 컨테이너에서는 `--data-dir`로 영속 볼륨을 지정해 수집 상태(`collection/sync.json`), 게시물 정보, 원본 PDF를 보존합니다.
 
 ```bash
 # 지정한 게시판 페이지에서 한 보고서를 수집해 청킹까지 실행

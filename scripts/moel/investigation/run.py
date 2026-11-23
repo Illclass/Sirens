@@ -104,6 +104,8 @@ def main(stage=None):
     parser.add_argument("--data-dir", "--root", dest="root", type=Path, default=DEFAULT_ROOT)
     parser.add_argument("--page", action="append", type=int, help="수집할 목록 페이지")
     parser.add_argument("--post-id", action="append", help="처리할 게시물 ID. 여러 번 지정 가능")
+    parser.add_argument("--baseline-size", type=int, default=100, help="증분 모드의 최초 수집 건수")
+    parser.add_argument("--max-pages", type=int, default=1000, help="자동 목록 조회 한도")
     args = parser.parse_args()
     stage = stage or args.stage
 
@@ -120,7 +122,16 @@ def main(stage=None):
         failed_pages = ()
 
         if stage in {"collect", "run"}:
-            collection = collect(root, pages=args.page or [1], post_ids=post_ids)
+            pages = args.page
+            if stage == "run" and not pages and not post_ids:
+                pages = [1]
+            collection = collect(
+                root,
+                pages=pages,
+                post_ids=post_ids,
+                baseline_size=args.baseline_size,
+                max_pages=args.max_pages,
+            )
             result["collection"] = collection
             result["failed"] += collection["failed"]
             post_ids = collection["post_ids"]

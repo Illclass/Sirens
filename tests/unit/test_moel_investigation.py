@@ -12,7 +12,6 @@ from app.collectors.moel.investigation import (
     collect,
     parse_detail,
     parse_list,
-    sync_reports,
 )
 from app.collectors.moel.state import write_json
 from app.documents.chunkers.investigation import chunk_document
@@ -45,7 +44,7 @@ def list_page(ids, *, total, pages):
 
 
 class InvestigationTests(TestCase):
-    def test_sync_caps_baseline_retries_failures_and_finds_deep_new_ids(self):
+    def test_incremental_caps_baseline_retries_failures_and_finds_new_ids(self):
         pdf = b"local acquisition fixture"
         attempted = []
 
@@ -75,16 +74,16 @@ class InvestigationTests(TestCase):
             patch("app.collectors.moel.investigation._collect_post", side_effect=save_report),
         ):
             root = Path(directory)
-            first = sync_reports(root, baseline_size=2, client=client)
-            second = sync_reports(root, baseline_size=1, client=client)
-            third = sync_reports(root, client=client)
+            first = collect(root, baseline_size=2, client=client)
+            second = collect(root, baseline_size=1, client=client)
+            third = collect(root, client=client)
 
         self.assertEqual((first["mode"], first["processed"], first["failed"]), ("baseline", 1, 1))
         self.assertEqual(second["completed_post_ids"], ["3", "5"])
         self.assertEqual((third["processed"], third["skipped"], third["failed"]), (0, 3, 0))
         self.assertEqual(attempted, ["4", "3", "3", "5"])
 
-    def test_sync_does_not_set_baseline_when_list_count_is_inconsistent(self):
+    def test_incremental_does_not_set_baseline_when_list_count_is_inconsistent(self):
         client = Mock()
         client.html.side_effect = [
             list_page(["4", "3"], total=3, pages=2),
@@ -93,8 +92,53 @@ class InvestigationTests(TestCase):
         with TemporaryDirectory() as directory:
             root = Path(directory)
             with self.assertRaisesRegex(CollectionError, "investigation_list_repeated_id"):
-                sync_reports(root, client=client)
+                collect(root, client=client)
             self.assertFalse((root / "collection" / "sync.json").exists())
+
+    def test_incremental_stops_at_overlap_after_large_batch(self):
+        initial = [list_page([str(key)], total=5, pages=5) for key in range(5, 0, -1)]
+        changed = [list_page([str(key)], total=9, pages=9) for key in range(9, 0, -1)]
+        client = Mock()
+
+        with (
+            TemporaryDirectory() as directory,
+            patch("app.collectors.moel.investigation._current_report") as current,
+            patch("app.collectors.moel.investigation._collect_post") as download,
+        ):
+            client.html.side_effect = initial
+            current.return_value = True
+            first = collect(directory, baseline_size=3, client=client)
+            self.assertEqual((first["pages"], first["skipped"]), (3, 3))
+
+            client.html.side_effect = changed
+            current.side_effect = lambda root, key, entry: int(key) <= 5
+            second = collect(directory, client=client)
+            self.assertEqual(second["pages"], 5)
+            self.assertEqual(second["completed_post_ids"], ["9", "8", "7", "6"])
+            self.assertEqual(download.call_count, 4)
+
+            client.html.side_effect = changed
+            current.side_effect = None
+            third = collect(directory, client=client)
+            self.assertEqual((third["pages"], third["processed"]), (3, 0))
+            self.assertEqual(download.call_count, 4)
+
+    def test_manual_post_id_search_stops_after_finding_post(self):
+        client = Mock()
+        client.html.side_effect = [
+            list_page(["4"], total=3, pages=3),
+            list_page(["3"], total=3, pages=3),
+        ]
+        with (
+            TemporaryDirectory() as directory,
+            patch("app.collectors.moel.investigation._collect_post") as download,
+        ):
+            result = collect(directory, post_ids=["3"], client=client)
+            self.assertFalse((Path(directory) / "collection" / "sync.json").exists())
+
+        self.assertEqual(result["completed_post_ids"], ["3"])
+        self.assertEqual(client.html.call_count, 2)
+        self.assertEqual(download.call_count, 1)
 
     def test_board_dates_are_independent_and_attachment_belongs_to_post(self):
         entry, = parse_list(
@@ -161,7 +205,7 @@ class InvestigationTests(TestCase):
                 side_effect=[CollectionError("invalid_investigation_pdf"), {}],
             ) as download,
         ):
-            result = collect(directory, client=Mock())
+            result = collect(directory, pages=(1,), client=Mock())
 
         self.assertEqual(result["completed_post_ids"], ["456"])
         self.assertEqual(result["post_ids"], ["123", "456"])
