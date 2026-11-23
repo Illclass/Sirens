@@ -142,6 +142,12 @@ DB 스키마를 실행 중에 생성·변경하지 않습니다. MOEL 문서 파
 
 로컬 검색용 신규 색인은 필요할 때 `.venv/bin/python -B -m scripts.laws.embed`로 생성합니다. 이 명령은 OpenAI API를 사용하고, `run --live`는 XML 수집과 조문 청킹까지만 합니다. 새 색인은 기본적으로 `data/embeddings/laws/`에 저장합니다. 검색은 이 색인이 있으면 1536차원 모델을 사용하고, 없으면 기존 BGE 색인을 읽습니다.
 
+```bash
+.venv/bin/python -B -m scripts.laws.load
+```
+
+적재는 `DATABASE_URL`의 기존 `laws`, `law_versions`, `law_articles` 및 콘텐츠·청크 테이블을 사용합니다. XML과 청크·색인의 버전 및 순서를 대조한 뒤 핵심 4종을 한 트랜잭션으로 적재합니다. 시행본은 `법령ID:MST:시행일`로 구분합니다. 조문마다 원문을 저장하고, 여러 부분으로 나뉜 조문은 `document_chunks`의 벡터들을 같은 조문에 연결합니다. 국가법령정보센터 시행본 URL과 원본 해시를 기록합니다.
+
 ### 고용노동부 게시판과 조사통계
 
 보도자료·최근 제·개정·입법·행정예고·훈령·예규·고시는 `scripts.moel.<소스>.run [게시물ID]` 형태로 적재까지 실행합니다. `--skip-collection`을 붙이면 저장된 수집 기록부터 처리합니다. 재해조사보고서의 신규분은 `scripts.moel.investigation.run pipeline`으로 처리합니다.

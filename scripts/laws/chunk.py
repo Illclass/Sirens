@@ -11,8 +11,7 @@ from scripts.laws.compare import save_changes
 TEXT_TAGS = {"조문내용", "항내용", "호내용", "목내용"}
 
 
-def chunk_file(xml_path, output_dir):
-    root = ET.parse(xml_path).getroot()
+def article_chunks(root, xml_path):
     info = root.find("기본정보")
 
     if info is None:
@@ -64,6 +63,11 @@ def chunk_file(xml_path, output_dir):
     if not chunks or len({row["article_number"] for row in chunks}) != len(chunks):
         raise ValueError("법령 조문이 비어 있거나 번호가 중복됐습니다.")
 
+    return chunks
+
+
+def chunk_file(xml_path, output_dir):
+    chunks = article_chunks(ET.parse(xml_path).getroot(), xml_path)
     path = output_dir / f"{xml_path.stem}.json"
 
     try:

@@ -6,7 +6,8 @@ from pathlib import Path
 
 import numpy as np
 
-from app.embeddings import DIMENSIONS, MODEL, embed_texts
+from app.embeddings import DIMENSIONS, embed_texts
+from app.law_index import read_index
 from app.paths import DATA_DIR
 
 
@@ -25,21 +26,10 @@ class LawRetriever:
         if self.legacy:
             self.metadata = payload
             self.dimensions = 1024
+            self.vectors = np.load(vector_path, mmap_mode="r", allow_pickle=False)
         else:
-            if (not isinstance(payload, dict) or payload.get("model") != MODEL
-                    or payload.get("dimensions") != DIMENSIONS):
-                raise ValueError("법령 색인의 임베딩 모델과 차원이 다릅니다.")
-
-            with vector_path.open("rb") as source:
-                digest = hashlib.file_digest(source, "sha256").hexdigest()
-
-            if digest != payload.get("vectors_sha256"):
-                raise ValueError("법령 벡터 파일의 해시가 색인 메타데이터와 다릅니다.")
-
-            self.metadata = payload.get("chunks")
+            self.metadata, self.vectors = read_index(vector_path, payload)
             self.dimensions = DIMENSIONS
-
-        self.vectors = np.load(vector_path, mmap_mode="r", allow_pickle=False)
 
         if (not isinstance(self.metadata, list) or self.vectors.ndim != 2
                 or self.vectors.shape != (len(self.metadata), self.dimensions)):
