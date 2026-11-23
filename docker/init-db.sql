@@ -909,3 +909,23 @@ CREATE INDEX idx_legal_notices_number ON legal_notices (notice_number);
 CREATE INDEX idx_legal_pub_items_law_key ON legal_publication_items (law_key);
 
 CREATE INDEX idx_legal_pub_items_effective ON legal_publication_items (effective_date, legal_type);
+
+-- admin@sirens.example / admin1234, -- user@sirens.example / user1234
+
+INSERT INTO users (email, password_hash, name, role, status)
+VALUES
+    (
+        'admin@sirens.example',
+        '$2a$10$erg56IchE.xua3YkdXv3mOWrPOY6ZF25wPEkNImsw8y51ortVY8j2',
+        '기획담당자',
+        'ADMIN',
+        'ACTIVE'
+    ),
+    (
+        'user@sirens.example',
+        '$2a$10$vLBrZcH7S2x32ZIWUbqKZ.NWQgrzmhgS3vtoWMUjEYeNakMD6GE4q',
+        '담당자',
+        'USER',
+        'ACTIVE'
+    )
+ON CONFLICT (email) DO NOTHING;
