@@ -13,7 +13,7 @@ from app.collectors.moel.law_board import attachment_format, attachment_path
 from app.collectors.moel.state import write_json
 from app.documents.chunkers.lawmaking import NOTICE_DATE, NOTICE_HEADINGS
 from app.documents.pdf.moel.lawmaking import structure_lawmaking_pdf
-from scripts.moel.law_common.structure_attachment import HWPX_VERSION, process_attachment as structure_attachment
+from scripts.moel.law_common.structure_attachment import process_attachment as structure_attachment
 from scripts.moel.law_common.cli import batch_main
 
 
@@ -60,8 +60,10 @@ def attachment_roles(filename, document):
 
     if "대비표" in name or "신구조문대비" in name:
         roles.append("comparison")
+
     if "이유서" in name:
         roles.append("reasons")
+
     if not roles:
         if any(word in name for word in ("예고문", "공고문", "행정예고안", "입법예고안")):
             roles.append("notice")
@@ -99,6 +101,7 @@ def document_text(document):
 
 def notice_paragraphs(document, roles):
     paragraphs = list(document_text(document))
+
     if "notice" in roles or (
         any(NOTICE_NUMBER.search(compact(text)) for text, _ in paragraphs)
         and any("공고합니다" in compact(text) for text, _ in paragraphs)
@@ -170,6 +173,7 @@ def notice_submissions(documents):
         for index, line in enumerate(lines):
             following = lines[index + 1] if index + 1 < len(lines) else ""
             context = compact(line + following)
+
             if SUBMISSION_SECTION.match(line) or ("의견이있는" in context and "제출" in context):
                 in_section = True
             elif re.match(r"^(?:[0-9]+[.)]\s*)?(?:기타\s*사항|참고\s*사항|그\s*밖의\s*사항|붙임|부칙|문의처)", line):
@@ -179,9 +183,11 @@ def notice_submissions(documents):
                 continue
 
             method = SUBMISSION_METHOD.match(line)
+
             if method:
                 label = compact(method["label"]).lower()
                 value = method["value"] or following
+
                 if label in {"전자우편", "전자메일", "이메일", "email", "e-mail"}:
                     save_emails(value)
                 elif label.startswith("온라인"):
@@ -190,20 +196,25 @@ def notice_submissions(documents):
                     if method["value"] and ADDRESS_CONTINUATION.fullmatch(following):
                         separator = "" if len(following) == 1 else " "
                         value = f"{value}{separator}{following}"
+
                     save("address", value)
 
             for match in SUBMISSION_URL.finditer(line):
                 after = compact(line[match.end():] + following)
+
                 if re.match(r"^[)\]]*(?:을|를)?(?:통하여|통해)?온라인(?:으로|상에서)?(?:의견(?:을|서를)?)?제출", after):
                     save_urls(match[0])
 
             destination = re.match(
                 r"^(?:[※ㅇ○-]\s*)?(?:제출\s*처|(?:제출\s*의견|의견\s*서)\s*보내실\s*곳)\s*[:：]\s*(.*)", line
             )
+
             if destination:
                 address, *contact = re.split(r"\s*(?:[<(]\s*(?:전자\s*우편|이메일|팩스|전화)\s*[:：])", destination[1], 1)
+
                 if POSTAL_ADDRESS.search(address):
                     save("address", address.strip())
+
                 if contact and re.search(r"[<(]\s*(?:전자\s*우편|이메일)\s*[:：]", destination[1]):
                     save_emails(contact[0])
 
@@ -316,12 +327,15 @@ def process_notice(root, post, *, counts=None):
         })
 
         paragraphs = notice_paragraphs(document, roles) if document else []
+
         if paragraphs:
             sources.extend(paragraphs)
+
             if suffix == ".pdf":
                 pdf_notices.append((source, document))
 
     output = root / "notices" / f"{post['post_id']}.json"
+
     if output.resolve() != output:
         raise ValueError("예고 정보 저장 경로에 심볼릭 링크가 포함되어 있습니다.")
 
@@ -332,6 +346,7 @@ def process_notice(root, post, *, counts=None):
         fallback = notice_fields(
             item for source, document in pdf_notices for item in pdf_layout_sources(source, document)
         )
+
         for key in ("opinion_deadline", "opinion_deadline_time", "opinion_deadline_sources"):
             record[key] = fallback[key]
 
@@ -363,6 +378,7 @@ def run_structure(root=DEFAULT_ROOT, post_id=None):
     for path in paths:
         try:
             post = json.loads(path.read_bytes())
+
             if (post["post_id"] != path.stem or post["notice_kind"] not in {"입법", "행정"}
                     or not isinstance(post["attachments"], list)):
                 raise ValueError("입법·행정예고 수집 기록이 올바르지 않습니다.")

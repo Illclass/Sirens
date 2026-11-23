@@ -8,8 +8,9 @@
 | MOEL 보도자료 | 수집 → PDF 구조화 → 청킹 → 임베딩 → S3 원본 보관 → DB 적재 | `scripts/moel/press/` |
 | MOEL 최근 제·개정 법령 | 최초 100건과 이후 신규·정정 게시물 수집, PDF·HWPX 구조화·청킹, S3 원본 보관, 임베딩, DB 적재 | `scripts/moel/revision/` |
 | MOEL 입법·행정예고 | 최초 100건과 이후 신규·정정 게시물 수집, PDF·HWPX 구조화·청킹, S3 원본 보관, 임베딩, 예고 상세·청크 적재 | `scripts/moel/lawmaking/` |
-| MOEL 훈령·예규·고시 | 최초 100건과 이후 신규·정정 게시물 수집, PDF·HWPX 구조화·청킹, 임베딩·DB 적재 | `scripts/moel/instruction/` |
+| MOEL 훈령·예규·고시 | 최초 100건과 이후 신규·정정 게시물 수집, PDF·HWPX 구조화·청킹, S3 원본 보관, 임베딩·DB 적재 | `scripts/moel/instruction/` |
 | MOEL 재해조사보고서 | 최초 100건과 이후 신규 게시물 수집, PDF 구조화·청킹, 임베딩, DB 적재 | `scripts/moel/investigation/` |
+| 중대재해 알림e 조사통계 | 잠정·확정 집계 수집·검증, 선택적 DB 적재 | `scripts/moel/fatal_accident_statistics/` |
 | 구형 법령·검색 평가 | 기존 XML·청크·BGE 벡터와 실행 코드 유지, 현재 수집 파이프라인과 미연결 | `scripts/laws/`, `scripts/evaluation/` |
 
 담당 분야 분류, 보고서 생성·게시·메일 발송은 향후 구현 범위입니다.
@@ -29,7 +30,9 @@ app/
 │       ├── law_board.py       # 법령 게시판 공통 수집·첨부 검증
 │       ├── revision.py        # 최근 제·개정 법령 수집
 │       ├── lawmaking.py       # 입법·행정예고 수집
-│       └── instruction.py     # 훈령·예규·고시 수집
+│       ├── instruction.py     # 훈령·예규·고시 수집
+│       ├── investigation.py   # 재해조사보고서 수집
+│       └── fatal_accident_statistics.py  # 사망사고 조사통계 수집
 ├── documents/
 │   ├── pdf/                   # 자료 종류와 무관한 PDF 처리
 │   │   ├── __init__.py
@@ -43,6 +46,7 @@ app/
 │   ├── sirens/                # 사이렌 적재·중복 조회·출처·이미지 키 동기화
 │   └── moel/                  # 공통 원문 적재·스키마 검사와 소스별 콘텐츠 적재
 ├── ocr/                       # 사이렌 로컬 OCR·구조화·검증
+├── storage/s3_client.py       # 사이트별 정책과 무관한 S3 버킷 설정·클라이언트
 ├── sirens/
 │   ├── accident_types.py      # 재해유형 후보 매칭
 │   ├── embeddings.py          # 사이렌 적재·검색 임베딩
@@ -57,7 +61,10 @@ scripts/
 │   ├── revision/              # 최근 제·개정 법령
 │   ├── lawmaking/             # 입법·행정예고
 │   ├── instruction/           # collect, structure, chunk, embed, load, run
-│   └── law_common/            # cli, structure_attachment, structure_batch, chunk_files, embed_chunks, load_post
+│   ├── investigation/         # collect, structure, chunk, embed, load, run
+│   ├── fatal_accident_statistics/ # 조사통계 검증·적재 명령
+│   ├── embed_chunks.py         # MOEL 첨부 청크 임베딩과 체크포인트
+│   └── law_common/            # 법령 게시판 CLI, 첨부 구조화·청크 저장·게시물 적재
 ├── checks/local_ocr.py        # OCR 모델 준비·단일 이미지 진단
 ├── laws/                      # 구형 법령 수집·청킹·비교·BGE 임베딩
 └── evaluation/evaluate.py     # 기존 CSV 기반 검색 평가
@@ -74,7 +81,7 @@ archive/                      # 복구용 백업·과거 유지보수 코드, Gi
 
 `documents/pdf/extract.py`는 원본 텍스트·글꼴·좌표·이미지 경계를 읽고, `documents/hwpx.py`는 XML에 명시된 문단과 셀을 읽습니다. PDF의 표 감지, 문단 병합, 일반 읽기 순서는 소스별로 `documents/pdf/moel/`에서 설정합니다. `documents/pdf/structure.py`는 선택된 규칙으로 페이지를 조립합니다.
 
-법령 게시판의 명령 입출력, 첨부 구조화, 청크·임베딩 파일 저장, 게시물 적재는 `scripts/moel/law_common/`에서 공유합니다. 원본 보관은 `app/collectors/moel/storage.py`에서 처리합니다. 공통 DB 연결·원문/첨부 적재는 `app/db/moel/source.py`, 공통 스키마 검사는 `app/db/moel/schema.py`에 있습니다. 예고 상세가 적재됐는지 확인하는 조회는 `app/db/moel/lawmaking.py`에 있습니다.
+법령 게시판의 명령 입출력, 첨부 구조화, 청크 파일 저장, 게시물 적재는 `scripts/moel/law_common/`에서 공유합니다. 법령과 재해조사보고서의 임베딩은 `scripts/moel/embed_chunks.py`에서 공유합니다. S3 연결은 `app/storage/s3_client.py`에 두고, MOEL 원본 보관은 `app/collectors/moel/storage.py`, 사이렌 이미지 경로·접근 URL 정책은 `app/sirens/images.py`에서 처리합니다. 공통 DB 연결·원문/첨부 적재는 `app/db/moel/source.py`, 공통 스키마 검사는 `app/db/moel/schema.py`에 있습니다. 예고 상세가 적재됐는지 확인하는 조회는 `app/db/moel/lawmaking.py`에 있습니다.
 
 게시판 파싱, 보도자료의 원본 이력, 조문·변경 지시·표의 청킹 경계, 예고의 제출 정보, 콘텐츠 적재 규칙은 각 소스 모듈에서 처리합니다. 훈령·예규·고시 PDF는 선으로 확인한 격자와 병합 셀을 복구하고, 청킹할 때 좌우가 확인된 대비표 연속 페이지와 가로형 2단 문서에 별도 읽기 순서를 적용합니다. HWPX 위임전결표 머리글 규칙은 `chunkers/instruction_layout.py`에 있습니다.
 
@@ -119,13 +126,13 @@ cp .env.example .env
 
 사이렌과 MOEL 파이프라인의 임베딩은 `text-embedding-3-small`, 1536차원입니다. 구형 법령 자료의 BGE-M3·1024차원 벡터는 별도 파일로 관리합니다.
 
-DB 스키마를 실행 중에 생성·변경하지 않습니다. MOEL 파이프라인은 사용하는 필수 테이블·컬럼 및 `vector(1536)` 정의를 수집 전에 검사합니다. 담당 분야 M1~M7과 `route_code` 자동 분류는 아직 적재하지 않습니다.
+DB 스키마를 실행 중에 생성·변경하지 않습니다. MOEL 문서 파이프라인은 적재에 필요한 테이블·컬럼 및 `vector(1536)` 정의를 검사합니다. 담당 분야 M1~M7과 `route_code` 자동 분류는 아직 적재하지 않습니다.
 
 ## 실행
 
 프로젝트 루트에서 실행합니다.
 
-네 소스 모두 `scripts.moel.<소스>.run [게시물ID]` 형태로 적재까지 실행합니다. `--skip-collection`을 붙이면 저장된 수집 기록부터 처리합니다.
+보도자료·최근 제·개정·입법·행정예고·훈령·예규·고시는 `scripts.moel.<소스>.run [게시물ID]` 형태로 적재까지 실행합니다. `--skip-collection`을 붙이면 저장된 수집 기록부터 처리합니다. 재해조사보고서의 신규분은 `scripts.moel.investigation.run pipeline`으로 처리합니다.
 
 ### 중대재해 알림e 조사통계
 

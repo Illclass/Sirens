@@ -20,9 +20,9 @@
 | `models/ocr/` | OCR 모델·런타임 캐시 | 사이렌 OCR 실행 |
 | `laws/`, `chunked_laws/`, `embeddings/` | 구형 법령 XML·청크·BGE 벡터 | 이번 정리에서 유지한 기존 법령 자료 |
 
-MOEL 소스명은 `press`(보도자료), `revision`(최근 제·개정 법령), `lawmaking`(입법·행정예고), `instruction`(훈령·예규·고시)입니다. 네 소스의 첨부 산출물은 `<단계>/<게시물ID>/<첨부ID>.json`에 저장하며, 청크 JSON 하나에 해당 첨부의 여러 청크가 들어 있습니다.
+MOEL 문서 소스명은 `press`(보도자료), `revision`(최근 제·개정 법령), `lawmaking`(입법·행정예고), `instruction`(훈령·예규·고시), `investigation`(재해조사보고서)입니다. 첨부 산출물은 `<단계>/<게시물ID>/<첨부ID>.json`에 저장하며, 청크 JSON 하나에 해당 첨부의 여러 청크가 들어 있습니다.
 
-게시물 단위의 수집 JSON은 보도자료의 경우 `raw/<게시물ID>.json`, 법령 게시판 세 곳은 `structured/<게시물ID>.json`에 둡니다. 보도자료의 원문 수정본과 처리 이력은 해당 단계의 `revisions/` 경로에서 보존합니다.
+게시물 단위의 수집 JSON은 보도자료와 재해조사보고서의 경우 `raw/<게시물ID>.json`, 법령 게시판 세 곳은 `structured/<게시물ID>.json`에 둡니다. 보도자료의 원문 수정본과 처리 이력은 해당 단계의 `revisions/` 경로에서 보존합니다. 재해조사보고서는 `collection/sync.json`에 수집 상태를, `pipeline/state.json`에 처리 단계를 기록합니다.
 
 `revisions/`는 한 번 쓰고 버리는 검증 데이터가 아닙니다. 수정 전 원문·청크·벡터를 보존하므로 일괄 삭제하지 않습니다. 원본 이미지는 오래됐다는 이유만으로 삭제하지 않습니다. OCR 모델 내부 캐시도 실행 환경에 영향을 줄 수 있어 이번 정리 대상에서 제외했습니다.
 

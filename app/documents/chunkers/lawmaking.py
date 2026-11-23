@@ -34,6 +34,7 @@ def compact(text):
 
 def chunk_document(document, notice, attachment):
     source_format = document["source_format"]
+
     if source_format not in {"pdf", "hwpx"}:
         raise ValueError("PDF 또는 HWPX 구조화 결과가 필요합니다.")
 
@@ -78,6 +79,7 @@ def chunk_document(document, notice, attachment):
             elements = list(dict.fromkeys(item["element_id"] for item in batch))
             index = len(chunks)
             evidence = []
+
             if notice.get("opinion_deadline_sources"):
                 for item in batch:
                     days = {f"{year}-{int(month):02}-{int(day):02}" for year, month, day
@@ -88,6 +90,7 @@ def chunk_document(document, notice, attachment):
                         and source.get("element_id") == item["element_id"] and source.get("date") in days
                         and source not in evidence
                     )
+
             chunks.append({
                 **ids, "chunk_id": str(uuid.uuid5(uuid.NAMESPACE_URL, f"{input_hash}:{index}")),
                 "chunk_index": index, "chunk_type": kind, "attachment_role": role,
@@ -137,10 +140,13 @@ def chunk_document(document, notice, attachment):
         for element in unit["elements"]:
             location = {"element_id": element["element_id"], "page": unit.get("page_number"),
                         "source_section": unit.get("source_section")}
+
             if element["type"] == "table":
                 flush()
+
                 for table in iter_tables(element):
                     emit_table(table, location)
+
                 continue
 
             if element["type"] not in {"paragraph", "heading_candidate"}:
@@ -148,10 +154,12 @@ def chunk_document(document, notice, attachment):
 
             for line in (element.get("text") or "").splitlines():
                 line = line.strip()
+
                 if not line or (source_format == "pdf" and PDF_FOOTER.fullmatch(line)):
                     continue
 
                 label = compact(re.sub(r"^\s*[0-9]+[.)]\s*", "", line))
+
                 if label == "신구조문대비표" and "comparison" in roles:
                     flush()
                     role, section, article = "comparison", line, None
@@ -160,8 +168,10 @@ def chunk_document(document, notice, attachment):
                     section = line
                 elif role == "draft":
                     match = ARTICLE_TITLE.match(line) or AMENDMENT.match(line)
+
                     if match:
                         number = compact(match[1])
+
                         if number != article:
                             flush()
                             article = number
@@ -177,6 +187,7 @@ def chunk_document(document, notice, attachment):
                         section, article = line, None
                 elif role == "reasons":
                     match = REASON.match(line)
+
                     if match:
                         flush()
                         section, article = line, compact(match[1])

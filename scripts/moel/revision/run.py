@@ -6,17 +6,17 @@ from contextlib import contextmanager
 from pathlib import Path
 
 from app.collectors.moel.client import CollectionError
-from app.collectors.moel.revision import (
-    DEFAULT_ROOT, AttachmentIntegrityError, attachment_format, attachment_path, collect,
-)
+from app.collectors.moel.law_board import AttachmentIntegrityError, attachment_format, attachment_path, numeric_id
+from app.collectors.moel.revision import DEFAULT_ROOT, collect
 from app.collectors.moel.state import load_state, locked, read_state, write_json
 from app.collectors.moel.storage import store_originals
 from app.db.moel.law import completed_versions
 from app.db.moel.schema import check_database
 from app.db.moel.source import get_connection
 from app.documents.chunkers.revision import CHUNK_VERSION
-from app.sirens.images import error_code
+from app.storage.s3_client import error_code
 from scripts.moel.law_common.load_post import read_post
+from scripts.moel.law_common.structure_attachment import HWPX_VERSION
 from scripts.moel.revision import chunk, embed, load, structure
 
 
@@ -44,7 +44,7 @@ def source_version(post):
     """수집 시각을 제외한 게시물 정보와 처리 버전으로 완료 여부 판단"""
 
     source = {key: value for key, value in post.items() if key != "collected_at"}
-    payload = [source, structure.PDF_VERSION, structure.HWPX_VERSION,
+    payload = [source, structure.PDF_VERSION, HWPX_VERSION,
                CHUNK_VERSION, embed.MODEL, embed.DIMENSIONS]
 
     return hashlib.sha256(json.dumps(payload, ensure_ascii=False, sort_keys=True).encode("utf-8")).hexdigest()
@@ -54,7 +54,7 @@ def run_pipeline(*, root=DEFAULT_ROOT, post_id=None, skip_collection=False, forc
                  baseline_size=100, max_pages=1000, max_embeddings=None, connection=None):
     root = Path(root).resolve()
 
-    if post_id is not None and not load.numeric_id(post_id):
+    if post_id is not None and not numeric_id(post_id):
         raise ValueError("게시물 ID가 올바르지 않습니다.")
 
     if baseline_size < 1 or max_pages < 1 or (max_embeddings is not None and max_embeddings < 0):
@@ -72,6 +72,7 @@ def run_pipeline(*, root=DEFAULT_ROOT, post_id=None, skip_collection=False, forc
 
     def reserve_embedding():
         nonlocal stage, storage_keys
+
         if max_embeddings is not None and summary["embedding_attachments"] >= max_embeddings:
             raise EmbeddingPending("임베딩 처리 한도에 도달했습니다.")
 
@@ -149,8 +150,10 @@ def run_pipeline(*, root=DEFAULT_ROOT, post_id=None, skip_collection=False, forc
                 status = "pending" if isinstance(error, EmbeddingPending) else "failed"
                 repair = isinstance(error, AttachmentIntegrityError)
                 detail = str(error) if isinstance(error, EmbeddingPending) or repair or type(error) is ValueError else type(error).__name__
+
                 if code := error_code(error):
                     detail = f"{detail} ({code})"
+
                 record = {"post_id": key, "status": status, "stage": stage, "version": version, "error": detail}
 
                 if repair:

@@ -45,6 +45,7 @@ def chunk_document(document, metadata=None):
     source_format = document["source_format"]
     units = document[{"pdf": "pages", "hwpx": "sections"}[source_format]]
     table_headers, page_orders, continuation_columns = {}, {}, {}
+
     if source_format == "hwpx":
         table_headers = {table["element_id"]: header for unit in units for element in unit["elements"]
                          if element["type"] == "table" for table in iter_tables(element)
@@ -53,6 +54,7 @@ def chunk_document(document, metadata=None):
         page_orders = {page["page_number"]: order for page in units
                        if (order := landscape_reading_order(page))}
         continuation_columns = comparison_continuations(units, is_footer=PDF_FOOTER.fullmatch)
+
     version = LAYOUT_CHUNK_VERSION if table_headers or page_orders or continuation_columns else CHUNK_VERSION
     payload = json.dumps([version, document, metadata], ensure_ascii=False, sort_keys=True)
     input_hash = hashlib.sha256(payload.encode("utf-8")).hexdigest()
@@ -78,6 +80,7 @@ def chunk_document(document, metadata=None):
 
     def emit(items, kind, *, context_label=None, header_ids=(), **details):
         prefix = context(context_label)
+
         for batch in batches(items, MAX_SIZE - len(prefix) - 2):
             index = len(chunks)
             content = "\n".join(item["text"] for item in batch)
@@ -116,17 +119,22 @@ def chunk_document(document, metadata=None):
         location = {**location, "element_id": table["element_id"]}
         cols = comparison_columns(table) if source_format == "hwpx" else None
         limit = MAX_SIZE - len(context()) - 2
+
         if cols or section and COMPARISON.fullmatch(section):
             for item, kind, details in comparison_rows(table, location, limit, cols):
                 emit([item], kind, **details)
+
             return
 
         header, header_ids = table_headers.get(table["element_id"], (None, ()))
+
         if source_format == "pdf" and table["rows"]:
             cells = [cell for cell in table["rows"][0]["cells"] if cell.get("text")]
+
             if len(cells) >= 2 and any(cell.get("col_span", 1) > 1 for cell in cells):
                 header = " | ".join(cell["text"].replace("\n", " ") for cell in cells)
                 header_ids = tuple(cell["cell_id"] for cell in cells if cell.get("cell_id"))
+
         limit = MAX_SIZE - len(context(header)) - 2
         items = table_items(table, location, limit, include_row_context=source_format == "pdf")
         emit(items, "table", context_label=header, header_ids=header_ids,
@@ -134,14 +142,17 @@ def chunk_document(document, metadata=None):
 
     for unit in units:
         page = unit.get("page_number")
+
         if page in continuation_columns and section and COMPARISON.fullmatch(section):
             flush()
+
             for side, elements in zip(("현행", "개정안"), continuation_columns[page]):
                 emit([
                     {"element_id": element["element_id"], "page": page, "section_index": None,
                      "source_section": None, "text": line.strip()}
                     for element in elements for line in element["text"].splitlines() if line.strip()
                 ], "comparison_text", context_label=side, comparison_status="unpaired", comparison_side=side)
+
             continue
 
         for element in page_orders.get(page, unit["elements"]):
@@ -149,28 +160,37 @@ def chunk_document(document, metadata=None):
                 "element_id": element["element_id"], "page": unit.get("page_number"),
                 "section_index": unit.get("section_index"), "source_section": unit.get("source_section"),
             }
+
             if element["type"] == "table":
                 flush()
+
                 for row in element["rows"][:1]:
                     for cell in row["cells"]:
                         text = (cell.get("text") or "").strip()
+
                         if text and (label := annex_label(text.splitlines()[0])):
                             start_section(label, element["element_id"])
                             break
+
                 for table in iter_tables(element):
                     emit_table(table, location)
+
                 continue
 
             if element["type"] not in {"paragraph", "heading_candidate"}:
                 continue
 
             text = element.get("text") or ""
+
             for line in text.splitlines():
                 line = line.strip()
+
                 if not line or (source_format == "pdf" and PDF_FOOTER.fullmatch(line)):
                     continue
+
                 direction = AMENDMENT.match(line) or ANNEX_AMENDMENT.match(line)
                 provision = ARTICLE_HEADING.match(line)
+
                 if direction:
                     flush()
                     number = direction.groupdict().get("article")
@@ -179,6 +199,7 @@ def chunk_document(document, metadata=None):
                     article_label = amendment_target
                 elif provision:
                     number = re.sub(r"\s+", "", provision[1])
+
                     if not amendment_target or article != number:
                         flush()
                         article, article_label, amendment_target = number, number + provision[2], None
@@ -187,6 +208,7 @@ def chunk_document(document, metadata=None):
                 elif label := heading(line, element if line == text.strip() else {},
                                       source_format, body_size if article is None else None):
                     start_section(label, element["element_id"])
+
                 pending.append({**location, "text": line})
 
     flush()

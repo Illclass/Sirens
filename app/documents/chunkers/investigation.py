@@ -31,16 +31,19 @@ def _groups(section, limit):
             if items:
                 yield scope, items
                 items = []
+
             length = 0
             scope = text
             item_style = None
             continue
 
         marker = ITEM_MARKER.match(text) if section_kind in {"cause", "prevention"} else None
+
         if marker and item_style is None:
             item_style = marker.lastgroup
 
         new_item = marker and marker.lastgroup == item_style
+
         if items and (new_item or (length >= limit and element["kind"] != "caption")):
             yield scope, items
             items = []
@@ -56,19 +59,23 @@ def _groups(section, limit):
 def _caption_reference(element, visual_pages):
     line = element["line_refs"][0]
     ref = {"text": element["text"], "page": line["page"], "bbox": line["bbox"]}
+
     if re.match(r"^[【\[〈<（(]?\s*표", element["text"]):
         return ref
 
     x0, y0, x1, y1 = line["bbox"]
     nearby = []
+
     for image in visual_pages.get(line["page"], []):
         left, top, right, bottom = image["bbox"]
         horizontal_overlap = min(right, x1) - max(left, x0)
+
         if horizontal_overlap > 0 and min(abs(y0 - bottom), abs(top - y1)) <= 36:
             nearby.append(image["image_id"])
 
     if nearby:
         ref["nearby_image_ids"] = nearby
+
     return ref
 
 
@@ -87,6 +94,7 @@ def chunk_document(structured, *, max_chars=1100):
 
     def add(section, heading, scope, evidence, *, captions=(), table=None):
         pages = [ref["page"] for element in evidence for ref in element["line_refs"]]
+
         if table is not None:
             pages = [table["page_number"]]
             rows = [" | ".join(cell["text"] or "" for cell in row["cells"]) for row in table["rows"]]
@@ -114,10 +122,13 @@ def chunk_document(structured, *, max_chars=1100):
             "chunk_text": text,
             "evidence": evidence,
         }
+
         if captions:
             chunk["captions"] = list(captions)
+
         if table is not None:
             chunk["table"] = table
+
         chunks.append(chunk)
 
     for section in structured["sections"]:
@@ -133,6 +144,7 @@ def chunk_document(structured, *, max_chars=1100):
             ((table["page_number"], table["bbox"][1]), None, [], table)
             for table in section.get("tables", [])
         )
+
         for _, scope, items, table in sorted(events, key=lambda event: event[0]):
             captions = [
                 _caption_reference(element, visual_pages)

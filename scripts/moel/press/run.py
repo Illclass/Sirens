@@ -4,7 +4,7 @@ import json
 from pathlib import Path
 
 from app.collectors.moel.state import collection_lock, load_state, save_state
-from app.db.moel.schema import REQUIRED_COLUMNS, check_database
+from app.db.moel.schema import check_database
 from app.db.moel.source import get_connection, validate_attachment
 from app.paths import DATA_DIR
 from scripts.moel.press import collect, structure, chunk, embed, load

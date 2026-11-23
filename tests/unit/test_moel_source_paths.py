@@ -17,8 +17,10 @@ class MoelSourcePathTests(unittest.TestCase):
         from scripts.moel.press import collect, structure, chunk, embed, load, run
         expected = PROJECT_ROOT / "data/moel/press"
         self.assertEqual(collect.DATA, expected)
+
         for module in (structure, chunk, load):
             self.assertEqual(module.DATA_DIR, expected)
+
         self.assertEqual(embed.INPUT, expected / "chunks/20266/20261101187.json")
         self.assertEqual(embed.OUTPUT, expected / "embeddings/20266/20261101187.json")
         self.assertEqual(run.STATE_PATH, expected / "pipeline/state.json")
@@ -26,6 +28,7 @@ class MoelSourcePathTests(unittest.TestCase):
     def test_source_specific_help_commands_work(self):
         modules = ["scripts.moel.press." + name for name in ("run", "load", "chunk", "structure")]
         modules.append("scripts.moel.revision.collect")
+
         for module in modules:
             with self.subTest(module=module):
                 result = subprocess.run(

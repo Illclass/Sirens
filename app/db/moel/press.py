@@ -6,9 +6,8 @@ from uuid import UUID, uuid5
 from psycopg.types.json import Jsonb
 
 from app.db.moel.source import (
-    EMBEDDING_DIMENSIONS, EMBEDDING_MODELS, KST, get_connection, get_content_date,
-    metadata_text, upsert_attachment, upsert_document, upsert_feed, validate_article,
-    validate_attachment, validate_document,
+    EMBEDDING_DIMENSIONS, get_connection, get_content_date, upsert_attachment,
+    upsert_document, upsert_feed, validate_document,
 )
 
 

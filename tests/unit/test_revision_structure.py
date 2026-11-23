@@ -6,7 +6,7 @@ from pathlib import Path
 from unittest.mock import patch
 from urllib.parse import parse_qs, urlsplit
 
-from app.collectors.moel.revision import file_hash
+from app.collectors.moel.law_board import file_hash
 from app.collectors.moel.state import write_json
 from scripts.moel.law_common import structure_attachment
 from scripts.moel.revision import structure

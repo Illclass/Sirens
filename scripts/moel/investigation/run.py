@@ -14,10 +14,14 @@ from app.collectors.moel.investigation import (
     DEFAULT_ROOT, collect, collected_incremental_ids, local_path, read_post,
 )
 from app.collectors.moel.state import load_state, locked, write_json
+from app.documents.chunkers.investigation import VERSION as CHUNK_VERSION
+from app.documents.pdf.moel.investigation import VERSION as STRUCTURE_VERSION
+from scripts.moel.embed_chunks import DIMENSIONS, MODEL
 from scripts.moel.investigation import chunk, embed, load, structure
 
 
 PIPELINE_STAGES = ("structure", "chunk", "embed", "load", "completed")
+PROCESSOR_VERSION = f"{STRUCTURE_VERSION}/{CHUNK_VERSION}/{MODEL}/{DIMENSIONS}"
 
 
 def _report_failure(result, stage, post_id, error, *, file_id=None):
@@ -53,10 +57,12 @@ def process(root, stage, post_ids=(), *, failed_pages=()):
             for path in sorted(directory.glob("*.json")):
                 if path.stem in selected:
                     continue
+
                 try:
                     post = read_post(root, path.stem)
                 except (CollectionError, OSError, ValueError):
                     continue
+
                 if post.get("list_url") in failed_pages:
                     selected.append(path.stem)
 
@@ -83,6 +89,7 @@ def process(root, stage, post_ids=(), *, failed_pages=()):
                         structured = chunk.read_structured(root, metadata, attachment)
 
                     chunk_count = 0
+
                     if stage in {"run", "chunk"}:
                         current_stage = "chunk"
                         output = chunk.process_document(root, structured)
@@ -117,6 +124,7 @@ def run_pipeline(root=DEFAULT_ROOT, *, baseline_size=100, max_pages=1000, connec
 
     with locked(state_path), ExitStack() as db:
         state = load_state(state_path)
+
         if any(not isinstance(entry, dict) or entry.get("stage") not in PIPELINE_STAGES
                or not isinstance(entry.get("source_hash"), str) for entry in state.values()):
             raise ValueError("재해조사보고서 처리 상태가 올바르지 않습니다.")
@@ -128,6 +136,7 @@ def run_pipeline(root=DEFAULT_ROOT, *, baseline_size=100, max_pages=1000, connec
             _report_failure(result, "collect", None, error)
 
         checked_connection = None
+
         for post_id in collected_incremental_ids(root):
             stage = "manifest"
             try:
@@ -136,33 +145,48 @@ def run_pipeline(root=DEFAULT_ROOT, *, baseline_size=100, max_pages=1000, connec
                 payload = json.dumps(post, ensure_ascii=False, sort_keys=True).encode("utf-8")
                 source_hash = hashlib.sha256(payload).hexdigest()
                 entry = state.get(post_id, {})
-                start = entry["stage"] if entry.get("source_hash") == source_hash else "structure"
-                if start == "completed":
+                same_source = entry.get("source_hash") == source_hash
+
+                if same_source and entry["stage"] == "completed":
                     result["skipped"] += 1
                     continue
 
+                start = "structure"
+
+                if same_source and entry.get("processor_version") == PROCESSOR_VERSION:
+                    start = entry["stage"]
+
                 remaining = PIPELINE_STAGES[PIPELINE_STAGES.index(start):]
+
                 for stage, next_stage in zip(remaining, remaining[1:]):
                     if stage in {"structure", "chunk", "embed"}:
                         if stage == "embed":
                             output = embed.run_embed(root, post_id)
                         else:
                             output = process(root, stage, [post_id])
+
                         if output["failed"]:
                             for error in output["errors"]:
                                 result["errors"].append({**error, "stage": stage})
+
                             result["failed"] += output["failed"]
                             break
                     else:
                         if connection is None or connection.closed:
                             connection = db.enter_context(load.get_connection())
+
                         if checked_connection is not connection:
                             load.check_investigation_database(connection)
                             checked_connection = connection
+
                         with locked(source_lock):
                             saved = load.load_post(root, post_id, connection)
 
-                    state[post_id] = {"source_hash": source_hash, "stage": next_stage}
+                    state[post_id] = {
+                        "source_hash": source_hash,
+                        "processor_version": PROCESSOR_VERSION,
+                        "stage": next_stage,
+                    }
                     write_json(state_path, state)
                 else:
                     result["completed"] += 1
@@ -175,6 +199,7 @@ def run_pipeline(root=DEFAULT_ROOT, *, baseline_size=100, max_pages=1000, connec
 
 def main(stage=None):
     parser = argparse.ArgumentParser(description=__doc__)
+
     if stage is None:
         parser.add_argument("stage", choices=("collect", "structure", "chunk", "run", "pipeline"))
 
@@ -188,12 +213,15 @@ def main(stage=None):
 
     if args.post_id and any(not key.isascii() or not key.isdigit() for key in args.post_id):
         parser.error("--post-id는 숫자만 지정하세요.")
+
     if args.page and stage in {"structure", "chunk"}:
         parser.error("--page는 collect 또는 run 단계에서 사용하세요.")
+
     if stage == "pipeline" and (args.page or args.post_id):
         parser.error("pipeline은 증분 수집만 실행하므로 --page나 --post-id를 받지 않습니다.")
 
     root = args.root.resolve()
+
     if stage == "pipeline":
         try:
             result = run_pipeline(root, baseline_size=args.baseline_size, max_pages=args.max_pages)
@@ -210,8 +238,10 @@ def main(stage=None):
 
         if stage in {"collect", "run"}:
             pages = args.page
+
             if stage == "run" and not pages and not post_ids:
                 pages = [1]
+
             collection = collect(
                 root,
                 pages=pages,
@@ -222,6 +252,7 @@ def main(stage=None):
             result["collection"] = collection
             result["failed"] += collection["failed"]
             post_ids = collection["post_ids"]
+
             if not args.post_id:
                 failed_pages = collection["failed_pages"]
 

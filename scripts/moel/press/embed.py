@@ -150,8 +150,10 @@ def main(argv=None):
     parser.add_argument("input_path", nargs="?", type=Path, help="첨부별 청크 JSON")
     parser.add_argument("output_path", nargs="?", type=Path, help="임베딩 JSON 저장 경로")
     args = parser.parse_args(argv)
+
     if (args.input_path is None) != (args.output_path is None):
         parser.error("입력과 출력 경로를 함께 지정하세요.")
+
     embed_chunks(args.input_path or INPUT, args.output_path or OUTPUT)
 
 

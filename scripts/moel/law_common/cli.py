@@ -13,8 +13,10 @@ def print_result(result):
 
 def collect_main(collect, root, description, *, board=None):
     parser = argparse.ArgumentParser(description=description)
+
     if board is not None:
         parser.add_argument("--board", choices=[board], default=board)
+
     parser.add_argument("--data-dir", type=Path, default=root)
     parser.add_argument("--baseline-size", type=int, default=100, help="최초 실행에만 적용 (기본 100건)")
     parser.add_argument("--max-pages", type=int, default=1000, help="목록 조회 한도")

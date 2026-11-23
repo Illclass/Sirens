@@ -11,7 +11,7 @@ from app.collectors.moel.state import write_json
 from app.documents.chunkers.investigation import chunk_document
 from app.documents.pdf.moel.investigation import VERSION
 from scripts.moel.investigation.embed import run_embed
-from scripts.moel.law_common import embed_chunks
+from scripts.moel import embed_chunks
 
 
 class InvestigationEmbedTests(TestCase):
@@ -67,6 +67,7 @@ class InvestigationEmbedTests(TestCase):
         write_json(root / "raw" / "123.json", {**post, "attachments": [attachment]})
 
         sections = []
+
         for index, (kind, text) in enumerate((("cause", "원인"), ("prevention", "예방대책")), start=1):
             line = {"line": 0, "page": index, "bbox": [0, 0, 10, 10], "text": text}
             sections.append({

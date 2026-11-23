@@ -10,7 +10,7 @@ from openai import APIStatusError
 
 from app.collectors.moel.state import write_json
 from app.collectors.moel.storage import validate_storage_key
-from app.sirens.images import error_code
+from app.storage.s3_client import error_code
 from scripts.moel.instruction import embed, load, run
 
 
@@ -104,7 +104,7 @@ class InstructionRunTests(TestCase):
                 "attachments": [],
             })
             write_json(root / "chunks" / "123" / "456.json", {"chunks": [{"text": "삭제된 첨부"}]})
-            with patch("scripts.moel.law_common.embed_chunks.embed_chunks") as request:
+            with patch("scripts.moel.embed_chunks.embed_chunks") as request:
                 result = embed.run_embed(root, "123")
         self.assertEqual(result["failed"], 1)
         request.assert_not_called()

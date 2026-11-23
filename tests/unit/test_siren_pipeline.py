@@ -311,6 +311,7 @@ class DatabaseInsertTests(unittest.TestCase):
             data = accident(name, f"https://example.test/{name}.png")
             data["재해유형"] = kind
             self.write_accident(name + ".json", data)
+
         (self.directory / "c-broken.json").write_text("{broken")
         self.write_accident("d-valid.json", accident())
         with patch.object(insert, "embed_new_accidents", return_value=np.zeros((1, 1536))) as embed:
@@ -390,10 +391,12 @@ class OCRSafetyTests(unittest.TestCase):
             "OUTPUT_DIR": self.root / "structured",
             "RAW_DIR": self.root / "raw_local",
         }
+
         for name, value in patches.items():
             active = patch.object(pipeline, name, value)
             active.start()
             self.addCleanup(active.stop)
+
         for name, value in [
             ("open_siren_database", self.database),
             ("get_downloaded_images", [self.item]),
@@ -403,6 +406,7 @@ class OCRSafetyTests(unittest.TestCase):
             active = patch.object(pipeline, name, return_value=value)
             setattr(self, name, active.start())
             self.addCleanup(active.stop)
+
         active = patch.object(pipeline, "prepare_local_ocr", side_effect=lambda raw, image: raw)
         active.start()
         self.addCleanup(active.stop)
@@ -417,6 +421,7 @@ class OCRSafetyTests(unittest.TestCase):
                 summary = pipeline.main()
                 self.assertEqual((summary["duplicates"], summary["skipped"]), (1, 1))
                 self.assertEqual(summary["processed"], 0)
+
         self.run_local_ocr.assert_not_called()
         self.structure_ocr.assert_not_called()
 

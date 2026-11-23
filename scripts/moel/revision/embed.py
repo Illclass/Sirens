@@ -2,8 +2,10 @@
 from pathlib import Path
 
 from app.collectors.moel.revision import DEFAULT_ROOT
-from scripts.moel.law_common.embed_chunks import DIMENSIONS, MODEL, embed_chunks, read_saved
-from scripts.moel.law_common.embed_chunks import run_embed as embed_documents
+from scripts.moel.embed_chunks import DIMENSIONS as DIMENSIONS
+from scripts.moel.embed_chunks import MODEL as MODEL
+from scripts.moel.embed_chunks import embed_chunks as embed_chunks
+from scripts.moel.embed_chunks import run_embed as embed_documents
 from scripts.moel.law_common.cli import batch_main
 
 

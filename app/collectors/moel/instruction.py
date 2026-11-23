@@ -16,6 +16,7 @@ def parse_instruction(html, post):
 
     for attachment in record['attachments']:
         query = parse_qs(urlsplit(attachment['source_url']).query)
+
         if query.get('bbs_id') != ['19']:
             raise CollectionError('invalid_instruction_attachment_board')
 

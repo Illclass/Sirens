@@ -12,7 +12,7 @@ from app.collectors.moel.investigation import DEFAULT_ROOT, local_path, read_pos
 from app.collectors.moel.state import locked
 from app.documents.chunkers.investigation import chunk_document
 from scripts.moel.investigation.chunk import read_structured
-from scripts.moel.law_common.embed_chunks import run_embed as embed_documents
+from scripts.moel.embed_chunks import run_embed as embed_documents
 
 
 def prepare_document(root, path, document):
@@ -21,6 +21,7 @@ def prepare_document(root, path, document):
     try:
         post = read_post(root, post_id)
         attachment = next((item for item in post["attachments"] if item["file_id"] == file_id), None)
+
         if attachment is None:
             raise ValueError("현재 수집 기록에 해당 첨부가 없습니다.")
 
@@ -30,6 +31,7 @@ def prepare_document(root, path, document):
         raise ValueError(str(error)) from None
 
     expected = chunk_document(structured)
+
     if document != expected:
         raise ValueError("청크가 현재 구조화 결과와 다릅니다.")
 

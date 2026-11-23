@@ -18,11 +18,12 @@ from app.db.moel.law import completed_versions
 from app.db.moel.schema import check_database
 from app.db.moel.source import get_connection
 from app.documents.chunkers.instruction import CHUNK_VERSION, LAYOUT_CHUNK_VERSION
-from app.sirens.images import error_code
+from app.storage.s3_client import error_code
 from scripts.moel.instruction import chunk, load, structure
 from scripts.moel.law_common.cli import print_result
-from scripts.moel.law_common.embed_chunks import DIMENSIONS, MODEL, embed_chunks
+from scripts.moel.embed_chunks import DIMENSIONS, MODEL, embed_chunks
 from scripts.moel.law_common.load_post import read_post
+from scripts.moel.law_common.structure_attachment import HWPX_VERSION
 
 
 LOCK_KEY = 73459211027
@@ -36,6 +37,7 @@ class EmbeddingPending(Exception):
 def database_lock(connection):
     if not connection.execute("SELECT pg_try_advisory_lock(%s)", (LOCK_KEY,)).fetchone()[0]:
         raise RuntimeError("훈령·예규·고시 파이프라인이 이미 실행 중입니다.")
+
     try:
         yield
     finally:
@@ -44,7 +46,7 @@ def database_lock(connection):
 
 def source_version(post):
     source = {key: value for key, value in post.items() if key != "collected_at"}
-    payload = [source, structure.PDF_VERSION, structure.HWPX_VERSION,
+    payload = [source, structure.PDF_VERSION, HWPX_VERSION,
                CHUNK_VERSION, LAYOUT_CHUNK_VERSION, MODEL, DIMENSIONS]
     return hashlib.sha256(json.dumps(payload, ensure_ascii=False, sort_keys=True).encode("utf-8")).hexdigest()
 
@@ -63,11 +65,15 @@ def run_pipeline(*, root=DEFAULT_ROOT, post_id=None, skip_collection=False, base
                  max_embeddings=None, force=False, local_only=False, connection=None):
     if post_id is not None and not numeric_id(post_id):
         raise ValueError("게시물 ID가 올바르지 않습니다.")
+
     if baseline_size < 1 or max_pages < 1 or (max_embeddings is not None and max_embeddings < 0):
         raise ValueError("수집 또는 임베딩 한도가 올바르지 않습니다.")
+
     root = Path(root).resolve()
+
     if local_only:
         return run_local(root, post_id, skip_collection=skip_collection, baseline_size=baseline_size, max_pages=max_pages)
+
     if connection is None:
         with get_connection() as connection:
             return run_pipeline(root=root, post_id=post_id, skip_collection=skip_collection,
@@ -80,17 +86,21 @@ def run_pipeline(*, root=DEFAULT_ROOT, post_id=None, skip_collection=False, base
 
     def reserve_embedding():
         nonlocal stage, storage_keys
+
         if max_embeddings is not None and summary["embedding_attachments"] >= max_embeddings:
             raise EmbeddingPending("신규 임베딩 처리 한도에 도달했습니다.")
+
         if storage_keys is None:
             stage = "storage"
             storage_keys = store_originals(root, post, board=load.BOARD)
             stage = "embedding"
+
         summary["embedding_attachments"] += 1
 
     with database_lock(connection), locked(state_path), ExitStack() as source_locks:
         check_database(connection)
         state = load_state(state_path)
+
         if not skip_collection:
             repair_ids = {key for key, record in state.items()
                           if record.get("status") == "failed" and record.get("repair_attachment")
@@ -106,8 +116,10 @@ def run_pipeline(*, root=DEFAULT_ROOT, post_id=None, skip_collection=False, base
         collected = read_state(collection_path, board=load.BOARD)["posts"]
         directory = root / "structured"
         keys = [post_id] if post_id else sorted(collected.keys() | {p.stem for p in directory.glob("*.json")})
+
         if not keys:
             raise ValueError("수집 기록이 없습니다.")
+
         completed = completed_versions(
             connection, [key for key in keys if not force and state.get(key, {}).get("status") == "completed"],
             feed_code=load.FEED["code"],
@@ -118,12 +130,15 @@ def run_pipeline(*, root=DEFAULT_ROOT, post_id=None, skip_collection=False, base
             stage, version, storage_keys = "collection", None, None
             try:
                 entry = collected.get(key)
+
                 if entry and entry["status"] != "complete":
                     raise ValueError("수집이 완료되지 않았습니다.")
+
                 post, payload = read_post(path)
                 payload_hash = hashlib.sha256(payload).hexdigest()
                 validate_collection_manifest(post, payload_hash, entry)
                 version = source_version(post)
+
                 if completed.get(key) == version:
                     summary["skipped"] += 1
                     summary["documents"].append({"post_id": key, "status": "skipped"})
@@ -132,8 +147,10 @@ def run_pipeline(*, root=DEFAULT_ROOT, post_id=None, skip_collection=False, base
                 for item in post["attachments"]:
                     stage = "structure"
                     source = attachment_path(root, key, item)
+
                     if attachment_format(source, item["filename"]) not in {".pdf", ".hwpx"}:
                         continue
+
                     structured, _ = structure.process_attachment(root, post, item)
                     stage = "chunk"
                     chunked, _ = chunk.process_document(root, structured)
@@ -152,9 +169,12 @@ def run_pipeline(*, root=DEFAULT_ROOT, post_id=None, skip_collection=False, base
                 detail = str(error) if isinstance(error, (EmbeddingPending, AttachmentIntegrityError, ValueError)) else type(error).__name__
                 code = (f"HTTP {error.status_code}" if isinstance(error, APIStatusError)
                         else error_code(error) if isinstance(getattr(error, "response", None), dict) else "")
+
                 if code:
                     detail = f"{detail} ({code})"
+
                 record = {"post_id": key, "status": status, "stage": stage, "version": version, "error": detail}
+
                 if isinstance(error, AttachmentIntegrityError) or (
                     isinstance(error, FileNotFoundError) and stage == "collection" and key in collected
                 ):

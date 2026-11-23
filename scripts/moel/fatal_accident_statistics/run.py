@@ -26,6 +26,7 @@ def main():
 
     try:
         collection = collect(period)
+
         if args.load:
             with get_connection() as connection:
                 count = load(connection, collection)

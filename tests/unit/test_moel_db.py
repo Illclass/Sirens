@@ -5,6 +5,7 @@ from unittest.mock import MagicMock, Mock, patch
 from uuid import uuid4
 
 from app.db.moel import law, press as moel
+from app.db.moel.source import validate_attachment
 
 
 def attachment():
@@ -40,6 +41,7 @@ class LawDatabaseTests(unittest.TestCase):
             (feed, article, [{**item, "storage_key": item["storage_key"].replace("/1/", "/2/")}], "첨부 ID"),
             (feed, article, [{**item, "sha256": "b" * 64}], "SHA-256"),
         ]
+
         for source, post, attachments, error in cases:
             with self.subTest(error=error), self.assertRaisesRegex(ValueError, error):
                 law.save_law_document(source, post, attachments, connection)
@@ -88,13 +90,13 @@ class MoelDatabaseTests(unittest.TestCase):
         cur.execute.assert_not_called()
 
     def test_valid_attachment_and_unprocessed_metadata(self):
-        moel.validate_attachment(attachment())
-        moel.validate_attachment({"external_file_key": "1", "source_url": "url"})
+        validate_attachment(attachment())
+        validate_attachment({"external_file_key": "1", "source_url": "url"})
 
     def test_local_storage_path_is_rejected_before_database(self):
         for key in ["/tmp/file.pdf", "data/moel/file.pdf", "https://example.com/file.pdf"]:
             with self.subTest(key=key), self.assertRaises(ValueError):
-                moel.validate_attachment({**attachment(), "storage_key": key})
+                validate_attachment({**attachment(), "storage_key": key})
 
     def test_rejects_empty_chunks_and_unknown_model(self):
         for field, value in [("chunks", []), ("embedding_model", "other-model"),
@@ -102,7 +104,7 @@ class MoelDatabaseTests(unittest.TestCase):
             item = attachment()
             item[field] = value
             with self.subTest(field=field), self.assertRaises(ValueError):
-                moel.validate_attachment(item)
+                validate_attachment(item)
 
     def test_rejects_invalid_vectors_and_whitespace(self):
         for vector in [[0.1] * 1024, [float("nan")] * 1536,
@@ -110,11 +112,12 @@ class MoelDatabaseTests(unittest.TestCase):
             item = attachment()
             item["chunks"][0]["embedding"] = vector
             with self.subTest(value=vector[0]), self.assertRaises(ValueError):
-                moel.validate_attachment(item)
+                validate_attachment(item)
+
         item = attachment()
         item["chunks"][0]["text"] = " \n "
         with self.assertRaises(ValueError):
-            moel.validate_attachment(item)
+            validate_attachment(item)
 
     def test_rejects_duplicate_ids_indices_and_mixed_versions(self):
         item = attachment()
@@ -122,22 +125,22 @@ class MoelDatabaseTests(unittest.TestCase):
         second["chunk_index"] = 1
         item["chunks"].append(second)
         with self.assertRaisesRegex(ValueError, "UUID"):
-            moel.validate_attachment(item)
+            validate_attachment(item)
         second["chunk_id"] = str(uuid4())
         second["chunk_index"] = 0
         with self.assertRaisesRegex(ValueError, "인덱스"):
-            moel.validate_attachment(item)
+            validate_attachment(item)
         second["chunk_index"] = 1
         second["input_hash"] = "another"
         with self.assertRaisesRegex(ValueError, "버전"):
-            moel.validate_attachment(item)
+            validate_attachment(item)
 
     def test_rejects_invalid_pages(self):
         for start, end in [(0, 1), (2, 1), (True, 1)]:
             item = attachment()
             item["chunks"][0].update(page_start=start, page_end=end)
             with self.subTest(start=start, end=end), self.assertRaises(ValueError):
-                moel.validate_attachment(item)
+                validate_attachment(item)
 
     def test_published_time_and_timezone_are_kept(self):
         value = moel.get_content_date({"published_date": "2026-11-18", "published_time": "13:30:00"})

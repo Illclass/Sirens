@@ -1,5 +1,4 @@
 """명시적으로 실행할 때만 임시 스키마에서 검증합니다. public 데이터는 읽기만 합니다."""
-import hashlib
 import json
 import os
 import tempfile
@@ -22,7 +21,7 @@ from app.db.sirens.links import LinkWriter
 from app.db.sirens.lookup import is_duplicate
 from app.db.sirens.transform import transform_siren
 from app.paths import ENV_FILE
-from app.sirens.images import S3Settings
+from app.storage.s3_client import S3BucketSettings
 from scripts.moel.press import load, run
 from tests.unit.test_siren_images import S3
 from tests.unit.test_siren_pipeline import accident
@@ -38,6 +37,7 @@ class IsolatedConnection:
         if self.fail and self.fail in " ".join(query.split()):
             self.fail = None
             raise RuntimeError("injected database failure")
+
         return query.replace("public.", self.schema + ".")
 
     def execute(self, query, parameters=()):
@@ -83,6 +83,7 @@ class SourceStorageTests(unittest.TestCase):
         self.schema = "test_sources_" + uuid4().hex
         self.raw.execute(sql.SQL("CREATE SCHEMA {}").format(sql.Identifier(self.schema)))
         self.addCleanup(self.cleanup_schema)
+
         for table in self.TABLES:
             self.raw.execute(sql.SQL(
                 "CREATE TABLE {}.{} (LIKE public.{} INCLUDING ALL)"
@@ -93,6 +94,7 @@ class SourceStorageTests(unittest.TestCase):
                 "WHERE table_schema=%s AND table_name=%s AND column_default LIKE 'nextval(%%'",
                 (self.schema, table),
             ).fetchall()
+
             for (column,) in defaults:
                 sequence = table + "_" + column + "_test_seq"
                 self.raw.execute(sql.SQL("CREATE SEQUENCE {}.{}").format(
@@ -100,6 +102,7 @@ class SourceStorageTests(unittest.TestCase):
                 self.raw.execute(sql.SQL("ALTER TABLE {}.{} ALTER COLUMN {} SET DEFAULT nextval({})").format(
                     sql.Identifier(self.schema), sql.Identifier(table), sql.Identifier(column),
                     sql.Literal(self.schema + "." + sequence)))
+
         self.raw.execute(sql.SQL("SET search_path TO {}, public").format(sql.Identifier(self.schema)))
         self.connection = IsolatedConnection(self.raw, self.schema)
 
@@ -119,7 +122,7 @@ class SourceStorageTests(unittest.TestCase):
         path = next(path for _, path in load.article_paths() if path.is_file())
         original = path.read_bytes()
         client = S3()
-        settings = S3Settings("offline-moel", "ap-northeast-2")
+        settings = S3BucketSettings("offline-moel", "ap-northeast-2")
         def upload(p, d, f, h):
             return upload_original(p, d, f, h, settings=settings, client=client)
         with patch.object(load, "upload_original", side_effect=upload):
@@ -149,6 +152,7 @@ class SourceStorageTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             writer = LinkWriter(self.connection, EvidenceIndex(Path(directory)))
             records = [accident("같은 제목", f"https://example.test/{n}.png") for n in range(2)]
+
             for record in records:
                 record["원본이미지"] = f"sirens/originals/{record['id']}/{'a' * 64}.png"
                 mapped = transform_siren(record)
@@ -158,6 +162,7 @@ class SourceStorageTests(unittest.TestCase):
                 self.assertTrue(is_duplicate(self.connection, record["id"], record["이미지링크"], record["제목"]))
                 with self.connection.transaction():
                     writer.link_existing(mapped)
+
             self.assertEqual(self.connection.execute("SELECT count(*) FROM sirens").fetchone()[0], 2)
             rows = self.connection.execute("SELECT source_file_key, source_sha256 FROM document_chunks").fetchall()
             self.assertTrue(all(key.startswith("sirens/originals/") and digest == "a" * 64 for key, digest in rows))
@@ -186,12 +191,16 @@ class SourceStorageTests(unittest.TestCase):
             root = Path(directory)
             data = root / 'data/moel/press'
             (data / 'raw').mkdir(parents=True)
+
             for index, extension in enumerate(('', '.hwp', '.hwpx'), 1):
                 article = {**original, 'external_id': str(900000 + index), 'attachments': []}
+
                 if extension:
                     article['attachments'] = [dict(external_file_key=str(index),
                         original_filename='원본' + extension, source_url='https://example.test/file' + extension)]
+
                 (data / 'raw' / f'{article["external_id"]}.json').write_text(json.dumps(article))
+
             with patch.object(load, 'DATA_DIR', data), patch.object(load, 'ROOT', root), \
                  patch.object(run, 'STATE_PATH', data / 'pipeline/state.json'), \
                  patch.object(run, 'LOCK_PATH', data / 'pipeline/state.lock'), \
@@ -200,10 +209,12 @@ class SourceStorageTests(unittest.TestCase):
                 first = run.run_pipeline(skip_collection=True, max_embeddings=0, connection=self.connection)
                 self.assertEqual((first['completed'], first['failed']), (2, 1))
                 self.assertEqual(self.connection.execute('SELECT count(*) FROM content').fetchone()[0], 2)
+
                 for _ in range(2):
                     result = run.run_pipeline(skip_collection=True, max_embeddings=0, connection=self.connection)
                     self.assertEqual((result['status'], result['completed'] + result['skipped'], result['pending']),
                                      ('success', 3, 0))
+
                 self.assertEqual((result['completed'], result['skipped']), (0, 3))
                 upload.assert_not_called()
                 embed.assert_not_called()

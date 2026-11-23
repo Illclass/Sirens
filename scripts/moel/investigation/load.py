@@ -14,7 +14,7 @@ from app.collectors.moel.state import locked
 from app.db.moel.investigation import check_investigation_database, save_investigation
 from app.db.moel.source import get_connection
 from scripts.moel.investigation.embed import prepare_document
-from scripts.moel.law_common.embed_chunks import DIMENSIONS, MODEL, read_saved
+from scripts.moel.embed_chunks import DIMENSIONS, MODEL, read_saved
 
 
 FEED = {
@@ -47,14 +47,18 @@ def _prepare_attachment(root, post, attachment):
         },
         prepared["chunks"],
     )
+
     if saved is None:
         raise ValueError("완성된 임베딩 파일이 현재 청크와 일치하지 않습니다.")
 
     chunks = []
+
     for index, (chunk, vector) in enumerate(zip(document["chunks"], saved["embeddings"], strict=True)):
         start, end = chunk["page_start"], chunk["page_end"]
+
         if type(start) is not int or type(end) is not int or not 1 <= start <= end <= document["page_count"]:
             raise ValueError("청크 근거 페이지가 PDF 범위를 벗어났습니다.")
+
         chunks.append({
             "chunk_id": chunk["chunk_id"],
             "chunk_index": index,
@@ -80,6 +84,7 @@ def _prepare_attachment(root, post, attachment):
 
 def _case_details(post, documents):
     passages = {"overview": [], "cause": [], "prevention": []}
+
     for document in documents:
         for chunk in document["chunks"]:
             if chunk["kind"] in passages:
@@ -128,6 +133,7 @@ def load_post(root, post_id, connection):
 
 def run_load(root=DEFAULT_ROOT, post_id=None, *, connection):
     root = Path(root).resolve()
+
     if post_id is not None and (not post_id.isascii() or not post_id.isdigit()):
         raise ValueError("게시물 ID는 숫자만 지정하세요.")
 
@@ -135,10 +141,12 @@ def run_load(root=DEFAULT_ROOT, post_id=None, *, connection):
     with locked(local_path(root, "collection", "investigation.json")):
         directory = local_path(root, "raw")
         keys = [post_id] if post_id else sorted(path.stem for path in directory.glob("*.json"))
+
         if not keys:
             raise ValueError("수집 기록이 없습니다.")
 
         check_investigation_database(connection)
+
         for key in keys:
             try:
                 saved = load_post(root, key, connection)

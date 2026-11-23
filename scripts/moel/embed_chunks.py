@@ -60,11 +60,13 @@ def embed_chunks(input_path: Path, output_path: Path, *, before_request=None,
     """요청 묶음마다 중간 결과 저장, 완료 후 최종 파일 교체"""
 
     checkpoint = output_path.with_suffix(".partial")
+
     if any(path.resolve() != path for path in (input_path, output_path, checkpoint)):
         raise ValueError("임베딩 입출력 경로에 심볼릭 링크가 포함되어 있습니다.")
 
     raw = input_path.read_bytes()
     document = json.loads(raw)
+
     if prepare_document is not None:
         document = prepare_document(input_path, document)
 
@@ -99,6 +101,7 @@ def embed_chunks(input_path: Path, output_path: Path, *, before_request=None,
         "chunk_version": document["chunk_version"],
         "input_hash": document["input_hash"],
     }
+
     if read_saved(output_path, metadata, chunks):
         return True, 0
 
@@ -167,6 +170,7 @@ def run_embed(root: Path, post_id: str | None = None, *, validate_input=None,
 
             if validate_input is not None:
                 validate_input(path)
+
             options = {"prepare_document": prepare_document} if prepare_document is not None else {}
             reused, tokens = embed_chunks(path, output, **options)
         except (OSError, ValueError, KeyError, TypeError, AttributeError, APIError) as error:

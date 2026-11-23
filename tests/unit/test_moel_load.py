@@ -66,6 +66,7 @@ class MoelLoadTests(unittest.TestCase):
     def test_rejects_corrupt_embedding_metadata_before_db(self):
         changes = [("dimensions", 1024), ("model", "other-model"),
                    ("model", "text-embedding-3-large"), ("chunk_count", 999)]
+
         for field, value in changes:
             embedded = deepcopy(self.embedded)
             embedded[field] = value
@@ -115,10 +116,10 @@ class MoelLoadTests(unittest.TestCase):
 
     def test_uploaded_object_is_reused_after_database_failure(self):
         from app.collectors.moel.storage import upload_original
-        from app.sirens.images import S3Settings
+        from app.storage.s3_client import S3BucketSettings
         from tests.unit.test_siren_images import S3
         client = S3()
-        settings = S3Settings("offline-moel", "ap-northeast-2")
+        settings = S3BucketSettings("offline-moel", "ap-northeast-2")
         self.upload.side_effect = lambda p, d, f, h: upload_original(p, d, f, h, settings=settings, client=client)
         with patch.object(load, "save_moel_document", side_effect=[RuntimeError("DB failed"), {"chunk_count": 2}]) as save:
             self.assertEqual(load.run_load("101")["failed"], 1)

@@ -11,9 +11,12 @@ from app.paths import ENV_FILE
 def get_connection():
     if "DATABASE_URL" not in os.environ:
         load_dotenv(ENV_FILE)
+
     database_url = os.getenv("DATABASE_URL")
+
     if not database_url:
         raise ValueError("DATABASE_URL이 설정되지 않았습니다.")
+
     return psycopg.connect(database_url, connect_timeout=5, autocommit=True)
 
 
@@ -26,6 +29,7 @@ def load(connection, collection):
          row.accident_count, row.fatality_count, period.source_url, row.response_sha256, collection.collected_at)
         for row in collection.rows
     ]
+
     if not records:
         raise ValueError("적재할 통계가 없습니다.")
 
@@ -39,8 +43,10 @@ def load(connection, collection):
             period_key,
         )
         latest = cursor.fetchone()[0]
+
         if latest is not None and latest > collection.collected_at:
             raise ValueError("이미 더 최근에 수집한 같은 기간의 통계가 적재돼 있습니다.")
+
         cursor.execute(
             """
             DELETE FROM public.moel_fatal_accident_statistics

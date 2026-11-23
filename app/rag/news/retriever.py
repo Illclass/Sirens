@@ -16,6 +16,7 @@ def clean_text(text: str) -> str:
 
 def search_news(query: str, top_k: int = 5, sort: str = "sim") -> list[dict]:
     """네이버 뉴스 검색 API를 사용하여 뉴스 검색"""
+
     if not query.strip():
         raise ValueError("검색 질문이 비어 있습니다.")
 

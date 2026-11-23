@@ -106,6 +106,7 @@ def parse_list(html, *, board_url):
             raise CollectionError('invalid_post_id')
 
         detail_url = urljoin(board_url, link['href'])
+
         if urlsplit(detail_url)._replace(query="", fragment="").geturl() != urljoin(board_url, "view.do"):
             raise CollectionError('invalid_board_post_url')
 
@@ -114,6 +115,7 @@ def parse_list(html, *, board_url):
                 'department': clean(row.select_one('[aria-label="담당부서"]')),
                 'registered_at': clean(row.select_one('[aria-label="등록일"]')).replace('.', '-')}
         rule_number = row.select_one('[aria-label="행정규칙번호"]')
+
         if rule_number is not None:
             post['rule_number'] = clean(rule_number) or None
 
@@ -144,6 +146,7 @@ def parse_detail(html, post):
     seen = set()
 
     selector = 'a[href*="/common/downloadFile.do?"]'
+
     for link in view.select(f'.file {selector}'):
         url = urljoin(ORIGIN, link['href'])
         query = parse_qs(urlsplit(url).query)
@@ -180,6 +183,7 @@ def parse_detail(html, post):
         boxes = view.select('.file')
         rows = view.select('.file > ul.list > li')
         row_links = [row.select(selector) for row in rows]
+
         if (len(boxes) > 1 or (boxes and boxes[0].select_one('ul.list') is None)
                 or len(rows) != len(attachments)
                 or any(len({parse_qs(urlsplit(link['href']).query).get('file_seq', [''])[0]
@@ -203,6 +207,7 @@ def discover(client, known, *, limit=None, max_pages=1000, board_url, refresh_pa
 
         if refresh_pages:
             signature = tuple(post['post_id'] for post in rows)
+
             if signature in pages and any(key not in known for key in signature):
                 raise CollectionError('revision_pagination_repeated')
 
@@ -217,9 +222,11 @@ def discover(client, known, *, limit=None, max_pages=1000, board_url, refresh_pa
             if key in seen:
                 if refresh_pages:
                     continue
+
                 raise CollectionError('revision_pagination_repeated')
 
             seen.add(key)
+
             if key in known and page > refresh_pages:
                 continue
 
@@ -247,14 +254,19 @@ def file_hash(path):
 def validate_collection_manifest(post, payload_hash, entry):
     if entry is None:
         return False
+
     if entry["status"] != "complete":
         raise ValueError("수집이 완료되지 않았습니다.")
+
     manifest = post.get("attachment_manifest")
+
     if manifest is None and "record_sha256" not in entry:
         return False
+
     if (entry.get("record_sha256") != payload_hash
             or manifest != [attachment["file_id"] for attachment in post["attachments"]]):
         raise AttachmentIntegrityError("확인된 첨부 목록과 수집 기록이 다릅니다.")
+
     return True
 
 
@@ -262,16 +274,21 @@ def complete_record(root, key, entry):
     try:
         root = root.resolve()
         path = root / 'structured' / f'{key}.json'
+
         if path.resolve() != path:
             return False
+
         raw = path.read_bytes()
         record = json.loads(raw)
+
         if not isinstance(record, dict) or record.get('post_id') != key:
             return False
+
         validate_collection_manifest(record, hashlib.sha256(raw).hexdigest(), entry)
 
         for item in record['attachments']:
             verify_attachment(attachment_path(root, key, item), item['sha256'])
+
         return True
     except (OSError, ValueError, KeyError, TypeError):
         return False
@@ -280,12 +297,16 @@ def complete_record(root, key, entry):
 def unchanged_record(path, record):
     try:
         previous = json.loads(path.read_text(encoding='utf-8'))
+
         if 'attachment_manifest' in previous and 'attachment_manifest' not in record:
             raise CollectionError('incomplete_attachment_manifest')
+
         previous.pop('collected_at', None)
+
         for attachment in previous['attachments']:
             attachment.pop('sha256', None)
             attachment.pop('size_bytes', None)
+
         return previous == {key: value for key, value in record.items() if key != 'collected_at'}
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
         return False
@@ -310,6 +331,7 @@ def collect_board(board, board_url, parse_post, *, root, client=None, baseline_s
 
         for post in selected:
             key = post['post_id']
+
             if key in state['posts']:
                 state['posts'][key]['post'] = post
                 refresh.add(key)
@@ -335,6 +357,7 @@ def collect_board(board, board_url, parse_post, *, root, client=None, baseline_s
                 complete_record(root, key, entry) if verify_completed or key in repair_ids
                 else output.is_file()
             )
+
             if healthy and key not in refresh:
                 summary['skipped'] += 1
                 continue
@@ -346,9 +369,11 @@ def collect_board(board, board_url, parse_post, *, root, client=None, baseline_s
                 if output.is_file() and unchanged_record(output, record) and healthy:
                     if 'attachment_manifest' in record:
                         digest = file_hash(output)
+
                         if entry.get('record_sha256') != digest:
                             entry['record_sha256'] = digest
                             write_json(state_path, state)
+
                     summary['skipped'] += 1
                     continue
 
@@ -366,8 +391,10 @@ def collect_board(board, board_url, parse_post, *, root, client=None, baseline_s
                 write_json(output, record)
                 entry.update(status='complete')
                 entry.pop('error', None)
+
                 if 'attachment_manifest' in record:
                     entry['record_sha256'] = file_hash(output)
+
                 summary['collected'] += 1
             except (CollectionError, OSError) as error:
                 entry.update(status='failed', error=str(error) if isinstance(error, CollectionError) else 'local_io_error')

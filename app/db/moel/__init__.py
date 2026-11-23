@@ -18,4 +18,5 @@ __all__ = [
 def __getattr__(name):
     if name in {"upsert_content", "upsert_chunks", "save_moel_document"}:
         return getattr(import_module(".press", __name__), name)
+
     raise AttributeError(name)

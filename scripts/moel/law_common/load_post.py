@@ -10,7 +10,7 @@ from app.collectors.moel.state import read_state
 from app.collectors.moel.storage import prepare_original, resolve_original_keys
 from app.db.moel.law import save_law_document
 from app.db.moel.source import get_connection, validate_document
-from scripts.moel.law_common.embed_chunks import DIMENSIONS, MODEL, read_saved
+from scripts.moel.embed_chunks import DIMENSIONS, MODEL, read_saved
 
 
 def read_verified_chunks(root, post, attachment, expected_chunks, *, source, suffix):
@@ -41,6 +41,7 @@ def read_verified_chunks(root, post, attachment, expected_chunks, *, source, suf
 def prepare_attachment(root, post, attachment, expected_chunks):
     post_id, file_id = post["post_id"], attachment["file_id"]
     source, suffix, item = prepare_original(root, post_id, attachment)
+
     if suffix not in {".pdf", ".hwpx"}:
         return source, suffix, item
 
@@ -49,6 +50,7 @@ def prepare_attachment(root, post, attachment, expected_chunks):
     )
     chunks = chunked["chunks"]
     embedding_path = root / "embeddings" / post_id / f"{file_id}.json"
+
     if embedding_path.resolve() != embedding_path:
         raise ValueError("임베딩 경로에 심볼릭 링크가 포함되어 있습니다.")
 
@@ -95,6 +97,7 @@ def load_document(root, post, article, feed, connection, *, board, expected_chun
     keys = resolve_original_keys(
         prepared, post_id, board=board, settings=settings, client=client, verified_keys=storage_keys,
     )
+
     for item in attachments:
         item["storage_key"] = keys.get(item["external_file_key"])
 

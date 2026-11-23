@@ -7,7 +7,7 @@ from pathlib import Path
 from app.collectors.moel.law_board import (
     AttachmentIntegrityError, attachment_format, attachment_path, numeric_id, read_file, verify_attachment,
 )
-from app.sirens.images import S3Settings, create_s3_client, error_code
+from app.storage.s3_client import S3BucketSettings, create_s3_client, error_code
 
 
 MIME_TYPES = {".pdf": "application/pdf", ".hwpx": "application/hwp+zip", ".hwp": "application/x-hwp"}
@@ -35,7 +35,7 @@ def upload_original(path, document_id, file_id, digest, *, settings=None, client
 
 
 def _store_original_bytes(key, contents, digest, content_type, *, settings=None, client=None):
-    settings = settings or S3Settings.from_environment()
+    settings = settings or S3BucketSettings.from_environment()
     client = client if client is not None else create_s3_client(settings)
 
     def head():
@@ -119,17 +119,23 @@ def store_originals(root, post, *, board):
 
 def resolve_original_keys(prepared, post_id, *, board, settings=None, client=None, verified_keys=None):
     keys = {}
+
     for source, suffix, item in prepared:
         if suffix not in MIME_TYPES:
             continue
+
         file_id = item["external_file_key"]
+
         if verified_keys is None:
             keys[file_id] = upload_law_original(
                 source, post_id, file_id, suffix, item, board=board, settings=settings, client=client,
             )
         else:
             key = original_key(board, post_id, file_id, item["sha256"], suffix)
+
             if verified_keys.get(file_id) != key:
                 raise ValueError("확인한 S3 원본 키가 현재 첨부와 다릅니다.")
+
             keys[file_id] = key
+
     return keys

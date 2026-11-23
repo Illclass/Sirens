@@ -6,7 +6,7 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 from app.collectors.moel.state import write_json
-from scripts.moel.law_common import embed_chunks
+from scripts.moel import embed_chunks
 from scripts.moel.lawmaking import embed as lawmaking_embed
 from scripts.moel.revision import embed
 

@@ -92,13 +92,17 @@ class InstructionDocumentTests(unittest.TestCase):
     def test_ruled_grid_is_recovered_when_pdf_detector_misses_it(self):
         with pymupdf.open() as document:
             page = document.new_page()
+
             for y in (100, 130, 160):
                 page.draw_line((60, y), (260, y))
+
             for x in (60, 160, 260):
                 page.draw_line((x, 100), (x, 160))
+
             for x, y, text in ((70, 120, "Industry"), (170, 120, "Rate"),
                                (70, 150, "All"), (170, 150, "10,700")):
                 page.insert_text((x, y), text)
+
             with patch.object(page, "find_tables", return_value=SimpleNamespace(tables=[])):
                 table, = detect_instruction_tables(page)
 

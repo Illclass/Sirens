@@ -14,7 +14,7 @@ from PIL import Image
 from app.collectors.kosha.collector import collect_sirens, get_downloaded_images, resolve_filename
 from app.collectors.kosha.client import CollectionError, KoshaClient
 from app.collectors.kosha.existing import attachment_key, read_db_snapshot
-from app.collectors.kosha.state import locked_state, read_state, save_state
+from app.collectors.kosha.state import locked_state, read_state
 from app.paths import PROJECT_ROOT
 
 FIXTURES = PROJECT_ROOT / 'tests/fixtures/kosha'
@@ -52,14 +52,17 @@ class FakeKosha:
     def list_files(self, group):
         self.file_calls.append(group)
         self.requests_made += 1
+
         if self.fail_lookup:
             raise CollectionError('network_unavailable')
+
         return copy.deepcopy(self.files[group])
 
     def download(self, url, target):
         self.download_calls.append(url)
         self.requests_made += 1
         target.write_bytes(self.bytes)
+
         if self.fail_download:
             raise CollectionError('download_interrupted')
 
@@ -122,6 +125,7 @@ class CollectionTests(unittest.TestCase):
         self.assertEqual(result.status, 'deferred')
         self.assertEqual(result.held[0]['reason'], 'unverified_filename_rule')
         self.assertEqual(self.client.download_calls, [])
+
         for bad in ['../'+FILE['orgnlAtchFileNm'], '(261031)중대재해 발생 알림(3)_건설001.png']:
             with self.assertRaises(CollectionError):
                 resolve_filename(bad, POST['imprtnDsstrSirnNm'])
@@ -231,11 +235,13 @@ class CollectionTests(unittest.TestCase):
 
     def test_valid_json_with_invalid_journal_schema_is_also_preserved(self):
         self.state.parent.mkdir()
+
         for payload in [[], {'version':1,'posts':{},'images':{'bad':None}}]:
             self.state.write_text(json.dumps(payload))
             before = self.state.read_bytes()
             self.assertEqual(self.collect().status, 'failed')
             self.assertEqual(self.state.read_bytes(), before)
+
         self.assertEqual(self.client.requests_made, 0)
 
     def test_interruption_after_image_publish_recovers_without_redownload(self):
@@ -244,6 +250,7 @@ class CollectionTests(unittest.TestCase):
         def interrupted(path, state):
             if any(r['status']=='downloaded' for r in state['images'].values()):
                 raise OSError('simulated interrupted metadata commit')
+
             original_save(path, state)
         with patch.object(kosha, 'save_state', side_effect=interrupted):
             self.assertEqual(self.collect().status, 'failed')
@@ -273,6 +280,7 @@ class CollectionTests(unittest.TestCase):
     def test_default_collects_over_ten_images_within_page_limit(self):
         self.client.posts = []
         self.client.files = {}
+
         for index in range(13):
             group = f'TEST_GROUP_{index}'
             self.client.posts.append(dict(

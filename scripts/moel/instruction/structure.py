@@ -3,7 +3,7 @@ from functools import partial
 
 from app.collectors.moel.instruction import DEFAULT_ROOT
 from app.documents.pdf.moel.instruction import structure_instruction_pdf
-from scripts.moel.law_common.structure_attachment import HWPX_VERSION, process_attachment as structure_attachment
+from scripts.moel.law_common.structure_attachment import process_attachment as structure_attachment
 from scripts.moel.law_common.cli import batch_main
 from scripts.moel.law_common.structure_batch import run_structure as run_batch
 

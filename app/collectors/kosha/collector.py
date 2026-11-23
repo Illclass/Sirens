@@ -425,7 +425,9 @@ def collect_sirens(*, client=None, image_dir=IMAGE_DIR, state_path=STATE_PATH,
             if since > today:
                 raise CollectionError('future_existing_data_date')
 
-            persist = lambda: save_state(state_path, state)
+            def persist():
+                save_state(state_path, state)
+
             persist()
 
             try:

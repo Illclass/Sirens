@@ -69,8 +69,10 @@ def _heading(text, major_number, major_role):
             or re.fullmatch(r".{0,45}원인(?:종합)?추정|결론", value)
         ):
             kind = "evidence"
+
     if kind:
         return major_number, major_role, kind
+
     return None
 
 
@@ -95,6 +97,7 @@ def _assessment(text):
 def _separate_blocks(previous, current):
     if previous["page"] != current["page"] or previous["block"] == current["block"]:
         return False
+
     px, top, _, bottom = previous["bbox"]
     x, y, _, _ = current["bbox"]
     return y <= top + 1 or y - bottom > max(10, bottom - top) or abs(x - px) > 30
@@ -110,6 +113,7 @@ def _sections(pages, tables):
     def flush(kind="paragraph"):
         if not paragraph:
             return
+
         text = " ".join(line["text"] for line in paragraph)
         section["elements"].append({
             "kind": kind,
@@ -126,9 +130,11 @@ def _sections(pages, tables):
 
         for table in page_tables:
             left, top, right, bottom = table["bbox"]
+
             for block in page["blocks"]:
                 for i, line in enumerate(block["lines"]):
                     x0, y0, x1, y1 = line["bbox"]
+
                     if left - 1 <= x0 <= x1 <= right + 1 and top - 1 <= y0 <= y1 <= bottom + 1:
                         contained.add((block["block_id"], i))
 
@@ -144,13 +150,18 @@ def _sections(pages, tables):
             for i, line in enumerate(block["lines"])
         ]
         section_positions = []
+
         if section:
             section_positions.append((0, section))
+
         for line in lines:
             text = line["text"]
+
             if not text or re.fullmatch(r"-\s*\d+\s*-", text):
                 continue
+
             boundary = _heading(text, major_number, major_role)
+
             if boundary:
                 flush()
                 major_number, major_role, kind = boundary
@@ -163,22 +174,28 @@ def _sections(pages, tables):
                 sections.append(section)
                 section_positions.append((line["bbox"][1], section))
                 continue
+
             if section is None or (line["block"], line["line"]) in contained:
                 continue
+
             if CAPTION.match(text):
                 flush()
                 paragraph.append(line)
                 flush("caption")
                 continue
+
             if BULLET.match(text) or (paragraph and _separate_blocks(paragraph[-1], line)):
                 flush()
+
             paragraph.append(line)
 
         for table in page_tables:
             candidates = [(y, owner) for y, owner in section_positions if y <= table["bbox"][1] + 1]
+
             if candidates:
                 _, owner = max(candidates, key=lambda item: item[0])
                 owner.setdefault("tables", []).append(table)
+
     flush()
     return sections
 
@@ -195,6 +212,7 @@ def _date_evidence(sections, board_date):
     for section in sections:
         if section["kind"] != "overview":
             continue
+
         for element in section["elements"]:
             for match in DATE_PATTERN.finditer(element["text"]):
                 year, month, day = (int(re.sub(r"\D", "", part)) for part in match.groups())
@@ -208,6 +226,7 @@ def _date_evidence(sections, board_date):
                     "status": "match" if board_date == value else "mismatch",
                     "line_refs": element["line_refs"],
                 }
+
     return {"board_date": board_date, "pdf_date": None, "status": "missing", "line_refs": []}
 
 
@@ -249,8 +268,10 @@ def structure_pdf(path, post):
 
     if not any(page["blocks"] for page in pages):
         warnings.append("no_extractable_text")
+
     if pdf_date["status"] != "match":
         warnings.append(f"accident_date_{pdf_date['status']}")
+
     return {
         "version": VERSION,
         "page_count": len(pages),

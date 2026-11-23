@@ -20,10 +20,12 @@ def process_attachment(root, notice, attachment):
 
     document = json.loads(path.read_bytes())
     result = chunk_document(document, notice, attachment)
+
     if not result["chunks"]:
         raise ValueError("청킹할 본문이나 표가 없습니다.")
 
     output = root / "chunks" / post_id / f"{file_id}.json"
+
     if output.resolve() != output:
         raise ValueError("청크 저장 경로에 심볼릭 링크가 포함되어 있습니다.")
 
@@ -48,6 +50,7 @@ def run_chunk(root=DEFAULT_ROOT, post_id=None):
         raise ValueError("게시물 ID가 올바르지 않습니다.")
 
     paths = [directory / f"{post_id}.json"] if post_id else sorted(directory.glob("*.json"))
+
     if not paths:
         raise ValueError("예고 구조화 기록이 없습니다.")
 
@@ -59,6 +62,7 @@ def run_chunk(root=DEFAULT_ROOT, post_id=None):
                 raise ValueError("예고 구조화 기록의 경로가 올바르지 않습니다.")
 
             notice = json.loads(path.read_bytes())
+
             if notice["post_id"] != path.stem or not isinstance(notice["attachments"], list):
                 raise ValueError("예고 구조화 기록이 올바르지 않습니다.")
         except (OSError, ValueError, KeyError, TypeError, RuntimeError) as error:

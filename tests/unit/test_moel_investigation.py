@@ -34,12 +34,14 @@ def page(number, *texts):
 
 def list_page(ids, *, total, pages):
     rows = []
+
     for post_id in ids:
         rows.append(
             '<tr><td aria-label="재해발생일자">2024-05-29</td>'
             '<td aria-label="등록일자">2026-05-26</td>'
             f'<td aria-label="재해개요"><a href="view.do?bbs_seq={post_id}">보고서</a></td></tr>'
         )
+
     return (
         f'<span class="total"><b>{total}</b></span><span class="page-total">/ {pages}</span>'
         f'<div class="board_list"><table><tbody>{"".join(rows)}</tbody></table></div>'
@@ -87,6 +89,36 @@ class InvestigationTests(TestCase):
             self.assertEqual(load_post.call_count, 2)
             connect.assert_not_called()
 
+    def test_pipeline_restarts_outdated_pending_stage_without_reprocessing_completed_posts(self):
+        with TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            write_json(root / "collection" / "sync.json", {
+                "version": 2, "baseline_ids": ["1"], "excluded_ids": [],
+                "seen_ids": ["1", "2", "3"], "pending": {},
+            })
+            state_path = root / "pipeline" / "state.json"
+            write_json(state_path, {
+                key: {"source_hash": sha256(json.dumps({"post_id": key}).encode()).hexdigest(),
+                      "stage": stage, "processor_version": "old"}
+                for key, stage in (("2", "load"), ("3", "completed"))
+            })
+            with (
+                patch.object(run, "collect", return_value={"failed": 0}),
+                patch.object(run, "read_post", side_effect=lambda _, key: {"post_id": key}),
+                patch.object(run, "process", return_value={"failed": 0}) as process_post,
+                patch.object(run.embed, "run_embed", return_value={"failed": 1, "errors": [{}]}),
+                patch.object(run.load, "load_post") as load_post,
+            ):
+                result = run.run_pipeline(root)
+
+            self.assertEqual((result["skipped"], result["failed"]), (1, 1))
+            self.assertEqual(result["errors"][0]["stage"], "embed")
+            self.assertEqual([args for args, _ in process_post.call_args_list], [
+                (root, "structure", ["2"]), (root, "chunk", ["2"]),
+            ])
+            self.assertEqual(json.loads(state_path.read_text())["2"]["stage"], "embed")
+            load_post.assert_not_called()
+
     def test_incremental_caps_baseline_retries_failures_and_finds_new_ids(self):
         pdf = b"local acquisition fixture"
         attempted = []
@@ -94,8 +126,10 @@ class InvestigationTests(TestCase):
         def save_report(client, root, entry):
             post_id = entry["post_id"]
             attempted.append(post_id)
+
             if post_id == "3" and attempted.count("3") == 1:
                 raise CollectionError("invalid_investigation_pdf")
+
             path = root / "attachments" / post_id / "100.pdf"
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_bytes(pdf)

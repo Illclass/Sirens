@@ -2,7 +2,6 @@
 import hashlib
 import json
 import os
-import re
 from contextlib import ExitStack
 from dataclasses import dataclass
 from io import BytesIO
@@ -18,6 +17,7 @@ from app.db.sirens.image_schema import require_image_schema
 from app.paths import DATA_DIR, ENV_FILE
 from app.sirens.processing import RecordError, save_json
 from app.sirens.image_keys import validate_image_key
+from app.storage.s3_client import S3BucketSettings, create_s3_client, error_code
 
 
 FORMATS = {"PNG": ("png", "image/png"), "JPEG": ("jpg", "image/jpeg"),
@@ -25,18 +25,14 @@ FORMATS = {"PNG": ("png", "image/png"), "JPEG": ("jpg", "image/jpeg"),
 
 
 @dataclass(frozen=True)
-class S3Settings:
-    bucket: str
-    region: str
+class S3Settings(S3BucketSettings):
     prefix: str = "sirens/originals"
     public_base_url: str | None = None
 
-    def __post_init__(self):
-        if not re.fullmatch(r"[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]", self.bucket):
-            raise RecordError("invalid_s3_bucket")
+    configuration_error = RecordError
 
-        if not re.fullmatch(r"[a-z0-9-]+", self.region):
-            raise RecordError("invalid_aws_region")
+    def __post_init__(self):
+        super().__post_init__()
 
         if not self.prefix or any(part in ("", ".", "..") for part in self.prefix.split("/")):
             raise RecordError("invalid_s3_prefix")
@@ -55,23 +51,8 @@ class S3Settings:
 
     @classmethod
     def from_environment(cls):
-        load_dotenv(ENV_FILE)
-
-        if not os.getenv("S3_BUCKET") or not os.getenv("AWS_REGION"):
-            raise RecordError("missing_s3_bucket_or_region")
-
-        return cls(os.environ["S3_BUCKET"], os.environ["AWS_REGION"],
+        return cls(*cls._bucket_environment(),
                    os.getenv("S3_PREFIX", "sirens/originals"), os.getenv("S3_PUBLIC_BASE_URL") or None)
-
-
-def create_s3_client(settings):
-    # 모듈 import와 미리보기는 AWS 설정·인증 공급자를 조회하지 않음
-    import boto3
-    from botocore.config import Config
-
-    return boto3.client("s3", region_name=settings.region,
-                        config=Config(connect_timeout=5, read_timeout=30,
-                                      retries={"mode": "standard", "total_max_attempts": 3}))
 
 
 def original_path(record, directory):
@@ -87,14 +68,6 @@ def original_path(record, directory):
         raise RecordError("original_image_missing_or_outside_downloaded_cards")
 
     return path
-
-
-def error_code(error):
-    response = getattr(error, "response", None)
-    if not isinstance(response, dict):
-        return ""
-    detail = response.get("Error")
-    return str(detail.get("Code", "")) if isinstance(detail, dict) else ""
 
 
 class S3ImageStore:

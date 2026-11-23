@@ -111,12 +111,14 @@ def save_law_document(feed, article, attachments, connection, *, board="revision
 
     for attachment in attachments:
         key = attachment.get("storage_key")
+
         if key is None and attachment.get("chunks"):
             raise ValueError("청크가 있는 첨부의 원본 S3 키가 필요합니다.")
 
         if key is not None:
             prefix = (f"moel/{board}/originals/{article['external_id']}/"
                       f"{attachment['external_file_key']}/{attachment.get('sha256')}.")
+
             if not key.startswith(prefix):
                 raise ValueError("원본 S3 키가 게시물 ID·첨부 ID 또는 SHA-256과 다릅니다.")
 
@@ -135,6 +137,7 @@ def save_law_document(feed, article, attachments, connection, *, board="revision
                 model = models.pop()
                 cur.execute("SELECT metadata->>'embedding_model' FROM source_document WHERE document_id = %s",
                             (document_id,))
+
                 if cur.fetchone()[0] not in (None, model):
                     raise ValueError("기존 게시물의 임베딩 모델을 바꿔 덮어쓸 수 없습니다.")
 

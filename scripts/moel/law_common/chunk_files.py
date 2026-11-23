@@ -52,6 +52,7 @@ def run_chunk(root: Path, post_id: str | None = None, *, chunker, structured_pat
 
     pattern = f"{post_id}/*.json" if post_id else "*/*.json"
     paths = sorted(structured.glob(pattern)) if structured_paths is None else map(Path, structured_paths)
+
     if structured_paths is None and not paths:
         raise ValueError("첨부 구조화 JSON이 없습니다.")
 
@@ -61,6 +62,7 @@ def run_chunk(root: Path, post_id: str | None = None, *, chunker, structured_pat
         try:
             if path.parent.parent != structured or post_id is not None and path.parent.name != post_id:
                 raise ValueError("구조화 JSON이 대상 게시물 경로에 없습니다.")
+
             output, reused = process_document(root, path, chunker=chunker)
         except (OSError, ValueError, KeyError, TypeError, AttributeError) as error:
             result["failed"] += 1

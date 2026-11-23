@@ -44,17 +44,22 @@ def _date(value):
 
 def _source_params(href, expected, base):
     parsed = urlsplit(urljoin(base, href))
+
     if parsed._replace(query="", fragment="").geturl() != expected:
         raise CollectionError("invalid_investigation_source_url")
+
     params = parse_qs(parsed.query)
+
     if any(len(values) != 1 for values in params.values()):
         raise CollectionError("ambiguous_investigation_source_url")
+
     return {key: values[0] for key, values in params.items()}
 
 
 def _id(value):
     if not isinstance(value, str) or re.fullmatch(r"[0-9]+", value) is None:
         raise CollectionError("invalid_investigation_id")
+
     return value
 
 
@@ -64,16 +69,21 @@ def parse_list(html, source_url):
 
 def _parse_rows(soup, source_url):
     table = soup.select_one(".board_list table")
+
     if table is None:
         raise CollectionError("investigation_list_layout_changed")
 
     posts = []
+
     for row in table.select("tbody tr"):
         link = row.select_one('td[aria-label="재해개요"] a[href]')
+
         if link is None:
             if row.select_one('[aria-label="재해발생일자"], [aria-label="등록일자"]'):
                 raise CollectionError("investigation_list_row_missing_link")
+
             continue
+
         post_id = _id(_source_params(link["href"], DETAIL_URL, source_url).get("bbs_seq"))
         posts.append({
             "post_id": post_id,
@@ -82,6 +92,7 @@ def _parse_rows(soup, source_url):
             "accident_date": _date(_text(row.select_one('[aria-label="재해발생일자"]'))),
             "published_date": _date(_text(row.select_one('[aria-label="등록일자"]'))),
         })
+
     return posts
 
 
@@ -97,21 +108,28 @@ def parse_detail(html, entry):
         raise CollectionError("investigation_list_detail_mismatch")
 
     attachments = {}
+
     for link in soup.select('.board_view_wrap a[href*="downloadFile.do?"]'):
         params = _source_params(link["href"], DOWNLOAD_URL, ORIGIN)
+
         if params.get("bbs_id") != "63" or params.get("bbs_seq") != entry["post_id"]:
             raise CollectionError("investigation_attachment_post_mismatch")
+
         if params.get("file_ext", "").lower() != "pdf":
             continue
+
         file_id = _id(params.get("file_seq"))
         filename = _text(link)
+
         if not filename.lower().endswith(".pdf"):
             continue  # 같은 링크가 '다운로드' 버튼에도 표시된다.
+
         attachments[file_id] = {
             "file_id": file_id,
             "original_filename": filename,
             "source_url": f"{DOWNLOAD_URL}?{urlencode(params)}",
         }
+
     if not attachments:
         raise CollectionError("investigation_pdf_missing")
 
@@ -129,8 +147,10 @@ def original_path(root, post_id, file_id):
 
 def local_path(root, *parts):
     path = Path(root).resolve().joinpath(*parts)
+
     if path.resolve() != path:
         raise CollectionError("investigation_symlink_path")
+
     return path
 
 
@@ -140,28 +160,36 @@ def read_post(root, post_id):
 
     if not isinstance(post, dict) or post.get("post_id") != post_id:
         raise ValueError("수집 기록의 게시물 ID가 파일명과 다릅니다.")
+
     if (
         not isinstance(post.get("title"), str) or not post["title"].strip()
         or post.get("source_url") != f"{DETAIL_URL}?bbs_seq={post_id}"
     ):
         raise ValueError("수집 기록의 제목 또는 출처가 올바르지 않습니다.")
+
     if any(not isinstance(post.get(field), str) for field in ("accident_date", "published_date")):
         raise ValueError("수집 기록에 사고일 또는 공개일이 없습니다.")
+
     _date(post["accident_date"])
     _date(post["published_date"])
 
     attachments = post.get("attachments")
+
     if not isinstance(attachments, list) or not attachments:
         raise ValueError("수집 기록에 첨부 PDF가 없습니다.")
 
     seen = set()
+
     for item in attachments:
         if not isinstance(item, dict):
             raise ValueError("첨부 정보가 올바르지 않습니다.")
+
         file_id = _id(item.get("file_id"))
         digest = item.get("sha256")
+
         if file_id in seen or not isinstance(digest, str) or re.fullmatch(r"[0-9a-f]{64}", digest) is None:
             raise ValueError("첨부 ID가 중복되었거나 SHA-256이 올바르지 않습니다.")
+
         seen.add(file_id)
 
     return post
@@ -193,9 +221,12 @@ def _collect_post(client, root, entry):
             with TemporaryDirectory(dir=target.parent) as directory:
                 pending = Path(directory) / target.name
                 client.download(attachment["source_url"], pending)
+
                 if not is_valid_file(pending, ".pdf"):
                     raise CollectionError("invalid_investigation_pdf")
+
                 pending.replace(target)
+
         attachment["sha256"] = pdf_sha256(target)
 
     write_json(manifest, post)
@@ -204,13 +235,18 @@ def _collect_post(client, root, entry):
 
 def collect(root=DEFAULT_ROOT, *, pages=None, post_ids=(), baseline_size=100, max_pages=1000, client=None):
     pages = tuple(dict.fromkeys(pages or ()))
+
     if any(page < 1 for page in pages):
         raise ValueError("게시판 페이지는 1 이상이어야 합니다.")
+
     requested = list(dict.fromkeys(_id(post_id) for post_id in post_ids))
     root = Path(root).resolve()
+
     if baseline_size < 1 or max_pages < 1:
         raise ValueError("최초 수집 건수와 최대 페이지는 1 이상이어야 합니다.")
+
     client = client or MoelClient()
+
     if not pages and not requested:
         return _collect_incremental(root, client, baseline_size, max_pages)
 
@@ -233,18 +269,22 @@ def collect(root=DEFAULT_ROOT, *, pages=None, post_ids=(), baseline_size=100, ma
 
         if not pages:
             targets = set(requested)
+
             for _, posts in _list_pages(client, max_pages):
                 for post in posts:
                     if post["post_id"] in targets:
                         entries[post["post_id"]] = post
+
                 if targets <= entries.keys():
                     break
 
         selected = requested or list(entries)
+
         for post_id in selected:
             if post_id not in entries:
                 errors.append({"post_id": post_id, "error": "post_not_found_on_requested_pages"})
                 continue
+
             try:
                 _collect_post(client, root, entries[post_id])
             except (CollectionError, OSError, ValueError) as error:
@@ -272,15 +312,18 @@ def _list_pages(client, max_pages):
         soup = BeautifulSoup(client.html(url), "html.parser")
         total_text = _text(soup.select_one("span.total b")).replace(",", "")
         last_text = _text(soup.select_one(".page-total")).removeprefix("/").strip()
+
         if not total_text.isascii() or not total_text.isdigit():
             raise CollectionError("investigation_total_missing")
 
         rows = _parse_rows(soup, url)
         page_total = int(total_text)
         page_count = int(last_text) if last_text.isascii() and last_text.isdigit() else None
+
         if page == 1:
             total = page_total
             last_page = page_count if page_count is not None else (1 if total == len(rows) else None)
+
             if last_page is None or (last_page == 0 and total):
                 raise CollectionError("investigation_page_limit_or_layout")
         elif page_total != total or page_count != last_page:
@@ -288,16 +331,20 @@ def _list_pages(client, max_pages):
 
         for entry in rows:
             post_id = entry["post_id"]
+
             if post_id in seen:
                 raise CollectionError("investigation_list_repeated_id")
+
             seen.add(post_id)
 
         if page >= last_page and len(seen) != total:
             raise CollectionError("investigation_list_count_mismatch")
+
         if not rows and page < last_page:
             raise CollectionError("investigation_list_empty_page")
 
         yield page, rows
+
         if page >= last_page:
             return
 
@@ -307,8 +354,10 @@ def _list_pages(client, max_pages):
 def _current_report(root, post_id, entry=None):
     try:
         post = read_post(root, post_id)
+
         if entry and any(post[field] != entry[field] for field in ("accident_date", "published_date")):
             return False
+
         return all(
             pdf_sha256(original_path(root, post_id, item["file_id"])) == item["sha256"]
             for item in post["attachments"]
@@ -319,12 +368,15 @@ def _current_report(root, post_id, entry=None):
 
 def _read_incremental_state(root, path):
     state = json.loads(path.read_text(encoding="utf-8"))
+
     if not isinstance(state, dict) or not isinstance(state.get("baseline_ids"), list):
         raise CollectionError("invalid_investigation_collection_state")
 
     baseline = {_id(key) for key in state["baseline_ids"]}
+
     if state.get("version") == 1 and isinstance(state.get("excluded_ids"), list):
         excluded = {_id(key) for key in state["excluded_ids"]}
+
         if not baseline or baseline & excluded:
             raise CollectionError("invalid_investigation_collection_state")
 
@@ -343,6 +395,7 @@ def _read_incremental_state(root, path):
     seen = {_id(key) for key in state["seen_ids"]}
     excluded = {_id(key) for key in state["excluded_ids"]}
     pending = state["pending"]
+
     if (
         not baseline or not baseline <= seen or not excluded <= seen
         or baseline & excluded or not pending.keys() <= seen - excluded
@@ -366,6 +419,7 @@ def collected_incremental_ids(root):
     with locked(local_path(root, "collection", "investigation.json")):
         if not state_path.exists():
             return []
+
         baseline, seen, excluded, pending, _ = _read_incremental_state(root, state_path)
         return sorted(seen - baseline - excluded - pending.keys())
 
@@ -382,8 +436,10 @@ def _collect_incremental(root, client, baseline_size, max_pages):
 
         for page, rows in _list_pages(client, max_pages):
             entries.update((entry["post_id"], entry) for entry in rows)
+
             if initial and page >= min(INCREMENTAL_PAGES, max_pages) and len(entries) >= baseline_size:
                 break
+
             if (
                 not initial
                 and page >= INCREMENTAL_PAGES
@@ -396,12 +452,14 @@ def _collect_incremental(root, client, baseline_size, max_pages):
         if initial:
             if not entries:
                 raise CollectionError("no_investigation_baseline_posts")
+
             baseline = set(list(entries)[:baseline_size])
             excluded = entries.keys() - baseline
             pending.update((key, entries[key]) for key in entries if key in baseline)
         else:
             if not missing <= entries.keys():
                 raise CollectionError("investigation_previous_baseline_post_missing")
+
             pending.update(
                 (key, entry) for key, entry in entries.items()
                 if key not in excluded
@@ -417,6 +475,7 @@ def _collect_incremental(root, client, baseline_size, max_pages):
         write_json(state_path, state)
 
         completed, current, errors = [], [], []
+
         for post_id, entry in list(pending.items()):
             if _current_report(root, post_id, entry):
                 current.append(post_id)
@@ -427,7 +486,9 @@ def _collect_incremental(root, client, baseline_size, max_pages):
                     errors.append({"post_id": post_id, "error": str(error)})
                     continue
                 completed.append(post_id)
+
             del pending[post_id]
+
         write_json(state_path, state)
 
     return {

@@ -35,13 +35,17 @@ class FakeClient:
     def html(self, url):
         from urllib.parse import parse_qs, urlsplit
         query = parse_qs(urlsplit(url).query)
+
         if 'pageIndex' in query:
             page = int(query['pageIndex'][0])
             return list_html(self.keys[(page - 1) * 10:page * 10])
+
         key = query['bbs_seq'][0]
         self.details.append(key)
+
         if key in self.fail:
             raise CollectionError('network_unavailable')
+
         return detail_html(key)
 
     def download(self, url, target):

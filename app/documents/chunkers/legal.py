@@ -88,15 +88,19 @@ def table_items(table, location, limit, *, include_row_context=False):
         for row in table["rows"] for cell in row["cells"]
         if include_row_context and cell.get("cell_id") and not cell.get("covered_by")
     }
+
     for row in table["rows"]:
         cells = []
 
         for slot in row["cells"]:
             cell = slot
+
             if anchor := anchors.get(slot.get("covered_by")):
                 source_row, source_cell = anchor
+
                 if source_row < row["row_index"] and source_cell["column_index"] == slot["column_index"]:
                     cell = source_cell
+
             value = (cell.get("text") or "").strip()
 
             if cell.get("covered_by") or not value:
@@ -147,6 +151,7 @@ def comparison_rows(table, location, limit, columns):
     """Yield each confirmed comparison pair or independently cited cell text."""
     table_id = table.get("source_table_id") or table["element_id"]
     labels = dict(zip(columns or (), ("현행", "개정안")))
+
     for row in table["rows"][1:] if columns else table["rows"]:
         cells = {cell["column_index"]: cell for cell in row["cells"] if not cell.get("covered_by")}
         sides = []
@@ -154,6 +159,7 @@ def comparison_rows(table, location, limit, columns):
         for col, label in labels.items():
             cell = cells.get(col, {})
             value = (cell.get("text") or "").strip()
+
             if value:
                 sides.append((label, value, cell))
 
@@ -172,6 +178,7 @@ def comparison_rows(table, location, limit, columns):
             # 긴 행이나 병합 행은 원본 셀 단위로 보존하고 대응 관계는 붙이지 않음
             for cell in cells.values():
                 value = (cell.get("text") or "").strip()
+
                 if value:
                     col = cell["column_index"]
                     label = labels.get(col, f"열 {col + 1}")

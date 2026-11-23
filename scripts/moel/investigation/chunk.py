@@ -31,6 +31,7 @@ def read_structured(root, post, attachment):
 
 def process_document(root, structured):
     result = chunk_document(structured)
+
     if not result["chunks"]:
         warnings = ", ".join(result["warnings"])
         detail = f" ({warnings})" if warnings else ""

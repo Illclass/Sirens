@@ -94,9 +94,11 @@ class LawmakingStructureTests(unittest.TestCase):
             source = Path(directory) / "notice.pdf"
             with pymupdf.open() as pdf:
                 page = pdf.new_page()
+
                 for x, text in ((20, "의견 제출"), (205, "년"), (250, "월"), (295, "일까지"),
                                 (150, "2026"), (230, "9"), (275, "2")):
                     page.insert_text((x, 100), text, fontname="korea", fontsize=11)
+
                 pdf.save(source)
 
             document = {"attachment_file_id": "100", "attachment_source_url": "source"}

@@ -34,6 +34,7 @@ def check_investigation_database(connection):
 
     if missing:
         raise ValueError(f"accident_cases 필수 컬럼 누락: {', '.join(sorted(missing))}")
+
     if connection.execute("SELECT to_regclass('accident_types')").fetchone()[0] is None:
         raise ValueError("accident_types 테이블이 없습니다.")
 
@@ -98,6 +99,7 @@ def _upsert_case(cur, content_id, case):
          case["fatality_count"], case["fatality_count_min"],
          case["accident_summary"], case["causes"], case["prevention_measures"]),
     )
+
     if cur.fetchone() is None:
         raise ValueError("다른 종류의 사고 사례를 덮어쓸 수 없습니다.")
 
@@ -125,16 +127,19 @@ def _save_chunk(cur, document_id, content_id, attachment_id, attachment, chunk):
          chunk["chunk_index"], chunk["page_start"], chunk["page_end"], chunk["text"],
          Vector(chunk["embedding"])),
     )
+
     if cur.fetchone() is None:
         raise ValueError("같은 청크 ID의 원문·페이지·벡터 또는 연결 정보가 다릅니다.")
 
 
 def save_investigation(feed, article, attachments, case, connection):
     validate_document(feed, article, attachments)
+
     if not attachments or any(not item.get("chunks") for item in attachments):
         raise ValueError("모든 조사보고서 첨부에 검증된 청크가 필요합니다.")
 
     models = {item["embedding_model"] for item in attachments}
+
     if len(models) != 1:
         raise ValueError("한 보고서에 여러 임베딩 모델이 섞였습니다.")
 
@@ -153,6 +158,7 @@ def save_investigation(feed, article, attachments, case, connection):
             """,
             (Jsonb({"embedding_model": model, "embedding_dimensions": EMBEDDING_DIMENSIONS}), document_id, model),
         )
+
         if cur.fetchone() is None:
             raise ValueError("다른 임베딩 모델을 쓰는 보고서를 덮어쓸 수 없습니다.")
 
@@ -180,10 +186,12 @@ def save_investigation(feed, article, attachments, case, connection):
                 (document_id, attachment["external_file_key"]),
             )
             original = cur.fetchone()
+
             if original and original[0] is not None and original[1] != attachment["sha256"]:
                 raise ValueError("보관된 원본과 다른 PDF로 첨부를 덮어쓸 수 없습니다.")
 
             attachment_id = upsert_attachment(cur, document_id, content_id, attachment)
+
             for chunk in attachment["chunks"]:
                 _save_chunk(cur, document_id, content_id, attachment_id, attachment, chunk)
                 chunk_count += 1

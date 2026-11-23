@@ -19,12 +19,14 @@ def process_attachment(root: Path, post: dict, attachment: dict, *,
 
     source = attachment_path(root, post_id, attachment)
     suffix = attachment_format(source, attachment["filename"])
+
     if suffix not in {".pdf", ".hwpx"}:
         raise ValueError(f"지원하지 않는 첨부 형식: {suffix}")
 
     source_hash = verify_attachment(source, attachment["sha256"])
 
     post_url, attachment_url = post["source_url"], attachment["source_url"]
+
     if not all(isinstance(url, str) and url for url in (post_url, attachment_url)):
         raise ValueError("게시물 또는 첨부 원본 URL이 없습니다.")
 

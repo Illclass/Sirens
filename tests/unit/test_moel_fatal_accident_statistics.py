@@ -26,9 +26,11 @@ def source_response(construction_count, employee_count):
             "other_employee_count": 2,
         }
         payload = {"totList": [row(None, None, national)]}
+
         for key, _, scope in TABLES[group]:
             count = counts.get(scope, national)
             payload[key] = [row("00", "총계", count), row("01", "예시", count)]
+
         return payload, "a" * 64
 
     return request

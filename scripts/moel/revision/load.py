@@ -2,7 +2,6 @@
 import hashlib
 from datetime import date
 
-from app.collectors.moel.law_board import numeric_id
 from app.collectors.moel.revision import BOARD_URL, DEFAULT_ROOT
 from app.documents.chunkers.revision import chunk_document
 from scripts.moel.law_common.cli import batch_main
@@ -30,6 +29,7 @@ def load_article(root, path, connection, *, settings=None, client=None, storage_
         "metadata": {key: post[key] for key in ("law_type", "department", "contact_name", "contact_phone")
                      if post.get(key) is not None},
     }
+
     if pipeline_version is not None:
         article["metadata"]["pipeline_version"] = pipeline_version
 

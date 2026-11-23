@@ -28,6 +28,7 @@ def read_xml(archive, name, *, max_bytes=MAX_XML_BYTES):
 
     if info.flag_bits & 1:
         raise ValueError(f"암호화된 HWPX XML을 읽을 수 없습니다: {name}")
+
     if info.file_size > max_bytes:
         raise ValueError(f"HWPX XML 크기 한도 초과: {name} ({info.file_size} > {max_bytes} bytes)")
 

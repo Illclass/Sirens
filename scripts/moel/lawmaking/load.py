@@ -30,22 +30,26 @@ def notice_documents(root, post, notice):
 
         file_id = item["attachment_file_id"]
         relative = Path("structured", post["post_id"], f"{file_id}.json")
+
         if item["structured_path"] != str(relative):
             raise ValueError("예고 첨부의 구조화 경로가 올바르지 않습니다.")
 
         original = indexed[file_id]
         document = json.loads(read_file(root / relative))
+
         if (document["external_id"] != post["post_id"] or document["attachment_file_id"] != file_id
                 or document["source_sha256"] != original["sha256"]
                 or document["attachment_source_url"] != original["source_url"]):
             raise ValueError("예고 첨부의 구조화 출처가 수집 기록과 다릅니다.")
 
         paragraphs = notice_paragraphs(document, item["roles"])
+
         if not paragraphs:
             continue
 
         source = attachment_path(root, post["post_id"], original)
         verify_attachment(source, original["sha256"])
+
         if document["source_format"] == "pdf":
             paragraphs = pdf_layout_sources(source, document)
 
@@ -95,6 +99,7 @@ def load_article(root, path, connection, *, settings=None, client=None, storage_
         **notice_descriptions(documents),
         **notice_submissions(documents),
     }
+
     if pipeline_version is not None:
         article["metadata"]["pipeline_version"] = pipeline_version
 
