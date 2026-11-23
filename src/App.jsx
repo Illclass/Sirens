@@ -80,10 +80,12 @@ function Login() {
         email: email.trim(),
         password,
       });
-      localStorage.setItem("accessToken", login.data.accessToken); // 필드명은 실제 응답으로 확인
-      const { data: me } = await apiClient.get("/users/me");
-      loginFromServer(me.data);
+      localStorage.setItem("accessToken", login.data.accessToken);
+      const profile =
+        login.data.user ?? (await apiClient.get("/users/me")).data.data;
+      loginFromServer({ ...profile, email: profile.email ?? email.trim() });
     } catch (err) {
+      localStorage.removeItem("accessToken");
       setError(err.response?.data?.error?.message || "로그인에 실패했습니다.");
       setBusy(false);
     }

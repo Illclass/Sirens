@@ -445,13 +445,21 @@ export function loginFromServer(me) {
   const id = String(me.userId ?? me.id);
   accounts[id] = {
     id,
-    name: me.name,
-    email: me.email,
+    name: me.name ?? "",
+    email: me.email ?? "",
     permission: me.role === "ADMIN" ? "sender" : "reader",
-    person: me.domainCode ?? "M1",
+    person: me.domainCode ?? me.domain?.code ?? "M1",
+    team: me.teamName ?? me.team?.name,
   };
   loginDemo(id);
 }
+
+// 토큰 재발급이 실패하면 로그인 화면으로 돌아간다.
+window.addEventListener("auth-expired", () => {
+  state.demoUser = null;
+  state.page = "home";
+  render();
+});
 
 // 서버 계정이 준비되기 전 개발용: 예전 데모 로그인
 export function loginDemoByEmail(address) {
@@ -597,11 +605,11 @@ export function initSession() {
       }
     });
     const app = el("app");
-    app.addEventListener("click", (event) => {
+    app.addEventListener("click", async (event) => {
       if (event.target.closest('[data-info-action="new"]')) startBlankShare();
       if (event.target.closest("[data-demo-logout]")) {
         saveUserWorkspace();
-        apiClient.post("/auth/logout").catch(() => {});
+        await apiClient.post("/auth/logout").catch(() => {});
         localStorage.removeItem("accessToken");
         state.demoUser = null;
         state.page = "home";

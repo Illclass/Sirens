@@ -56,6 +56,7 @@ apiClient.interceptors.response.use(
         return apiClient(original);
       } catch {
         localStorage.removeItem("accessToken");
+        window.dispatchEvent(new Event("auth-expired"));
       }
     }
     return Promise.reject(error);
