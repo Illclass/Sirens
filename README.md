@@ -11,7 +11,7 @@
 | MOEL 훈령·예규·고시 | 최초 100건과 이후 신규·정정 게시물 수집, PDF·HWPX 구조화·청킹, S3 원본 보관, 임베딩·DB 적재 | `scripts/moel/instruction/` |
 | MOEL 재해조사보고서 | 최초 100건과 이후 신규 게시물 수집, PDF 구조화·청킹, 임베딩, DB 적재 | `scripts/moel/investigation/` |
 | 중대재해 알림e 조사통계 | 잠정·확정 집계 수집·검증, 선택적 DB 적재 | `scripts/moel/fatal_accident_statistics/` |
-| 구형 법령·검색 평가 | 기존 XML·청크·BGE 벡터와 실행 코드 유지, 현재 수집 파이프라인과 미연결 | `scripts/laws/`, `scripts/evaluation/` |
+| 산업안전 법령 원문 | 국가법령정보센터 현행 XML 수집·조문 청킹, 별도 로컬 임베딩 명령 | `scripts/laws/` |
 
 담당 분야 분류, 보고서 생성·게시·메일 발송은 향후 구현 범위입니다.
 
@@ -124,13 +124,25 @@ cp .env.example .env
 | `S3_PREFIX` | 사이렌만 사용, 기본 `sirens/originals` |
 | `S3_PUBLIC_BASE_URL` | 사이렌 접근 URL 조합용 선택 설정 |
 
-사이렌과 MOEL 파이프라인의 임베딩은 `text-embedding-3-small`, 1536차원입니다. 구형 법령 자료의 BGE-M3·1024차원 벡터는 별도 파일로 관리합니다.
+사이렌·MOEL·법령 원문의 신규 임베딩은 `text-embedding-3-small`, 1536차원입니다. 기존 법령 BGE-M3·1024차원 벡터는 보존합니다.
 
 DB 스키마를 실행 중에 생성·변경하지 않습니다. MOEL 문서 파이프라인은 적재에 필요한 테이블·컬럼 및 `vector(1536)` 정의를 검사합니다. 담당 분야 M1~M7과 `route_code` 자동 분류는 아직 적재하지 않습니다.
 
 ## 실행
 
 프로젝트 루트에서 실행합니다.
+
+### 산업안전 법령 원문
+
+```bash
+.venv/bin/python -B -m scripts.laws.run --live
+```
+
+국가법령정보센터의 시행일 기준 API로 한국 시간 기준 현행 법률·시행령·시행규칙·안전보건기준 규칙을 가져옵니다. `LAW_API_OC`를 사용합니다. 원문과 조문 청크는 `data/laws/effective/`와 `data/chunked_laws/effective/`에 `법령명_법령ID_MST_시행일`로 저장합니다. 별표·서식·부칙은 원문 XML에 함께 보존합니다. 기존 경로의 원문과 청크도 재사용할 수 있습니다.
+
+로컬 검색용 신규 색인은 필요할 때 `.venv/bin/python -B -m scripts.laws.embed`로 생성합니다. 이 명령은 OpenAI API를 사용하고, `run --live`는 XML 수집과 조문 청킹까지만 합니다. 새 색인은 기본적으로 `data/embeddings/laws/`에 저장합니다. 검색은 이 색인이 있으면 1536차원 모델을 사용하고, 없으면 기존 BGE 색인을 읽습니다.
+
+### 고용노동부 게시판과 조사통계
 
 보도자료·최근 제·개정·입법·행정예고·훈령·예규·고시는 `scripts.moel.<소스>.run [게시물ID]` 형태로 적재까지 실행합니다. `--skip-collection`을 붙이면 저장된 수집 기록부터 처리합니다. 재해조사보고서의 신규분은 `scripts.moel.investigation.run pipeline`으로 처리합니다.
 

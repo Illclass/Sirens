@@ -22,14 +22,14 @@ def compare_laws(old_path: Path, new_path: Path):
     old = {item["article_number"]: item for item in old_chunks}
     new = {item["article_number"]: item for item in new_chunks}
 
-    old_msts = {item["law_mst"] for item in old_chunks}
-    new_msts = {item["law_mst"] for item in new_chunks}
+    old_versions = {(item["law_mst"], item.get("effective_date")) for item in old_chunks}
+    new_versions = {(item["law_mst"], item.get("effective_date")) for item in new_chunks}
 
-    if len(old_msts) != 1 or len(new_msts) != 1:
-        raise ValueError("파일에는 하나의 MST만 포함되어야 합니다.")
+    if len(old_versions) != 1 or len(new_versions) != 1:
+        raise ValueError("파일에는 하나의 시행본만 포함되어야 합니다.")
 
-    if old_msts == new_msts:
-        print("동일한 MST입니다. 비교를 건너뜁니다.")
+    if old_versions == new_versions:
+        print("동일한 시행본입니다. 비교를 건너뜁니다.")
 
         return []
 
@@ -74,8 +74,11 @@ def save_changes(old_path: Path, new_path: Path, output_path: Path):
     old_mst = str(old_chunks[0]["law_mst"])
     new_mst = str(new_chunks[0]["law_mst"])
 
-    if old_mst == new_mst:
-        print("동일한 MST입니다. 저장을 건너뜁니다.")
+    old_effective = old_chunks[0].get("effective_date")
+    new_effective = new_chunks[0].get("effective_date")
+
+    if (old_mst, old_effective) == (new_mst, new_effective):
+        print("동일한 시행본입니다. 저장을 건너뜁니다.")
 
         return
 
@@ -89,6 +92,8 @@ def save_changes(old_path: Path, new_path: Path, output_path: Path):
         "law_name": new_chunks[0]["law_name"],
         "old_mst": old_mst,
         "new_mst": new_mst,
+        "old_effective_date": old_effective,
+        "new_effective_date": new_effective,
         "changes": changes,
     }
 

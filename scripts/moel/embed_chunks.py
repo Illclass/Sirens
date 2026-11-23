@@ -8,11 +8,11 @@ from dotenv import load_dotenv
 from openai import APIError, OpenAI
 
 from app.collectors.moel.state import write_json
+from app.embeddings import DIMENSIONS as DIMENSIONS
+from app.embeddings import MODEL as MODEL
 from app.paths import ENV_FILE
 
 
-MODEL = "text-embedding-3-small"
-DIMENSIONS = 1536
 MAX_BATCH_INPUTS = 64
 MAX_INPUT_BYTES = 8191
 

@@ -18,7 +18,9 @@
 | `sirens/structured/` | 개별 구조화 JSON | 재적재·실패 복구 |
 | `sirens/collection/`, `sirens/failures/` | 수집·실패 상태 | 중복 방지·재시도 한도 |
 | `models/ocr/` | OCR 모델·런타임 캐시 | 사이렌 OCR 실행 |
-| `laws/`, `chunked_laws/`, `embeddings/` | 구형 법령 XML·청크·BGE 벡터 | 이번 정리에서 유지한 기존 법령 자료 |
+| `laws/effective/`, `chunked_laws/effective/` | 시행일별 법령 XML·조문 청크 | 같은 MST의 서로 다른 시행본을 보존 |
+| `embeddings/laws/` | 별도 실행으로 생성하는 1536차원 법령 원문 색인 | 공통 모델로 로컬 검색 |
+| `laws/`, `chunked_laws/`, `embeddings/`의 기존 파일 | 기존 법령 XML·청크·BGE 벡터 | 기존 법령 결과와 검색을 보존 |
 
 MOEL 문서 소스명은 `press`(보도자료), `revision`(최근 제·개정 법령), `lawmaking`(입법·행정예고), `instruction`(훈령·예규·고시), `investigation`(재해조사보고서)입니다. 첨부 산출물은 `<단계>/<게시물ID>/<첨부ID>.json`에 저장하며, 청크 JSON 하나에 해당 첨부의 여러 청크가 들어 있습니다.
 

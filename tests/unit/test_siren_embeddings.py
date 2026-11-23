@@ -4,6 +4,7 @@ from unittest.mock import Mock, patch
 
 import numpy as np
 
+from app import embeddings as common_embeddings
 from app.db.sirens.schema import REQUIRED_TABLES, require_schema_ready
 from app.sirens import embeddings
 from app.rag.sirens.vector_retriever import SirensVectorRetriever
@@ -20,8 +21,8 @@ class EmbeddingTests(unittest.TestCase):
         client.embeddings.create.return_value = Mock(data=[
             Mock(index=1, embedding=[0.2] * 1536), Mock(index=0, embedding=[0.1] * 1536),
         ])
-        with patch.object(embeddings, "OpenAI", return_value=client), \
-             patch.object(embeddings, "load_dotenv"):
+        with patch.object(common_embeddings, "OpenAI", return_value=client), \
+             patch.object(common_embeddings, "load_dotenv"):
             result = embed_new_accidents([
                 {"재해유형": "떨어짐", "내용": "첫 사고"}, {"재해유형": "끼임", "내용": "두 번째 사고"},
             ])
@@ -36,14 +37,14 @@ class EmbeddingTests(unittest.TestCase):
         self.assertAlmostEqual(float(result[1, 0]), 0.2)
 
     def test_empty_input_does_not_create_client_or_read_configuration(self):
-        with patch.object(embeddings, "OpenAI") as client, patch.object(embeddings, "load_dotenv") as load:
+        with patch.object(common_embeddings, "OpenAI") as client, patch.object(common_embeddings, "load_dotenv") as load:
             self.assertEqual(embed_new_accidents([]).shape, (0, 1536))
         client.assert_not_called()
         load.assert_not_called()
 
     def test_invalid_input_is_rejected_before_client_creation(self):
         for texts in [[""], [" "], [None], ["가" * 3000]]:
-            with self.subTest(texts_type=type(texts[0]).__name__), patch.object(embeddings, "OpenAI") as client:
+            with self.subTest(texts_type=type(texts[0]).__name__), patch.object(common_embeddings, "OpenAI") as client:
                 with self.assertRaises(ValueError):
                     embeddings.embed_texts(texts)
                 client.assert_not_called()
@@ -60,7 +61,7 @@ class EmbeddingTests(unittest.TestCase):
         client = Mock()
         client.embeddings.create.side_effect = [response(0, 1), response(0)]
         texts = ["첫째", "둘째", "셋째"]
-        with patch.object(embeddings, "MAX_BATCH_INPUTS", 2):
+        with patch.object(common_embeddings, "MAX_BATCH_INPUTS", 2):
             result = embeddings.embed_texts(texts, client=client)
         self.assertEqual(result.shape, (3, 1536))
         actual = [text for call in client.embeddings.create.call_args_list for text in call.kwargs["input"]]
@@ -79,8 +80,8 @@ class EmbeddingTests(unittest.TestCase):
         connection.execute.return_value.fetchall.return_value = []
         retriever = SirensVectorRetriever.__new__(SirensVectorRetriever)
         retriever.database_url = "offline-test"
-        with patch.object(embeddings, "OpenAI", return_value=client), \
-             patch.object(embeddings, "load_dotenv"), \
+        with patch.object(common_embeddings, "OpenAI", return_value=client), \
+             patch.object(common_embeddings, "load_dotenv"), \
              patch("app.rag.sirens.vector_retriever.psycopg.connect") as connect, \
              patch("app.rag.sirens.vector_retriever.register_vector"):
             connect.return_value.__enter__.return_value = connection
