@@ -3,7 +3,7 @@ import re
 from uuid import NAMESPACE_URL, uuid5
 
 
-VERSION = "moel-investigation-v2"
+VERSION = "moel-investigation-v3"
 SECTION_GROUPS = {"overview", "chronology", "evidence", "cause", "prevention", "policy_proposal"}
 ITEM_MARKER = re.compile(
     r"^(?:(?P<bullet>[❍○◦●▪■□]|m\s)|(?P<letter>[가-하][.)])|"
@@ -108,7 +108,9 @@ def chunk_document(structured, *, max_chars=1100):
             "subheading": scope,
             "page_start": min(pages),
             "page_end": max(pages),
-            "labels": sorted({label for element in evidence for label in element["labels"]}),
+            "labels": sorted(set(section["heading_labels"]).union(
+                label for element in evidence for label in element["labels"]
+            )),
             "chunk_text": text,
             "evidence": evidence,
         }

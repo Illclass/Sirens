@@ -194,6 +194,35 @@ class InvestigationTests(TestCase):
         self.assertNotIn("검사기준", prevention["chunk_text"])
         self.assertEqual(result["post"]["published_date"], "2026-05-26")
 
+    def test_shifted_outline_preserves_estimates_and_short_accident_dates(self):
+        for prefix in ("", "‵", "’"):
+            with self.subTest(prefix=prefix):
+                sections = _sections([
+                    page(3, "2. 재해발생 경위", f"❍ {prefix}23. 4. 29.(토) 10:30경 사고"),
+                    page(4, "4. 재해조사 개요", "다. 재해발생 과정 [04.29.(토)]", "작업 시작",
+                         "5. 사고조사 내용", "가. 현장 상태", "장비 확인"),
+                    page(6, "6. 조사자 의견", "6-1 재해발생 추정원인", "❍ 고정 상태 불량",
+                         "나. 재해발생 방지대책", "❍ 고정 상태 확인"),
+                ], {})
+                date_check = _date_evidence(sections, "2023-04-29")
+                self.assertEqual(date_check["status"], "match")
+                self.assertEqual(date_check["line_refs"][0]["page"], 3)
+
+                output = chunk_document({
+                    "post": {"title": "사례", "source_url": "https://example.test/123"},
+                    "attachment": {"file_id": "12", "sha256": "a" * 64},
+                    "version": VERSION, "visual_pages": [], "sections": sections,
+                    "page_count": 6, "accident_date_check": date_check, "warnings": [],
+                })
+                chronology, = [chunk for chunk in output["chunks"] if chunk["kind"] == "chronology"]
+                cause, = [chunk for chunk in output["chunks"] if chunk["kind"] == "cause"]
+                prevention, = [chunk for chunk in output["chunks"] if chunk["kind"] == "prevention"]
+                self.assertEqual(chronology["page_start"], 4)
+                self.assertEqual(cause["labels"], ["inferred"])
+                self.assertEqual(cause["heading_ref"]["page"], 6)
+                self.assertNotIn("고정 상태 확인", cause["chunk_text"])
+                self.assertEqual(prevention["labels"], [])
+
     def test_collection_reports_post_failure_and_continues(self):
         entries = [{"post_id": "123"}, {"post_id": "456"}]
 
