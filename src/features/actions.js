@@ -1,8 +1,6 @@
 import {
-  accounts,
   canSend,
   el,
-  loginDemo,
   persist,
   safe,
   setMobileNewsDetail,
@@ -295,26 +293,6 @@ export function initActions() {
     });
     app.addEventListener("submit", async (e) => {
       const form = e.target;
-      if (form.id === "synced-login-form") {
-        e.preventDefault();
-        const email = form.querySelector("#demo-email");
-        const address = email.value.trim().toLowerCase();
-        const account = Object.values(accounts).find(
-          ({ id, email: initialEmail }) =>
-            (state.profiles?.[id]?.email || initialEmail)
-              .trim()
-              .toLowerCase() === address,
-        );
-        if (account) loginDemo(account.id);
-        else {
-          email.setCustomValidity("등록된 이메일 주소를 입력해 주세요.");
-          email.reportValidity();
-          email.addEventListener("input", () => email.setCustomValidity(""), {
-            once: true,
-          });
-        }
-        return;
-      }
       if (form.id === "sync-mail-form") {
         e.preventDefault();
         const send = form.querySelector('button[type="submit"]');
