@@ -360,6 +360,16 @@ def _read_incremental_state(root, path):
     return baseline, seen, excluded, pending, set()
 
 
+def collected_incremental_ids(root):
+    """Return posts collected after the baseline, including earlier successful runs."""
+    state_path = local_path(root, "collection", "sync.json")
+    with locked(local_path(root, "collection", "investigation.json")):
+        if not state_path.exists():
+            return []
+        baseline, seen, excluded, pending, _ = _read_incremental_state(root, state_path)
+        return sorted(seen - baseline - excluded - pending.keys())
+
+
 def _collect_incremental(root, client, baseline_size, max_pages):
     state_path = local_path(root, "collection", "sync.json")
 

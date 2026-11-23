@@ -5,6 +5,8 @@ from tempfile import TemporaryDirectory
 from unittest import TestCase
 from unittest.mock import Mock, patch
 
+import psycopg
+
 from app.collectors.moel.client import CollectionError
 from app.collectors.moel.investigation import (
     DETAIL_URL,
@@ -16,6 +18,7 @@ from app.collectors.moel.investigation import (
 from app.collectors.moel.state import write_json
 from app.documents.chunkers.investigation import chunk_document
 from app.documents.pdf.moel.investigation import VERSION, _date_evidence, _sections
+from scripts.moel.investigation import run
 from scripts.moel.investigation.run import process
 
 
@@ -44,6 +47,46 @@ def list_page(ids, *, total, pages):
 
 
 class InvestigationTests(TestCase):
+    def test_pipeline_resumes_failed_load_after_collector_already_marked_post_current(self):
+        with TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            write_json(root / "collection" / "sync.json", {
+                "version": 2, "baseline_ids": ["1"], "excluded_ids": ["2"],
+                "seen_ids": ["1", "2", "3"], "pending": {},
+            })
+            collect_result = {"failed": 0, "completed_post_ids": []}
+            connection = Mock(closed=False)
+
+            with (
+                patch.object(run, "collect", return_value=collect_result),
+                patch.object(run, "read_post", return_value={"post_id": "3"}) as read,
+                patch.object(run, "process", return_value={"failed": 0}) as process_post,
+                patch.object(run.embed, "run_embed", return_value={"failed": 0}) as embed_post,
+                patch.object(run.load, "check_investigation_database"),
+                patch.object(run.load, "load_post", side_effect=[
+                    psycopg.OperationalError(), {"chunk_count": 1},
+                ]) as load_post,
+                patch.object(run.load, "get_connection") as connect,
+            ):
+                first = run.run_pipeline(root, connection=connection)
+                self.assertEqual(first["failed"], 1)
+                self.assertEqual(first["errors"][0]["stage"], "load")
+                state = json.loads((root / "pipeline" / "state.json").read_text())
+                self.assertEqual(state["3"]["stage"], "load")
+
+                second = run.run_pipeline(root, connection=connection)
+                self.assertEqual(second["documents"], [{"post_id": "3", "chunk_count": 1}])
+                third = run.run_pipeline(root)
+                self.assertEqual((third["completed"], third["skipped"], third["failed"]), (0, 1, 0))
+
+            self.assertEqual([args for args, _ in read.call_args_list], [(root, "3")] * 3)
+            self.assertEqual([args for args, _ in process_post.call_args_list], [
+                (root, "structure", ["3"]), (root, "chunk", ["3"]),
+            ])
+            embed_post.assert_called_once_with(root, "3")
+            self.assertEqual(load_post.call_count, 2)
+            connect.assert_not_called()
+
     def test_incremental_caps_baseline_retries_failures_and_finds_new_ids(self):
         pdf = b"local acquisition fixture"
         attempted = []
