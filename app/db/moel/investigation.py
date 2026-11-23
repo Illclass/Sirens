@@ -200,7 +200,7 @@ def save_investigation(feed, article, attachments, case, connection):
             cur.execute(
                 """
                 UPDATE document_attachment SET processing_status = 'processed',
-                    retry_count = 0, retry_at = NULL, last_error = NULL
+                    retry_count = 0
                 WHERE attachment_id = %s
                 """,
                 (attachment_id,),
@@ -209,7 +209,7 @@ def save_investigation(feed, article, attachments, case, connection):
         cur.execute(
             """
             UPDATE source_document SET processing_status = 'processed',
-                retry_count = 0, retry_at = NULL, last_error = NULL
+                retry_count = 0
             WHERE document_id = %s
             """,
             (document_id,),

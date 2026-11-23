@@ -56,7 +56,7 @@ def upsert_chunks(cur, document_id, content_id, attachment_id, attachment):
         cur.execute(
             """
             UPDATE document_attachment SET processing_status = 'skipped',
-                retry_count = 0, retry_at = NULL, last_error = NULL WHERE attachment_id = %s
+                retry_count = 0 WHERE attachment_id = %s
             """,
             (attachment_id,),
         )
@@ -141,7 +141,7 @@ def upsert_chunks(cur, document_id, content_id, attachment_id, attachment):
     cur.execute(
         """
         UPDATE document_attachment SET processing_status = 'processed',
-            retry_count = 0, retry_at = NULL, last_error = NULL WHERE attachment_id = %s
+            retry_count = 0 WHERE attachment_id = %s
         """,
         (attachment_id,),
     )
@@ -181,7 +181,7 @@ def save_moel_document(feed, article, attachments, connection=None):
                     WHEN EXISTS (SELECT 1 FROM document_attachment
                                  WHERE document_id = %s AND processing_status NOT IN ('processed', 'skipped'))
                     THEN 'partial' ELSE 'processed' END,
-                    retry_count = 0, retry_at = NULL, last_error = NULL
+                    retry_count = 0
                 WHERE document_id = %s
                 """,
                 (document_id, document_id),
