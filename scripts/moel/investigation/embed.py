@@ -15,7 +15,7 @@ from scripts.moel.investigation.chunk import read_structured
 from scripts.moel.embed_chunks import run_embed as embed_documents
 
 
-def prepare_document(root, path, document):
+def prepare_document(root, path, document, *, restore_missing=True):
     post_id, file_id = path.parent.name, path.stem
 
     try:
@@ -26,7 +26,7 @@ def prepare_document(root, path, document):
             raise ValueError("현재 수집 기록에 해당 첨부가 없습니다.")
 
         metadata = {key: value for key, value in post.items() if key != "attachments"}
-        structured = read_structured(root, metadata, attachment)
+        structured = read_structured(root, metadata, attachment, restore_missing=restore_missing)
     except CollectionError as error:
         raise ValueError(str(error)) from None
 
@@ -51,20 +51,21 @@ def prepare_document(root, path, document):
     }
 
 
-def run_embed(root=DEFAULT_ROOT, post_id=None):
+def run_embed(root=DEFAULT_ROOT, post_id=None, *, restore_missing=True):
     root = Path(root).resolve()
     with locked(local_path(root, "collection", "investigation.json")):
-        return embed_documents(root, post_id, prepare_document=partial(prepare_document, root))
+        return embed_documents(root, post_id, prepare_document=partial(prepare_document, root, restore_missing=restore_missing))
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("post_id", nargs="?", help="생략하면 전체 청크 파일 처리")
     parser.add_argument("--data-dir", "--root", dest="root", type=Path, default=DEFAULT_ROOT)
+    parser.add_argument("--without-s3", action="store_true", help="로컬 원본만 사용")
     args = parser.parse_args()
 
     try:
-        result = run_embed(args.root, args.post_id)
+        result = run_embed(args.root, args.post_id, restore_missing=not args.without_s3)
     except (OSError, ValueError, CollectionError, OpenAIError) as error:
         print(json.dumps({"error": type(error).__name__}, ensure_ascii=False))
         return 1

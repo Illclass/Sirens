@@ -10,17 +10,19 @@ from xml.etree import ElementTree as ET
 import numpy as np
 import psycopg
 from botocore.exceptions import BotoCoreError, ClientError
+from psycopg.pq import TransactionStatus
 
-from app.db.law_originals import CHUNK_VERSION, EXTRACTION_VERSION, save_law_originals
+from app.db.law_originals import CHUNK_VERSION, EXTRACTION_VERSION, FEED, save_law_originals
 from app.db.moel.source import get_connection
 from app.embeddings import MODEL
 from app.law_index import read_index
 from app.paths import DATA_DIR
-from app.storage.originals import store_original_bytes
+from app.storage.originals import remember_original, remove_local_original, store_original_bytes
 from app.storage.s3_client import S3BucketSettings, create_s3_client
 from scripts.laws.chunk import article_chunks
 from scripts.laws.collect import CORE_LAWS
 from scripts.laws.embed import active_chunks, embedding_inputs
+from scripts.laws.originals import law_original_key, restore_law_original
 
 
 def _parse_date(value):
@@ -31,8 +33,8 @@ def _version(row):
     return row["law_id"], row["law_mst"], row["effective_date"]
 
 
-def prepare_versions(data_dir):
-    data_dir = Path(data_dir)
+def prepare_versions(data_dir, *, restore_missing=True, connection=None, settings=None, client=None):
+    data_dir = Path(data_dir).resolve()
     index = data_dir / "embeddings" / "laws"
     payload = json.loads((index / "law_metadata.json").read_text(encoding="utf-8"))
     indexed, vectors = read_index(index / "law_vectors.npy", payload)
@@ -59,6 +61,21 @@ def prepare_versions(data_dir):
     for (law_id, mst, effective), articles in articles_by_version.items():
         first = articles[0]
         path = data_dir / "laws" / "effective" / f"{first['law_name']}_{law_id}_{mst}_{effective}.xml"
+
+        if path.resolve() != path:
+            raise ValueError("법령 원본 경로에 심볼릭 링크가 포함되어 있습니다.")
+
+        if (restore_missing and not path.is_file()
+                and not restore_law_original(path, settings=settings, client=client) and connection is not None):
+            saved = connection.execute("""
+                SELECT d.payload_hash, d.metadata->>'original_storage_key'
+                FROM source_document d JOIN source_feed f USING (feed_id)
+                WHERE f.code = %s AND d.external_id = %s AND d.processing_status = 'processed'
+                """, (FEED["code"], f"{law_id}:{mst}:{effective}")).fetchone()
+
+            if saved and saved[0] and saved[1] == law_original_key(path, saved[0]):
+                restore_law_original(path, digest=saved[0], settings=settings, client=client)
+
         raw = path.read_bytes()
         parsed = ET.fromstring(raw)
 
@@ -98,13 +115,8 @@ def archive_versions(versions, *, settings=None, client=None):
     archived = []
 
     for law in versions:
-        law_id, mst = law["law_id"], law["law_mst"]
-
-        if not all(isinstance(value, str) and value.isascii() and value.isdigit() for value in (law_id, mst)):
-            raise ValueError("법령 원본의 법령 ID 또는 MST가 올바르지 않습니다.")
-
         digest = law["sha256"]
-        key = f"laws/originals/{law_id}/{mst}/{law['effective_date'].isoformat()}/{digest}.xml"
+        key = law_original_key(law["original_path"], digest)
         storage_key = store_original_bytes(
             key, law["original_path"].read_bytes(), digest, "application/xml", settings=settings, client=client,
         )
@@ -113,20 +125,46 @@ def archive_versions(versions, *, settings=None, client=None):
     return archived
 
 
+def load_versions(data_dir, connection, *, archive_originals=True, delete_local_originals=False,
+                  settings=None, client=None):
+    if delete_local_originals and (
+        not archive_originals or not connection.autocommit or connection.info.transaction_status != TransactionStatus.IDLE
+    ):
+        raise ValueError("원본 삭제에는 S3 보관과 독립된 DB 트랜잭션이 필요합니다.")
+
+    versions = prepare_versions(data_dir, restore_missing=archive_originals, connection=connection,
+                                settings=settings, client=client)
+
+    if not archive_originals:
+        return save_law_originals(connection, versions)
+
+    settings = settings or S3BucketSettings.from_environment()
+    client = client if client is not None else create_s3_client(settings)
+    versions = archive_versions(versions, settings=settings, client=client)
+    result = save_law_originals(connection, versions)
+
+    for law in versions:
+        source, key, digest = law["original_path"], law["storage_key"], law["sha256"]
+        remember_original(source, key, digest)
+
+        if delete_local_originals:
+            remove_local_original(source, key, digest, settings=settings, client=client)
+
+    return result
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--data-dir", type=Path, default=DATA_DIR)
-    parser.add_argument("--without-s3", action="store_true", help="XML을 로컬에 두고 PostgreSQL만 적재")
+    storage = parser.add_mutually_exclusive_group()
+    storage.add_argument("--without-s3", action="store_true", help="XML을 로컬에 두고 PostgreSQL만 적재")
+    storage.add_argument("--delete-local-originals", action="store_true", help="S3 검증과 적재 커밋 후 로컬 XML 삭제")
     args = parser.parse_args()
 
     try:
-        versions = prepare_versions(args.data_dir)
-
-        if not args.without_s3:
-            versions = archive_versions(versions)
-
         with get_connection() as connection:
-            result = save_law_originals(connection, versions)
+            result = load_versions(args.data_dir, connection, archive_originals=not args.without_s3,
+                                   delete_local_originals=args.delete_local_originals)
     except (OSError, ValueError, KeyError, TypeError, ET.ParseError, psycopg.Error, BotoCoreError, ClientError) as error:
         detail = str(error) if isinstance(error, ValueError) else type(error).__name__
         print(json.dumps({"error": detail}, ensure_ascii=False))

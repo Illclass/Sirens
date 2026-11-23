@@ -36,7 +36,7 @@ def _report_failure(result, stage, post_id, error, *, file_id=None):
     })
 
 
-def process(root, stage, post_ids=(), *, failed_pages=()):
+def process(root, stage, post_ids=(), *, failed_pages=(), restore_missing=True):
     result = {
         "processed": 0,
         "needs_review": 0,
@@ -85,9 +85,9 @@ def process(root, stage, post_ids=(), *, failed_pages=()):
 
                 try:
                     if current_stage == "structure":
-                        structured = structure.process_attachment(root, metadata, attachment)
+                        structured = structure.process_attachment(root, metadata, attachment, restore_missing=restore_missing)
                     else:
-                        structured = chunk.read_structured(root, metadata, attachment)
+                        structured = chunk.read_structured(root, metadata, attachment, restore_missing=restore_missing)
 
                     chunk_count = 0
 
@@ -163,9 +163,9 @@ def run_pipeline(root=DEFAULT_ROOT, *, baseline_size=100, max_pages=1000, connec
                 for stage, next_stage in zip(remaining, remaining[1:]):
                     if stage in {"structure", "chunk", "embed"}:
                         if stage == "embed":
-                            output = embed.run_embed(root, post_id)
+                            output = embed.run_embed(root, post_id, restore_missing=archive_originals)
                         else:
-                            output = process(root, stage, [post_id])
+                            output = process(root, stage, [post_id], restore_missing=archive_originals)
 
                         if output["failed"]:
                             for error in output["errors"]:
@@ -262,7 +262,7 @@ def main(stage=None):
                 failed_pages = collection["failed_pages"]
 
         if stage != "collect":
-            processing = process(root, stage, post_ids, failed_pages=failed_pages)
+            processing = process(root, stage, post_ids, failed_pages=failed_pages, restore_missing=not args.without_s3)
             result["processing"] = processing
             result["failed"] += processing["failed"]
     except (CollectionError, OSError, ValueError) as error:

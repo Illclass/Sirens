@@ -6,6 +6,7 @@ from xml.etree import ElementTree as ET
 from app.paths import DATA_DIR
 from scripts.laws.collect import publish_new
 from scripts.laws.compare import save_changes
+from scripts.laws.originals import restore_law_original
 
 
 TEXT_TAGS = {"조문내용", "항내용", "호내용", "목내용"}
@@ -123,7 +124,12 @@ def main():
         compare_previous(DATA_DIR, path, chunks[0])
         print(f"{path.name}: {len(chunks)}개")
 
-    for xml_path in sorted((data_dir / "effective").glob("*.xml")):
+    effective = data_dir / "effective"
+    archived = {marker.with_name(marker.name.removesuffix(".archive.json"))
+                for marker in effective.glob("*.xml.archive.json")}
+
+    for xml_path in sorted(set(effective.glob("*.xml")) | archived):
+        restore_law_original(xml_path)
         path, chunks = chunk_file(xml_path, output_dir / "effective")
         print(f"{path.name}: {len(chunks)}개")
 

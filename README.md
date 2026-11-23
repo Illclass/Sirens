@@ -154,6 +154,8 @@ KOSHA 사이렌은 `data/sirens/collection/state.json`에서 수집 재개 지�
 
 `load`는 시행본 XML을 `laws/originals/<법령ID>/<MST>/<시행일>/<SHA-256>.xml`에 보관하고 문서 메타데이터와 청크에 S3 키를 기록합니다. PostgreSQL만 적재할 때는 `load --without-s3`를 사용합니다.
 
+로컬 XML이 없으면 기존 보관 기록을 기준으로 S3에서 내려받아 SHA-256을 검증한 뒤 수집·청킹·적재를 계속합니다. 적재는 로컬 보관 기록이 없을 때 DB의 보관 정보도 확인합니다. `load --delete-local-originals`를 명시하면 적재 커밋 후 S3 원본 바이트를 다시 검증하고 로컬 XML을 삭제합니다. 복구에 쓰는 `*.xml.archive.json`과 청크·색인은 보존합니다.
+
 ### 고용노동부 게시판과 조사통계
 
 보도자료·최근 제·개정·입법·행정예고·훈령·예규·고시는 `scripts.moel.<소스>.run [게시물ID]` 형태로 적재까지 실행합니다. `--skip-collection`을 붙이면 저장된 수집 기록부터 처리합니다. 재해조사보고서의 신규분은 `scripts.moel.investigation.run pipeline`으로 처리합니다.
@@ -228,6 +230,8 @@ KOSHA 사이렌은 `data/sirens/collection/state.json`에서 수집 재개 지�
 적재는 `DATABASE_URL`을 사용합니다. 사고일은 `accident_cases`, 공개일은 `source_document`에 기록합니다. 검증된 로컬 청크 ID, 페이지 범위, 벡터는 `document_chunks`에 저장하며 PDF 출처는 첨부의 공개 URL과 SHA-256으로 연결합니다. 보고서 한 건의 적재는 한 트랜잭션으로 실행합니다.
 
 `run pipeline`과 `load`는 PDF를 `moel/investigation/originals/<게시물ID>/<첨부ID>/<SHA-256>.pdf`에 보관하고 첨부와 청크에 S3 키를 기록합니다. 둘 다 `--without-s3`를 지원합니다. 이전에 적재한 보고서의 원본도 보관하려면 기존 산출물로 `load`를 실행합니다.
+
+구조화·청킹·임베딩·적재에 필요한 로컬 PDF가 없으면 수집 기록의 SHA-256으로 S3 파일을 복구합니다. `load <게시물ID> --delete-local-originals`를 명시하면 적재 커밋 후 S3 원본 바이트를 다시 검증하고 해당 로컬 PDF를 삭제합니다. 수집 기록, 보관 기록(`*.pdf.archive.json`), 청크·임베딩은 보존합니다.
 
 ### MOEL 보도자료
 

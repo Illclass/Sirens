@@ -8,14 +8,16 @@ from pathlib import Path
 
 import psycopg
 from botocore.exceptions import BotoCoreError, ClientError
+from psycopg.pq import TransactionStatus
 
 from app.collectors.moel.client import CollectionError
-from app.collectors.moel.investigation import DEFAULT_ROOT, LIST_URL, local_path, original_path, read_post
+from app.collectors.moel.investigation import (
+    DEFAULT_ROOT, LIST_URL, local_path, original_path, read_post, report_key, report_original,
+)
 from app.collectors.moel.state import locked
-from app.collectors.moel.storage import original_key
 from app.db.moel.investigation import check_investigation_database, save_investigation
 from app.db.moel.source import get_connection
-from app.storage.originals import store_original_bytes
+from app.storage.originals import remember_original, remove_local_original, store_original_bytes
 from app.storage.s3_client import S3BucketSettings, create_s3_client
 from scripts.moel.investigation.embed import prepare_document
 from scripts.moel.embed_chunks import DIMENSIONS, MODEL, read_saved
@@ -37,7 +39,7 @@ def _prepare_attachment(root, post, attachment):
     path = local_path(root, "chunks", post_id, filename)
     raw = path.read_bytes()
     document = json.loads(raw)
-    prepared = prepare_document(root, path, document)
+    prepared = prepare_document(root, path, document, restore_missing=False)
     saved = read_saved(
         local_path(root, "embeddings", post_id, filename),
         {
@@ -109,8 +111,19 @@ def _case_details(post, documents):
     }
 
 
-def load_post(root, post_id, connection, *, archive_originals=True, settings=None, client=None):
+def load_post(root, post_id, connection, *, archive_originals=True, delete_local_originals=False,
+              settings=None, client=None):
+    if delete_local_originals and (
+        not archive_originals or not connection.autocommit or connection.info.transaction_status != TransactionStatus.IDLE
+    ):
+        raise ValueError("원본 삭제에는 S3 보관과 독립된 DB 트랜잭션이 필요합니다.")
+
     post = read_post(root, post_id)
+
+    if archive_originals:
+        for item in post["attachments"]:
+            report_original(root, post_id, item, settings=settings, client=client)
+
     prepared = [_prepare_attachment(root, post, item) for item in post["attachments"]]
     attachments, documents = zip(*prepared, strict=True)
     case = _case_details(post, documents)
@@ -132,6 +145,9 @@ def load_post(root, post_id, connection, *, archive_originals=True, settings=Non
         "raw_payload": post,
         "payload_hash": hashlib.sha256(raw).hexdigest(),
     }
+
+    originals = []
+
     if archive_originals:
         settings = settings or S3BucketSettings.from_environment()
         client = client if client is not None else create_s3_client(settings)
@@ -140,15 +156,24 @@ def load_post(root, post_id, connection, *, archive_originals=True, settings=Non
             file_id = attachment["external_file_key"]
             digest = attachment["sha256"]
             source = original_path(root, post_id, file_id)
-            key = original_key("investigation", post_id, file_id, digest, ".pdf")
+            key = report_key(post_id, file_id, digest)
             attachment["storage_key"] = store_original_bytes(
                 key, source.read_bytes(), digest, "application/pdf", settings=settings, client=client,
             )
+            originals.append((source, key, digest))
 
-    return save_investigation(FEED, article, attachments, case, connection)
+    saved = save_investigation(FEED, article, attachments, case, connection)
+
+    for source, key, digest in originals:
+        remember_original(source, key, digest)
+
+        if delete_local_originals:
+            remove_local_original(source, key, digest, settings=settings, client=client)
+
+    return saved
 
 
-def run_load(root=DEFAULT_ROOT, post_id=None, *, connection, archive_originals=True):
+def run_load(root=DEFAULT_ROOT, post_id=None, *, connection, archive_originals=True, delete_local_originals=False):
     root = Path(root).resolve()
 
     if post_id is not None and (not post_id.isascii() or not post_id.isdigit()):
@@ -166,7 +191,8 @@ def run_load(root=DEFAULT_ROOT, post_id=None, *, connection, archive_originals=T
 
         for key in keys:
             try:
-                saved = load_post(root, key, connection, archive_originals=archive_originals)
+                saved = load_post(root, key, connection, archive_originals=archive_originals,
+                                  delete_local_originals=delete_local_originals)
             except (CollectionError, OSError, ValueError, TypeError, KeyError,
                     psycopg.Error, BotoCoreError, ClientError) as error:
                 result["failed"] += 1
@@ -183,12 +209,15 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("post_id", nargs="?", help="생략하면 전체 수집 기록 처리")
     parser.add_argument("--data-dir", "--root", dest="root", type=Path, default=DEFAULT_ROOT)
-    parser.add_argument("--without-s3", action="store_true", help="원본 다운로드 URL과 SHA-256으로 적재")
+    storage = parser.add_mutually_exclusive_group()
+    storage.add_argument("--without-s3", action="store_true", help="원본 다운로드 URL과 SHA-256으로 적재")
+    storage.add_argument("--delete-local-originals", action="store_true", help="S3 검증과 적재 커밋 후 로컬 PDF 삭제")
     args = parser.parse_args()
 
     try:
         with get_connection() as connection:
-            result = run_load(args.root, args.post_id, connection=connection, archive_originals=not args.without_s3)
+            result = run_load(args.root, args.post_id, connection=connection, archive_originals=not args.without_s3,
+                              delete_local_originals=args.delete_local_originals)
     except (CollectionError, OSError, ValueError, psycopg.Error) as error:
         detail = str(error) if isinstance(error, (CollectionError, ValueError)) else type(error).__name__
         print(json.dumps({"error": detail}, ensure_ascii=False))

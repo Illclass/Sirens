@@ -85,7 +85,7 @@ class InvestigationTests(TestCase):
             self.assertEqual([args for args, _ in process_post.call_args_list], [
                 (root, "structure", ["3"]), (root, "chunk", ["3"]),
             ])
-            embed_post.assert_called_once_with(root, "3")
+            embed_post.assert_called_once_with(root, "3", restore_missing=True)
             self.assertEqual(load_post.call_count, 2)
             connect.assert_not_called()
 

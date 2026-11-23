@@ -11,6 +11,7 @@ import requests
 from dotenv import load_dotenv
 
 from app.paths import DATA_DIR, ENV_FILE
+from scripts.laws.originals import restore_law_original
 
 
 BASE_URL = "https://www.law.go.kr/DRF"
@@ -88,9 +89,9 @@ def _validate_xml(payload, law_name, law_id, effective):
 def collect_law(session, oc, output_dir, law_name, as_of):
     listing = _request(session, "lawSearch", oc, query=law_name, display=100)
     law_id, mst, effective = _select_version(listing, law_name, as_of)
-    path = output_dir / f"{law_name}_{law_id}_{mst}_{effective}.xml"
+    path = Path(output_dir).resolve() / f"{law_name}_{law_id}_{mst}_{effective}.xml"
 
-    if not path.exists():
+    if not path.exists() and not restore_law_original(path):
         payload = _request(session, "lawService", oc, MST=mst, efYd=effective)
         _validate_xml(payload, law_name, law_id, effective)
 
