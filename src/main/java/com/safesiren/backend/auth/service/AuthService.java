@@ -60,11 +60,14 @@ public class AuthService {
         var team = user.getTeam(); // 팀이 없을 수 있음
         var domain = user.getWorkDomain(); // 담당 분야가 없을 수 있음
         var summary = new LoginResponse.UserSummary(
-                user.getId(), user.getName(), user.getRole().name(),
-                team == null ? null : team.getId(),
-                team == null ? null : team.getName(),
+                user.getId(),
+                user.getName(),
+                user.getEmail(),
+                user.getRole().name(),
                 domain == null ? null : domain.getCode(),
-                domain == null ? null : domain.getName());
+                domain == null ? null : domain.getName(),
+                team == null ? null : team.getId(),
+                team == null ? null : team.getName());
 
         return new LoginResult(
                 new LoginResponse(tokens.accessToken(), accessExpiresInSeconds(), summary),
