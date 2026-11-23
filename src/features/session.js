@@ -1,3 +1,4 @@
+import { apiClient } from "../api/client";
 import { suggestedShareReason } from "./mail.js";
 import { render } from "./workspace.js";
 const mappings = [
@@ -439,6 +440,31 @@ function loginDemo(id) {
   state.page = "home";
   render();
 }
+// 서버 응답을 기존 demoUser 모양으로 바꿔 로그인 처리한다. (필드명은 실제 응답으로 확인 필요)
+export function loginFromServer(me) {
+  const id = String(me.userId ?? me.id);
+  accounts[id] = {
+    id,
+    name: me.name,
+    email: me.email,
+    permission: me.role === "ADMIN" ? "sender" : "reader",
+    person: me.domainCode ?? "M1",
+  };
+  loginDemo(id);
+}
+
+// 서버 계정이 준비되기 전 개발용: 예전 데모 로그인
+export function loginDemoByEmail(address) {
+  const target = address.trim().toLowerCase();
+  const account = Object.values(accounts).find(
+    ({ id, email }) =>
+      (state.profiles?.[id]?.email || email).trim().toLowerCase() === target,
+  );
+  if (!account) return false;
+  loginDemo(account.id);
+  return true;
+}
+
 const mailViews = [
   ["inbox", "받은 소식"],
   ["compose", "자료 보내기"],
@@ -575,6 +601,8 @@ export function initSession() {
       if (event.target.closest('[data-info-action="new"]')) startBlankShare();
       if (event.target.closest("[data-demo-logout]")) {
         saveUserWorkspace();
+        apiClient.post("/auth/logout").catch(() => {});
+        localStorage.removeItem("accessToken");
         state.demoUser = null;
         state.page = "home";
         render();
