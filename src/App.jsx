@@ -1,3 +1,4 @@
+import { apiClient } from "./api/client";
 import News from "./pages/News";
 import Report from "./pages/Report";
 import {
@@ -18,6 +19,8 @@ import {
   startBlankShare,
   state,
   initSession,
+  loginFromServer,
+  loginDemoByEmail,
 } from "./features/session.js";
 import {
   configureWorkspaceScroll,
@@ -31,7 +34,7 @@ import { initActions } from "./features/actions.js";
 import "./styles.css";
 import Wordmark from "./Wordmark";
 import Home from "./Home";
-import { Fragment } from "react";
+import { Fragment, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { flushSync } from "react-dom";
 import { featureNodes } from "./FeatureContent";
@@ -54,7 +57,38 @@ const renderPage = {
   stats: () => featureNodes(statisticsPage()),
 };
 
+// 개발 중 서버 계정이 없을 때는 .env에 VITE_DEMO_LOGIN=true 를 두면 예전 데모 로그인으로 들어간다.
+const DEMO_LOGIN = import.meta.env.VITE_DEMO_LOGIN === "true";
+
 function Login() {
+  const [email, setEmail] = useState(DEMO_LOGIN ? "planner@sirens.example" : "");
+  const [password, setPassword] = useState(DEMO_LOGIN ? "sirensdemo" : "");
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  async function onSubmit(e) {
+    e.preventDefault();
+    setError("");
+    if (DEMO_LOGIN) {
+      if (!loginDemoByEmail(email))
+        setError("등록된 이메일 주소를 입력해 주세요.");
+      return;
+    }
+    setBusy(true);
+    try {
+      const { data: login } = await apiClient.post("/auth/login", {
+        email: email.trim(),
+        password,
+      });
+      localStorage.setItem("accessToken", login.data.accessToken); // 필드명은 실제 응답으로 확인
+      const { data: me } = await apiClient.get("/users/me");
+      loginFromServer(me.data);
+    } catch (err) {
+      setError(err.response?.data?.error?.message || "로그인에 실패했습니다.");
+      setBusy(false);
+    }
+  }
+
   return (
     <section className="demo-login synced-login">
       <div className="login-brand">
@@ -62,13 +96,14 @@ function Login() {
         <span>안전보건 정보 워크스페이스</span>
       </div>
       <h1>로그인</h1>
-      <form id="synced-login-form">
+      <form id="login-form" onSubmit={onSubmit}>
         <label htmlFor="demo-email">이메일</label>
         <input
           className="input"
           id="demo-email"
           type="email"
-          defaultValue="planner@sirens.example"
+          value={email}
+          onChange={(e) => setEmail(e.target.value)}
           autoComplete="username"
           required
         />
@@ -77,11 +112,17 @@ function Login() {
           className="input"
           id="demo-password"
           type="password"
-          defaultValue="sirensdemo"
+          value={password}
+          onChange={(e) => setPassword(e.target.value)}
           autoComplete="current-password"
           required
-        />{" "}
-        <button type="submit" className="button w100">
+        />
+        {error && (
+          <p role="alert" className="muted small">
+            {error}
+          </p>
+        )}
+        <button type="submit" className="button w100" disabled={busy}>
           로그인
         </button>
       </form>
