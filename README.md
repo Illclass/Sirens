@@ -156,6 +156,12 @@ KOSHA 사이렌은 `data/sirens/collection/state.json`에서 수집 재개 지�
 
 로컬 XML이 없으면 기존 보관 기록을 기준으로 S3에서 내려받아 SHA-256을 검증한 뒤 수집·청킹·적재를 계속합니다. 적재는 로컬 보관 기록이 없을 때 DB의 보관 정보도 확인합니다. `load --delete-local-originals`를 명시하면 적재 커밋 후 S3 원본 바이트를 다시 검증하고 로컬 XML을 삭제합니다. 복구에 쓰는 `*.xml.archive.json`과 청크·색인은 보존합니다.
 
+### 원본 다운로드 URL을 백엔드에 연결
+
+백엔드의 로그인 처리 후 `app.storage.downloads.issue_original_download`에 인증된 사용자(`principal`), 서버의 문서 열람 정책(`can_read(user, document_id)`), `document_id`를 전달합니다. 재해조사보고서 PDF는 `attachment_id`도 전달하고 법령 XML은 생략합니다. 백엔드는 사용자 요청에서 S3 키나 권한 값을 받지 않고, 문서와 첨부 ID를 전달합니다.
+
+권한을 통과하면 DB에 연결된 PDF 또는 XML에 대해 120초짜리 S3 GET URL을 반환합니다. 응답은 `Cache-Control: no-store`로 전달하고 서명 URL은 저장하거나 로그에 남기지 않습니다. 권한이 없으면 `PermissionError`, 연결된 보관 원본이 없으면 `FileNotFoundError`가 발생합니다. 백엔드의 S3 역할에는 해당 원본 경로의 `s3:GetObject` 권한이 필요합니다.
+
 ### 고용노동부 게시판과 조사통계
 
 보도자료·최근 제·개정·입법·행정예고·훈령·예규·고시는 `scripts.moel.<소스>.run [게시물ID]` 형태로 적재까지 실행합니다. `--skip-collection`을 붙이면 저장된 수집 기록부터 처리합니다. 재해조사보고서의 신규분은 `scripts.moel.investigation.run pipeline`으로 처리합니다.
