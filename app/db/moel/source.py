@@ -136,6 +136,20 @@ def upsert_feed(cur, feed):
     return cur.fetchone()[0]
 
 
+def mark_feed_success(cur, feed_id, document_id):
+    """같은 트랜잭션에서 적재 완료가 확인된 문서의 피드만 갱신한다."""
+    cur.execute(
+        """
+        UPDATE source_feed AS f SET last_success_at = clock_timestamp()
+        WHERE f.feed_id = %s AND EXISTS (
+            SELECT 1 FROM source_document d
+            WHERE d.document_id = %s AND d.feed_id = f.feed_id AND d.processing_status = 'processed'
+        )
+        """,
+        (feed_id, document_id),
+    )
+
+
 def metadata_text(metadata, key, limit):
     value = metadata.get(key)
     value = value.strip() if isinstance(value, str) else ""

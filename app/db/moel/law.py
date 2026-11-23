@@ -6,7 +6,7 @@ from pgvector import Vector
 from psycopg.types.json import Jsonb
 
 from app.db.moel.source import (
-    EMBEDDING_DIMENSIONS, get_content_date, upsert_attachment, upsert_document,
+    EMBEDDING_DIMENSIONS, get_content_date, mark_feed_success, upsert_attachment, upsert_document,
     upsert_feed, validate_document,
 )
 
@@ -183,6 +183,7 @@ def save_law_document(feed, article, attachments, connection, *, board="revision
                 """,
                 (document_id, document_id),
             )
+            mark_feed_success(cur, feed_id, document_id)
 
     return {"document_id": document_id, "content_id": content_id,
             "attachment_count": len(attachments), "chunk_count": len(chunk_ids), "chunk_ids": chunk_ids}

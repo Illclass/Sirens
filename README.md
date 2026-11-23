@@ -128,6 +128,10 @@ cp .env.example .env
 
 DB 스키마를 실행 중에 생성·변경하지 않습니다. MOEL 문서 파이프라인은 적재에 필요한 테이블·컬럼 및 `vector(1536)` 정의를 검사합니다. 담당 분야 M1~M7과 `route_code` 자동 분류는 아직 적재하지 않습니다.
 
+`source_feed.last_success_at`에는 게시물 또는 법령 시행본의 적재를 완료한 시각을 기록합니다. 일부 첨부가 대기 상태인 게시물이나 롤백한 적재는 이 값을 갱신하지 않습니다. 수집 재개는 소스별 로컬 상태 파일을 기준으로 합니다.
+
+KOSHA 사이렌은 `data/sirens/collection/state.json`에서 수집 재개 지점을 읽습니다. 새 KOSHA 적재 코드를 배포하고 이전 버전의 적재 작업이 모두 종료되면 [`app/db/drop_source_feed_cursor.sql`](app/db/drop_source_feed_cursor.sql)로 기존 `source_feed.cursor` 컬럼을 삭제할 수 있습니다.
+
 ## 실행
 
 프로젝트 루트에서 실행합니다.

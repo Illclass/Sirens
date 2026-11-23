@@ -3,7 +3,8 @@ from app.db.moel.source import EMBEDDING_DIMENSIONS
 
 
 REQUIRED_COLUMNS = {
-    "source_feed": {"feed_id", "code", "organization", "name", "dataset_type", "list_url", "updated_at"},
+    "source_feed": {"feed_id", "code", "organization", "name", "dataset_type", "list_url",
+                    "last_success_at", "updated_at"},
     "source_document": {"document_id", "feed_id", "external_id", "source_url", "title", "document_kind",
                         "department_name", "contact_phone", "source_category", "published_date", "published_time", "body_text",
                         "metadata", "raw_payload",

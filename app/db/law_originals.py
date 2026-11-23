@@ -6,7 +6,7 @@ from psycopg.types.json import Jsonb
 
 from app.db.moel.law import upsert_content
 from app.db.moel.schema import check_database
-from app.db.moel.source import upsert_document, upsert_feed
+from app.db.moel.source import mark_feed_success, upsert_document, upsert_feed
 from app.embeddings import DIMENSIONS, MODEL
 
 
@@ -154,5 +154,8 @@ def save_law_originals(connection, versions):
             results.append({"law_key": law["law_key"], "document_id": document_id,
                             "articles": len(law["articles"]),
                             "chunks": sum(len(parts) for _, parts in law["articles"])})
+
+        if results:
+            mark_feed_success(cur, feed_id, results[-1]["document_id"])
 
     return results

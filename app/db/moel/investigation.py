@@ -8,6 +8,7 @@ from app.db.moel.schema import check_database
 from app.db.moel.source import (
     EMBEDDING_DIMENSIONS,
     get_content_date,
+    mark_feed_success,
     upsert_attachment,
     upsert_document,
     upsert_feed,
@@ -213,5 +214,6 @@ def save_investigation(feed, article, attachments, case, connection):
             """,
             (document_id,),
         )
+        mark_feed_success(cur, feed_id, document_id)
 
     return {"document_id": document_id, "content_id": content_id, "chunk_count": chunk_count}

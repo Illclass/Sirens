@@ -75,24 +75,18 @@ class LinkWriter:
     def __init__(self, connection, evidence=None):
         self.connection = connection
         self.evidence = evidence or EvidenceIndex()
-        cursor = {
-            key: self.evidence.state[key]
-            for key in ("initial_since", "watermark_date")
-            if key in self.evidence.state
-        }
 
         # 수집 경로는 한 번 등록하고 기존 feed_id를 계속 사용
         self.feed_id = connection.execute(
             """
             INSERT INTO public.source_feed (
-                code, organization, name, dataset_type, list_url, cursor
-            ) VALUES (%s, %s, %s, %s, %s, %s)
+                code, organization, name, dataset_type, list_url
+            ) VALUES (%s, %s, %s, %s, %s)
             ON CONFLICT (code) DO UPDATE SET
-                cursor = EXCLUDED.cursor,
                 updated_at = NOW()
             RETURNING feed_id
             """,
-            ("KOSHA_SIRENS", "KOSHA", "중대재해 사이렌", "SIREN", BOARD_URL, Jsonb(cursor)),
+            ("KOSHA_SIRENS", "KOSHA", "중대재해 사이렌", "SIREN", BOARD_URL),
         ).fetchone()[0]
 
     def create_content(self, accident):

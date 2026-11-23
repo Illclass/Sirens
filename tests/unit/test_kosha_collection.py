@@ -112,6 +112,20 @@ class CollectionTests(unittest.TestCase):
         self.collect()
         self.assertEqual(self.client.ranges[-1][0], NOW.date())
 
+    def test_resume_uses_saved_local_watermark(self):
+        self.assertEqual(len(self.collect().downloaded), 1)
+        self.assertEqual(read_state(self.state)['watermark_date'], '2026-11-04')
+
+        self.client = FakeKosha()
+        next_run = NOW.replace(day=5)
+        result = self.collect(now=lambda: next_run)
+
+        self.assertEqual(result.status, 'no_new_data')
+        self.assertEqual(len(self.client.ranges), 1)
+        self.assertEqual(self.client.ranges[0], (NOW.replace(day=2).date(), next_run.date()))
+        self.assertEqual(self.client.download_calls, [])
+        self.assertEqual(read_state(self.state)['watermark_date'], '2026-11-05')
+
     def test_existing_json_or_db_identity_is_skipped_even_with_different_query_order(self):
         source = f'https://portal.kosha.or.kr/api/portal24/bizA/p/files/downloadAtchFile?atcflSeq=1&isDirect=N&atcflNo={FILE["atcflNo"]}'
         result = self.collect(db_reader=lambda: [{'source_image_url':source, 'title':'old'}])
