@@ -1,5 +1,5 @@
 """시행본별 XML의 S3 키와 로컬 복구 기록."""
-from app.storage.law_original_keys import law_original_storage_key
+from app.storage.original_keys import law_original_storage_key
 from app.storage.originals import read_archive_digest, restore_original
 
 

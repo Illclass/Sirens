@@ -1,5 +1,7 @@
 import json
+from contextlib import redirect_stderr, redirect_stdout
 from datetime import date
+from io import StringIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest import TestCase
@@ -7,10 +9,11 @@ from unittest.mock import Mock, patch
 from xml.sax.saxutils import escape
 
 import numpy as np
+from openai import OpenAIError
 
 from app.embeddings import DIMENSIONS
 from app.rag.laws.retriever import LawRetriever
-from scripts.laws import collect, compare, embed, run
+from scripts.laws import chunk, collect, compare, embed, run
 
 
 LAW = collect.CORE_LAWS[0]
@@ -24,6 +27,30 @@ def detail(effective, content):
 
 
 class LawOriginalPipelineTests(TestCase):
+    def test_chunk_cli_continues_after_corrupt_xml_and_returns_failure(self):
+        root = Path(self.enterContext(TemporaryDirectory()))
+        effective = root / "laws" / "effective"
+        effective.mkdir(parents=True)
+        invalid = effective / f"{LAW}_001766_100000_20260101.xml"
+        valid = effective / f"{LAW}_001766_291447_20261027.xml"
+        invalid.write_bytes(b"<broken")
+        valid.write_bytes(detail("20261027", "테스트 조문"))
+        stderr = StringIO()
+
+        with redirect_stderr(stderr), redirect_stdout(StringIO()):
+            self.assertEqual(chunk.main(["--data-dir", str(root)]), 1)
+
+        self.assertIn(invalid.name, stderr.getvalue())
+        self.assertTrue((root / "chunked_laws" / "effective" / f"{valid.stem}.json").exists())
+
+    def test_embed_cli_does_not_echo_provider_error_body(self):
+        stderr = StringIO()
+
+        with patch.object(embed, "embed_laws", side_effect=OpenAIError("provider body")), redirect_stderr(stderr):
+            self.assertEqual(embed.main([]), 1)
+
+        self.assertEqual(json.loads(stderr.getvalue()), {"error": "OpenAIError"})
+
     def test_current_and_later_versions_with_same_mst_have_separate_artifacts(self):
         listing = ("<LawSearch>" + "".join(
             f"<law><법령명한글>{LAW}</법령명한글><법령ID>001766</법령ID><법령일련번호>291447</법령일련번호>"

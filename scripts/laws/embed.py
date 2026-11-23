@@ -2,12 +2,14 @@
 import argparse
 import hashlib
 import json
+import sys
 from datetime import datetime
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from zoneinfo import ZoneInfo
 
 import numpy as np
+from openai import OpenAIError
 
 from app.embeddings import DIMENSIONS, MAX_INPUT_BYTES, MODEL, embed_texts
 from app.paths import DATA_DIR
@@ -93,13 +95,21 @@ def embed_laws(input_dir: Path, output_dir: Path):
         staged.rename(output_dir)
 
 
-def main():
+def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--input-dir", type=Path, default=DATA_DIR / "chunked_laws" / "effective")
     parser.add_argument("--output-dir", type=Path, default=DATA_DIR / "embeddings" / "laws")
-    args = parser.parse_args()
-    embed_laws(args.input_dir, args.output_dir)
+    args = parser.parse_args(argv)
+
+    try:
+        embed_laws(args.input_dir, args.output_dir)
+    except (OSError, ValueError, TypeError, KeyError, OpenAIError) as error:
+        detail = str(error) if isinstance(error, (ValueError, FileExistsError)) else type(error).__name__
+        print(json.dumps({"error": detail}, ensure_ascii=False), file=sys.stderr)
+        return 1
+
+    return 0
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())

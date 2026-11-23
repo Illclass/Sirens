@@ -10,11 +10,11 @@ from urllib.parse import parse_qs, urlencode, urljoin, urlsplit
 from bs4 import BeautifulSoup
 
 from app.paths import DATA_DIR
+from app.storage.original_keys import investigation_storage_key
 from app.storage.originals import read_archive_digest, restore_original
 
 from .client import CollectionError, MoelClient, ORIGIN, is_valid_file
 from .state import locked, write_json
-from .storage import original_key
 
 
 BOARD_URL = f"{ORIGIN}/info/dsstExaminRpt"
@@ -147,17 +147,14 @@ def original_path(root, post_id, file_id):
     return local_path(root, "attachments", _id(post_id), f"{_id(file_id)}.pdf")
 
 
-def report_key(post_id, file_id, digest):
-    return original_key("investigation", _id(post_id), _id(file_id), digest, ".pdf")
-
-
 def report_original(root, post_id, attachment, *, restore_missing=True, settings=None, client=None):
     file_id = attachment["file_id"]
     source = original_path(root, post_id, file_id)
 
     if restore_missing and not source.exists():
         digest = attachment["sha256"]
-        restore_original(source, report_key(post_id, file_id, digest), digest, settings=settings, client=client)
+        key = investigation_storage_key(post_id, file_id, digest)
+        restore_original(source, key, digest, settings=settings, client=client)
 
     return source
 
@@ -166,7 +163,7 @@ def _original_is_available(path, post_id, file_id, digest):
     if path.is_file():
         return pdf_sha256(path) == digest
 
-    return read_archive_digest(path, lambda value: report_key(post_id, file_id, value)) == digest
+    return read_archive_digest(path, lambda value: investigation_storage_key(post_id, file_id, value)) == digest
 
 
 def local_path(root, *parts):

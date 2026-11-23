@@ -1,6 +1,9 @@
 """법령 XML의 조·항·호·목을 조문 단위로 청킹."""
+import argparse
 import json
 import re
+import sys
+from pathlib import Path
 from xml.etree import ElementTree as ET
 
 from app.paths import DATA_DIR
@@ -112,27 +115,42 @@ def compare_previous(data_dir, path, current):
         save_changes(latest[0], path, data_dir / "law_changes" / name)
 
 
-def main():
-    data_dir = DATA_DIR / "laws"
-    output_dir = DATA_DIR / "chunked_laws"
-
-    for xml_path in sorted(data_dir.glob("*.xml")):
-        if not xml_path.stem.rsplit("_", 1)[-1].isdigit():
-            continue
-
-        path, chunks = chunk_file(xml_path, output_dir)
-        compare_previous(DATA_DIR, path, chunks[0])
-        print(f"{path.name}: {len(chunks)}개")
-
-    effective = data_dir / "effective"
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--data-dir", type=Path, default=DATA_DIR)
+    data_dir = parser.parse_args(argv).data_dir.resolve()
+    originals = data_dir / "laws"
+    output_dir = data_dir / "chunked_laws"
+    effective = originals / "effective"
+    legacy_paths = {path for path in originals.glob("*.xml") if path.stem.rsplit("_", 1)[-1].isdigit()}
     archived = {marker.with_name(marker.name.removesuffix(".archive.json"))
                 for marker in effective.glob("*.xml.archive.json")}
+    effective_paths = set(effective.glob("*.xml")) | archived
 
-    for xml_path in sorted(set(effective.glob("*.xml")) | archived):
-        restore_law_original(xml_path)
-        path, chunks = chunk_file(xml_path, output_dir / "effective")
+    if not legacy_paths and not effective_paths:
+        print("청킹할 법령 XML 또는 S3 보관 기록이 없습니다.", file=sys.stderr)
+        return 1
+
+    failed = False
+
+    for xml_path in sorted(legacy_paths) + sorted(effective_paths):
+        try:
+            if xml_path.parent == effective:
+                restore_law_original(xml_path)
+                path, chunks = chunk_file(xml_path, output_dir / "effective")
+            else:
+                path, chunks = chunk_file(xml_path, output_dir)
+                compare_previous(data_dir, path, chunks[0])
+        except (OSError, ValueError, ET.ParseError, KeyError, TypeError) as error:
+            detail = str(error) if isinstance(error, ValueError) else type(error).__name__
+            print(f"{xml_path.name}: {detail}", file=sys.stderr)
+            failed = True
+            continue
+
         print(f"{path.name}: {len(chunks)}개")
+
+    return int(failed)
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())

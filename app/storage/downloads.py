@@ -1,7 +1,5 @@
 """인가된 사용자에게 DB에 연결된 PDF 또는 XML 원본의 서명 URL을 발급."""
-from app.collectors.moel.investigation import report_key
-from app.collectors.moel.storage import validate_storage_key
-from app.storage.law_original_keys import law_original_storage_key
+from app.storage.original_keys import investigation_storage_key, law_original_storage_key
 from app.storage.s3_client import S3BucketSettings, create_s3_client
 
 
@@ -28,7 +26,7 @@ def _report_pdf(connection, document_id, attachment_id):
 
     key, post_id, file_id, digest = row
 
-    if validate_storage_key(key, board="investigation") != report_key(post_id, file_id, digest):
+    if key != investigation_storage_key(post_id, file_id, digest):
         raise ValueError("재해조사보고서 PDF의 보관 정보가 일치하지 않습니다.")
 
     return key, "application/pdf"

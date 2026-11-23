@@ -12,11 +12,12 @@ from psycopg.pq import TransactionStatus
 
 from app.collectors.moel.client import CollectionError
 from app.collectors.moel.investigation import (
-    DEFAULT_ROOT, LIST_URL, local_path, original_path, read_post, report_key, report_original,
+    DEFAULT_ROOT, LIST_URL, local_path, original_path, read_post, report_original,
 )
 from app.collectors.moel.state import locked
 from app.db.moel.investigation import check_investigation_database, save_investigation
 from app.db.moel.source import get_connection
+from app.storage.original_keys import investigation_storage_key
 from app.storage.originals import remember_original, remove_local_original, store_original_bytes
 from app.storage.s3_client import S3BucketSettings, create_s3_client
 from scripts.moel.investigation.embed import prepare_document
@@ -156,7 +157,7 @@ def load_post(root, post_id, connection, *, archive_originals=True, delete_local
             file_id = attachment["external_file_key"]
             digest = attachment["sha256"]
             source = original_path(root, post_id, file_id)
-            key = report_key(post_id, file_id, digest)
+            key = investigation_storage_key(post_id, file_id, digest)
             attachment["storage_key"] = store_original_bytes(
                 key, source.read_bytes(), digest, "application/pdf", settings=settings, client=client,
             )

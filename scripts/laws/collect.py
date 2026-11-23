@@ -1,6 +1,7 @@
 """국가법령정보센터에서 기준일에 시행 중인 법령 XML 수집."""
 import argparse
 import os
+import sys
 from datetime import date, datetime
 from pathlib import Path
 from tempfile import NamedTemporaryFile
@@ -136,7 +137,12 @@ def main():
     if not args.live:
         parser.error("실제 법령 수집을 실행하려면 --live를 명시하세요.")
 
-    paths, errors = collect_laws(args.data_dir, law_names=CORE_LAWS + OTHER_LAWS)
+    try:
+        paths, errors = collect_laws(args.data_dir, law_names=CORE_LAWS + OTHER_LAWS)
+    except (OSError, ValueError) as error:
+        detail = str(error) if isinstance(error, ValueError) else type(error).__name__
+        print(detail, file=sys.stderr)
+        return 1
 
     for path in paths:
         print(path)
