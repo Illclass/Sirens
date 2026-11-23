@@ -58,7 +58,11 @@ def _id(value):
 
 
 def parse_list(html, source_url):
-    table = BeautifulSoup(html, "html.parser").select_one(".board_list table")
+    return _parse_rows(BeautifulSoup(html, "html.parser"), source_url)
+
+
+def _parse_rows(soup, source_url):
+    table = soup.select_one(".board_list table")
     if table is None:
         raise CollectionError("investigation_list_layout_changed")
 
@@ -241,5 +245,120 @@ def collect(root=DEFAULT_ROOT, *, pages=(1,), post_ids=(), client=None):
         "post_ids": selected,
         "completed_post_ids": completed,
         "failed_pages": failed_pages,
+        "errors": errors,
+    }
+
+
+def _discover_all(client, max_pages):
+    entries = {}
+    total = None
+    last_page = None
+
+    for page in range(1, max_pages + 1):
+        url = f"{LIST_URL}?pageIndex={page}"
+        soup = BeautifulSoup(client.html(url), "html.parser")
+        total_text = _text(soup.select_one("span.total b")).replace(",", "")
+        last_text = _text(soup.select_one(".page-total")).removeprefix("/").strip()
+        if not total_text.isascii() or not total_text.isdigit():
+            raise CollectionError("investigation_total_missing")
+
+        rows = _parse_rows(soup, url)
+        page_total = int(total_text)
+        page_count = int(last_text) if last_text.isascii() and last_text.isdigit() else None
+        if page == 1:
+            total = page_total
+            last_page = page_count if page_count is not None else (1 if total == len(rows) else None)
+            if last_page is None or not 0 <= last_page <= max_pages or (last_page == 0 and total):
+                raise CollectionError("investigation_page_limit_or_layout")
+        elif page_total != total or page_count != last_page:
+            raise CollectionError("investigation_list_changed_during_scan")
+
+        for entry in rows:
+            post_id = entry["post_id"]
+            if post_id in entries:
+                raise CollectionError("investigation_list_repeated_id")
+            entries[post_id] = entry
+
+        if page >= last_page:
+            if len(entries) != total:
+                raise CollectionError("investigation_list_count_mismatch")
+            return list(entries.values()), page
+
+
+def _current_report(root, entry):
+    try:
+        post = read_post(root, entry["post_id"])
+        if any(post[field] != entry[field] for field in ("accident_date", "published_date")):
+            return False
+        return all(
+            pdf_sha256(original_path(root, entry["post_id"], item["file_id"])) == item["sha256"]
+            for item in post["attachments"]
+        )
+    except (CollectionError, OSError, ValueError):
+        return False
+
+
+def sync_reports(root=DEFAULT_ROOT, *, baseline_size=100, max_pages=1000, client=None):
+    if baseline_size < 1 or max_pages < 1:
+        raise ValueError("최초 수집 건수와 최대 페이지는 1 이상이어야 합니다.")
+
+    root = Path(root).resolve()
+    client = client or MoelClient()
+    state_path = local_path(root, "collection", "sync.json")
+
+    with locked(local_path(root, "collection", "investigation.json")):
+        if state_path.exists():
+            state = json.loads(state_path.read_text(encoding="utf-8"))
+            if (
+                not isinstance(state, dict) or state.get("version") != 1
+                or not isinstance(state.get("baseline_ids"), list)
+                or not isinstance(state.get("excluded_ids"), list)
+            ):
+                raise CollectionError("invalid_investigation_sync_state")
+            baseline = {_id(key) for key in state["baseline_ids"]}
+            excluded = {_id(key) for key in state["excluded_ids"]}
+            if not baseline or baseline & excluded:
+                raise CollectionError("invalid_investigation_sync_state")
+        else:
+            state = None
+
+        entries, page_count = _discover_all(client, max_pages)
+        if state is None:
+            if not entries:
+                raise CollectionError("no_investigation_baseline_posts")
+            recent = sorted(entries, key=lambda item: item["published_date"], reverse=True)
+            baseline = {entry["post_id"] for entry in recent[:baseline_size]}
+            excluded = {entry["post_id"] for entry in recent[baseline_size:]}
+            write_json(state_path, {
+                "version": 1,
+                "baseline_ids": sorted(baseline),
+                "excluded_ids": sorted(excluded),
+            })
+
+        completed, errors = [], []
+        skipped = 0
+        for entry in entries:
+            post_id = entry["post_id"]
+            if post_id in excluded:
+                continue
+            if _current_report(root, entry):
+                skipped += 1
+                continue
+            try:
+                _collect_post(client, root, entry)
+            except (CollectionError, OSError, ValueError) as error:
+                errors.append({"post_id": post_id, "error": str(error)})
+                continue
+            completed.append(post_id)
+
+    return {
+        "mode": "baseline" if state is None else "incremental",
+        "pages": page_count,
+        "listed": len(entries),
+        "baseline_size": len(baseline),
+        "processed": len(completed),
+        "skipped": skipped,
+        "failed": len(errors),
+        "completed_post_ids": completed,
         "errors": errors,
     }

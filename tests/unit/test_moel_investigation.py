@@ -6,7 +6,15 @@ from unittest import TestCase
 from unittest.mock import Mock, patch
 
 from app.collectors.moel.client import CollectionError
-from app.collectors.moel.investigation import DETAIL_URL, LIST_URL, collect, parse_detail, parse_list
+from app.collectors.moel.investigation import (
+    DETAIL_URL,
+    LIST_URL,
+    collect,
+    parse_detail,
+    parse_list,
+    sync_reports,
+)
+from app.collectors.moel.state import write_json
 from app.documents.chunkers.investigation import chunk_document
 from app.documents.pdf.moel.investigation import VERSION, _date_evidence, _sections
 from scripts.moel.investigation.run import process
@@ -22,7 +30,72 @@ def page(number, *texts):
     }
 
 
+def list_page(ids, *, total, pages):
+    rows = []
+    for post_id in ids:
+        rows.append(
+            '<tr><td aria-label="재해발생일자">2024-05-29</td>'
+            '<td aria-label="등록일자">2026-05-26</td>'
+            f'<td aria-label="재해개요"><a href="view.do?bbs_seq={post_id}">보고서</a></td></tr>'
+        )
+    return (
+        f'<span class="total"><b>{total}</b></span><span class="page-total">/ {pages}</span>'
+        f'<div class="board_list"><table><tbody>{"".join(rows)}</tbody></table></div>'
+    )
+
+
 class InvestigationTests(TestCase):
+    def test_sync_caps_baseline_retries_failures_and_finds_deep_new_ids(self):
+        pdf = b"local acquisition fixture"
+        attempted = []
+
+        def save_report(client, root, entry):
+            post_id = entry["post_id"]
+            attempted.append(post_id)
+            if post_id == "3" and attempted.count("3") == 1:
+                raise CollectionError("invalid_investigation_pdf")
+            path = root / "attachments" / post_id / "100.pdf"
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(pdf)
+            write_json(root / "raw" / f"{post_id}.json", {
+                **entry,
+                "title": "보고서",
+                "attachments": [{"file_id": "100", "sha256": sha256(pdf).hexdigest()}],
+            })
+
+        initial = [list_page(["4", "3"], total=3, pages=2), list_page(["2"], total=3, pages=2)]
+        changed = [
+            list_page(["4", "3"], total=4, pages=2),
+            list_page(["2", "5"], total=4, pages=2),
+        ]
+        client = Mock()
+        client.html.side_effect = initial + changed + changed
+        with (
+            TemporaryDirectory() as directory,
+            patch("app.collectors.moel.investigation._collect_post", side_effect=save_report),
+        ):
+            root = Path(directory)
+            first = sync_reports(root, baseline_size=2, client=client)
+            second = sync_reports(root, baseline_size=1, client=client)
+            third = sync_reports(root, client=client)
+
+        self.assertEqual((first["mode"], first["processed"], first["failed"]), ("baseline", 1, 1))
+        self.assertEqual(second["completed_post_ids"], ["3", "5"])
+        self.assertEqual((third["processed"], third["skipped"], third["failed"]), (0, 3, 0))
+        self.assertEqual(attempted, ["4", "3", "3", "5"])
+
+    def test_sync_does_not_set_baseline_when_list_count_is_inconsistent(self):
+        client = Mock()
+        client.html.side_effect = [
+            list_page(["4", "3"], total=3, pages=2),
+            list_page(["4"], total=3, pages=2),
+        ]
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            with self.assertRaisesRegex(CollectionError, "investigation_list_repeated_id"):
+                sync_reports(root, client=client)
+            self.assertFalse((root / "collection" / "sync.json").exists())
+
     def test_board_dates_are_independent_and_attachment_belongs_to_post(self):
         entry, = parse_list(
             '<div class="board_list"><table><tbody><tr>'
