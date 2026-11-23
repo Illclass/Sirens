@@ -10,7 +10,7 @@ on:
       - '.github/**'
 
 jobs:
-  # 1단계: 단위 테스트 검증 및 실행용 JAR 생성 (CI)
+  # 1단계: 단위 테스트 검증 및 실행용 JAR 생성 (CI - GitHub Runner)
   test:
     runs-on: ubuntu-latest
     steps:
@@ -31,7 +31,6 @@ jobs:
           chmod +x ./gradlew
           ./gradlew test bootJar --no-daemon
 
-      # 만들어진 JAR 파일을 2단계(build-and-push) 컴퓨터로 전달
       - name: Upload built JAR
         uses: actions/upload-artifact@v6
         with:
@@ -39,15 +38,17 @@ jobs:
           path: build/libs/*.jar
           retention-days: 1
 
-  # 2단계: JAR 파일만 복사해 초고속 Docker 이미지 빌드 & Harbor 푸시 (CI)
+  # 2단계: JAR 복사해 Docker 이미지 빌드 & Harbor 푸시 (Self-Hosted Runner)
   build-and-push:
     needs: test
-    runs-on: ubuntu-latest
+    runs-on: self-hosted
     steps:
+      - name: Add Homebrew and Docker to PATH
+        run: echo "/opt/homebrew/bin:/usr/local/bin" >> $GITHUB_PATH
+
       - name: Checkout code
         uses: actions/checkout@v5
 
-      # 1단계에서 만든 JAR 파일 내려받기
       - name: Download built JAR
         uses: actions/download-artifact@v8
         with:
@@ -74,13 +75,13 @@ jobs:
             harbor.skala-us.com/u2-3/backend:latest
             harbor.skala-us.com/u2-3/backend:${{ github.sha }}
 
-  # 3단계: 내 맥북(Self-Hosted Runner)에서 쿠버네티스 롤링 배포 실행 (CD)
-  deploy:
-    needs: build-and-push
-    runs-on: self-hosted
-    steps:
-      - name: Rolling Restart on EKS
-        run: |
-          export PATH="/opt/homebrew/bin:/usr/local/bin:$PATH"
-          kubectl rollout restart deployment/spring-deploy -n u2-3
-          kubectl rollout status deployment/spring-deploy -n u2-3 --timeout=180s
+  # # 3단계: 내 맥북(Self-Hosted Runner)에서 쿠버네티스 롤링 배포 실행 (CD)
+  # deploy:
+  #   needs: build-and-push
+  #   runs-on: self-hosted
+  #   steps:
+  #     - name: Rolling Restart on EKS
+  #       run: |
+  #         export PATH="/opt/homebrew/bin:/usr/local/bin:$PATH"
+  #         kubectl rollout restart deployment/spring-deploy -n u2-3
+  #         kubectl rollout status deployment/spring-deploy -n u2-3 --timeout=180s
