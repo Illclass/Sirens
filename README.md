@@ -152,6 +152,8 @@ KOSHA 사이렌은 `data/sirens/collection/state.json`에서 수집 재개 지�
 
 적재는 `DATABASE_URL`의 기존 `laws`, `law_versions`, `law_articles` 및 콘텐츠·청크 테이블을 사용합니다. XML과 청크·색인의 버전 및 순서를 대조한 뒤 핵심 4종을 한 트랜잭션으로 적재합니다. 시행본은 `법령ID:MST:시행일`로 구분합니다. 조문마다 원문을 저장하고, 여러 부분으로 나뉜 조문은 `document_chunks`의 벡터들을 같은 조문에 연결합니다. 국가법령정보센터 시행본 URL과 원본 해시를 기록합니다.
 
+`load`는 시행본 XML을 `laws/originals/<법령ID>/<MST>/<시행일>/<SHA-256>.xml`에 보관하고 문서 메타데이터와 청크에 S3 키를 기록합니다. PostgreSQL만 적재할 때는 `load --without-s3`를 사용합니다.
+
 ### 고용노동부 게시판과 조사통계
 
 보도자료·최근 제·개정·입법·행정예고·훈령·예규·고시는 `scripts.moel.<소스>.run [게시물ID]` 형태로 적재까지 실행합니다. `--skip-collection`을 붙이면 저장된 수집 기록부터 처리합니다. 재해조사보고서의 신규분은 `scripts.moel.investigation.run pipeline`으로 처리합니다.
@@ -171,6 +173,8 @@ KOSHA 사이렌은 `data/sirens/collection/state.json`에서 수집 재개 지�
 ```
 
 잠정통계는 해당 연도 1월부터 선택한 분기 말까지의 누계입니다. 확정통계는 연간 집계입니다. 발표 후 해당 기간을 실행합니다. 전국 총계가 비어 있거나 0으로 반환된 기간은 공표 여부 확인을 위해 실패 처리합니다. 적재 시 `DATABASE_URL`의 `moel_fatal_accident_statistics`에서 해당 집계 구분과 기간을 한 트랜잭션으로 갱신합니다. 집계표별 총계는 `is_total`로 표시합니다. 출처 URL, 응답 SHA-256, 수집 시각을 각 행에 저장합니다.
+
+`--load`는 검증된 공식 JSON 응답을 `moel/statistics/originals/<구분>/<기간 시작일>/<기간 종료일>/<응답 구분>/<응답 SHA-256>.json`에 보관합니다. 실행 결과의 `storage_keys`와 DB의 `response_sha256`으로 원본을 확인할 수 있습니다. PostgreSQL만 적재할 때는 `--load --without-s3`를 사용합니다.
 
 일부 과거 공표본은 건설업 사고가 있어도 근로자 수 기준 건설업 규모표가 전부 0입니다. 이 경우 해당 규모표를 미제공으로 처리하고, 건설업 공사금액별 규모표와 나머지 집계표를 적재합니다.
 
@@ -222,6 +226,8 @@ KOSHA 사이렌은 `data/sirens/collection/state.json`에서 수집 재개 지�
 ```
 
 적재는 `DATABASE_URL`을 사용합니다. 사고일은 `accident_cases`, 공개일은 `source_document`에 기록합니다. 검증된 로컬 청크 ID, 페이지 범위, 벡터는 `document_chunks`에 저장하며 PDF 출처는 첨부의 공개 URL과 SHA-256으로 연결합니다. 보고서 한 건의 적재는 한 트랜잭션으로 실행합니다.
+
+`run pipeline`과 `load`는 PDF를 `moel/investigation/originals/<게시물ID>/<첨부ID>/<SHA-256>.pdf`에 보관하고 첨부와 청크에 S3 키를 기록합니다. 둘 다 `--without-s3`를 지원합니다. 이전에 적재한 보고서의 원본도 보관하려면 기존 산출물로 `load`를 실행합니다.
 
 ### MOEL 보도자료
 

@@ -75,17 +75,18 @@ def _save_article(cur, document_id, law, order, article, parts):
         chunk_id = uuid5(NAMESPACE_URL, f"{law['source_url']}/{law['input_hash']}/{number}/{part}")
         cur.execute("""
             INSERT INTO document_chunks AS saved (
-                chunk_id, document_id, content_id, source_sha256, extraction_version,
+                chunk_id, document_id, content_id, source_file_key, source_sha256, extraction_version,
                 chunker_version, input_hash, chunk_index, chunk_text, embedding, is_current
-            ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, TRUE)
-            ON CONFLICT (chunk_id) DO UPDATE SET is_current = TRUE
+            ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, TRUE)
+            ON CONFLICT (chunk_id) DO UPDATE SET is_current = TRUE,
+                source_file_key = COALESCE(EXCLUDED.source_file_key, saved.source_file_key)
             WHERE (saved.document_id, saved.content_id, saved.source_sha256, saved.chunk_index,
                    saved.chunk_text, saved.embedding)
                   IS NOT DISTINCT FROM
                   (EXCLUDED.document_id, EXCLUDED.content_id, EXCLUDED.source_sha256,
                    EXCLUDED.chunk_index, EXCLUDED.chunk_text, EXCLUDED.embedding)
             RETURNING chunk_id
-            """, (chunk_id, document_id, content_id, law["sha256"], EXTRACTION_VERSION,
+            """, (chunk_id, document_id, content_id, law.get("storage_key"), law["sha256"], EXTRACTION_VERSION,
                   CHUNK_VERSION, law["input_hash"], index, text, Vector(vector)))
 
         if cur.fetchone() is None:
@@ -121,21 +122,30 @@ def save_law_originals(connection, versions):
                 raise ValueError("기존 법령 시행본의 식별 정보가 다릅니다.")
 
             cur.execute("""
-                SELECT payload_hash FROM source_document WHERE feed_id = %s AND external_id = %s
+                SELECT payload_hash, metadata->>'original_storage_key'
+                FROM source_document WHERE feed_id = %s AND external_id = %s
                 """, (feed_id, law["law_key"]))
             previous = cur.fetchone()
 
             if previous is not None and previous[0] != law["sha256"]:
                 raise ValueError("같은 시행본 키에 다른 XML 원본이 저장돼 있습니다.")
 
+            if previous is not None and previous[1] is not None and law.get("storage_key") is None:
+                law = {**law, "storage_key": previous[1]}
+
+            metadata = {
+                "law_key": law["law_key"], "official_law_key": law["official_law_key"],
+                "law_id": law["law_id"], "law_mst": law["law_mst"],
+                "effective_date": law["effective_date"].isoformat(),
+            }
+
+            if law.get("storage_key") is not None:
+                metadata["original_storage_key"] = law["storage_key"]
+
             document_id = upsert_document(cur, feed_id, {
                 "external_id": law["law_key"], "source_url": law["source_url"], "title": law["law_name"],
                 "published_date": law["promulgation_date"], "document_kind": "law_original",
-                "payload_hash": law["sha256"], "metadata": {
-                    "law_key": law["law_key"], "official_law_key": law["official_law_key"],
-                    "law_id": law["law_id"], "law_mst": law["law_mst"],
-                    "effective_date": law["effective_date"].isoformat(),
-                },
+                "payload_hash": law["sha256"], "metadata": metadata,
             })
             cur.execute(
                 "UPDATE document_chunks SET is_current = FALSE WHERE document_id = %s AND is_current",

@@ -7,12 +7,16 @@ from datetime import date
 from pathlib import Path
 
 import psycopg
+from botocore.exceptions import BotoCoreError, ClientError
 
 from app.collectors.moel.client import CollectionError
-from app.collectors.moel.investigation import DEFAULT_ROOT, LIST_URL, local_path, read_post
+from app.collectors.moel.investigation import DEFAULT_ROOT, LIST_URL, local_path, original_path, read_post
 from app.collectors.moel.state import locked
+from app.collectors.moel.storage import original_key
 from app.db.moel.investigation import check_investigation_database, save_investigation
 from app.db.moel.source import get_connection
+from app.storage.originals import store_original_bytes
+from app.storage.s3_client import S3BucketSettings, create_s3_client
 from scripts.moel.investigation.embed import prepare_document
 from scripts.moel.embed_chunks import DIMENSIONS, MODEL, read_saved
 
@@ -105,7 +109,7 @@ def _case_details(post, documents):
     }
 
 
-def load_post(root, post_id, connection):
+def load_post(root, post_id, connection, *, archive_originals=True, settings=None, client=None):
     post = read_post(root, post_id)
     prepared = [_prepare_attachment(root, post, item) for item in post["attachments"]]
     attachments, documents = zip(*prepared, strict=True)
@@ -128,10 +132,23 @@ def load_post(root, post_id, connection):
         "raw_payload": post,
         "payload_hash": hashlib.sha256(raw).hexdigest(),
     }
+    if archive_originals:
+        settings = settings or S3BucketSettings.from_environment()
+        client = client if client is not None else create_s3_client(settings)
+
+        for attachment in attachments:
+            file_id = attachment["external_file_key"]
+            digest = attachment["sha256"]
+            source = original_path(root, post_id, file_id)
+            key = original_key("investigation", post_id, file_id, digest, ".pdf")
+            attachment["storage_key"] = store_original_bytes(
+                key, source.read_bytes(), digest, "application/pdf", settings=settings, client=client,
+            )
+
     return save_investigation(FEED, article, attachments, case, connection)
 
 
-def run_load(root=DEFAULT_ROOT, post_id=None, *, connection):
+def run_load(root=DEFAULT_ROOT, post_id=None, *, connection, archive_originals=True):
     root = Path(root).resolve()
 
     if post_id is not None and (not post_id.isascii() or not post_id.isdigit()):
@@ -149,8 +166,9 @@ def run_load(root=DEFAULT_ROOT, post_id=None, *, connection):
 
         for key in keys:
             try:
-                saved = load_post(root, key, connection)
-            except (CollectionError, OSError, ValueError, TypeError, KeyError, psycopg.Error) as error:
+                saved = load_post(root, key, connection, archive_originals=archive_originals)
+            except (CollectionError, OSError, ValueError, TypeError, KeyError,
+                    psycopg.Error, BotoCoreError, ClientError) as error:
                 result["failed"] += 1
                 detail = str(error) if isinstance(error, (CollectionError, ValueError)) else type(error).__name__
                 result["errors"].append({"post_id": key, "error": detail})
@@ -165,11 +183,12 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("post_id", nargs="?", help="생략하면 전체 수집 기록 처리")
     parser.add_argument("--data-dir", "--root", dest="root", type=Path, default=DEFAULT_ROOT)
+    parser.add_argument("--without-s3", action="store_true", help="원본 다운로드 URL과 SHA-256으로 적재")
     args = parser.parse_args()
 
     try:
         with get_connection() as connection:
-            result = run_load(args.root, args.post_id, connection=connection)
+            result = run_load(args.root, args.post_id, connection=connection, archive_originals=not args.without_s3)
     except (CollectionError, OSError, ValueError, psycopg.Error) as error:
         detail = str(error) if isinstance(error, (CollectionError, ValueError)) else type(error).__name__
         print(json.dumps({"error": detail}, ensure_ascii=False))

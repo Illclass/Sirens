@@ -62,6 +62,7 @@ class Collection:
     period: Period
     collected_at: datetime
     rows: tuple[Statistic, ...]
+    responses: tuple[tuple[str, bytes], ...] = ()
 
 
 # 같은 집계를 다른 분류 기준으로 제공하는 표의 키는 각각 유지한다.
@@ -117,7 +118,7 @@ def _request(session, period, group):
     if not isinstance(payload, dict) or payload.get("RETCODE") == "99" or payload.get("error"):
         raise ValueError(f"알림e {group} 조회에 실패했습니다.")
 
-    return payload, sha256(response.content).hexdigest()
+    return payload, response.content
 
 
 def _counts(raw):
@@ -172,9 +173,12 @@ def collect(period):
     collected_at = datetime.now(timezone.utc)
     rows = []
     totals = {}
+    responses = []
     with requests.Session() as session:
         for group, tables in TABLES.items():
-            payload, digest = _request(session, period, group)
+            payload, raw = _request(session, period, group)
+            digest = sha256(raw).hexdigest()
+            responses.append((group, raw))
 
             if group == "all":
                 published = payload.get("totList")
@@ -209,4 +213,4 @@ def collect(period):
     if tuple(map(sum, zip(totals["construction"], totals["manufacturing"], totals["other"]))) != national:
         raise ValueError("알림e 업종별 재해유형 총계의 합이 전국 총계와 다릅니다.")
 
-    return Collection(period, collected_at, tuple(rows))
+    return Collection(period, collected_at, tuple(rows), tuple(responses))

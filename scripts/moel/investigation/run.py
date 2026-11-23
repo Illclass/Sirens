@@ -6,6 +6,7 @@ from contextlib import ExitStack
 from pathlib import Path
 
 import psycopg
+from botocore.exceptions import BotoCoreError, ClientError
 from openai import OpenAIError
 from pymupdf import FileDataError
 
@@ -112,7 +113,8 @@ def process(root, stage, post_ids=(), *, failed_pages=()):
     return result
 
 
-def run_pipeline(root=DEFAULT_ROOT, *, baseline_size=100, max_pages=1000, connection=None):
+def run_pipeline(root=DEFAULT_ROOT, *, baseline_size=100, max_pages=1000, connection=None,
+                 archive_originals=True):
     if baseline_size < 1 or max_pages < 1:
         raise ValueError("최초 수집 건수와 최대 페이지는 1 이상이어야 합니다.")
 
@@ -180,7 +182,7 @@ def run_pipeline(root=DEFAULT_ROOT, *, baseline_size=100, max_pages=1000, connec
                             checked_connection = connection
 
                         with locked(source_lock):
-                            saved = load.load_post(root, post_id, connection)
+                            saved = load.load_post(root, post_id, connection, archive_originals=archive_originals)
 
                     state[post_id] = {
                         "source_hash": source_hash,
@@ -191,7 +193,8 @@ def run_pipeline(root=DEFAULT_ROOT, *, baseline_size=100, max_pages=1000, connec
                 else:
                     result["completed"] += 1
                     result["documents"].append({"post_id": post_id, **saved})
-            except (CollectionError, OSError, ValueError, TypeError, KeyError, OpenAIError, psycopg.Error) as error:
+            except (CollectionError, OSError, ValueError, TypeError, KeyError,
+                    OpenAIError, psycopg.Error, BotoCoreError, ClientError) as error:
                 _report_failure(result, stage, post_id, error)
 
     return result
@@ -208,6 +211,7 @@ def main(stage=None):
     parser.add_argument("--post-id", action="append", help="처리할 게시물 ID. 여러 번 지정 가능")
     parser.add_argument("--baseline-size", type=int, default=100, help="증분 모드의 최초 수집 건수")
     parser.add_argument("--max-pages", type=int, default=1000, help="자동 목록 조회 한도")
+    parser.add_argument("--without-s3", action="store_true", help="pipeline에서 원본 URL과 SHA-256으로 적재")
     args = parser.parse_args()
     stage = stage or args.stage
 
@@ -224,7 +228,8 @@ def main(stage=None):
 
     if stage == "pipeline":
         try:
-            result = run_pipeline(root, baseline_size=args.baseline_size, max_pages=args.max_pages)
+            result = run_pipeline(root, baseline_size=args.baseline_size, max_pages=args.max_pages,
+                                  archive_originals=not args.without_s3)
         except (CollectionError, OSError, ValueError) as error:
             result = {"failed": 1, "error": str(error)}
         print(json.dumps(result, ensure_ascii=False, indent=2))

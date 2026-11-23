@@ -1,7 +1,12 @@
+import json
+from hashlib import sha256
 from unittest import TestCase
 from unittest.mock import patch
 
 from app.collectors.moel.fatal_accident_statistics import Period, TABLES, collect
+from app.storage.s3_client import S3BucketSettings
+from scripts.moel.fatal_accident_statistics.run import archive_responses
+from tests.unit.test_siren_images import S3
 
 
 def source_response(construction_count, employee_count):
@@ -31,13 +36,29 @@ def source_response(construction_count, employee_count):
             count = counts.get(scope, national)
             payload[key] = [row("00", "총계", count), row("01", "예시", count)]
 
-        return payload, "a" * 64
+        return payload, json.dumps(payload, ensure_ascii=False).encode()
 
     return request
 
 
 class FatalAccidentStatisticsTests(TestCase):
     period = Period("provisional", 2022, 1)
+
+    def test_archives_exact_responses_with_same_hashes_as_statistics_rows(self):
+        with patch("app.collectors.moel.fatal_accident_statistics._request", side_effect=source_response(3, 3)):
+            dataset = collect(self.period)
+
+        client = S3()
+        settings = S3BucketSettings("offline-moel", "ap-northeast-2")
+        keys = archive_responses(dataset, settings=settings, client=client)
+        self.assertEqual(archive_responses(dataset, settings=settings, client=client), keys)
+        self.assertEqual(len(client.puts), len(TABLES))
+
+        for group, raw in dataset.responses:
+            digest = sha256(raw).hexdigest()
+            self.assertEqual(keys[group], f"moel/statistics/originals/provisional/2022-01-01/2022-03-31/{group}/{digest}.json")
+            scopes = {scope for _, _, scope in TABLES[group]}
+            self.assertEqual({row.response_sha256 for row in dataset.rows if row.scope in scopes}, {digest})
 
     def test_omits_unavailable_construction_employee_table(self):
         with patch("app.collectors.moel.fatal_accident_statistics._request", side_effect=source_response(3, 0)):

@@ -109,11 +109,12 @@ def _save_chunk(cur, document_id, content_id, attachment_id, attachment, chunk):
     cur.execute(
         """
         INSERT INTO document_chunks AS saved (
-            chunk_id, document_id, attachment_id, content_id, source_sha256,
+            chunk_id, document_id, attachment_id, content_id, source_file_key, source_sha256,
             extraction_version, chunker_version, input_hash, chunk_index,
             page_start, page_end, chunk_text, embedding, is_current
-        ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, TRUE)
-        ON CONFLICT (chunk_id) DO UPDATE SET is_current = TRUE, input_hash = EXCLUDED.input_hash
+        ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, TRUE)
+        ON CONFLICT (chunk_id) DO UPDATE SET is_current = TRUE, input_hash = EXCLUDED.input_hash,
+            source_file_key = COALESCE(EXCLUDED.source_file_key, saved.source_file_key)
         WHERE (saved.document_id, saved.attachment_id, saved.content_id, saved.source_sha256,
                saved.extraction_version, saved.chunker_version, saved.chunk_index,
                saved.page_start, saved.page_end, saved.chunk_text, saved.embedding)
@@ -123,7 +124,8 @@ def _save_chunk(cur, document_id, content_id, attachment_id, attachment, chunk):
                EXCLUDED.page_start, EXCLUDED.page_end, EXCLUDED.chunk_text, EXCLUDED.embedding)
         RETURNING chunk_id
         """,
-        (UUID(chunk["chunk_id"]), document_id, attachment_id, content_id, attachment["sha256"],
+        (UUID(chunk["chunk_id"]), document_id, attachment_id, content_id, attachment.get("storage_key"),
+         attachment["sha256"],
          attachment["extraction_version"], chunk["chunk_version"], chunk["input_hash"],
          chunk["chunk_index"], chunk["page_start"], chunk["page_end"], chunk["text"],
          Vector(chunk["embedding"])),
@@ -134,7 +136,7 @@ def _save_chunk(cur, document_id, content_id, attachment_id, attachment, chunk):
 
 
 def save_investigation(feed, article, attachments, case, connection):
-    validate_document(feed, article, attachments)
+    validate_document(feed, article, attachments, board="investigation")
 
     if not attachments or any(not item.get("chunks") for item in attachments):
         raise ValueError("모든 조사보고서 첨부에 검증된 청크가 필요합니다.")
@@ -190,6 +192,9 @@ def save_investigation(feed, article, attachments, case, connection):
 
             if original and original[0] is not None and original[1] != attachment["sha256"]:
                 raise ValueError("보관된 원본과 다른 PDF로 첨부를 덮어쓸 수 없습니다.")
+
+            if original and original[0] is not None and attachment.get("storage_key") is None:
+                attachment = {**attachment, "storage_key": original[0]}
 
             attachment_id = upsert_attachment(cur, document_id, content_id, attachment)
 

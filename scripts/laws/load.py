@@ -9,12 +9,15 @@ from xml.etree import ElementTree as ET
 
 import numpy as np
 import psycopg
+from botocore.exceptions import BotoCoreError, ClientError
 
 from app.db.law_originals import CHUNK_VERSION, EXTRACTION_VERSION, save_law_originals
 from app.db.moel.source import get_connection
 from app.embeddings import MODEL
 from app.law_index import read_index
 from app.paths import DATA_DIR
+from app.storage.originals import store_original_bytes
+from app.storage.s3_client import S3BucketSettings, create_s3_client
 from scripts.laws.chunk import article_chunks
 from scripts.laws.collect import CORE_LAWS
 from scripts.laws.embed import active_chunks, embedding_inputs
@@ -79,7 +82,7 @@ def prepare_versions(data_dir):
             "promulgation_date": _parse_date(first["promulgation_date"]),
             "promulgation_number": first["promulgation_number"],
             "effective_date": _parse_date(effective), "source_url": official_url,
-            "sha256": digest, "input_hash": input_hash,
+            "sha256": digest, "input_hash": input_hash, "original_path": path,
             "articles": [
                 ({**row, "article_effective_date": _parse_date(row["article_effective_date"])}, parts[row["article_number"]])
                 for row in articles
@@ -89,18 +92,43 @@ def prepare_versions(data_dir):
     return versions
 
 
+def archive_versions(versions, *, settings=None, client=None):
+    settings = settings or S3BucketSettings.from_environment()
+    client = client if client is not None else create_s3_client(settings)
+    archived = []
+
+    for law in versions:
+        law_id, mst = law["law_id"], law["law_mst"]
+
+        if not all(isinstance(value, str) and value.isascii() and value.isdigit() for value in (law_id, mst)):
+            raise ValueError("법령 원본의 법령 ID 또는 MST가 올바르지 않습니다.")
+
+        digest = law["sha256"]
+        key = f"laws/originals/{law_id}/{mst}/{law['effective_date'].isoformat()}/{digest}.xml"
+        storage_key = store_original_bytes(
+            key, law["original_path"].read_bytes(), digest, "application/xml", settings=settings, client=client,
+        )
+        archived.append({**law, "storage_key": storage_key})
+
+    return archived
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--data-dir", type=Path, default=DATA_DIR)
+    parser.add_argument("--without-s3", action="store_true", help="XML을 로컬에 두고 PostgreSQL만 적재")
     args = parser.parse_args()
 
     try:
         versions = prepare_versions(args.data_dir)
 
+        if not args.without_s3:
+            versions = archive_versions(versions)
+
         with get_connection() as connection:
             result = save_law_originals(connection, versions)
-    except (OSError, ValueError, KeyError, TypeError, ET.ParseError, psycopg.Error) as error:
-        detail = str(error) if type(error) is ValueError else type(error).__name__
+    except (OSError, ValueError, KeyError, TypeError, ET.ParseError, psycopg.Error, BotoCoreError, ClientError) as error:
+        detail = str(error) if isinstance(error, ValueError) else type(error).__name__
         print(json.dumps({"error": detail}, ensure_ascii=False))
         return 1
 

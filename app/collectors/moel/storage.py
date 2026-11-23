@@ -1,5 +1,4 @@
 """MOEL 원본을 내용 해시 기반 S3 키로 보관"""
-import hashlib
 import mimetypes
 import re
 from pathlib import Path
@@ -7,15 +6,17 @@ from pathlib import Path
 from app.collectors.moel.law_board import (
     AttachmentIntegrityError, attachment_format, attachment_path, numeric_id, read_file, verify_attachment,
 )
-from app.storage.s3_client import S3BucketSettings, create_s3_client, error_code
+from app.storage.originals import OriginalIntegrityError, store_original_bytes
 
 
 MIME_TYPES = {".pdf": "application/pdf", ".hwpx": "application/hwp+zip", ".hwp": "application/x-hwp"}
 
 
 def validate_storage_key(key, *, board="press"):
-    if (board not in {"press", "revision", "lawmaking", "instruction"} or not isinstance(key, str)
-            or not re.fullmatch(rf"moel/{board}/originals/[0-9]+/[0-9]+/[a-f0-9]{{64}}\.(pdf|hwp|hwpx)", key)):
+    suffix = "pdf" if board == "investigation" else "(?:pdf|hwp|hwpx)"
+
+    if (board not in {"press", "revision", "lawmaking", "instruction", "investigation"} or not isinstance(key, str)
+            or not re.fullmatch(rf"moel/{board}/originals/[0-9]+/[0-9]+/[a-f0-9]{{64}}\.{suffix}", key)):
         raise ValueError("MOEL 원본 S3 키가 올바르지 않습니다.")
 
     return key
@@ -27,46 +28,8 @@ def upload_original(path, document_id, file_id, digest, *, settings=None, client
 
     contents = path.read_bytes()
 
-    if hashlib.sha256(contents).hexdigest() != digest:
-        raise ValueError("업로드 전에 원본 파일이 변경됐습니다.")
-
     content_type = mimetypes.guess_type(path.name)[0] or "application/octet-stream"
-    return _store_original_bytes(key, contents, digest, content_type, settings=settings, client=client)
-
-
-def _store_original_bytes(key, contents, digest, content_type, *, settings=None, client=None):
-    settings = settings or S3BucketSettings.from_environment()
-    client = client if client is not None else create_s3_client(settings)
-
-    def head():
-        try:
-            return client.head_object(Bucket=settings.bucket, Key=key)
-        except Exception as error:
-            if error_code(error) in {"404", "NoSuchKey", "NotFound"}:
-                return None
-
-            raise
-
-    saved = head()
-
-    if saved is None:
-        try:
-            client.put_object(
-                Bucket=settings.bucket, Key=key, Body=contents,
-                ContentType=content_type,
-                Metadata={"sha256": digest}, IfNoneMatch="*",
-            )
-        except Exception as error:
-            if error_code(error) not in {"412", "PreconditionFailed"}:
-                raise
-
-        saved = head()
-
-    if (not saved or saved.get("Metadata", {}).get("sha256") != digest
-            or saved.get("ContentLength") != len(contents)):
-        raise ValueError("S3 원본 검증에 실패했습니다.")
-
-    return key
+    return store_original_bytes(key, contents, digest, content_type, settings=settings, client=client)
 
 
 def original_key(board, post_id, file_id, digest, suffix):
@@ -80,11 +43,12 @@ def upload_law_original(source, post_id, file_id, suffix, attachment, *, board, 
         raise AttachmentIntegrityError("첨부 원본이 없습니다.") from error
     digest = attachment["sha256"]
 
-    if hashlib.sha256(contents).hexdigest() != digest:
-        raise AttachmentIntegrityError("원본 파일의 SHA-256이 수집 기록과 다릅니다.")
-
     key = original_key(board, post_id, file_id, digest, suffix)
-    return _store_original_bytes(key, contents, digest, attachment["mime_type"], settings=settings, client=client)
+
+    try:
+        return store_original_bytes(key, contents, digest, attachment["mime_type"], settings=settings, client=client)
+    except OriginalIntegrityError as error:
+        raise AttachmentIntegrityError("원본 파일의 SHA-256이 수집 기록과 다릅니다.") from error
 
 
 def prepare_original(root, post_id, attachment):
