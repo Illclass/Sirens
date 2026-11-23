@@ -12,6 +12,7 @@ from uuid import uuid4
 from PIL import Image
 
 from app.sirens import images
+from app.db.sirens.evidence import EvidenceIndex
 from app.db.sirens.links import FIELDS, LinkWriter
 from app.db.sirens.image_schema import REQUIRED_COLUMNS
 from app.db.sirens.transform import transform_siren
@@ -108,6 +109,30 @@ class Database:
             raise AssertionError(statement)
 
         return Mock(rowcount=1)
+
+
+class EvidenceTests(unittest.TestCase):
+    def test_post_completion_excludes_only_attachments_ignored_as_non_images(self):
+        source = "https://example.test/file?atcflNo=card&atcflSeq=1"
+
+        with tempfile.TemporaryDirectory() as directory:
+            data_dir = Path(directory)
+            state_path = data_dir / "sirens/collection/state.json"
+            state_path.parent.mkdir(parents=True)
+            state_path.write_text(json.dumps({
+                "posts": {"12": {"attachment_ids": ["card:1", "pdf:1", "missing:1", "failed:1"],
+                                 "lookup_complete": False}},
+                "images": {
+                    "card:1": {"source_image_url": source, "post_ids": ["12"]},
+                    "pdf:1": {"status": "ignored", "reason": "non_image_attachment"},
+                    "failed:1": {"status": "failed", "reason": "download_interrupted"},
+                },
+            }))
+
+            evidence = EvidenceIndex(data_dir).resolve({"id": "card", "source_image_url": source})
+
+        self.assertEqual(evidence["documents"][0]["expected_files"], ["card:1", "missing:1", "failed:1"])
+        self.assertFalse(evidence["documents"][0]["lookup_complete"])
 
 
 class ImageTests(unittest.TestCase):
