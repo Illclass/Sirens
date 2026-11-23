@@ -146,7 +146,7 @@ def save_law_originals(connection, versions):
                 _save_article(cur, document_id, law, order, article, parts)
 
             cur.execute("""
-                UPDATE source_document SET processing_status = 'processed', retry_count = 0,
+                UPDATE source_document SET processing_status = 'processed',
                     metadata = metadata || %s
                 WHERE document_id = %s
                 """, (Jsonb({"embedding_model": MODEL, "embedding_dimensions": DIMENSIONS}), document_id))

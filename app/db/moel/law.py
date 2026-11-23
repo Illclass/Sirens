@@ -79,7 +79,7 @@ def upsert_chunks(cur, document_id, content_id, attachment_id, attachment):
         result[str(source_id)] = str(row[0])
 
     cur.execute(
-        "UPDATE document_attachment SET processing_status = %s, retry_count = 0 WHERE attachment_id = %s",
+        "UPDATE document_attachment SET processing_status = %s WHERE attachment_id = %s",
         ("processed" if chunks else "skipped", attachment_id),
     )
 
@@ -176,8 +176,7 @@ def save_law_document(feed, article, attachments, connection, *, board="revision
                 UPDATE source_document SET processing_status = CASE WHEN EXISTS (
                     SELECT 1 FROM document_attachment
                     WHERE document_id = %s AND processing_status NOT IN ('processed', 'skipped')
-                ) THEN 'partial' ELSE 'processed' END,
-                    retry_count = 0
+                ) THEN 'partial' ELSE 'processed' END
                 WHERE document_id = %s
                 """,
                 (document_id, document_id),
