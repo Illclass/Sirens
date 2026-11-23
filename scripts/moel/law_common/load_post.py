@@ -84,7 +84,10 @@ def read_post(path):
 
 
 def load_document(root, post, article, feed, connection, *, board, expected_chunks, save_details=None,
-                  settings=None, client=None, storage_keys=None):
+                  settings=None, client=None, storage_keys=None, archive_originals=True):
+    if not archive_originals and board != "instruction":
+        raise ValueError("원문 URL 기반 적재는 훈령·예규·고시에만 지원됩니다.")
+
     post_id = post["post_id"]
     entry = read_state(root / "collection" / "state.json", board=board)["posts"].get(post_id)
 
@@ -94,15 +97,18 @@ def load_document(root, post, article, feed, connection, *, board, expected_chun
     attachments = [item for _, _, item in prepared]
     validate_document(feed, article, attachments, board=board)
 
-    keys = resolve_original_keys(
-        prepared, post_id, board=board, settings=settings, client=client, verified_keys=storage_keys,
-    )
+    keys = {}
+
+    if archive_originals:
+        keys = resolve_original_keys(
+            prepared, post_id, board=board, settings=settings, client=client, verified_keys=storage_keys,
+        )
 
     for item in attachments:
         item["storage_key"] = keys.get(item["external_file_key"])
 
     return save_law_document(feed, article, attachments, connection, board=board, save_details=save_details,
-                             complete_manifest=complete_manifest)
+                             complete_manifest=complete_manifest, archive_originals=archive_originals)
 
 
 def run_load(root, post_id, connection, load_article):

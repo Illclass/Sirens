@@ -44,10 +44,14 @@ def database_lock(connection):
         connection.execute("SELECT pg_advisory_unlock(%s)", (LOCK_KEY,))
 
 
-def source_version(post):
+def source_version(post, *, archive_originals=True):
     source = {key: value for key, value in post.items() if key != "collected_at"}
     payload = [source, structure.PDF_VERSION, HWPX_VERSION,
                CHUNK_VERSION, LAYOUT_CHUNK_VERSION, MODEL, DIMENSIONS]
+
+    if not archive_originals:
+        payload.append("without-s3")
+
     return hashlib.sha256(json.dumps(payload, ensure_ascii=False, sort_keys=True).encode("utf-8")).hexdigest()
 
 
@@ -62,7 +66,7 @@ def run_local(root, post_id, *, skip_collection, baseline_size, max_pages):
 
 
 def run_pipeline(*, root=DEFAULT_ROOT, post_id=None, skip_collection=False, baseline_size=100, max_pages=1000,
-                 max_embeddings=None, force=False, local_only=False, connection=None):
+                 max_embeddings=None, force=False, local_only=False, connection=None, archive_originals=True):
     if post_id is not None and not numeric_id(post_id):
         raise ValueError("게시물 ID가 올바르지 않습니다.")
 
@@ -78,7 +82,8 @@ def run_pipeline(*, root=DEFAULT_ROOT, post_id=None, skip_collection=False, base
         with get_connection() as connection:
             return run_pipeline(root=root, post_id=post_id, skip_collection=skip_collection,
                                 baseline_size=baseline_size, max_pages=max_pages,
-                                max_embeddings=max_embeddings, force=force, connection=connection)
+                                max_embeddings=max_embeddings, force=force, connection=connection,
+                                archive_originals=archive_originals)
 
     state_path = root / "pipeline" / "state.json"
     summary = {"collection": None, "completed": 0, "skipped": 0, "pending": 0, "failed": 0,
@@ -90,7 +95,7 @@ def run_pipeline(*, root=DEFAULT_ROOT, post_id=None, skip_collection=False, base
         if max_embeddings is not None and summary["embedding_attachments"] >= max_embeddings:
             raise EmbeddingPending("신규 임베딩 처리 한도에 도달했습니다.")
 
-        if storage_keys is None:
+        if archive_originals and storage_keys is None:
             stage = "storage"
             storage_keys = store_originals(root, post, board=load.BOARD)
             stage = "embedding"
@@ -137,9 +142,13 @@ def run_pipeline(*, root=DEFAULT_ROOT, post_id=None, skip_collection=False, base
                 post, payload = read_post(path)
                 payload_hash = hashlib.sha256(payload).hexdigest()
                 validate_collection_manifest(post, payload_hash, entry)
-                version = source_version(post)
+                version = source_version(post, archive_originals=archive_originals)
+                valid_versions = {version}
 
-                if completed.get(key) == version:
+                if not archive_originals:
+                    valid_versions.add(source_version(post))
+
+                if completed.get(key) in valid_versions:
                     summary["skipped"] += 1
                     summary["documents"].append({"post_id": key, "status": "skipped"})
                     continue
@@ -161,7 +170,7 @@ def run_pipeline(*, root=DEFAULT_ROOT, post_id=None, skip_collection=False, base
 
                 stage = "load"
                 saved = load.load_article(root, path, connection, storage_keys=storage_keys, pipeline_version=version,
-                                          expected_post_sha256=payload_hash)
+                                          expected_post_sha256=payload_hash, archive_originals=archive_originals)
                 record = {"post_id": key, "status": "completed", "stage": stage, "version": version,
                           "document_id": saved["document_id"], "chunk_count": saved["chunk_count"]}
             except Exception as error:
@@ -200,11 +209,13 @@ def main(argv=None):
     parser.add_argument("--max-embeddings", type=int, help="신규 API 요청이 필요한 첨부 수 한도")
     parser.add_argument("--force", action="store_true", help="적재 완료 건도 재검증")
     parser.add_argument("--local-only", action="store_true", help="구조화·청킹까지만 실행")
+    parser.add_argument("--without-s3", action="store_true", help="원본 다운로드 URL과 SHA-256으로 적재")
     args = parser.parse_args(argv)
     try:
         result = run_pipeline(root=args.data_dir, post_id=args.post_id, skip_collection=args.skip_collection,
                               baseline_size=args.baseline_size, max_pages=args.max_pages,
-                              max_embeddings=args.max_embeddings, force=args.force, local_only=args.local_only)
+                              max_embeddings=args.max_embeddings, force=args.force, local_only=args.local_only,
+                              archive_originals=not args.without_s3)
     except Exception as error:
         detail = str(error) if type(error) in (CollectionError, ValueError, RuntimeError) else type(error).__name__
         print_result({"error": detail})

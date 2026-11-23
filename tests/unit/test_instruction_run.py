@@ -12,9 +12,33 @@ from app.collectors.moel.state import write_json
 from app.collectors.moel.storage import validate_storage_key
 from app.storage.s3_client import error_code
 from scripts.moel.instruction import embed, load, run
+from scripts.moel.law_common import load_post
 
 
 class InstructionRunTests(TestCase):
+    def test_url_based_load_validates_attachments_without_resolving_s3(self):
+        post = {"post_id": "123", "attachments": [{"file_id": "456"}]}
+        record = {"external_file_key": "456", "source_url": "https://example.test/456", "sha256": "a" * 64}
+
+        with (
+            patch.object(load_post, "read_state", return_value={"posts": {}}),
+            patch.object(load_post, "validate_collection_manifest", return_value=True),
+            patch.object(load_post, "prepare_attachment", return_value=(None, ".pdf", record)),
+            patch.object(load_post, "validate_document") as validate,
+            patch.object(load_post, "resolve_original_keys") as resolve,
+            patch.object(load_post, "save_law_document") as save,
+        ):
+            load_post.load_document(
+                Path("/tmp"), post, {"payload_hash": "hash"}, load.FEED, Mock(),
+                board="instruction", expected_chunks=Mock(), archive_originals=False,
+            )
+
+        validate.assert_called_once()
+        resolve.assert_not_called()
+        self.assertIsNone(save.call_args.args[2][0]["storage_key"])
+        self.assertFalse(save.call_args.kwargs["archive_originals"])
+        self.assertNotEqual(run.source_version(post), run.source_version(post, archive_originals=False))
+
     def test_load_uses_own_feed_and_preserves_administrative_rule_number(self):
         data = {"post_id": "123", "source_url": "https://example.test/123", "title": "관리 규정",
                 "law_type": "훈령", "rule_number": "제3호", "registered_at": "2026-11-01", "attachments": []}

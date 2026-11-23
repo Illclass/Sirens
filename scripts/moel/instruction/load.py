@@ -1,4 +1,5 @@
 """훈령·예규·고시 원본과 검증된 첨부 청크를 적재."""
+import argparse
 import hashlib
 from datetime import date
 from functools import partial
@@ -10,7 +11,7 @@ from app.collectors.moel.state import locked
 from app.documents.chunkers.instruction import chunk_document
 from scripts.moel.instruction.structure import PDF_VERSION
 from scripts.moel.law_common.structure_attachment import HWPX_VERSION
-from scripts.moel.law_common.cli import batch_main
+from scripts.moel.law_common.cli import print_result
 from scripts.moel.law_common.load_post import load_document, read_post
 from scripts.moel.law_common.load_post import run_load as load_documents
 
@@ -34,7 +35,7 @@ def expected_chunks(structured, attachment, *, post):
 
 
 def load_article(root, path, connection, *, settings=None, client=None, storage_keys=None, pipeline_version=None,
-                 expected_post_sha256=None):
+                 expected_post_sha256=None, archive_originals=True):
     post, payload = read_post(path)
     payload_hash = hashlib.sha256(payload).hexdigest()
 
@@ -59,18 +60,31 @@ def load_article(root, path, connection, *, settings=None, client=None, storage_
     }
     return load_document(
         root, post, article, FEED, connection, board=BOARD, expected_chunks=partial(expected_chunks, post=post),
-        settings=settings, client=client, storage_keys=storage_keys,
+        settings=settings, client=client, storage_keys=storage_keys, archive_originals=archive_originals,
     )
 
 
-def run_load(root=DEFAULT_ROOT, post_id=None, connection=None):
+def run_load(root=DEFAULT_ROOT, post_id=None, connection=None, *, archive_originals=True):
     root = Path(root).resolve()
     with locked(root / "pipeline" / "state.json"), locked(root / "collection" / "state.json"):
-        return load_documents(root, post_id, connection, load_article)
+        return load_documents(root, post_id, connection, partial(load_article, archive_originals=archive_originals))
 
 
 def main():
-    return batch_main(run_load, DEFAULT_ROOT, __doc__, redact_errors=True)
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("post_id", nargs="?", help="생략하면 전체 게시물 처리")
+    parser.add_argument("--data-dir", type=Path, default=DEFAULT_ROOT)
+    parser.add_argument("--without-s3", action="store_true", help="원본 다운로드 URL과 SHA-256으로 적재")
+    args = parser.parse_args()
+
+    try:
+        result = run_load(args.data_dir, args.post_id, archive_originals=not args.without_s3)
+    except Exception as error:
+        print_result({"error": type(error).__name__})
+        return 1
+
+    print_result(result)
+    return int(result["failed"] > 0)
 
 
 if __name__ == "__main__":

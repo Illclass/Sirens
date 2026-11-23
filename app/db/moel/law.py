@@ -106,13 +106,16 @@ def deactivate_removed_attachments(cur, document_id, attachments):
 
 
 def save_law_document(feed, article, attachments, connection, *, board="revision", save_details=None,
-                      complete_manifest=False):
+                      complete_manifest=False, archive_originals=True):
+    if not archive_originals and board != "instruction":
+        raise ValueError("원문 URL 기반 적재는 훈령·예규·고시에만 지원됩니다.")
+
     validate_document(feed, article, attachments, board=board)
 
     for attachment in attachments:
         key = attachment.get("storage_key")
 
-        if key is None and attachment.get("chunks"):
+        if archive_originals and key is None and attachment.get("chunks"):
             raise ValueError("청크가 있는 첨부의 원본 S3 키가 필요합니다.")
 
         if key is not None:
@@ -147,6 +150,19 @@ def save_law_document(feed, article, attachments, connection, *, board="revision
             chunk_ids = {}
 
             for attachment in attachments:
+                if not archive_originals:
+                    cur.execute("""
+                        SELECT storage_key, sha256 FROM document_attachment
+                        WHERE document_id = %s AND external_file_key = %s
+                        """, (document_id, attachment["external_file_key"]))
+                    previous = cur.fetchone()
+
+                    if previous and previous[0] is not None:
+                        if previous[1] != attachment["sha256"]:
+                            raise ValueError("보관된 원본과 다른 첨부를 보관 키 없이 덮어쓸 수 없습니다.")
+
+                        attachment = {**attachment, "storage_key": previous[0]}
+
                 attachment_id = upsert_attachment(cur, document_id, content_id, attachment)
                 chunk_ids.update(upsert_chunks(cur, document_id, content_id, attachment_id, attachment))
 

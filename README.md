@@ -298,6 +298,7 @@ PDF 없는 게시물도 본문·첨부 메타데이터는 적재합니다. HWP/H
 .venv/bin/python -B -m scripts.moel.instruction.run
 .venv/bin/python -B -m scripts.moel.instruction.run 20261100126 --skip-collection --max-embeddings 2
 .venv/bin/python -B -m scripts.moel.instruction.run 20261100126 --skip-collection --local-only
+.venv/bin/python -B -m scripts.moel.instruction.run --skip-collection --max-embeddings 0 --without-s3
 
 # 단계별 실행
 .venv/bin/python -B -m scripts.moel.instruction.collect
@@ -314,6 +315,8 @@ PDF 없는 게시물도 본문·첨부 메타데이터는 적재합니다. HWP/H
 구조화와 청킹 명령에는 게시물 ID를 선택적으로 전달할 수 있습니다. PDF·HWPX 결과는 각각 `structured/<게시물ID>/<첨부ID>.json`, `chunks/<게시물ID>/<첨부ID>.json`에 저장됩니다. 조문, 변경 지시, 부칙, 별표·별지 경계를 구분하고, 대응이 명확한 HWPX 대비표는 현행과 개정안 셀을 같은 청크에 넣습니다. PDF 표는 선으로 확인한 격자와 병합 셀 관계를 보존합니다. 구형 HWP와 XLSX는 수집 원본으로 보관합니다.
 
 임베딩은 `embeddings/<게시물ID>/<첨부ID>.json`에 저장합니다. 적재는 `MOEL_INSTRUCTION` 피드에 훈령·예규·고시 구분과 행정규칙번호를 기록합니다. PDF·HWPX·구형 HWP는 `moel/instruction/originals/<게시물ID>/<첨부ID>/<SHA-256>.<확장자>`에 보관하고, XLSX는 원본 다운로드 URL과 메타데이터를 적재합니다. `--max-embeddings 0`으로 실행하면 완성된 벡터를 재사용하며 신규 요청이 필요한 게시물은 대기로 표시합니다. `--local-only`는 청킹까지 실행합니다.
+
+`--without-s3`은 훈령·예규·고시의 원본 다운로드 URL과 검증된 SHA-256으로 적재하는 모드입니다. 이미 보관한 동일 원본의 키는 유지합니다. 이후 일반 `run`은 URL 기반으로 적재한 게시물의 원본 보관을 완료할 수 있습니다. 단계별 `load`에도 같은 옵션을 사용할 수 있습니다.
 
 ### KOSHA 사이렌
 
