@@ -6,7 +6,7 @@ metadata:
   annotations:
     nginx.ingress.kubernetes.io/whitelist-source-range: "203.0.113.0/28,198.51.100.0/28"
 spec:
-  ingressClassName: public-nginx
+  ingressClassName: nginx
   tls:
     - hosts:
         - u2-3.skala-us.com
