@@ -27,18 +27,21 @@ COPY requirements.txt .
 RUN pip install --no-cache-dir torch --index-url https://download.pytorch.org/whl/cpu \
     && pip install --no-cache-dir -r requirements.txt
 
-# 소스코드 및 초기 기준 데이터 복사
-COPY app ./app
-COPY scripts ./scripts
-COPY tests ./tests
-COPY data/README.md ./data/README.md
-COPY data/sirens/all_accidents.json ./data/sirens/all_accidents.json
-
-# 빌드 시점에 한국어 PP-OCRv5 모델 내장 및 비루트(appuser) 권한 설정
+# 한국어 PP-OCRv5 모델 선다운로드 및 비루트(appuser) 설정 (일반 코드 변경 시에도 캐시 유지)
+COPY app/paths.py ./app/paths.py
+COPY app/ocr/local.py ./app/ocr/local.py
+COPY scripts/checks/local_ocr.py ./scripts/checks/local_ocr.py
 RUN python -B -m scripts.checks.local_ocr --prepare-models \
     && useradd -m -u 1000 appuser \
     && mkdir -p /app/data/sirens /app/models/ocr/.runtime \
     && chown -R appuser:appuser /app
+
+# 나머지 소스코드 및 초기 기준 데이터 복사 (코드 변경 시 여기부터만 빠르게 재빌드)
+COPY --chown=appuser:appuser app ./app
+COPY --chown=appuser:appuser scripts ./scripts
+COPY --chown=appuser:appuser tests ./tests
+COPY --chown=appuser:appuser data/README.md ./data/README.md
+COPY --chown=appuser:appuser data/sirens/all_accidents.json ./data/sirens/all_accidents.json
 
 USER appuser
 
