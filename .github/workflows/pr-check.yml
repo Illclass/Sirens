@@ -1,0 +1,24 @@
+name: Spring Boot PR Check
+
+on: [pull_request]
+
+jobs:
+  pr-test:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v5
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v5
+        with:
+          java-version: '21'
+          distribution: 'temurin'
+          cache: 'gradle'
+
+      - name: Run Gradle Tests and Build JAR
+        env:
+          SPRING_PROFILES_ACTIVE: test
+        run: |
+          chmod +x ./gradlew
+          ./gradlew test bootJar --no-daemon
