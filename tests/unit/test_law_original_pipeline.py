@@ -1,5 +1,5 @@
 import json
-from contextlib import redirect_stderr, redirect_stdout
+from contextlib import nullcontext, redirect_stderr, redirect_stdout
 from datetime import date
 from io import StringIO
 from pathlib import Path
@@ -27,6 +27,36 @@ def detail(effective, content):
 
 
 class LawOriginalPipelineTests(TestCase):
+    def test_full_run_builds_index_once_and_reuses_it_for_database_retry(self):
+        root = Path(self.enterContext(TemporaryDirectory())).resolve()
+        effective = root / "chunked_laws" / "effective"
+        effective.mkdir(parents=True)
+        documents = []
+
+        for number, law_name in enumerate(collect.CORE_LAWS, start=1):
+            doc = {"law_id": str(number), "law_mst": "5", "effective_date": "20220101", "law_name": law_name}
+            (effective / f"law-{number}.json").write_text(json.dumps([
+                {**doc, "article_number": "제1조", "content": "내용"},
+            ]))
+            documents.append({**doc, "mst": doc["law_mst"]})
+
+        connection = Mock()
+
+        with (
+            patch.object(run, "run", side_effect=lambda *args, **kwargs: {
+                "documents": documents, "failed": 0, "errors": [],
+            }),
+            patch.object(run, "get_connection", side_effect=lambda: nullcontext(connection)),
+            patch.object(embed, "embed_texts", return_value=np.ones((4, DIMENSIONS), dtype=np.float32)) as vectorize,
+            patch.object(run.load, "load_versions", side_effect=[ValueError("DB 실패"), [{"chunks": 4}]]),
+        ):
+            first = run.run_pipeline(root)
+            second = run.run_pipeline(root)
+
+        self.assertEqual(first["errors"], [{"stage": "load", "error": "DB 실패"}])
+        self.assertEqual(second["loaded"], [{"chunks": 4}])
+        vectorize.assert_called_once()
+
     def test_chunk_cli_continues_after_corrupt_xml_and_returns_failure(self):
         root = Path(self.enterContext(TemporaryDirectory()))
         effective = root / "laws" / "effective"

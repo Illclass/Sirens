@@ -1,11 +1,11 @@
-from contextlib import redirect_stdout
+from contextlib import nullcontext, redirect_stdout
 from copy import deepcopy
 from io import StringIO
 import json
 from pathlib import Path
 import tempfile
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from app.documents.chunkers.press import chunk_document
 from scripts.moel.press import load
@@ -18,6 +18,7 @@ class MoelLoadTests(unittest.TestCase):
         self.data = self.root / "data/moel/press"
         self.enterContext(patch.object(load, "ROOT", self.root))
         self.enterContext(patch.object(load, "DATA_DIR", self.data))
+        self.enterContext(patch.object(load, "get_connection", return_value=nullcontext(Mock())))
         self.enterContext(patch.object(load, "is_valid_file", return_value=True))
         self.upload = self.enterContext(patch.object(load, "upload_original", side_effect=lambda p, d, f, h:
             f"moel/press/originals/{d}/{f}/{h}{p.suffix.lower()}"))

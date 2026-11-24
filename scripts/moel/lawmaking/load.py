@@ -47,7 +47,7 @@ def notice_documents(root, post, notice):
         if not paragraphs:
             continue
 
-        source = attachment_path(root, post["post_id"], original)
+        source = attachment_path(root, post["post_id"], original, board="lawmaking")
         verify_attachment(source, original["sha256"])
 
         if document["source_format"] == "pdf":

@@ -90,7 +90,7 @@ def run_pipeline(*, article_id=None, skip_collection=False, max_embeddings=None,
                         raise ValueError("첨부파일 ID가 올바르지 않습니다.")
 
                     stage = "structure"
-                    source = structure.ATTACHMENTS_DIR / document_id / f"{file_id}.pdf"
+                    source = load.attachment_source(article, attachment)
 
                     if not source.is_file():
                         raise load.PendingDocument(f"PDF 대기: {source}")

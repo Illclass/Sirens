@@ -305,7 +305,7 @@ def process_notice(root, post, *, counts=None):
     sources = [(post.get("body") or "", {"source_url": post["source_url"]})]
 
     for attachment in post["attachments"]:
-        source = attachment_path(root, post["post_id"], attachment)
+        source = attachment_path(root, post["post_id"], attachment, board="lawmaking")
         suffix = attachment_format(source, attachment["filename"])
         document, structured_path = None, None
 

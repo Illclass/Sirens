@@ -3,6 +3,7 @@ import mimetypes
 import re
 from pathlib import Path
 
+from app.collectors.moel.archives import original_key, restore_attachment
 from app.collectors.moel.law_board import (
     AttachmentIntegrityError, attachment_format, attachment_path, numeric_id, read_file, verify_attachment,
 )
@@ -32,10 +33,6 @@ def upload_original(path, document_id, file_id, digest, *, settings=None, client
     return store_original_bytes(key, contents, digest, content_type, settings=settings, client=client)
 
 
-def original_key(board, post_id, file_id, digest, suffix):
-    return f"moel/{board}/originals/{post_id}/{file_id}/{digest}{suffix}"
-
-
 def upload_law_original(source, post_id, file_id, suffix, attachment, *, board, settings=None, client=None):
     try:
         contents = read_file(source)
@@ -51,7 +48,7 @@ def upload_law_original(source, post_id, file_id, suffix, attachment, *, board, 
         raise AttachmentIntegrityError("원본 파일의 SHA-256이 수집 기록과 다릅니다.") from error
 
 
-def prepare_original(root, post_id, attachment):
+def prepare_original(root, post_id, attachment, *, board="revision", restore_missing=True, settings=None, client=None):
     file_id = attachment["file_id"]
 
     if not numeric_id(file_id) or not attachment.get("source_url"):
@@ -59,6 +56,10 @@ def prepare_original(root, post_id, attachment):
 
     filename = attachment["filename"]
     source = attachment_path(root, post_id, attachment)
+
+    if restore_missing:
+        restore_attachment(source, board, post_id, file_id, attachment["sha256"], settings=settings, client=client)
+
     suffix = attachment_format(source, filename)
     digest = verify_attachment(source, attachment["sha256"])
 
@@ -72,7 +73,7 @@ def prepare_original(root, post_id, attachment):
 
 def store_originals(root, post, *, board):
     post_id = post["post_id"]
-    prepared = [prepare_original(root, post_id, attachment) for attachment in post["attachments"]]
+    prepared = [prepare_original(root, post_id, attachment, board=board) for attachment in post["attachments"]]
     keys = [item["external_file_key"] for _, _, item in prepared]
 
     if len(keys) != len(set(keys)):

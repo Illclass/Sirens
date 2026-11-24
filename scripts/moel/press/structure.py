@@ -7,6 +7,7 @@ import tempfile
 from pathlib import Path
 
 
+from app.collectors.moel.archives import restore_attachment
 from app.documents.pdf.moel.press import structure_press_pdf
 from app.paths import PROJECT_ROOT as ROOT
 
@@ -20,9 +21,6 @@ def process_pdf(pdf_path: str | Path) -> Path:
 
     pdf_path = Path(pdf_path).resolve()
 
-    if not pdf_path.is_file():
-        raise FileNotFoundError(f"PDF 파일 없음: {pdf_path}")
-
     if pdf_path.suffix.lower() != ".pdf":
         raise ValueError("PDF 파일만 지원합니다.")
 
@@ -34,6 +32,11 @@ def process_pdf(pdf_path: str | Path) -> Path:
 
     article_id = relative_path.parts[0]
     file_id = pdf_path.stem
+    restore_attachment(pdf_path, "press", article_id, file_id)
+
+    if not pdf_path.is_file():
+        raise FileNotFoundError(f"PDF 파일 없음: {pdf_path}")
+
     source_hash = hashlib.sha256(pdf_path.read_bytes()).hexdigest()
 
     json_path = (

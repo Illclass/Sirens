@@ -13,7 +13,7 @@ process_attachment = partial(structure_attachment, structure_pdf=structure_revis
 
 
 def run_structure(root=DEFAULT_ROOT, post_id=None):
-    return run_batch(root, post_id, process_attachment=process_attachment)
+    return run_batch(root, post_id, process_attachment=process_attachment, board="revision")
 
 
 def main():

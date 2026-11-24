@@ -9,6 +9,7 @@ from urllib.parse import parse_qs, urljoin, urlsplit
 from bs4 import BeautifulSoup
 from olefile import OleFileIO
 
+from .archives import archived_attachment, restore_attachment
 from .client import CollectionError, MoelClient, ORIGIN
 from .state import locked, read_state, write_json
 
@@ -28,7 +29,7 @@ def read_file(path):
     return path.read_bytes()
 
 
-def attachment_path(root, post_id, attachment):
+def attachment_path(root, post_id, attachment, *, board=None):
     file_id = attachment["file_id"]
     local = Path(attachment["local_path"])
 
@@ -41,6 +42,9 @@ def attachment_path(root, post_id, attachment):
 
     if source.resolve() != source:
         raise ValueError("첨부 경로에 심볼릭 링크가 포함되어 있습니다.")
+
+    if board is not None and not source.exists() and (digest := attachment.get("sha256")):
+        restore_attachment(source, board, post_id, file_id, digest)
 
     return source
 
@@ -270,7 +274,7 @@ def validate_collection_manifest(post, payload_hash, entry):
     return True
 
 
-def complete_record(root, key, entry):
+def complete_record(root, key, entry, *, board="revision"):
     try:
         root = root.resolve()
         path = root / 'structured' / f'{key}.json'
@@ -287,7 +291,10 @@ def complete_record(root, key, entry):
         validate_collection_manifest(record, hashlib.sha256(raw).hexdigest(), entry)
 
         for item in record['attachments']:
-            verify_attachment(attachment_path(root, key, item), item['sha256'])
+            source = attachment_path(root, key, item)
+
+            if source.exists() or not archived_attachment(source, board, key, item['file_id'], item['sha256']):
+                verify_attachment(source, item['sha256'])
 
         return True
     except (OSError, ValueError, KeyError, TypeError):
@@ -354,7 +361,7 @@ def collect_board(board, board_url, parse_post, *, root, client=None, baseline_s
         for key, entry in state['posts'].items():
             output = root / 'structured' / f'{key}.json'
             healthy = entry['status'] == 'complete' and (
-                complete_record(root, key, entry) if verify_completed or key in repair_ids
+                complete_record(root, key, entry, board=board) if verify_completed or key in repair_ids
                 else output.is_file()
             )
 

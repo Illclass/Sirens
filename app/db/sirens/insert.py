@@ -17,6 +17,7 @@ from app.db.sirens.lookup import is_duplicate, load_accident_types
 from app.sirens.processing import FailureHistory, RecordError, fingerprint, validate_attempts
 from app.sirens.embeddings import embed_new_accidents, validate_vectors
 from app.sirens.accident_types import match_accident_type
+from app.sirens.images import cleanup_committed_image
 
 
 STRUCTURED_DIR = DATA_DIR / "sirens/structured"
@@ -182,6 +183,10 @@ def main(*, max_attempts: int = 3, retry_failed: bool = False,
                 summary["linked_existing"] += summary_linked
                 seen_ids.add(accident["id"])
                 seen_urls.add(accident["source_image_url"])
+
+                if require_image_key:
+                    stage = "local_cleanup"
+                    cleanup_committed_image(conn, STRUCTURED_DIR.parent, data)
             except Exception as error:
                 # JSON을 읽거나 검증하기도 전에 실패한 입력에도 한도를 적용
                 if history.held(key, version):

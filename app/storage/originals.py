@@ -8,6 +8,7 @@ from pathlib import Path
 from tempfile import NamedTemporaryFile
 
 from botocore.exceptions import BotoCoreError, ClientError
+from psycopg.pq import TransactionStatus
 
 from app.storage.s3_client import S3BucketSettings, create_s3_client, error_code
 
@@ -54,7 +55,7 @@ def store_original_bytes(key, contents, digest, content_type, *, settings=None, 
     return key
 
 
-def _publish_new(path, write):
+def _publish_new(path, write, *, replace=False):
     if path.resolve() != path:
         raise OriginalIntegrityError("원본 경로에 심볼릭 링크가 포함되어 있습니다.")
 
@@ -66,7 +67,11 @@ def _publish_new(path, write):
             write(out)
             out.flush()
             os.fsync(out.fileno())
-            os.link(staging, path)
+
+            if replace:
+                os.replace(staging, path)
+            else:
+                os.link(staging, path)
         finally:
             staging.unlink(missing_ok=True)
 
@@ -75,7 +80,7 @@ def _marker(path):
     return path.with_suffix(path.suffix + ".archive.json")
 
 
-def read_archive_digest(path, key_for_digest):
+def read_archive_record(path):
     marker = _marker(path)
 
     if marker.resolve() != marker:
@@ -91,15 +96,31 @@ def read_archive_digest(path, key_for_digest):
     if not isinstance(digest, str) or re.fullmatch(r"[0-9a-f]{64}", digest) is None:
         raise OriginalIntegrityError("원본 보관 기록의 SHA-256이 올바르지 않습니다.")
 
+    return record
+
+
+def read_archive_digest(path, key_for_digest):
+    record = read_archive_record(path)
+
+    if record is None:
+        return None
+
+    digest = record["sha256"]
+
     if record.get("key") != key_for_digest(digest):
         raise OriginalIntegrityError("원본 보관 기록의 S3 키가 파일과 일치하지 않습니다.")
 
     return digest
 
 
-def remember_original(path, key, digest):
+def remember_original(path, key, digest, *, replace=False):
     marker = _marker(path)
     expected = {"key": key, "sha256": digest}
+
+    if replace and read_archive_record(path) not in (None, expected):
+        _verify_local(path, digest)
+        _publish_new(marker, lambda out: out.write(json.dumps(expected).encode()), replace=True)
+        return
 
     try:
         _publish_new(marker, lambda out: out.write(json.dumps(expected).encode()))
@@ -149,9 +170,9 @@ def restore_original(path, key, digest, *, settings=None, client=None):
     return path
 
 
-def remove_local_original(path, key, digest, *, settings=None, client=None):
+def remove_local_original(path, key, digest, *, settings=None, client=None, record_archive=False, replace=False):
     """적재가 커밋된 뒤 호출. 보관 기록과 S3 원본 바이트를 검증하고 제거한다."""
-    if read_archive_digest(path, lambda _: key) != digest:
+    if not record_archive and read_archive_digest(path, lambda _: key) != digest:
         raise OriginalIntegrityError("확인할 원본 보관 기록이 없습니다.")
 
     original = path.stat()
@@ -166,4 +187,17 @@ def remove_local_original(path, key, digest, *, settings=None, client=None):
     if path.resolve() != path or any(getattr(current, field) != getattr(original, field) for field in revision):
         raise OriginalIntegrityError("검증 중 로컬 원본이 변경됐습니다.")
 
+    if record_archive:
+        remember_original(path, key, digest, replace=replace)
+
     path.unlink()
+
+
+def cleanup_committed_originals(connection, originals, *, settings=None, client=None, replace=False):
+    """외부 DB 트랜잭션이 끝난 원본만 로컬에서 제거한다."""
+    if (getattr(connection, "autocommit", False) is not True
+            or connection.info.transaction_status != TransactionStatus.IDLE):
+        return
+
+    for path, key, digest in originals:
+        remove_local_original(path, key, digest, settings=settings, client=client, record_archive=True, replace=replace)

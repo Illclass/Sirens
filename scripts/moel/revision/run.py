@@ -128,7 +128,7 @@ def run_pipeline(*, root=DEFAULT_ROOT, post_id=None, skip_collection=False, forc
 
                 for attachment in post["attachments"]:
                     stage = "structure"
-                    source = attachment_path(root, key, attachment)
+                    source = attachment_path(root, key, attachment, board="revision")
 
                     if attachment_format(source, attachment["filename"]) not in {".pdf", ".hwpx"}:
                         continue

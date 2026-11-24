@@ -87,12 +87,12 @@ def _validate_xml(payload, law_name, law_id, effective):
         raise ValueError("법령 본문에 조문이 없습니다.")
 
 
-def collect_law(session, oc, output_dir, law_name, as_of):
+def collect_law(session, oc, output_dir, law_name, as_of, *, restore_missing=True):
     listing = _request(session, "lawSearch", oc, query=law_name, display=100)
     law_id, mst, effective = _select_version(listing, law_name, as_of)
     path = Path(output_dir).resolve() / f"{law_name}_{law_id}_{mst}_{effective}.xml"
 
-    if not path.exists() and not restore_law_original(path):
+    if not path.exists() and not (restore_missing and restore_law_original(path)):
         payload = _request(session, "lawService", oc, MST=mst, efYd=effective)
         _validate_xml(payload, law_name, law_id, effective)
 
@@ -106,7 +106,7 @@ def collect_law(session, oc, output_dir, law_name, as_of):
     return path
 
 
-def collect_laws(data_dir=DATA_DIR, *, law_names=CORE_LAWS, as_of=None):
+def collect_laws(data_dir=DATA_DIR, *, law_names=CORE_LAWS, as_of=None, restore_missing=True):
     load_dotenv(ENV_FILE)
     oc = os.getenv("LAW_API_OC")
 
@@ -120,7 +120,7 @@ def collect_laws(data_dir=DATA_DIR, *, law_names=CORE_LAWS, as_of=None):
     with requests.Session() as session:
         for law_name in law_names:
             try:
-                paths.append(collect_law(session, oc, output_dir, law_name, as_of))
+                paths.append(collect_law(session, oc, output_dir, law_name, as_of, restore_missing=restore_missing))
             except (OSError, ValueError, ET.ParseError, requests.RequestException) as error:
                 detail = str(error) if type(error) is ValueError else type(error).__name__
                 errors.append({"law_name": law_name, "error": detail})

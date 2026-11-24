@@ -5,13 +5,15 @@ import json
 import mimetypes
 from pathlib import Path
 
+from app.collectors.moel.archives import restore_attachment
 from app.collectors.moel.client import is_valid_file
 from app.collectors.moel.press import URL
 from app.collectors.moel.storage import upload_original
 from app.db.moel.press import save_moel_document
-from app.db.moel.source import EMBEDDING_DIMENSIONS, EMBEDDING_MODELS, validate_attachment
+from app.db.moel.source import EMBEDDING_DIMENSIONS, EMBEDDING_MODELS, get_connection, validate_attachment
 from app.documents.chunkers.press import chunk_document
 from app.paths import PROJECT_ROOT
+from app.storage.originals import cleanup_committed_originals
 
 
 ROOT = PROJECT_ROOT
@@ -33,34 +35,48 @@ def read_json(path):
     return json.loads(path.read_text(encoding="utf-8"))
 
 
-def prepare_attachment(article, attachment):
+def attachment_source(article, attachment):
     document_id = article["external_id"]
     file_id = attachment["external_file_key"]
 
     if not isinstance(file_id, str) or not file_id.isdigit():
         raise ValueError("첨부파일 ID가 올바르지 않습니다.")
 
-    item = dict(attachment)
-    ext = Path(item["original_filename"]).suffix.lower()
-    source = DATA_DIR / "attachments" / document_id / f"{file_id}{ext}"
+    ext = Path(attachment["original_filename"]).suffix.lower()
+    source = DATA_DIR.resolve() / "attachments" / document_id / f"{file_id}{ext}"
 
     state_path = DATA_DIR / "collection/state.json"
+    allow_restore = True
 
     if state_path.exists():
         state = json.loads(state_path.read_text(encoding="utf-8"))
-        saved = [f for f in state.get(document_id, {}).get("files", [])
+        entry = state.get(document_id, {})
+        saved = [f for f in entry.get("files", [])
                  if f.get("external_file_key") == file_id and f.get("status") == "completed"]
+        allow_restore = bool(saved) or not entry
 
         if len(saved) > 1:
             raise ValueError("수집 상태에 첨부파일 경로가 중복됐습니다.")
 
         if saved:
-            source = (ROOT / saved[0]["path"]).resolve()
+            source = ROOT.resolve() / saved[0]["path"]
             allowed = (".hwp", ".hwpx") if ext in (".hwp", ".hwpx") else (ext,)
 
             if (source.parent != (DATA_DIR / "attachments" / document_id).resolve()
                     or source.stem != file_id or source.suffix.lower() not in allowed):
                 raise ValueError("수집 상태의 첨부파일 경로가 올바르지 않습니다.")
+
+    if source.resolve() != source:
+        raise ValueError("첨부파일 경로에 심볼릭 링크가 포함되어 있습니다.")
+
+    return restore_attachment(source, "press", document_id, file_id) if allow_restore else source
+
+
+def prepare_attachment(article, attachment):
+    item = dict(attachment)
+    ext = Path(item["original_filename"]).suffix.lower()
+    source = attachment_source(article, attachment)
+    document_id, file_id = article["external_id"], attachment["external_file_key"]
 
     if source.is_file():
         item.update(local_path=source.resolve(),
@@ -88,6 +104,9 @@ def prepare_attachment(article, attachment):
 
         if Path(document.get("source_file") or "").resolve() != source.resolve():
             raise ValueError("JSON의 원본 PDF 경로가 현재 첨부파일과 다릅니다.")
+
+        if document.get("source_sha256") not in (None, item["sha256"]):
+            raise ValueError("JSON의 원본 PDF 해시가 현재 첨부파일과 다릅니다.")
 
     if embedded.get("model") not in EMBEDDING_MODELS:
         raise ValueError("지원하지 않는 임베딩 모델입니다.")
@@ -143,6 +162,7 @@ def load_article(path, connection=None):
 
     # 모든 PDF를 검증한 뒤 게시물 단위로 저장하여 일부 첨부만 적재되는 것을 방지
     attachments = [prepare_attachment(raw, a) for a in raw["attachments"]]
+    originals = []
 
     # 검증된 원본만 업로드 DB 실패 후 재실행하면 같은 S3 객체를 재사용
     for attachment in attachments:
@@ -152,11 +172,21 @@ def load_article(path, connection=None):
             attachment["storage_key"] = upload_original(
                 source, document_id, attachment["external_file_key"], attachment["sha256"],
             )
+            originals.append((source, attachment["storage_key"], attachment["sha256"]))
 
     article = {**raw, "raw_payload": raw, "payload_hash": hashlib.sha256(path.read_bytes()).hexdigest(),
                "preview": (raw.get("body_text") or "")[:200]}
 
-    return save_moel_document(FEED, article, attachments, connection=connection)
+    if connection is None:
+        with get_connection() as active:
+            result = save_moel_document(FEED, article, attachments, connection=active)
+            cleanup_committed_originals(active, originals, replace=True)
+        return result
+
+    result = save_moel_document(FEED, article, attachments, connection=connection)
+    cleanup_committed_originals(connection, originals, replace=True)
+
+    return result
 
 
 def article_paths(article_id=None):

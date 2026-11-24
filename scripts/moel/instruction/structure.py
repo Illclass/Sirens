@@ -12,8 +12,8 @@ PDF_VERSION = "pdf-table-geometry-v1"
 process_attachment = partial(structure_attachment, structure_pdf=structure_instruction_pdf, pdf_version=PDF_VERSION)
 
 
-def run_structure(root=DEFAULT_ROOT, post_id=None):
-    return run_batch(root, post_id, process_attachment=process_attachment)
+def run_structure(root=DEFAULT_ROOT, post_id=None, *, restore_missing=True):
+    return run_batch(root, post_id, process_attachment=process_attachment, board="instruction" if restore_missing else None)
 
 
 def main():

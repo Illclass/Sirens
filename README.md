@@ -118,6 +118,7 @@ cp .env.example .env
 |---|---|
 | `DATABASE_URL` | 준비된 PostgreSQL·pgvector DB |
 | `OPENAI_API_KEY` | 사이렌 GPT 구조화와 사이렌·MOEL 임베딩 |
+| `LAW_API_OC` | 국가법령정보센터 법령 API의 OC 식별자 |
 | `OCR_MODEL_DIR` | 프로젝트 기준 상대 경로 또는 절대 경로의 OCR 모델 폴더 |
 | `S3_BUCKET`, `AWS_REGION` | MOEL 원본 및 사이렌 이미지 보관 |
 | AWS 인증 설정 | 환경변수 또는 SDK 프로필·역할 인증 |
@@ -139,12 +140,12 @@ KOSHA 사이렌은 `data/sirens/collection/state.json`에서 수집 재개 지�
 ### 산업안전 법령 원문
 
 ```bash
-.venv/bin/python -B -m scripts.laws.run --live
+.venv/bin/python -B -m scripts.laws.run
 ```
 
 국가법령정보센터의 시행일 기준 API로 한국 시간 기준 현행 법률·시행령·시행규칙·안전보건기준 규칙을 가져옵니다. `LAW_API_OC`를 사용합니다. 원문과 조문 청크는 `data/laws/effective/`와 `data/chunked_laws/effective/`에 `법령명_법령ID_MST_시행일`로 저장합니다. 별표·서식·부칙은 원문 XML에 함께 보존합니다. 기존 경로의 원문과 청크도 재사용할 수 있습니다.
 
-로컬 검색용 신규 색인은 필요할 때 `.venv/bin/python -B -m scripts.laws.embed`로 생성합니다. 이 명령은 OpenAI API를 사용하고, `run --live`는 XML 수집과 조문 청킹까지만 합니다. 새 색인은 기본적으로 `data/embeddings/laws/`에 저장합니다. 검색은 이 색인이 있으면 1536차원 모델을 사용하고, 없으면 기존 BGE 색인을 읽습니다.
+`run`은 수집 → 청킹 → 임베딩 → DB 적재까지 실행합니다. 같은 입력의 유효한 색인은 재사용하고, 신규 색인은 `data/embeddings/laws/versions/`에 입력 해시별로 저장합니다. 수집·청킹까지만 하려면 `run --chunk-only`, S3 없이 적재하려면 `run --without-s3`를 사용합니다. 기존 로컬 검색용 기본 색인은 `.venv/bin/python -B -m scripts.laws.embed`로 별도 생성할 수 있습니다.
 
 ```bash
 .venv/bin/python -B -m scripts.laws.load
@@ -154,7 +155,7 @@ KOSHA 사이렌은 `data/sirens/collection/state.json`에서 수집 재개 지�
 
 `load`는 시행본 XML을 `laws/originals/<법령ID>/<MST>/<시행일>/<SHA-256>.xml`에 보관하고 문서 메타데이터와 청크에 S3 키를 기록합니다. PostgreSQL만 적재할 때는 `load --without-s3`를 사용합니다.
 
-로컬 XML이 없으면 기존 보관 기록을 기준으로 S3에서 내려받아 SHA-256을 검증한 뒤 수집·청킹·적재를 계속합니다. 적재는 로컬 보관 기록이 없을 때 DB의 보관 정보도 확인합니다. `load --delete-local-originals`를 명시하면 적재 커밋 후 S3 원본 바이트를 다시 검증하고 로컬 XML을 삭제합니다. 복구에 쓰는 `*.xml.archive.json`과 청크·색인은 보존합니다.
+로컬 XML이 없으면 기존 보관 기록을 기준으로 S3에서 내려받아 SHA-256을 검증한 뒤 수집·청킹·적재를 계속합니다. 적재는 로컬 보관 기록이 없을 때 DB의 보관 정보도 확인합니다. 기본 적재는 커밋 후 S3 원본 바이트를 다시 검증하고 로컬 XML을 자동 삭제합니다. 복구에 쓰는 `*.xml.archive.json`과 청크·색인은 보존합니다.
 
 ### 원본 다운로드 URL을 백엔드에 연결
 
@@ -237,7 +238,7 @@ KOSHA 사이렌은 `data/sirens/collection/state.json`에서 수집 재개 지�
 
 `run pipeline`과 `load`는 PDF를 `moel/investigation/originals/<게시물ID>/<첨부ID>/<SHA-256>.pdf`에 보관하고 첨부와 청크에 S3 키를 기록합니다. 둘 다 `--without-s3`를 지원합니다. 이전에 적재한 보고서의 원본도 보관하려면 기존 산출물로 `load`를 실행합니다.
 
-구조화·청킹·임베딩·적재에 필요한 로컬 PDF가 없으면 수집 기록의 SHA-256으로 S3 파일을 복구합니다. `load <게시물ID> --delete-local-originals`를 명시하면 적재 커밋 후 S3 원본 바이트를 다시 검증하고 해당 로컬 PDF를 삭제합니다. 수집 기록, 보관 기록(`*.pdf.archive.json`), 청크·임베딩은 보존합니다.
+구조화·청킹·임베딩·적재에 필요한 로컬 PDF가 없으면 수집 기록의 SHA-256으로 S3 파일을 복구합니다. 기본 `run pipeline`과 `load`는 적재 커밋 후 S3 원본 바이트를 다시 검증하고 해당 로컬 PDF를 자동 삭제합니다. 수집 기록, 보관 기록(`*.pdf.archive.json`), 청크·임베딩은 보존합니다.
 
 ### MOEL 보도자료
 
@@ -259,7 +260,7 @@ KOSHA 사이렌은 `data/sirens/collection/state.json`에서 수집 재개 지�
 
 `--max-embeddings`는 신규 임베딩을 처리할 PDF 개수 제한이며, 큰 PDF는 여러 API 요청으로 나눕니다. 같은 모델·입력의 기존 임베딩은 재사용합니다. 청킹은 800자 목표를 유지하고 불확실한 제목은 본문에 남깁니다.
 
-검증한 원본을 `moel/press/originals/<게시물ID>/<첨부ID>/<SHA-256>.<확장자>`에 업로드하고, DB의 첨부 `storage_key`와 청크 `source_file_key`에 S3 키를 저장합니다. 로컬 PDF·JSON의 경로는 유지합니다. 기존 S3 객체는 해시·크기를 확인해 재사용하며, 업로드·확인 실패 시 게시물을 적재하지 않습니다. DB 실패 후에도 업로드한 객체를 재사용할 수 있습니다.
+검증한 원본을 `moel/press/originals/<게시물ID>/<첨부ID>/<SHA-256>.<확장자>`에 업로드하고, DB의 첨부 `storage_key`와 청크 `source_file_key`에 S3 키를 저장합니다. 적재와 검증이 끝난 원본은 로컬에서 삭제하고 필요할 때 같은 경로로 복구합니다. 기존 S3 객체는 해시·크기를 확인해 재사용하며, 업로드·확인 실패 시 게시물을 적재하지 않습니다. DB 실패 후에도 업로드한 객체를 재사용할 수 있습니다.
 
 PDF 없는 게시물도 본문·첨부 메타데이터는 적재합니다. HWP/HWPX는 `skipped`, 처리할 PDF가 없거나 PDF 처리가 완료된 게시물은 `processed`로 기록합니다. 본문 전용·HWP/HWPX 전용 게시물의 청크는 생성하지 않습니다. 필요한 PDF·청크·임베딩이 없으면 `pending`, 처리 오류는 `failed`로 남겨 재실행합니다. 청크 UUID·과거 버전은 보존하고 현재 버전은 `is_current`로 구분합니다.
 
@@ -369,7 +370,7 @@ PDF 없는 게시물도 본문·첨부 메타데이터는 적재합니다. HWP/H
 
 ## 데이터와 정기 실행
 
-원본·현재 처리 결과·버전 이력·수집 상태는 보존합니다. 일회성 적재·검색 평가 보고서와 감사·내보내기 산출물은 정리했으며 복구용 DB 덤프는 `archive/backups/db/`에 모았습니다. 구형 법령 데이터와 검색 평가 스크립트는 유지합니다. 자세한 경로는 [데이터 안내](data/README.md)를 참고합니다.
+S3 보관과 DB 적재를 완료한 MOEL 원본 첨부, 재해조사보고서 PDF, 법령 XML 및 사이렌 업로드 모드의 카드 원본은 S3에서 SHA-256을 다시 검증한 뒤 로컬에서 자동 삭제합니다. 보관 기록, 수집 상태, 청크와 임베딩은 영속 볼륨에 보존합니다. S3 보관 대상이 아니거나 적재에 실패한 파일은 재처리를 위해 보존합니다. 구형 법령 데이터와 검색 평가 스크립트의 경로는 [데이터 안내](data/README.md)를 참고합니다.
 
 파일 잠금은 동일 파일시스템의 실행을 제어합니다. 두 법령 파이프라인은 PostgreSQL 세션 잠금으로 동일 DB를 쓰는 같은 배치의 동시 실행도 제어합니다. K8s CronJob에는 `concurrencyPolicy: Forbid`를 적용합니다.
 

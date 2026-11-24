@@ -12,6 +12,7 @@ from app.paths import DATA_DIR
 from app.collectors.kosha.client import CollectionError, KoshaClient, image_url
 from app.collectors.kosha.existing import ExistingIndex, normalized_name, read_db_snapshot
 from app.collectors.kosha.state import locked_state, read_state, save_state
+from app.storage.originals import read_archive_record
 
 IMAGE_DIR = DATA_DIR / 'sirens/downloaded_cards'
 STATE_PATH = DATA_DIR / 'sirens/collection/state.json'
@@ -314,6 +315,13 @@ def _process(client, state, state_path, image_dir, index, db_ready, max_download
                 record.update(status='held', reason='downloaded_file_changed')
                 save_state(state_path, state)
                 continue
+
+            if target.parent == image_dir.resolve():
+                archive = read_archive_record(target)
+
+                if archive and archive["sha256"] == record["sha256"]:
+                    result.existing_count += 1
+                    continue
 
             record.update(status='failed', reason='downloaded_file_missing')
 

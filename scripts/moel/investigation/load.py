@@ -112,8 +112,11 @@ def _case_details(post, documents):
     }
 
 
-def load_post(root, post_id, connection, *, archive_originals=True, delete_local_originals=False,
+def load_post(root, post_id, connection, *, archive_originals=True, delete_local_originals=None,
               settings=None, client=None):
+    if delete_local_originals is None:
+        delete_local_originals = archive_originals and getattr(connection, "autocommit", False) is True
+
     if delete_local_originals and (
         not archive_originals or not connection.autocommit or connection.info.transaction_status != TransactionStatus.IDLE
     ):
@@ -166,15 +169,15 @@ def load_post(root, post_id, connection, *, archive_originals=True, delete_local
     saved = save_investigation(FEED, article, attachments, case, connection)
 
     for source, key, digest in originals:
-        remember_original(source, key, digest)
-
         if delete_local_originals:
-            remove_local_original(source, key, digest, settings=settings, client=client)
+            remove_local_original(source, key, digest, settings=settings, client=client, record_archive=True)
+        else:
+            remember_original(source, key, digest)
 
     return saved
 
 
-def run_load(root=DEFAULT_ROOT, post_id=None, *, connection, archive_originals=True, delete_local_originals=False):
+def run_load(root=DEFAULT_ROOT, post_id=None, *, connection, archive_originals=True, delete_local_originals=None):
     root = Path(root).resolve()
 
     if post_id is not None and (not post_id.isascii() or not post_id.isdigit()):
@@ -218,7 +221,7 @@ def main():
     try:
         with get_connection() as connection:
             result = run_load(args.root, args.post_id, connection=connection, archive_originals=not args.without_s3,
-                              delete_local_originals=args.delete_local_originals)
+                              delete_local_originals=True if args.delete_local_originals else None)
     except (CollectionError, OSError, ValueError, psycopg.Error) as error:
         detail = str(error) if isinstance(error, (CollectionError, ValueError)) else type(error).__name__
         print(json.dumps({"error": detail}, ensure_ascii=False))

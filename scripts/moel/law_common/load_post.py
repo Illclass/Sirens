@@ -10,6 +10,7 @@ from app.collectors.moel.state import read_state
 from app.collectors.moel.storage import prepare_original, resolve_original_keys
 from app.db.moel.law import save_law_document
 from app.db.moel.source import get_connection, validate_document
+from app.storage.originals import cleanup_committed_originals
 from scripts.moel.embed_chunks import DIMENSIONS, MODEL, read_saved
 
 
@@ -38,9 +39,11 @@ def read_verified_chunks(root, post, attachment, expected_chunks, *, source, suf
     return structured, chunked, chunk_raw
 
 
-def prepare_attachment(root, post, attachment, expected_chunks):
+def prepare_attachment(root, post, attachment, expected_chunks, *, board="revision", archive_originals=True,
+                       settings=None, client=None):
     post_id, file_id = post["post_id"], attachment["file_id"]
-    source, suffix, item = prepare_original(root, post_id, attachment)
+    source, suffix, item = prepare_original(root, post_id, attachment, board=board, restore_missing=archive_originals,
+                                           settings=settings, client=client)
 
     if suffix not in {".pdf", ".hwpx"}:
         return source, suffix, item
@@ -93,7 +96,9 @@ def load_document(root, post, article, feed, connection, *, board, expected_chun
 
     complete_manifest = validate_collection_manifest(post, article["payload_hash"], entry)
 
-    prepared = [prepare_attachment(root, post, attachment, expected_chunks) for attachment in post["attachments"]]
+    prepared = [prepare_attachment(root, post, attachment, expected_chunks, board=board,
+                                   archive_originals=archive_originals, settings=settings, client=client)
+                for attachment in post["attachments"]]
     attachments = [item for _, _, item in prepared]
     validate_document(feed, article, attachments, board=board)
 
@@ -107,8 +112,12 @@ def load_document(root, post, article, feed, connection, *, board, expected_chun
     for item in attachments:
         item["storage_key"] = keys.get(item["external_file_key"])
 
-    return save_law_document(feed, article, attachments, connection, board=board, save_details=save_details,
-                             complete_manifest=complete_manifest, archive_originals=archive_originals)
+    result = save_law_document(feed, article, attachments, connection, board=board, save_details=save_details,
+                               complete_manifest=complete_manifest, archive_originals=archive_originals)
+    originals = [(source, item["storage_key"], item["sha256"]) for source, _, item in prepared if item["storage_key"]]
+    cleanup_committed_originals(connection, originals, settings=settings, client=client, replace=True)
+
+    return result
 
 
 def run_load(root, post_id, connection, load_article):

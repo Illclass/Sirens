@@ -59,7 +59,7 @@ def run_local(root, post_id, *, skip_collection, baseline_size, max_pages):
     with locked(root / "pipeline" / "state.json"):
         collected = None if skip_collection else collect(root=root, baseline_size=baseline_size, max_pages=max_pages)
         with locked(root / "collection" / "state.json"):
-            structured = structure.run_structure(root, post_id)
+            structured = structure.run_structure(root, post_id, restore_missing=False)
             chunked = chunk.run_chunk(root, post_id, structured_paths=structured["outputs"])
     failed = sum(stage["failed"] for stage in (collected, structured, chunked) if stage is not None)
     return {"collection": collected, "structure": structured, "chunk": chunked, "failed": failed}
@@ -155,7 +155,7 @@ def run_pipeline(*, root=DEFAULT_ROOT, post_id=None, skip_collection=False, base
 
                 for item in post["attachments"]:
                     stage = "structure"
-                    source = attachment_path(root, key, item)
+                    source = attachment_path(root, key, item, board=load.BOARD if archive_originals else None)
 
                     if attachment_format(source, item["filename"]) not in {".pdf", ".hwpx"}:
                         continue

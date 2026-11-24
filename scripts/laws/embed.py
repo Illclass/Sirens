@@ -66,11 +66,11 @@ def embedding_inputs(rows):
     return texts, metadata
 
 
-def embed_laws(input_dir: Path, output_dir: Path):
+def embed_laws(input_dir: Path, output_dir: Path, *, rows=None):
     if output_dir.exists() and (not output_dir.is_dir() or any(output_dir.iterdir())):
         raise FileExistsError("기존 법령 색인을 덮어쓰지 않습니다. 새 출력 폴더를 지정하세요.")
 
-    texts, chunks = embedding_inputs(active_chunks(input_dir))
+    texts, chunks = embedding_inputs(active_chunks(input_dir) if rows is None else rows)
 
     if not texts:
         raise ValueError("임베딩할 법령 청크가 없습니다.")

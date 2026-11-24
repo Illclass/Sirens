@@ -12,6 +12,7 @@ from pathlib import Path
 from bs4 import BeautifulSoup
 
 from app.collectors.moel.client import download_file
+from app.collectors.moel.archives import archived_attachment
 from app.collectors.moel.press import collect_press_detail, iter_press_pages
 from app.collectors.moel.state import collection_lock, load_state, save_state
 from app.paths import PROJECT_ROOT as ROOT
@@ -154,7 +155,7 @@ def save_original(article: dict, html: str):
     return json_path, html_path
 
 
-def process_article(article: dict):
+def process_article(article: dict, previous=None):
     article = dict(article)
     document_id = article["external_id"]
 
@@ -177,6 +178,11 @@ def process_article(article: dict):
 
         record["raw_json"] = str(json_path.relative_to(ROOT))
         record["raw_html"] = str(html_path.relative_to(ROOT))
+        previous_files = {}
+
+        if previous and previous.get("raw_json") == record["raw_json"]:
+            previous_files = {item["external_file_key"]: item for item in previous.get("files", [])
+                              if item.get("status") == "completed"}
 
         for attachment in article["attachments"]:
             file_key = attachment["external_file_key"]
@@ -189,6 +195,14 @@ def process_article(article: dict):
             save_path = ATTACHMENTS / document_id / f"{file_key}{ext}"
 
             try:
+                if prior := previous_files.get(file_key):
+                    archived = ROOT.resolve() / prior["path"]
+
+                    if (archived.parent == save_path.parent.resolve() and archived.stem == file_key
+                            and not archived.exists() and archived_attachment(archived, "press", document_id, file_key)):
+                        record["files"].append(prior)
+                        continue
+
                 saved_path = download_file(attachment["source_url"], save_path)
 
                 record["files"].append({
@@ -212,7 +226,7 @@ def process_article(article: dict):
 def save_result(state: dict, article: dict):
     document_id = article["external_id"]
     previous = state.get(document_id, {})
-    record = process_article(article)
+    record = process_article(article, previous)
 
     # 조회 시각은 매번 바뀌므로 원문·첨부 경로가 달라진 경우만 새 변경으로 기록
     changed = any(previous.get(key) != record.get(key) for key in ("raw_json", "raw_html", "files"))

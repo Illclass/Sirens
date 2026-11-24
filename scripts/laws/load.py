@@ -33,9 +33,9 @@ def _version(row):
     return row["law_id"], row["law_mst"], row["effective_date"]
 
 
-def prepare_versions(data_dir, *, restore_missing=True, connection=None, settings=None, client=None):
+def prepare_versions(data_dir, *, restore_missing=True, connection=None, settings=None, client=None, index_dir=None):
     data_dir = Path(data_dir).resolve()
-    index = data_dir / "embeddings" / "laws"
+    index = index_dir or data_dir / "embeddings" / "laws"
     payload = json.loads((index / "law_metadata.json").read_text(encoding="utf-8"))
     indexed, vectors = read_index(index / "law_vectors.npy", payload)
     rows = [row for row in active_chunks(data_dir / "chunked_laws" / "effective") if row["law_name"] in CORE_LAWS]
@@ -125,15 +125,18 @@ def archive_versions(versions, *, settings=None, client=None):
     return archived
 
 
-def load_versions(data_dir, connection, *, archive_originals=True, delete_local_originals=False,
-                  settings=None, client=None):
+def load_versions(data_dir, connection, *, archive_originals=True, delete_local_originals=None,
+                  settings=None, client=None, index_dir=None):
+    if delete_local_originals is None:
+        delete_local_originals = archive_originals and getattr(connection, "autocommit", False) is True
+
     if delete_local_originals and (
         not archive_originals or not connection.autocommit or connection.info.transaction_status != TransactionStatus.IDLE
     ):
         raise ValueError("원본 삭제에는 S3 보관과 독립된 DB 트랜잭션이 필요합니다.")
 
     versions = prepare_versions(data_dir, restore_missing=archive_originals, connection=connection,
-                                settings=settings, client=client)
+                                settings=settings, client=client, index_dir=index_dir)
 
     if not archive_originals:
         return save_law_originals(connection, versions)
@@ -145,10 +148,10 @@ def load_versions(data_dir, connection, *, archive_originals=True, delete_local_
 
     for law in versions:
         source, key, digest = law["original_path"], law["storage_key"], law["sha256"]
-        remember_original(source, key, digest)
-
         if delete_local_originals:
-            remove_local_original(source, key, digest, settings=settings, client=client)
+            remove_local_original(source, key, digest, settings=settings, client=client, record_archive=True)
+        else:
+            remember_original(source, key, digest)
 
     return result
 
@@ -164,7 +167,7 @@ def main():
     try:
         with get_connection() as connection:
             result = load_versions(args.data_dir, connection, archive_originals=not args.without_s3,
-                                   delete_local_originals=args.delete_local_originals)
+                                   delete_local_originals=True if args.delete_local_originals else None)
     except (OSError, ValueError, KeyError, TypeError, ET.ParseError, psycopg.Error, BotoCoreError, ClientError) as error:
         detail = str(error) if isinstance(error, ValueError) else type(error).__name__
         print(json.dumps({"error": detail}, ensure_ascii=False))
