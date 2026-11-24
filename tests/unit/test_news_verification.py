@@ -1,3 +1,4 @@
+import json
 import unittest
 from datetime import date, time
 from unittest.mock import patch
@@ -69,6 +70,60 @@ class NewsVerificationTests(unittest.TestCase):
         published, body = parse_article(html)
         self.assertIsNotNone(match_article(YEONGAM, published, body))
         self.assertIsNone(match_article(GEOJE, published, body))
+
+    def test_publisher_json_ld_provides_body_and_publication_date(self):
+        data = {"@graph": [{"@type": "NewsArticle", "datePublished": "2026-11-14T11:55:00+09:00",
+                            "articleBody": ROUNDUP}]}
+        html = ('<script type="application/ld+json">' + json.dumps(data) + '</script>').encode()
+        self.assertEqual(parse_article(html), (date(2026, 11, 14), ROUNDUP))
+
+    def test_different_mechanism_wording_needs_two_distinct_matching_details(self):
+        accident = dict(YEONGAM, accident_date=date(2026, 10, 14), accident_time=time(9, 38),
+                        region="전북 완주군", cause_object="건조설비", accident_type="맞음",
+                        description="화학 제품 제조 사업장에서 지게차로 건조설비를 설치하다 포크에 맞음")
+        article = "14일 오전 9시 40분쯤 전북 완주군 화학제품 공장에서 건조기를 설치하다 지게차 포크에 끼여 숨졌다."
+        published = date(2026, 10, 14)
+        self.assertIsNotNone(match_article(accident, published, article))
+        sparse = article.replace("화학제품 공장", "일반 사업장").replace("지게차 포크", "다른 물체")
+        self.assertIsNone(match_article(accident, published, sparse))
+        self.assertIsNone(match_article(accident, published, article.replace("오전 9시 40분", "오후 5시 40분")))
+
+    def test_reported_discovery_can_be_later_than_accident_with_matching_details(self):
+        accident = dict(YEONGAM, accident_date=date(2026, 9, 3), accident_time=time(11, 30),
+                        region="경북 포항시", cause_object="조관기계", accident_type="끼임",
+                        description="금속주조 사업장에서 조관기계 정비 중 상하부 프레임에 끼여 사망")
+        article = "3일 오후 2시 18분쯤 포항 금속주조 공장에서 강관 제조용 프레임에 끼인 채 발견됐다."
+        published = date(2026, 9, 4)
+        self.assertIsNotNone(match_article(accident, published, article))
+        self.assertIsNone(match_article(accident, published, article.replace("끼인 채 발견됐다", "끼여 숨졌다")))
+
+    def test_last_month_uses_publication_month_even_when_day_number_matches(self):
+        accident = dict(GEOJE, accident_date=date(2026, 10, 31), accident_time=time(16),
+                        region="광주광산구", cause_object="압연설비", accident_type="끼임",
+                        description="타이어 제조공장에서 작업 중 압연설비에 끼여 사망")
+        body = "지난달 31일 오후 4시 00분께 광주 광산구 금호타이어 광주공장에서 압연설비에 끼였다."
+        self.assertIsNotNone(match_article(accident, date(2026, 11, 1), body))
+
+    def test_article_keeps_body_written_outside_paragraph_elements(self):
+        html = (
+            f"<div id='articleBody'><p>등록 2026.11.14 공지</p>{ROUNDUP}"
+            "<br>소방 당국이 경위를 조사하고 있다.</div>"
+        ).encode()
+        _, body = parse_article(html)
+        self.assertIsNotNone(match_article(YEONGAM, date(2026, 11, 14), body))
+        self.assertIsNotNone(match_article(GEOJE, date(2026, 11, 14), body))
+
+    def test_case_in_lead_can_use_relative_time_and_ignore_later_statistics(self):
+        accident = dict(GEOJE, accident_date=date(2026, 8, 26), accident_time=time(14, 15),
+                        region="서울 서대문구", cause_object="작업대",
+                        description="대학교 건물에서 달비계로 외벽 방수작업 중 떨어짐")
+        text = (
+            "서울 서대문구 이화여대에서 외벽 방수 작업자가 추락해 숨졌다. "
+            "현장에서 달비계에 올라 작업하던 남성은 전날 오후 2시 15분께 추락했다.\n"
+            "경찰은 정확한 사고 원인을 조사하고 있다.\n"
+            "떨어짐은 끼임·부딪힘과 함께 3대 사망 사고로 꼽힌다."
+        )
+        self.assertIsNotNone(match_article(accident, date(2026, 8, 27), text))
 
     @patch("app.news.verification.read_article")
     def test_unreadable_article_never_counts_as_verified(self, read):

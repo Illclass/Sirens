@@ -1,12 +1,13 @@
 """언론사 공개 원문에서 본문과 발행일을 메모리로 읽습니다."""
 import ipaddress
+import json
 import socket
 from datetime import date
 from http.client import HTTPException, HTTPSConnection
 from time import monotonic
 from urllib.parse import urljoin, urlsplit
 
-from bs4 import BeautifulSoup
+from bs4 import BeautifulSoup, NavigableString, Tag
 
 
 MAX_BYTES = 2_500_000
@@ -18,6 +19,7 @@ BODY_SELECTORS = (
     "#CmAdContent", ".article-content", ".article_content", ".story-news",
     "article",
 )
+BLOCK_TAGS = {"br", "div", "h1", "h2", "h3", "li", "p", "section"}
 
 
 class PublicHTTPSConnection(HTTPSConnection):
@@ -48,14 +50,51 @@ def parse_article(html):
         except ValueError:
             continue
 
+    structured_body = ""
+    for tag in soup.select('script[type="application/ld+json"]'):
+        try:
+            data = json.loads(tag.string or "")
+        except (ValueError, RecursionError):
+            continue
+        entries = data if isinstance(data, list) else [data]
+        for entry in entries:
+            if not isinstance(entry, dict):
+                continue
+            graph = entry.get("@graph", [])
+            for article in [entry, *(graph if isinstance(graph, list) else [])]:
+                if not isinstance(article, dict):
+                    continue
+                kinds = article.get("@type", [])
+                kinds = [kinds] if isinstance(kinds, str) else kinds
+                if not isinstance(kinds, list) or not any(
+                    kind in ("NewsArticle", "Article", "ReportageNewsArticle") for kind in kinds
+                ):
+                    continue
+                stamp = article.get("datePublished")
+                if published is None and isinstance(stamp, str):
+                    try:
+                        published = date.fromisoformat(stamp[:10])
+                    except ValueError:
+                        pass
+                body = article.get("articleBody")
+                if isinstance(body, str) and len(body.strip()) >= 40:
+                    structured_body = body
+
     for tag in soup.select("script, style, nav, aside, footer, figure, header, "
                            ".related, .related-news, .related_news, .article-related"):
         tag.decompose()
+    if structured_body:
+        return published, structured_body[:24000]
     for selector in BODY_SELECTORS:
         for node in soup.select(selector):
-            # 문단 내부의 강조 태그는 문장을 끊지 않습니다.
-            paragraphs = [p.get_text(" ", strip=True) for p in node.select("p, li")]
-            body = "\n".join(paragraphs) if any(paragraphs) else node.get_text("\n", strip=True)
+            # 언론사에 따라 기사 문장이 문단이나 별도 태그가 없는 텍스트로 들어갑니다.
+            parts = []
+            for child in node.descendants:
+                if isinstance(child, Tag) and child.name in BLOCK_TAGS:
+                    parts.append("\n")
+                elif isinstance(child, NavigableString) and child.strip():
+                    parts.append(str(child).strip())
+            body = " ".join(parts)
             if len(body.strip()) >= 40:
                 return published, body[:24000]
     return published, ""

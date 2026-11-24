@@ -5,16 +5,43 @@ from contextlib import redirect_stdout
 from datetime import date, datetime
 from unittest.mock import Mock, patch
 from zoneinfo import ZoneInfo
+from types import SimpleNamespace
 
 import requests
 
 from app.collectors.news.client import search_news
 from app.collectors.news.collector import inspect_query
-from app.news.siren import find_siren_news
+from app.collectors.news.web import search_web_news
+from app.news.siren import article_identity, find_siren_news, legacy_article_urls
 from scripts.news.collect import main
 
 
 class NewsCollectionTests(unittest.TestCase):
+    def test_known_publisher_amp_and_tracking_variants_share_article_identity(self):
+        original = "https://www.yna.co.kr/view/AKR20261025004200060"
+        amp = "https://www.yna.co.kr/amp/view/AKR20261025004200060?input=naver"
+        self.assertEqual(article_identity(amp), article_identity(original))
+        self.assertNotEqual(article_identity(amp), article_identity(original.replace("0042", "0099")))
+        self.assertIn(original, legacy_article_urls(amp))
+
+    @patch.dict("os.environ", {"OPENAI_API_KEY": "test-key"})
+    @patch("app.collectors.news.web.OpenAI")
+    def test_external_search_returns_cited_publishers_only_without_model_text(self, openai):
+        citation = SimpleNamespace(type="url_citation", title="보도 제목", url="https://example.test/1")
+        alert = SimpleNamespace(type="url_citation", title="사이렌 공지", url="https://portal.kosha.or.kr/1")
+        text = SimpleNamespace(type="output_text", text="https://uncited.test/1",
+                               annotations=[citation, alert, citation])
+        create = openai.return_value.__enter__.return_value.responses.create
+        create.return_value = SimpleNamespace(status="completed", output=[
+            SimpleNamespace(type="web_search_call"), SimpleNamespace(type="message", content=[text]),
+        ])
+
+        articles, error = search_web_news({"accident_date": date(2026, 11, 2), "region": "경기 용인시"})
+
+        self.assertIsNone(error)
+        self.assertEqual(articles, [{"title": "보도 제목", "url": citation.url, "feed": "WEB_NEWS"}])
+        self.assertFalse(create.call_args.kwargs["store"])
+
     @patch.dict("os.environ", {"NAVER_CLIENT_ID": "test", "NAVER_CLIENT_SECRET": "test"})
     @patch("app.collectors.news.client.requests.get")
     def test_client_passes_page_offset_and_preserves_default(self, get):
@@ -108,3 +135,16 @@ class NewsCollectionTests(unittest.TestCase):
             "description": "공사 현장에서 작업 중 추락", "accident_type": "떨어짐",
         })
         self.assertEqual([row["url"] for row in result["articles"]], [article["url"]])
+
+    @patch("app.collectors.news.collector.search_news", return_value=[])
+    def test_retry_adds_locality_work_alias_and_accident_date(self, search):
+        accident = {
+            "accident_date": date(2026, 11, 2), "region": "경기 용인시",
+            "cause_object": "세라믹 판넬", "description": "이동읍에서 외벽 자재를 옮기던 중",
+            "accident_type": "깔림·뒤집힘",
+        }
+
+        find_siren_news(accident, broaden=True)
+
+        search.assert_any_call("용인 이동읍 외벽자재 깔려", top_k=100, sort="date", start=1)
+        search.assert_any_call("용인 이동읍 깔려 근로자 11월 2일", top_k=100, sort="date", start=1)
