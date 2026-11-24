@@ -1,0 +1,21 @@
+name: Deploy Kubernetes Manifests
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+    paths:
+      - 'k8s/**'
+
+jobs:
+  deploy:
+    runs-on: self-hosted
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v5
+
+      - name: Apply Kubernetes manifests
+        run: |
+          export PATH="/opt/homebrew/bin:/usr/local/bin:$PATH"
+          kubectl apply -f k8s/ -n u2-3
