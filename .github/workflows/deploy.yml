@@ -1,0 +1,80 @@
+name: Build and Deploy AI Batch Image
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+    paths-ignore:
+      - '**.md'
+      - '.github/**'
+
+permissions:
+  id-token: write
+  contents: read
+
+jobs:
+  # 1단계: 외부 연결 차단 단위 테스트 검증 (CI - GitHub Runner)
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: 'pip'
+
+      - name: Install system dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libgomp1 libgl1 libglib2.0-0
+
+      - name: Install dependencies and run unit tests
+        run: |
+          python -m pip install --upgrade pip
+          pip install torch --index-url https://download.pytorch.org/whl/cpu
+          pip install -r requirements.txt
+          python -B -m tests
+
+  # 2단계: Docker 이미지 빌드 → ECR 푸시 → CronJob 이미지 교체 (Self-Hosted Runner)
+  build-and-deploy:
+    needs: test
+    runs-on: self-hosted
+    steps:
+      - name: Add Homebrew and Docker to PATH
+        run: echo "/opt/homebrew/bin:/usr/local/bin" >> $GITHUB_PATH
+
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Configure AWS credentials (OIDC)
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: arn:aws:iam::123456789012:role/gha-u2-3
+          aws-region: ap-northeast-2
+
+      - name: Login to Amazon ECR
+        id: ecr
+        uses: aws-actions/amazon-ecr-login@v2
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build and push Docker image to ECR
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: true
+          platforms: linux/amd64
+          tags: ${{ steps.ecr.outputs.registry }}/teams/u2-3/app:ai-${{ github.sha }}
+
+      - name: Update CronJobs on EKS
+        env:
+          IMAGE: ${{ steps.ecr.outputs.registry }}/teams/u2-3/app:ai-${{ github.sha }}
+        run: |
+          aws eks update-kubeconfig --name skala-us --region ap-northeast-2
+          kubectl -n u2-3 set image cronjob/sirens-batch-cron sirens-batch=$IMAGE
+          kubectl -n u2-3 set image cronjob/moel-batch-cron moel-batch=$IMAGE
