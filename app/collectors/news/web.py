@@ -26,7 +26,7 @@ def search_web_news(accident):
                 tools=[{"type": "web_search", "search_context_size": "medium",
                         "user_location": {"type": "approximate", "country": "KR"}}],
                 tool_choice={"type": "web_search"},
-                max_tool_calls=2,
+                max_tool_calls=1,
                 max_output_tokens=1100,
                 store=False,
                 instructions=(

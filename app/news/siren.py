@@ -197,14 +197,14 @@ def retry_queries(accident, region, objects, words, sites):
     localities = re.findall(r"(?<![가-힣])([가-힣]{2,}(?:읍|면|동))\s*(?=에서|소재|에\s있는)", description)
     location = f"{region} {localities[0]}" if localities else region
     terms = list(dict.fromkeys(term for term in (cause, *objects, *sites) if term))
-    queries = [f"{location} {term} {words[0] if words else '사고'}" for term in terms[:5]]
+    queries = [f"{location} {term} {words[0] if words else '작업자'}" for term in terms[:5]]
     queries.extend(f"{location} {word} 근로자 {date_term}" for word in words)
     if words:
         queries.append(f"{region} {words[0]} 작업자 사망")
     return queries
 
 
-def find_siren_news(accident, *, max_pages=5, broaden=False):
+def find_siren_news(accident, *, max_pages=5, broaden=False, search_attempt=None):
     day = accident["accident_date"]
     region, objects, words, sites = accident_clues(accident)
     objects = objects or sites
@@ -212,11 +212,17 @@ def find_siren_news(accident, *, max_pages=5, broaden=False):
     if not region or not (objects or words):
         return {"status": "insufficient_details", "queries": [], "articles": []}
 
-    if broaden:
+    attempt = search_attempt if search_attempt is not None else (2 if broaden else 1)
+    if attempt > 1:
         objects = list(dict.fromkeys([
             *objects, *(alias for group in SEARCH_ALIASES if set(group).intersection(objects) for alias in group),
         ]))
+    if attempt == 2:
         queries = retry_queries(accident, region, objects, words, sites)
+    elif attempt == 3:
+        terms = words or objects[:2]
+        queries = [f"{region} {term} 숨져 {day.month}월 {day.day}일" for term in terms]
+        queries.extend(f"{region} {term} 중대재해" for term in (sites or objects)[:2])
     else:
         queries = [f"{region} {obj} 사고" for obj in objects[:2]]
         queries.extend(f"{region} {word} 작업" for word in words)
@@ -240,7 +246,7 @@ def find_siren_news(accident, *, max_pages=5, broaden=False):
                 continue
             object_found = any(obj in normalized for obj in objects)
             mechanism_found = any(re.search(pattern, normalized) for pattern in mechanisms.values())
-            if not (object_found or ((broaden or not objects) and mechanism_found)):
+            if not (object_found or ((attempt > 1 or not objects) and mechanism_found)):
                 continue
             if not (date_text.search(text) or
                     (article["published_at"].astimezone(SEOUL).date() - day).days <= 1):

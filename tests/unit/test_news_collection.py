@@ -41,6 +41,7 @@ class NewsCollectionTests(unittest.TestCase):
         self.assertIsNone(error)
         self.assertEqual(articles, [{"title": "보도 제목", "url": citation.url, "feed": "WEB_NEWS"}])
         self.assertFalse(create.call_args.kwargs["store"])
+        self.assertEqual(create.call_args.kwargs["max_tool_calls"], 1)
 
     @patch.dict("os.environ", {"NAVER_CLIENT_ID": "test", "NAVER_CLIENT_SECRET": "test"})
     @patch("app.collectors.news.client.requests.get")
@@ -148,3 +149,19 @@ class NewsCollectionTests(unittest.TestCase):
 
         search.assert_any_call("용인 이동읍 외벽자재 깔려", top_k=100, sort="date", start=1)
         search.assert_any_call("용인 이동읍 깔려 근로자 11월 2일", top_k=100, sort="date", start=1)
+
+    @patch("app.collectors.news.collector.search_news", return_value=[])
+    def test_three_attempts_use_distinct_query_sets(self, search):
+        accident = {
+            "accident_date": date(2026, 11, 2), "region": "경기 용인시",
+            "cause_object": "세라믹 판넬", "description": "이동읍에서 외벽 자재 운반",
+            "accident_type": "깔림·뒤집힘",
+        }
+
+        rounds = [find_siren_news(accident, search_attempt=attempt) for attempt in (1, 2, 3)]
+        queries = [{query["query"] for query in result["queries"]} for result in rounds]
+
+        self.assertIn("용인 세라믹판넬 사고", queries[0])
+        self.assertIn("용인 이동읍 외벽자재 깔려", queries[1])
+        self.assertIn("용인 깔려 숨져 11월 2일", queries[2])
+        self.assertEqual(sum(map(len, queries)), len(set.union(*queries)))

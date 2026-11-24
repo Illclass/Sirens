@@ -1,7 +1,6 @@
 """신규 사이렌의 뉴스 검색 대기열과 기사 연결을 저장합니다."""
 import hashlib
 import os
-from datetime import timedelta
 
 import psycopg
 from dotenv import load_dotenv
@@ -13,22 +12,76 @@ from app.news.verification import verify_articles
 from app.paths import ENV_FILE
 
 
-REVIEW_RETRY_DELAYS = (timedelta(hours=1), timedelta(hours=6), timedelta(hours=24))
+NAVER_SEARCH_ATTEMPTS = 3
+VERIFIED_RELATIONS = {"RELATED_NEWS", "REPRESENTATIVE_NEWS"}
 NEWS_FEEDS = {
     "NAVER_NEWS": ("NAVER", "네이버 뉴스 검색", NEWS_API_URL),
     WEB_NEWS_FEED: ("OPENAI", "외부 웹 뉴스 검색", WEB_SEARCH_URL),
 }
 
 
-def review_outcome(status, *, has_verified, unreadable, review_retries):
-    if status == "error" or status == "insufficient_details":
-        return status, None
-    if not has_verified or unreadable:
-        if review_retries < len(REVIEW_RETRY_DELAYS):
-            outcome = "awaiting_verification" if unreadable else "awaiting_articles"
-            return outcome, REVIEW_RETRY_DELAYS[review_retries]
-        return ("verification_incomplete" if unreadable else "no_verified_articles"), None
-    return status, None
+def search_and_verify_news(accident, previous):
+    articles_by_url = {}
+    verified = {}
+    unreadable = set()
+    errors = []
+    naver_attempts = 0
+    limited = False
+    external_searched = False
+
+    def review_candidates(candidates):
+        new_articles = []
+        for article in candidates:
+            url = article["url"]
+            if url not in articles_by_url:
+                articles_by_url[url] = article
+                new_articles.append(article)
+        if new_articles:
+            ranks, inaccessible = verify_articles(accident, new_articles)
+            verified.update(ranks)
+            unreadable.update(inaccessible)
+
+    existing = [{"url": url, "title": title, "feed": feed} for url, title, _, feed in previous]
+    verified.update((url, ()) for url, _, kind, _ in previous if kind in VERIFIED_RELATIONS)
+    external_error = None
+    if verified:
+        articles_by_url.update((article["url"], article) for article in existing if article["url"] in verified)
+    elif accident["accident_date"]:
+        for attempt in range(1, NAVER_SEARCH_ATTEMPTS + 1):
+            result = find_siren_news(accident, search_attempt=attempt)
+            if result["status"] == "insufficient_details":
+                break
+            naver_attempts += 1
+            limited |= any(query["status"] == "page_limit" for query in result["queries"])
+            failures = [query for query in result["queries"] if query["status"] == "error"]
+            if failures:
+                errors.append({"naver_attempt": attempt, "queries": failures})
+            review_candidates([*result["articles"], *existing] if attempt == 1 else result["articles"])
+            if verified:
+                break
+        else:
+            external_searched = True
+            external, external_error = search_web_news(accident)
+            if external_error:
+                errors.append({"external_search": external_error})
+            review_candidates(external)
+
+    if verified:
+        outcome = "verified"
+    elif external_error:
+        outcome = "external_search_incomplete"
+    elif not naver_attempts:
+        outcome = "insufficient_details"
+    elif unreadable:
+        outcome = "verification_incomplete"
+    else:
+        outcome = "no_verified_articles"
+
+    return {
+        "outcome": outcome, "articles": list(articles_by_url.values()), "verified": verified,
+        "naver_attempts": naver_attempts, "limited": limited, "external_searched": external_searched,
+        "errors": errors,
+    }
 
 
 def stored_news(connection, content_id):
@@ -166,7 +219,7 @@ def link_articles(connection, content_id, articles, *, verified=None, representa
 
 
 def process_pending_news(*, siren_id=None, retry_now=False):
-    """조회 실패는 다음 실행에서 재시도하고, 검색과 적재는 사이렌 커밋 이후 수행합니다."""
+    """사이렌마다 검색과 원문 검증을 한 배치 안에서 완료합니다."""
     load_dotenv(ENV_FILE)
     database_url = os.getenv("DATABASE_URL")
     if not database_url:
@@ -175,9 +228,9 @@ def process_pending_news(*, siren_id=None, retry_now=False):
         raise ValueError("즉시 재시도할 사이렌 ID가 필요합니다.")
 
     summary = {
-        "status": "success", "searched": 0, "linked": 0, "verified": 0,
-        "awaiting_review": 0, "retry_scheduled": 0, "review_exhausted": 0,
-        "rechecked": 0, "external_searched": 0, "skipped": 0, "limited": 0, "errors": [],
+        "status": "success", "searched": 0, "naver_attempts": 0, "linked": 0, "verified": 0,
+        "awaiting_review": 0, "review_exhausted": 0, "external_searched": 0,
+        "skipped": 0, "limited": 0, "errors": [],
     }
     with psycopg.connect(database_url, connect_timeout=5, autocommit=True) as connection:
         if connection.execute("SELECT to_regclass('public.siren_news_search')").fetchone()[0] is None:
@@ -195,8 +248,7 @@ def process_pending_news(*, siren_id=None, retry_now=False):
         pending = connection.execute(
             """
             SELECT siren_id FROM public.siren_news_search
-            WHERE (%s OR (finished_at IS NULL AND (next_attempt_at IS NULL OR next_attempt_at <= now())))
-              AND (%s::uuid IS NULL OR siren_id = %s::uuid)
+            WHERE (%s OR finished_at IS NULL) AND (%s::uuid IS NULL OR siren_id = %s::uuid)
             ORDER BY queued_at, siren_id
             """,
             (retry_now, siren_id, siren_id),
@@ -207,97 +259,55 @@ def process_pending_news(*, siren_id=None, retry_now=False):
                     row = connection.execute(
                         """
                         SELECT s.content_id, s.accident_date, s.accident_time,
-                               s.region, s.cause_object, s.description, t.name,
-                               job.review_retries, job.attempts
+                               s.region, s.cause_object, s.description, t.name
                         FROM public.siren_news_search AS job
                         JOIN public.sirens AS s ON s.id = job.siren_id
                         LEFT JOIN public.accident_types AS t ON t.id = s.accident_type_id
-                        WHERE job.siren_id = %s
-                          AND (%s OR (job.finished_at IS NULL
-                               AND (job.next_attempt_at IS NULL OR job.next_attempt_at <= now())))
+                        WHERE job.siren_id = %s AND (%s OR job.finished_at IS NULL)
                         FOR UPDATE OF job SKIP LOCKED
                         """,
                         (siren_id, retry_now),
                     ).fetchone()
                     if row is None:
                         continue
-                    content_id, day, clock, region, cause, description, accident_type, review_retries, attempts = row
+                    content_id, day, clock, region, cause, description, accident_type = row
                     accident = {
                         "accident_date": day, "accident_time": clock, "region": region, "cause_object": cause,
                         "description": description, "accident_type": accident_type,
                     }
                     previous = stored_news(connection, content_id) if day else []
-                    has_representative = any(kind == "REPRESENTATIVE_NEWS" for _, _, kind, _ in previous)
-                    has_verified = any(kind in {"RELATED_NEWS", "REPRESENTATIVE_NEWS"} for _, _, kind, _ in previous)
-                    if retry_now and has_verified:
+                    if retry_now and any(kind in VERIFIED_RELATIONS for _, _, kind, _ in previous):
                         continue
-                    has_candidates = any(kind == "RELATED_NEWS_CANDIDATE" for _, _, kind, _ in previous)
-                    recheck_only = has_candidates and not has_verified and (retry_now or review_retries == 1)
-                    if not day:
-                        result = {"status": "insufficient_details", "articles": [], "queries": []}
-                    elif recheck_only:
-                        result = {"status": "reverified", "articles": [], "queries": []}
-                    else:
-                        result = find_siren_news(accident, broaden=not has_verified and (retry_now or attempts > 0))
-                    status = result["status"]
-                    articles_by_url = {article["url"]: article for article in result["articles"]}
-                    for url, title, kind, feed in previous:
-                        if kind == "RELATED_NEWS_CANDIDATE" or (kind == "RELATED_NEWS" and not has_representative):
-                            articles_by_url.setdefault(url, {"url": url, "title": title, "feed": feed})
-                    verified, unreadable = verify_articles(accident, list(articles_by_url.values()))
-                    external_searched = status != "insufficient_details" and not (verified or has_verified)
-                    external_error = None
-                    if external_searched:
-                        external, external_error = search_web_news(accident)
-                        new_articles = [article for article in external if article["url"] not in articles_by_url]
-                        new_verified, new_unreadable = verify_articles(accident, new_articles)
-                        articles_by_url.update((article["url"], article) for article in new_articles)
-                        verified.update(new_verified)
-                        unreadable.update(new_unreadable)
-                    articles = list(articles_by_url.values())
+                    result = search_and_verify_news(accident, previous)
+                    articles = result["articles"]
+                    verified = result["verified"]
                     representative = max(sorted(verified), key=verified.get, default=None)
                     linked = link_articles(connection, content_id, articles, verified=verified,
                                            representative=representative)
-                    review_status = "verified" if status == "error" and verified else status
-                    outcome, delay = review_outcome(
-                        review_status, has_verified=bool(verified) or has_verified,
-                        unreadable=unreadable, review_retries=review_retries,
-                    )
-                    if external_error and not verified and delay is None and review_status != "error":
-                        outcome = "external_search_incomplete"
+                    outcome = result["outcome"]
+                    attempts = result["naver_attempts"]
                     connection.execute(
                         """
                         UPDATE public.siren_news_search
-                        SET attempts = attempts + 1, outcome = %s,
-                            review_retries = review_retries + %s,
-                            next_attempt_at = clock_timestamp() + %s::interval,
-                            finished_at = CASE WHEN %s THEN NULL ELSE clock_timestamp() END
+                        SET attempts = attempts + %s, outcome = %s,
+                            review_retries = review_retries + %s, next_attempt_at = NULL,
+                            finished_at = clock_timestamp()
                         WHERE siren_id = %s
                         """,
-                        (outcome, int(delay is not None), delay, review_status == "error" or delay is not None, siren_id),
+                        (attempts, outcome, max(0, attempts - 1), siren_id),
                     )
                 summary["linked"] += linked
                 summary["verified"] += len(verified)
-                summary["external_searched"] += external_searched
+                summary["searched"] += attempts > 0
+                summary["naver_attempts"] += attempts
+                summary["external_searched"] += result["external_searched"]
                 summary["awaiting_review"] += len(articles) - len(verified)
-                summary["retry_scheduled"] += delay is not None
                 summary["review_exhausted"] += outcome in {
                     "no_verified_articles", "verification_incomplete", "external_search_incomplete",
                 }
-                if external_error:
-                    summary["errors"].append({"siren_id": str(siren_id), "external_search": external_error})
-                if status == "error":
-                    summary["errors"].append({
-                        "siren_id": str(siren_id),
-                        "queries": [row for row in result["queries"] if row["status"] == "error"],
-                    })
-                elif status == "insufficient_details":
-                    summary["skipped"] += 1
-                elif recheck_only:
-                    summary["rechecked"] += 1
-                else:
-                    summary["searched"] += 1
-                    summary["limited"] += status == "page_limit"
+                summary["skipped"] += outcome == "insufficient_details"
+                summary["limited"] += result["limited"]
+                summary["errors"].extend({"siren_id": str(siren_id), **error} for error in result["errors"])
             except psycopg.Error as error:
                 summary["errors"].append({"siren_id": str(siren_id), "error": type(error).__name__})
 
