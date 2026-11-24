@@ -17,19 +17,19 @@ spec:
     rollingUpdate:
       maxSurge: 0
       maxUnavailable: 1
-  
-  template: 
+
+  template:
     metadata:
       labels:
         app: react
     spec:
       containers:
         - name: react
-          image: harbor.skala-us.com/u2-3/react:latest
+          image: 123456789012.dkr.ecr.ap-northeast-2.amazonaws.com/teams/u2-3/app:frontend-57fcf82a9afdf58059ded42babc48af6546016ac
           imagePullPolicy: Always
           ports:
             - containerPort: 80
-          
+
           resources:
             requests:
               memory: "64Mi"
@@ -37,14 +37,14 @@ spec:
             limits:
               memory: "128Mi"
               cpu: "80m"
-          
+
           readinessProbe:
             httpGet:
               path: /health
               port: 80
             initialDelaySeconds: 5
             periodSeconds: 10
-          
+
           livenessProbe:
             httpGet:
               path: /health
@@ -60,7 +60,7 @@ metadata:
   namespace: u2-3
 spec:
   type: ClusterIP
-  
+
   selector:
     app: react
   ports:
