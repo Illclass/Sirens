@@ -1,11 +1,11 @@
-from contextlib import redirect_stdout
+from contextlib import nullcontext, redirect_stdout
 from copy import deepcopy
 from io import StringIO
 import json
 from pathlib import Path
 import tempfile
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from app.documents.chunkers.press import chunk_document
 from scripts.moel.press import load
@@ -18,6 +18,7 @@ class MoelLoadTests(unittest.TestCase):
         self.data = self.root / "data/moel/press"
         self.enterContext(patch.object(load, "ROOT", self.root))
         self.enterContext(patch.object(load, "DATA_DIR", self.data))
+        self.enterContext(patch.object(load, "get_connection", return_value=nullcontext(Mock())))
         self.enterContext(patch.object(load, "is_valid_file", return_value=True))
         self.upload = self.enterContext(patch.object(load, "upload_original", side_effect=lambda p, d, f, h:
             f"moel/press/originals/{d}/{f}/{h}{p.suffix.lower()}"))
@@ -66,6 +67,7 @@ class MoelLoadTests(unittest.TestCase):
     def test_rejects_corrupt_embedding_metadata_before_db(self):
         changes = [("dimensions", 1024), ("model", "other-model"),
                    ("model", "text-embedding-3-large"), ("chunk_count", 999)]
+
         for field, value in changes:
             embedded = deepcopy(self.embedded)
             embedded[field] = value
@@ -115,10 +117,10 @@ class MoelLoadTests(unittest.TestCase):
 
     def test_uploaded_object_is_reused_after_database_failure(self):
         from app.collectors.moel.storage import upload_original
-        from app.sirens.images import S3Settings
+        from app.storage.s3_client import S3BucketSettings
         from tests.unit.test_siren_images import S3
         client = S3()
-        settings = S3Settings("offline-moel", "ap-northeast-2")
+        settings = S3BucketSettings("offline-moel", "ap-northeast-2")
         self.upload.side_effect = lambda p, d, f, h: upload_original(p, d, f, h, settings=settings, client=client)
         with patch.object(load, "save_moel_document", side_effect=[RuntimeError("DB failed"), {"chunk_count": 2}]) as save:
             self.assertEqual(load.run_load("101")["failed"], 1)

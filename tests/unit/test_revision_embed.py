@@ -6,7 +6,7 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 from app.collectors.moel.state import write_json
-from scripts.moel import law_embeddings
+from scripts.moel import embed_chunks
 from scripts.moel.lawmaking import embed as lawmaking_embed
 from scripts.moel.revision import embed
 
@@ -39,7 +39,7 @@ class RevisionEmbedTests(unittest.TestCase):
                 ],
             })
 
-            with patch.object(law_embeddings, "MAX_BATCH_INPUTS", 1), patch.object(law_embeddings, "OpenAI") as client:
+            with patch.object(embed_chunks, "MAX_BATCH_INPUTS", 1), patch.object(embed_chunks, "OpenAI") as client:
                 create = client.return_value.__enter__.return_value.embeddings.create
                 create.side_effect = [response(), response(index=2), response()]
 

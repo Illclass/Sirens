@@ -1,4 +1,4 @@
-"""법령 게시판 청크의 임베딩 및 체크포인트 저장"""
+"""MOEL 청크 임베딩 및 체크포인트 저장."""
 import hashlib
 import json
 import math
@@ -8,11 +8,11 @@ from dotenv import load_dotenv
 from openai import APIError, OpenAI
 
 from app.collectors.moel.state import write_json
+from app.embeddings import DIMENSIONS as DIMENSIONS
+from app.embeddings import MODEL as MODEL
 from app.paths import ENV_FILE
 
 
-MODEL = "text-embedding-3-small"
-DIMENSIONS = 1536
 MAX_BATCH_INPUTS = 64
 MAX_INPUT_BYTES = 8191
 
@@ -55,11 +55,21 @@ def read_saved(path, metadata, chunks, *, partial=False):
     return saved
 
 
-def embed_chunks(input_path: Path, output_path: Path, *, before_request=None) -> tuple[bool, int]:
+def embed_chunks(input_path: Path, output_path: Path, *, before_request=None,
+                 prepare_document=None) -> tuple[bool, int]:
     """요청 묶음마다 중간 결과 저장, 완료 후 최종 파일 교체"""
+
+    checkpoint = output_path.with_suffix(".partial")
+
+    if any(path.resolve() != path for path in (input_path, output_path, checkpoint)):
+        raise ValueError("임베딩 입출력 경로에 심볼릭 링크가 포함되어 있습니다.")
 
     raw = input_path.read_bytes()
     document = json.loads(raw)
+
+    if prepare_document is not None:
+        document = prepare_document(input_path, document)
+
     chunks = document["chunks"]
 
     if not isinstance(chunks, list) or not chunks or document["chunk_count"] != len(chunks):
@@ -91,10 +101,6 @@ def embed_chunks(input_path: Path, output_path: Path, *, before_request=None) ->
         "chunk_version": document["chunk_version"],
         "input_hash": document["input_hash"],
     }
-    checkpoint = output_path.with_suffix(".partial")
-
-    if any(path.resolve() != path for path in (input_path, output_path, checkpoint)):
-        raise ValueError("임베딩 입출력 경로에 심볼릭 링크가 포함되어 있습니다.")
 
     if read_saved(output_path, metadata, chunks):
         return True, 0
@@ -140,7 +146,8 @@ def embed_chunks(input_path: Path, output_path: Path, *, before_request=None) ->
     return False, new_tokens
 
 
-def run_embed(root: Path, post_id: str | None = None) -> dict:
+def run_embed(root: Path, post_id: str | None = None, *, validate_input=None,
+              prepare_document=None) -> dict:
     root = Path(root).resolve()
 
     if post_id is not None and not (post_id.isascii() and post_id.isdigit()):
@@ -161,7 +168,11 @@ def run_embed(root: Path, post_id: str | None = None) -> dict:
             if not all(key.isascii() and key.isdigit() for key in (path.parent.name, path.stem)):
                 raise ValueError("청크 JSON 경로의 게시물 또는 첨부 ID가 올바르지 않습니다.")
 
-            reused, tokens = embed_chunks(path, output)
+            if validate_input is not None:
+                validate_input(path)
+
+            options = {"prepare_document": prepare_document} if prepare_document is not None else {}
+            reused, tokens = embed_chunks(path, output, **options)
         except (OSError, ValueError, KeyError, TypeError, AttributeError, APIError) as error:
             # API 예외 원문 대신 유형만 기록
             detail = type(error).__name__

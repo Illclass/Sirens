@@ -1,5 +1,6 @@
+from contextlib import contextmanager
 from pathlib import Path
-from app.documents.pdf.tables import extract_tables
+
 import pymupdf
 
 
@@ -66,14 +67,6 @@ def extract_page(page) -> dict:
             "height": image["height"],
         })
 
-    table_error = None
-
-    try:
-        tables = extract_tables(page)
-    except Exception as error:
-        table_error = str(error)
-        tables = []
-
     return {
         "page_number": page.number + 1,
         "width": page.rect.width,
@@ -81,12 +74,11 @@ def extract_page(page) -> dict:
         "coordinate_system": "pymupdf",
         "blocks": blocks,
         "images": images,
-        "tables": tables,
-        "table_error": table_error,
     }
 
 
-def extract_pdf(pdf_path: str | Path) -> dict:
+@contextmanager
+def open_pdf(pdf_path: str | Path):
     pdf_path = Path(pdf_path)
 
     if not pdf_path.is_file():
@@ -94,16 +86,19 @@ def extract_pdf(pdf_path: str | Path) -> dict:
             f"PDF 파일 없음: {pdf_path}"
         )
 
-    pages = []
-
     with pymupdf.open(pdf_path) as doc:
         if doc.is_encrypted:
             raise ValueError(
                 f"암호화된 PDF: {pdf_path}"
             )
 
-        for page in doc:
-            pages.append(extract_page(page))
+        yield doc
+
+
+def extract_pdf(pdf_path: str | Path) -> dict:
+    """Read the PDF's source blocks, fonts, coordinates and image bounds."""
+    with open_pdf(pdf_path) as doc:
+        pages = [extract_page(page) for page in doc]
 
     return {
         "source_file": str(pdf_path),

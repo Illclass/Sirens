@@ -1,9 +1,7 @@
+"""Read detected PDF cells and line coordinates."""
 
-def extract_tables(page) -> list:
-    detected = page.find_tables(
-        add_lines=join_table_lines(page),
-        snap_x_tolerance=1.5,
-    )
+
+def read_table_cells(page, detected) -> list:
     tables = []
 
     for table_index, table in enumerate(detected.tables):

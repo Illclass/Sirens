@@ -1,21 +1,53 @@
 """입법·행정예고 첨부 구조화와 공고 정보 추출"""
-import argparse
 import json
 import re
+from collections import defaultdict
 from datetime import date, time
+from functools import partial
 from pathlib import Path
+
+import pymupdf
 
 from app.collectors.moel.lawmaking import DEFAULT_ROOT
 from app.collectors.moel.law_board import attachment_format, attachment_path
 from app.collectors.moel.state import write_json
-from app.documents.chunkers.lawmaking import NOTICE_DATE
-from scripts.moel.law_attachments import process_attachment
+from app.documents.chunkers.lawmaking import NOTICE_DATE, NOTICE_HEADINGS
+from app.documents.pdf.moel.lawmaking import structure_lawmaking_pdf
+from scripts.moel.law_common.structure_attachment import process_attachment as structure_attachment
+from scripts.moel.law_common.cli import batch_main
+
+
+PDF_VERSION = "pdf-v1"
+process_attachment = partial(structure_attachment, structure_pdf=structure_lawmaking_pdf, pdf_version=PDF_VERSION)
 
 
 NOTICE_NUMBER = re.compile(r"고용노동부공고제([0-9]{4})[-‐–]([0-9]+)호")
 DEADLINE = re.compile(
-    rf"{NOTICE_DATE}(?:\([월화수목금토일](?:요일)?\))?(?:([0-9]{{1,2}}):([0-9]{{2}}))?까지"
+    rf"{NOTICE_DATE}(?:\([월화수목금토일](?:요일)?\))?"
+    r"(?:([0-9]{1,2})(?::([0-9]{2})|시(?:([0-9]{1,2})분)?))?까지"
 )
+DESCRIPTION_HEADINGS = {
+    "purpose": {"제정이유", "개정이유", "제개정이유", "폐지이유", "제정취지", "개정취지"},
+    "major_changes": {"주요내용", "주요제정내용", "주요개정내용", "주요변경내용", "고시내용"},
+}
+DESCRIPTION_ENDS = NOTICE_HEADINGS | {"행정사항", "기타사항", "붙임", "부칙", "신구조문대비표"}
+SUBMISSION_SECTION = re.compile(
+    r"^(?:(?:[0-9]+[.)]|[가-하][.)]|[※□◇◆○ㅇ◦•\xad-])\s*)*"
+    r"(?:의견\s*(?:서\s*)?제출|제출\s*의견)(?:\s*(?:방법|안내|보내실\s*곳|접수처))?\s*(?:[:：]|$)"
+)
+SUBMISSION_METHOD = re.compile(
+    r"^(?:(?:[0-9]+[.)]|[가-하][.)]|[※□◇◆○ㅇ◦•\xad-])\s*)*"
+    r"(?P<label>전자\s*(?:우편|메일)|e-?mail|이메일|일반\s*우편|"
+    r"우편\s*(?:주\s*소|제출)?|온라인\s*(?:제출|접수)|주\s*소)\s*"
+    r"(?:\((?:이메일|전자우편)\)\s*)?[:：]\s*(?P<value>.*)$", re.IGNORECASE
+)
+SUBMISSION_EMAIL = re.compile(r"[\w.+-]+@(?:[a-z0-9-]+\.)+[a-z]{2,}(?![\w@-])", re.IGNORECASE | re.ASCII)
+SUBMISSION_URL = re.compile(
+    r"(?<![\w/@])(?:https?://(?:[a-z0-9-]+\.)+[a-z]{2,}|opinion\.lawmaking\.go\.kr)"
+    r"(?![\w@:-])(?:[/?#][^\s<>\"'()\[\]가-힣]*)?", re.IGNORECASE
+)
+POSTAL_ADDRESS = re.compile(r"[가-힣]+(?:로|길)\s*\d+")
+ADDRESS_CONTINUATION = re.compile(r"^[가-힣0-9 ,]+(?:부|과|팀|단|실|관|센터|[0-9][층동호])$")
 
 
 def compact(text):
@@ -28,8 +60,10 @@ def attachment_roles(filename, document):
 
     if "대비표" in name or "신구조문대비" in name:
         roles.append("comparison")
+
     if "이유서" in name:
         roles.append("reasons")
+
     if not roles:
         if any(word in name for word in ("예고문", "공고문", "행정예고안", "입법예고안")):
             roles.append("notice")
@@ -65,6 +99,163 @@ def document_text(document):
                 yield text, source
 
 
+def notice_paragraphs(document, roles):
+    paragraphs = list(document_text(document))
+
+    if "notice" in roles or (
+        any(NOTICE_NUMBER.search(compact(text)) for text, _ in paragraphs)
+        and any("공고합니다" in compact(text) for text, _ in paragraphs)
+    ):
+        return paragraphs
+
+    return []
+
+
+def notice_descriptions(documents):
+    """개정 이유와 주요 내용이 따로 표시된 절의 원문만 사용"""
+
+    candidates = {key: {} for key in DESCRIPTION_HEADINGS}
+
+    for paragraphs in documents:
+        field, lines = None, []
+
+        def save_section():
+            if field and lines:
+                text = "\n".join(lines)
+                candidates[field].setdefault(compact(text), text)
+
+        for paragraph in paragraphs:
+            for line in paragraph.splitlines():
+                line = line.strip()
+                title, _, detail = line.partition(":")
+                title = re.sub(r"^(?:[0-9]+[.)]|[가-하][.)]|[□◇◆])\s*", "", title)
+                label = re.sub(r"(?:[0-9]+[.)])$", "", re.sub(r"[·ㆍ․]", "", compact(title)))
+                next_field = next((key for key, headings in DESCRIPTION_HEADINGS.items() if label in headings), None)
+
+                if next_field or label in DESCRIPTION_ENDS:
+                    save_section()
+                    field = next_field
+                    lines = [detail.strip()] if field and detail.strip() else []
+                elif field and line:
+                    lines.append(line)
+
+        save_section()
+
+    return {key: next(iter(sections.values())) if len(sections) == 1 else None
+            for key, sections in candidates.items()}
+
+
+def notice_submissions(documents):
+    """의견 제출 안내에 실제로 적힌 접수처만 추출"""
+
+    candidates = {field: {} for field in ("url", "email", "address")}
+
+    def save(field, value):
+        key = compact(value) if field == "address" else value
+        candidates[field].setdefault(key, value)
+
+    def save_urls(value):
+        for match in SUBMISSION_URL.finditer(value):
+            url = match[0].rstrip(".,;")
+            save("url", url if "://" in url else f"https://{url}")
+
+    def save_emails(value):
+        for email in SUBMISSION_EMAIL.findall(value):
+            if len(email) <= 255:
+                save("email", email)
+
+    for paragraphs in documents:
+        body = re.sub(r"(https?:)\s*\n\s*(?=//)", r"\1", "\n".join(paragraphs))
+        lines = [line.strip() for line in body.splitlines() if line.strip()]
+        in_section = False
+        multiple_addresses = False
+
+        for index, line in enumerate(lines):
+            following = lines[index + 1] if index + 1 < len(lines) else ""
+            context = compact(line + following)
+
+            if SUBMISSION_SECTION.match(line) or ("의견이있는" in context and "제출" in context):
+                in_section = True
+            elif re.match(r"^(?:[0-9]+[.)]\s*)?(?:기타\s*사항|참고\s*사항|그\s*밖의\s*사항|붙임|부칙|문의처)", line):
+                in_section = False
+
+            if not in_section:
+                continue
+
+            method = SUBMISSION_METHOD.match(line)
+
+            if method:
+                label = compact(method["label"]).lower()
+                value = method["value"] or following
+
+                if label in {"전자우편", "전자메일", "이메일", "email", "e-mail"}:
+                    save_emails(value)
+                elif label.startswith("온라인"):
+                    save_urls(value)
+                elif POSTAL_ADDRESS.search(value):
+                    if method["value"] and ADDRESS_CONTINUATION.fullmatch(following):
+                        separator = "" if len(following) == 1 else " "
+                        value = f"{value}{separator}{following}"
+
+                    save("address", value)
+
+            for match in SUBMISSION_URL.finditer(line):
+                after = compact(line[match.end():] + following)
+
+                if re.match(r"^[)\]]*(?:을|를)?(?:통하여|통해)?온라인(?:으로|상에서)?(?:의견(?:을|서를)?)?제출", after):
+                    save_urls(match[0])
+
+            destination = re.match(
+                r"^(?:[※ㅇ○-]\s*)?(?:제출\s*처|(?:제출\s*의견|의견\s*서)\s*보내실\s*곳)\s*[:：]\s*(.*)", line
+            )
+
+            if destination:
+                address, *contact = re.split(r"\s*(?:[<(]\s*(?:전자\s*우편|이메일|팩스|전화)\s*[:：])", destination[1], 1)
+
+                if POSTAL_ADDRESS.search(address):
+                    save("address", address.strip())
+
+                if contact and re.search(r"[<(]\s*(?:전자\s*우편|이메일)\s*[:：]", destination[1]):
+                    save_emails(contact[0])
+
+            for match in re.finditer(r"\((?:우\s*(?:편\s*번호\s*)?[:：]?\s*)?[0-9]{5}[^()\n]*\)", line):
+                if POSTAL_ADDRESS.search(match[0]) and compact(line[match.end():] + following).startswith("에게제출"):
+                    save("address", match[0])
+
+            if "이후" in line and "우편" in line and POSTAL_ADDRESS.search(line + " " + following):
+                multiple_addresses = True
+
+        if multiple_addresses:
+            candidates["address"][None] = None
+
+    return {f"opinion_submission_{field}": next(iter(values.values()), None)
+            if field == "email" or len(values) == 1 else None
+            for field, values in candidates.items()}
+
+
+def pdf_layout_sources(source, document):
+    """PDF를 글자 좌표 기준 읽기 순서로 다시 읽음"""
+
+    with pymupdf.open(source) as pdf:
+        for page in pdf:
+            rows = defaultdict(list)
+            flags = pymupdf.TEXTFLAGS_RAWDICT & ~pymupdf.TEXT_PRESERVE_IMAGES
+
+            for block in page.get_text("rawdict", flags=flags)["blocks"]:
+                for line in block.get("lines", []):
+                    for span in line["spans"]:
+                        for char in span["chars"]:
+                            x, y = char["origin"]
+                            rows[round(y, 1)].append((x, char["c"]))
+
+            text = "\n".join("".join(char for _, char in sorted(row)) for _, row in sorted(rows.items()))
+            yield text, {
+                "attachment_file_id": document["attachment_file_id"],
+                "source_url": document["attachment_source_url"],
+                "page_number": page.number + 1,
+            }
+
+
 def notice_fields(sources):
     """의견 제출 문맥의 명시 날짜만 사용하고 상충하는 값은 보류"""
 
@@ -85,7 +276,8 @@ def notice_fields(sources):
 
             try:
                 day = date(int(match[1]), int(match[2]), int(match[3])).isoformat()
-                clock = time(int(match[4]), int(match[5])).isoformat(timespec="minutes") if match[4] else None
+                clock = (time(int(match[4]), int(match[5] or match[6] or 0)).isoformat(timespec="minutes")
+                         if match[4] else None)
             except ValueError:
                 continue
 
@@ -109,11 +301,11 @@ def process_notice(root, post, *, counts=None):
     if counts is None:
         counts = {"processed": 0, "reused": 0, "skipped": 0}
 
-    attachments = []
+    attachments, pdf_notices = [], []
     sources = [(post.get("body") or "", {"source_url": post["source_url"]})]
 
     for attachment in post["attachments"]:
-        source = attachment_path(root, post["post_id"], attachment)
+        source = attachment_path(root, post["post_id"], attachment, board="lawmaking")
         suffix = attachment_format(source, attachment["filename"])
         document, structured_path = None, None
 
@@ -134,21 +326,29 @@ def process_notice(root, post, *, counts=None):
             "structured_path": structured_path,
         })
 
-        if document:
-            paragraphs = list(document_text(document))
-            # 개정안 파일에 공고문이 합쳐져 있어도 공고 번호와 공고문 문구로 확인
-            if "notice" in roles or (
-                any(NOTICE_NUMBER.search(compact(text)) for text, _ in paragraphs)
-                and any("공고합니다" in compact(text) for text, _ in paragraphs)
-            ):
-                sources.extend(paragraphs)
+        paragraphs = notice_paragraphs(document, roles) if document else []
+
+        if paragraphs:
+            sources.extend(paragraphs)
+
+            if suffix == ".pdf":
+                pdf_notices.append((source, document))
 
     output = root / "notices" / f"{post['post_id']}.json"
+
     if output.resolve() != output:
         raise ValueError("예고 정보 저장 경로에 심볼릭 링크가 포함되어 있습니다.")
 
     record = {key: post[key] for key in ("post_id", "notice_kind", "title", "registered_at", "source_url")}
     record.update(notice_fields(sources), attachments=attachments)
+
+    if pdf_notices and not record["opinion_deadline_sources"]:
+        fallback = notice_fields(
+            item for source, document in pdf_notices for item in pdf_layout_sources(source, document)
+        )
+
+        for key in ("opinion_deadline", "opinion_deadline_time", "opinion_deadline_sources"):
+            record[key] = fallback[key]
 
     try:
         saved = json.loads(output.read_bytes()) if output.is_file() else None
@@ -178,6 +378,7 @@ def run_structure(root=DEFAULT_ROOT, post_id=None):
     for path in paths:
         try:
             post = json.loads(path.read_bytes())
+
             if (post["post_id"] != path.stem or post["notice_kind"] not in {"입법", "행정"}
                     or not isinstance(post["attachments"], list)):
                 raise ValueError("입법·행정예고 수집 기록이 올바르지 않습니다.")
@@ -192,20 +393,7 @@ def run_structure(root=DEFAULT_ROOT, post_id=None):
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("post_id", nargs="?", help="생략하면 수집된 예고 게시물 전체 처리")
-    parser.add_argument("--data-dir", type=Path, default=DEFAULT_ROOT)
-    args = parser.parse_args()
-
-    try:
-        result = run_structure(args.data_dir, args.post_id)
-    except ValueError as error:
-        print(json.dumps({"error": str(error)}, ensure_ascii=False))
-        return 1
-
-    print(json.dumps(result, ensure_ascii=False, indent=2))
-
-    return int(result["failed"] > 0)
+    return batch_main(run_structure, DEFAULT_ROOT, __doc__)
 
 
 if __name__ == "__main__":

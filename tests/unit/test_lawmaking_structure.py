@@ -1,9 +1,58 @@
+import tempfile
 import unittest
+from pathlib import Path
 
-from scripts.moel.lawmaking.structure import attachment_roles, notice_fields
+import pymupdf
+
+from scripts.moel.lawmaking.structure import (
+    attachment_roles, notice_descriptions, notice_fields, notice_submissions, pdf_layout_sources,
+)
 
 
 class LawmakingStructureTests(unittest.TestCase):
+    def test_submission_contacts_use_only_explicit_opinion_instructions(self):
+        result = notice_submissions([[
+            "담당자 이메일: help@example.org", "3. 의견 제출",
+            "국민참여입법센터(http:", "//opinion.lawmaking.go.kr)를 통하여 온라인으로 의견을 제출",
+            "1) 우편주소: 세종특별자치시 한누리대로 422", "정부세종청사 11동 고용노동부",
+            "2) 전자우편(이메일): notice@example.org",
+            "4. 기타 사항", "이메일: questions@example.org",
+        ]])
+
+        self.assertEqual(result, {
+            "opinion_submission_url": "http://opinion.lawmaking.go.kr",
+            "opinion_submission_email": "notice@example.org",
+            "opinion_submission_address": "세종특별자치시 한누리대로 422 정부세종청사 11동 고용노동부",
+        })
+
+    def test_submission_contacts_use_first_email_and_leave_conflicting_addresses_unset(self):
+        result = notice_submissions([[
+            "의견 제출", "일반우편: (30148) 세종특별자치시 법원로 82",
+            "12월 1일 이후에는 (30117) 세종특별자치시 한누리대로 422로 우편 제출",
+            "전자우편: b@example.org, a@example.org",
+            "홈페이지(https://www.example.org)에서 자세한 사항을 확인",
+        ], ["의견 제출", "전자우편: c@example.org"]])
+
+        self.assertEqual(result, {
+            "opinion_submission_url": None,
+            "opinion_submission_email": "b@example.org",
+            "opinion_submission_address": None,
+        })
+
+    def test_submission_url_keeps_the_explicit_form_path(self):
+        result = notice_submissions([["의견 제출", "온라인 제출: https://example.org/forms/submit?id=10"]])
+
+        self.assertEqual(result["opinion_submission_url"], "https://example.org/forms/submit?id=10")
+
+    def test_descriptions_use_separate_sections_and_leave_combined_section_unassigned(self):
+        self.assertEqual(notice_descriptions([
+            ["1. 개정 이유", "절차를 정비함.", "2. 주요 내용", "가. 제출 대상을 변경함.", "3. 의견 제출", "전자우편으로 제출"],
+            ["1. 개정이유 및 주요내용", "공통 서술", "2. 의견제출"],
+        ]), {"purpose": "절차를 정비함.", "major_changes": "가. 제출 대상을 변경함."})
+        self.assertIsNone(notice_descriptions([
+            ["1. 개정 이유", "근거 A"], ["1. 개정 이유", "근거 B"],
+        ])["purpose"])
+
     def test_deadline_keeps_explicit_time_and_ignores_other_dates(self):
         source = {"attachment_file_id": "100", "page_number": 2}
         result = notice_fields([
@@ -32,6 +81,31 @@ class LawmakingStructureTests(unittest.TestCase):
         self.assertEqual(result["opinion_deadline"], "2026-11-30")
         self.assertEqual(result["opinion_deadline_time"], "18:00")
         self.assertEqual(result["opinion_deadline_sources"][0]["element_id"], "p1")
+
+    def test_deadline_accepts_korean_hour_and_minute(self):
+        for clock, expected in (("18시", "18:00"), ("18시 30분", "18:30")):
+            with self.subTest(clock=clock):
+                result = notice_fields([(f"의견서를 2026년 8월 31일 {clock}까지 제출", {})])
+                self.assertEqual(result["opinion_deadline"], "2026-08-31")
+                self.assertEqual(result["opinion_deadline_time"], expected)
+
+    def test_pdf_deadline_reorders_characters_on_same_line(self):
+        with tempfile.TemporaryDirectory() as directory:
+            source = Path(directory) / "notice.pdf"
+            with pymupdf.open() as pdf:
+                page = pdf.new_page()
+
+                for x, text in ((20, "의견 제출"), (205, "년"), (250, "월"), (295, "일까지"),
+                                (150, "2026"), (230, "9"), (275, "2")):
+                    page.insert_text((x, 100), text, fontname="korea", fontsize=11)
+
+                pdf.save(source)
+
+            document = {"attachment_file_id": "100", "attachment_source_url": "source"}
+            result = notice_fields(pdf_layout_sources(source, document))
+            self.assertEqual(result["opinion_deadline"], "2026-09-02")
+            self.assertEqual(result["opinion_deadline_sources"][0]["page_number"], 1)
+            self.assertEqual(result["opinion_deadline_sources"][0]["attachment_file_id"], "100")
 
     def test_draft_with_embedded_comparison_retains_both_roles(self):
         document = {

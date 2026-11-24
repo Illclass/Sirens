@@ -7,7 +7,7 @@ from pgvector import Vector
 from psycopg import sql
 from psycopg.rows import dict_row
 
-from app.db.moel.press import EMBEDDING_DIMENSIONS
+from app.db.moel.source import EMBEDDING_DIMENSIONS
 
 
 APPENDIX = re.compile(r"별표\s*([0-9]+)(?:\s*의\s*([0-9]+))?(?![0-9]|\s*의\s*[0-9])")

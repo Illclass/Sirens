@@ -25,6 +25,7 @@ class RevisionRunTests(unittest.TestCase):
                     "2": {"status": "completed", "version": run.source_version(records["2"])},
                 })
                 broken = root / records["1"]["attachments"][0]["local_path"]
+
                 if damage == "missing":
                     broken.unlink()
                 else:

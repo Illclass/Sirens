@@ -6,21 +6,25 @@ from contextlib import contextmanager
 from pathlib import Path
 
 from app.collectors.moel.client import CollectionError
-from app.collectors.moel.law_board import AttachmentIntegrityError
+from app.collectors.moel.law_board import AttachmentIntegrityError, numeric_id, read_file
 from app.collectors.moel.lawmaking import DEFAULT_ROOT, collect
 from app.collectors.moel.state import load_state, locked, read_state, write_json
-from app.db.moel.press import get_connection
+from app.collectors.moel.storage import store_originals
+from app.db.moel.lawmaking import completed_versions
+from app.db.moel.schema import check_database
+from app.db.moel.source import get_connection
 from app.documents.chunkers.lawmaking import CHUNK_VERSION
-from app.sirens.images import error_code
-from scripts.moel.law_attachments import HWPX_VERSION, PDF_VERSION
-from scripts.moel.law_embeddings import DIMENSIONS, MODEL, embed_chunks
-from scripts.moel.law_load import completed_versions, numeric_id, read_file, read_post, store_originals
+from app.storage.s3_client import error_code
+from scripts.moel.embed_chunks import DIMENSIONS, MODEL, embed_chunks
+from scripts.moel.law_common.load_post import read_post
+from scripts.moel.law_common.structure_attachment import HWPX_VERSION
 from scripts.moel.lawmaking import chunk, load, structure
-from scripts.moel.press.run import check_database
 
 
 LOCK_KEY = 73459211026
-NOTICE_COLUMNS = {"content_id", "notice_kind", "notice_number", "announced_on", "opinion_end_date"}
+NOTICE_COLUMNS = {"content_id", "notice_kind", "notice_number", "announced_on", "opinion_end_date",
+                  "purpose", "major_changes", "opinion_submission_url", "opinion_submission_email",
+                  "opinion_submission_address"}
 
 
 class EmbeddingPending(Exception):
@@ -52,7 +56,7 @@ def check_notice_database(connection):
 
 def source_version(post):
     source = {key: value for key, value in post.items() if key != "collected_at"}
-    payload = [source, PDF_VERSION, HWPX_VERSION, CHUNK_VERSION, MODEL, DIMENSIONS]
+    payload = [source, structure.PDF_VERSION, HWPX_VERSION, CHUNK_VERSION, MODEL, DIMENSIONS]
 
     return hashlib.sha256(json.dumps(payload, ensure_ascii=False, sort_keys=True).encode("utf-8")).hexdigest()
 
@@ -79,6 +83,7 @@ def run_pipeline(*, root=DEFAULT_ROOT, post_id=None, skip_collection=False, forc
 
     def reserve_embedding():
         nonlocal stage, storage_keys
+
         if max_embeddings is not None and summary["embedding_attachments"] >= max_embeddings:
             raise EmbeddingPending("임베딩 처리 한도에 도달했습니다.")
 
@@ -109,7 +114,7 @@ def run_pipeline(*, root=DEFAULT_ROOT, post_id=None, skip_collection=False, forc
         keys = [post_id] if post_id else sorted(collected.keys() | {path.stem for path in records.glob("*.json")})
         completed = completed_versions(
             connection, [key for key in keys if not force and state.get(key, {}).get("status") == "completed"],
-            feed_code=load.FEED["code"], require_notice=True,
+            feed_code=load.FEED["code"],
         )
 
         for key in keys:
@@ -123,6 +128,7 @@ def run_pipeline(*, root=DEFAULT_ROOT, post_id=None, skip_collection=False, forc
 
                 post, _ = read_post(path)
                 version = source_version(post)
+
                 if completed.get(key) == version:
                     summary["skipped"] += 1
                     summary["documents"].append({"post_id": key, "status": "skipped"})
@@ -151,8 +157,10 @@ def run_pipeline(*, root=DEFAULT_ROOT, post_id=None, skip_collection=False, forc
                 status = "pending" if isinstance(error, EmbeddingPending) else "failed"
                 repair = isinstance(error, AttachmentIntegrityError)
                 detail = str(error) if isinstance(error, EmbeddingPending) or repair or type(error) is ValueError else type(error).__name__
+
                 if code := error_code(error):
                     detail = f"{detail} ({code})"
+
                 record = {"post_id": key, "status": status, "stage": stage, "version": version, "error": detail}
 
                 if repair:

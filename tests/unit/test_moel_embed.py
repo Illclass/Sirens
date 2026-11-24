@@ -101,6 +101,7 @@ class MoelEmbedTests(unittest.TestCase):
     def test_changed_text_id_model_or_dimensions_are_not_reused(self):
         self.run_embed()
         original = self.output.read_bytes()
+
         for field, value in [("text", "changed"), ("chunk_id", "changed")]:
             with self.subTest(field=field):
                 previous = self.document["chunks"][0][field]
@@ -109,7 +110,9 @@ class MoelEmbedTests(unittest.TestCase):
                 with self.assertRaises(FileExistsError):
                     self.run_embed()
                 self.document["chunks"][0][field] = previous
+
         self.save_input()
+
         for field, value in [("model", "other-model"), ("dimensions", 1024)]:
             with self.subTest(field=field):
                 saved = json.loads(original)
@@ -117,6 +120,7 @@ class MoelEmbedTests(unittest.TestCase):
                 self.output.write_text(json.dumps(saved), encoding="utf-8")
                 with self.assertRaises(FileExistsError):
                     self.run_embed()
+
         self.assertEqual(self.create.call_count, 1)
 
     def test_out_of_order_response_is_matched_by_index(self):
@@ -158,6 +162,7 @@ class MoelEmbedTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "인덱스"):
                     self.run_embed()
                 self.assertFalse(self.output.exists())
+
         self.set_response([1, 0])
         self.run_embed()
         self.assertTrue(self.output.exists())

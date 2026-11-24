@@ -60,9 +60,7 @@ class MoelStructureTests(unittest.TestCase):
                           "pages": [{"page_number": 1, "elements": []}]}
             with patch.object(structure, "DATA_DIR", root), \
                  patch.object(structure, "ATTACHMENTS_DIR", root / "attachments"), \
-                 patch.object(structure, "extract_pdf", return_value={}) as extract, \
-                 patch.object(structure, "analyze_layout", return_value={}), \
-                 patch.object(structure, "normalize_document", side_effect=lambda _: deepcopy(normalized)):
+                 patch.object(structure, "structure_press_pdf", side_effect=lambda _: deepcopy(normalized)) as extract:
                 output = structure.process_pdf(pdf)
                 pdf.write_bytes(b"%PDF-changed")
                 structure.process_pdf(pdf)
@@ -90,9 +88,7 @@ class MoelStructureTests(unittest.TestCase):
 
             with patch.object(structure, "DATA_DIR", root), \
                  patch.object(structure, "ATTACHMENTS_DIR", root / "attachments"), \
-                 patch.object(structure, "extract_pdf", return_value={}), \
-                 patch.object(structure, "analyze_layout", return_value={}), \
-                 patch.object(structure, "normalize_document", return_value=deepcopy(normalized)), \
+                 patch.object(structure, "structure_press_pdf", return_value=deepcopy(normalized)), \
                  patch("pymupdf.open", side_effect=AssertionError("이미지 추출·렌더링 금지")):
                 result = structure.process_pdf(pdf)
 
@@ -120,7 +116,7 @@ class MoelStructureTests(unittest.TestCase):
 
             with patch.object(structure, "DATA_DIR", root), \
                  patch.object(structure, "ATTACHMENTS_DIR", root / "attachments"), \
-                 patch.object(structure, "extract_pdf", side_effect=AssertionError("재추출 금지")):
+                 patch.object(structure, "structure_press_pdf", side_effect=AssertionError("재추출 금지")):
                 self.assertEqual(structure.process_pdf(pdf), saved)
 
             self.assertEqual(saved.read_bytes(), before)

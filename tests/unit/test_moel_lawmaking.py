@@ -48,6 +48,7 @@ class LawmakingTests(unittest.TestCase):
 
             def html(self, url):
                 key = url.split("=")[-1]
+
                 if "pageIndex=" in url:
                     page = int(key) - 1
                     return list_html(self.pages[page] if page < len(self.pages) else [])

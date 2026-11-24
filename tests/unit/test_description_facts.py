@@ -77,6 +77,7 @@ class DescriptionFactsTests(unittest.TestCase):
             structure_ocr(raw, accident_types=["떨어짐", "부딪힘"])
             prompt = client.chat.completions.parse.call_args.kwargs["messages"][0]["content"]
             self.assertIn('["떨어짐", "부딪힘"]', prompt)
+
             for invalid in (None, "목록밖유형"):
                 parsed.재해유형 = invalid
                 with self.assertRaisesRegex(ValueError, "unregistered_accident_type"):

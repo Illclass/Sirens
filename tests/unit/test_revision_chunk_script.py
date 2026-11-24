@@ -30,7 +30,7 @@ class RevisionChunkScriptTests(unittest.TestCase):
             self.assertEqual(run_chunk(root, "100")["processed"], 1)
             before = output.read_bytes()
 
-            with patch("scripts.moel.revision.chunk.write_json",
+            with patch("scripts.moel.law_common.chunk_files.write_json",
                        side_effect=AssertionError("같은 결과는 다시 쓰지 않음")):
                 self.assertEqual(run_chunk(root)["reused"], 1)
 

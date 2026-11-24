@@ -1,3 +1,5 @@
+"""보도자료 첨부의 청크 JSON을 임베딩 JSON으로 변환."""
+import argparse
 import hashlib
 import json
 import os
@@ -143,5 +145,17 @@ def embed_chunks(input_path: Path, output_path: Path) -> None:
     print("사용 토큰:", total_tokens)
 
 
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("input_path", nargs="?", type=Path, help="첨부별 청크 JSON")
+    parser.add_argument("output_path", nargs="?", type=Path, help="임베딩 JSON 저장 경로")
+    args = parser.parse_args(argv)
+
+    if (args.input_path is None) != (args.output_path is None):
+        parser.error("입력과 출력 경로를 함께 지정하세요.")
+
+    embed_chunks(args.input_path or INPUT, args.output_path or OUTPUT)
+
+
 if __name__ == "__main__":
-    embed_chunks(INPUT, OUTPUT)
+    main()

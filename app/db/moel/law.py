@@ -5,8 +5,8 @@ from uuid import UUID, uuid5
 from pgvector import Vector
 from psycopg.types.json import Jsonb
 
-from app.db.moel.press import (
-    EMBEDDING_DIMENSIONS, get_content_date, upsert_attachment, upsert_document,
+from app.db.moel.source import (
+    EMBEDDING_DIMENSIONS, get_content_date, mark_feed_success, upsert_attachment, upsert_document,
     upsert_feed, validate_document,
 )
 
@@ -79,8 +79,7 @@ def upsert_chunks(cur, document_id, content_id, attachment_id, attachment):
         result[str(source_id)] = str(row[0])
 
     cur.execute(
-        "UPDATE document_attachment SET processing_status = %s, retry_count = 0, "
-        "retry_at = NULL, last_error = NULL WHERE attachment_id = %s",
+        "UPDATE document_attachment SET processing_status = %s WHERE attachment_id = %s",
         ("processed" if chunks else "skipped", attachment_id),
     )
 
@@ -106,17 +105,22 @@ def deactivate_removed_attachments(cur, document_id, attachments):
 
 
 def save_law_document(feed, article, attachments, connection, *, board="revision", save_details=None,
-                      complete_manifest=False):
+                      complete_manifest=False, archive_originals=True):
+    if not archive_originals and board != "instruction":
+        raise ValueError("원문 URL 기반 적재는 훈령·예규·고시에만 지원됩니다.")
+
     validate_document(feed, article, attachments, board=board)
 
     for attachment in attachments:
         key = attachment.get("storage_key")
-        if key is None and attachment.get("chunks"):
+
+        if archive_originals and key is None and attachment.get("chunks"):
             raise ValueError("청크가 있는 첨부의 원본 S3 키가 필요합니다.")
 
         if key is not None:
             prefix = (f"moel/{board}/originals/{article['external_id']}/"
                       f"{attachment['external_file_key']}/{attachment.get('sha256')}.")
+
             if not key.startswith(prefix):
                 raise ValueError("원본 S3 키가 게시물 ID·첨부 ID 또는 SHA-256과 다릅니다.")
 
@@ -135,6 +139,7 @@ def save_law_document(feed, article, attachments, connection, *, board="revision
                 model = models.pop()
                 cur.execute("SELECT metadata->>'embedding_model' FROM source_document WHERE document_id = %s",
                             (document_id,))
+
                 if cur.fetchone()[0] not in (None, model):
                     raise ValueError("기존 게시물의 임베딩 모델을 바꿔 덮어쓸 수 없습니다.")
 
@@ -144,6 +149,19 @@ def save_law_document(feed, article, attachments, connection, *, board="revision
             chunk_ids = {}
 
             for attachment in attachments:
+                if not archive_originals:
+                    cur.execute("""
+                        SELECT storage_key, sha256 FROM document_attachment
+                        WHERE document_id = %s AND external_file_key = %s
+                        """, (document_id, attachment["external_file_key"]))
+                    previous = cur.fetchone()
+
+                    if previous and previous[0] is not None:
+                        if previous[1] != attachment["sha256"]:
+                            raise ValueError("보관된 원본과 다른 첨부를 보관 키 없이 덮어쓸 수 없습니다.")
+
+                        attachment = {**attachment, "storage_key": previous[0]}
+
                 attachment_id = upsert_attachment(cur, document_id, content_id, attachment)
                 chunk_ids.update(upsert_chunks(cur, document_id, content_id, attachment_id, attachment))
 
@@ -158,12 +176,27 @@ def save_law_document(feed, article, attachments, connection, *, board="revision
                 UPDATE source_document SET processing_status = CASE WHEN EXISTS (
                     SELECT 1 FROM document_attachment
                     WHERE document_id = %s AND processing_status NOT IN ('processed', 'skipped')
-                ) THEN 'partial' ELSE 'processed' END,
-                    retry_count = 0, retry_at = NULL, last_error = NULL
+                ) THEN 'partial' ELSE 'processed' END
                 WHERE document_id = %s
                 """,
                 (document_id, document_id),
             )
+            mark_feed_success(cur, feed_id, document_id)
 
     return {"document_id": document_id, "content_id": content_id,
             "attachment_count": len(attachments), "chunk_count": len(chunk_ids), "chunk_ids": chunk_ids}
+
+
+def completed_versions(connection, keys, *, feed_code):
+    if not keys:
+        return {}
+
+    return dict(connection.execute(
+        """
+        SELECT d.external_id, d.metadata->>'pipeline_version'
+        FROM source_document d JOIN source_feed f USING (feed_id)
+        JOIN content_document cd ON cd.document_id = d.document_id AND cd.item_key = d.external_id
+        WHERE f.code = %s AND d.processing_status = 'processed' AND d.external_id = ANY(%s::text[])
+        """,
+        (feed_code, keys),
+    ).fetchall())

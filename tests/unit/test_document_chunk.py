@@ -142,9 +142,11 @@ class DocumentChunkTests(unittest.TestCase):
         chunks = chunk_document(source)["chunks"]
 
         self.assertGreaterEqual(len(chunks), 2)
+
         for chunk in chunks:
             self.assertIn("헤더 후보(미검증)", chunk["content"])
             self.assertIn("열 1: 훈격 | 열 2: 사업장", chunk["content"])
+
         last = next(chunk for chunk in chunks if "기업2" in chunk["content"])
         self.assertIn("행 3: 열 1: 장관상", last["content"])
 
@@ -201,7 +203,9 @@ class DocumentChunkTests(unittest.TestCase):
         self.assertGreater(len(chunks), 1)
         self.assertEqual(len({c["chunk_id"] for c in chunks}), len(chunks))
         self.assertEqual([c["chunk_index"] for c in chunks], list(range(len(chunks))))
+
         for chunk in chunks:
             uuid.UUID(chunk["chunk_id"])
+
         self.assertEqual(result, chunk_document(source))
         self.assertEqual(TARGET_SIZE, 800)

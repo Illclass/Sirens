@@ -8,6 +8,7 @@ class AccidentTypeMatchingTests(unittest.TestCase):
         for value in ("질식(추정)", "질식 (추정)", " 질식 ( 추정 ) "):
             with self.subTest(value=value):
                 self.assertEqual(match_accident_type(value, {"질식": 9}), "질식")
+
         self.assertEqual(match_accident_type("감전(추정)", ["감전", "질식"]), "감전")
 
     def test_exact_database_label_has_priority(self):

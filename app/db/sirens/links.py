@@ -75,24 +75,18 @@ class LinkWriter:
     def __init__(self, connection, evidence=None):
         self.connection = connection
         self.evidence = evidence or EvidenceIndex()
-        cursor = {
-            key: self.evidence.state[key]
-            for key in ("initial_since", "watermark_date")
-            if key in self.evidence.state
-        }
 
         # 수집 경로는 한 번 등록하고 기존 feed_id를 계속 사용
         self.feed_id = connection.execute(
             """
             INSERT INTO public.source_feed (
-                code, organization, name, dataset_type, list_url, cursor
-            ) VALUES (%s, %s, %s, %s, %s, %s)
+                code, organization, name, dataset_type, list_url
+            ) VALUES (%s, %s, %s, %s, %s)
             ON CONFLICT (code) DO UPDATE SET
-                cursor = EXCLUDED.cursor,
                 updated_at = NOW()
             RETURNING feed_id
             """,
-            ("KOSHA_SIRENS", "KOSHA", "중대재해 사이렌", "SIREN", BOARD_URL, Jsonb(cursor)),
+            ("KOSHA_SIRENS", "KOSHA", "중대재해 사이렌", "SIREN", BOARD_URL),
         ).fetchone()[0]
 
     def create_content(self, accident):
@@ -212,7 +206,7 @@ class LinkWriter:
                 ),
             ).fetchone()[0]
 
-            attachment_id = self.connection.execute(
+            attachment_id, attachment_hash = self.connection.execute(
                 """
                 INSERT INTO public.document_attachment (
                     document_id, external_file_key, original_filename, source_url,
@@ -224,7 +218,7 @@ class LinkWriter:
                     sha256 = COALESCE(document_attachment.sha256, EXCLUDED.sha256),
                     extracted_text = COALESCE(document_attachment.extracted_text, EXCLUDED.extracted_text),
                     processing_status = 'processed'
-                RETURNING attachment_id
+                RETURNING attachment_id, sha256
                 """,
                 (
                     document_id, evidence["file_key"], evidence["filename"],
@@ -232,7 +226,7 @@ class LinkWriter:
                     evidence["mime_type"], evidence["sha256"],
                     evidence["extracted_text"], "processed",
                 ),
-            ).fetchone()[0]
+            ).fetchone()
 
             item_metadata = {
                 "siren_id": record_id,
@@ -281,14 +275,14 @@ class LinkWriter:
                 """,
                 (document_id,),
             ).fetchall()
-            complete = set(document["expected_files"]) <= {row[0] for row in completed}
+            complete = document["lookup_complete"] and set(document["expected_files"]) <= {row[0] for row in completed}
             self.connection.execute(
                 "UPDATE public.source_document SET processing_status = %s WHERE document_id = %s",
                 ("processed" if complete else "partial", document_id),
             )
 
             if first_attachment is None:
-                first_attachment = (document_id, attachment_id)
+                first_attachment = (document_id, attachment_id, attachment_hash)
 
         if accident.get("accident_type_id") is not None:
             self.connection.execute(
@@ -302,7 +296,7 @@ class LinkWriter:
         # 신규 건은 실제 임베딩 입력을, 기존 건은 저장된 사고 정보를 검색에 연결
         # 기존 벡터는 DB 안에서 그대로 복사하며 재임베딩하거나 원본을 수정하지 않음
         if first_attachment:
-            document_id, attachment_id = first_attachment
+            document_id, attachment_id, attachment_hash = first_attachment
             text = (
                 f"재해유형: {accident['accident_type']}\n"
                 f"사고내용: {accident['description']}"
@@ -314,7 +308,7 @@ class LinkWriter:
                 content_id,
                 text,
                 accident.get("image_key"),
-                evidence["sha256"],
+                attachment_hash,
             )
             input_hash = hashlib.sha256(text.encode()).hexdigest()
 

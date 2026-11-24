@@ -12,6 +12,7 @@ from uuid import uuid4
 from PIL import Image
 
 from app.sirens import images
+from app.db.sirens.evidence import EvidenceIndex
 from app.db.sirens.links import FIELDS, LinkWriter
 from app.db.sirens.image_schema import REQUIRED_COLUMNS
 from app.db.sirens.transform import transform_siren
@@ -33,16 +34,21 @@ class S3:
 
     def head_object(self, **kwargs):
         key = kwargs["Key"]
+
         if self.fail and self.fail in key:
             raise RuntimeError("credential=DO_NOT_PRINT")
+
         if key not in self.objects:
             raise S3Error("404")
+
         return self.objects[key]
 
     def put_object(self, **kwargs):
         self.puts.append(kwargs)
+
         if kwargs["Key"] in self.objects:
             raise S3Error("412")
+
         self.objects[kwargs["Key"]] = {
             "Metadata": kwargs["Metadata"], "ContentLength": len(kwargs["Body"]),
         }
@@ -72,30 +78,61 @@ class Database:
     def execute(self, sql, parameters=()):
         self.calls.append((sql, parameters))
         statement = " ".join(sql.split())
+
         if statement.startswith("SELECT table_name, column_name FROM information_schema.columns"):
             return Mock(fetchall=Mock(return_value=[
                 (table, column) for table, columns in REQUIRED_COLUMNS.items() for column in sorted(columns)
             ]))
+
         if statement.startswith("SELECT id, source_image_url, image_key"):
             if self.before_select:
                 self.before_select()
+
             record_id = parameters[0]
             row = self.records.get(record_id)
             return Mock(fetchone=Mock(return_value=(record_id, row["source"], row["image_key"]) if row else None))
+
         if statement.startswith("UPDATE public.sirens SET image_key"):
             self.records[parameters[1]]["image_key"] = parameters[0]
         elif statement.startswith("UPDATE public.document_attachment"):
             if self.fail_attachment == parameters[1]:
                 raise RuntimeError("database=DO_NOT_PRINT")
+
             self.records[parameters[1]]["storage_key"] = parameters[0]
         elif statement.startswith("UPDATE public.document_chunks"):
             if self.fail_chunk == parameters[2]:
                 raise RuntimeError("chunk update failed")
+
             row = self.records[parameters[2]]
             row.update(source_file_key=parameters[0], source_sha256=parameters[1])
         else:
             raise AssertionError(statement)
+
         return Mock(rowcount=1)
+
+
+class EvidenceTests(unittest.TestCase):
+    def test_post_completion_excludes_only_attachments_ignored_as_non_images(self):
+        source = "https://example.test/file?atcflNo=card&atcflSeq=1"
+
+        with tempfile.TemporaryDirectory() as directory:
+            data_dir = Path(directory)
+            state_path = data_dir / "sirens/collection/state.json"
+            state_path.parent.mkdir(parents=True)
+            state_path.write_text(json.dumps({
+                "posts": {"12": {"attachment_ids": ["card:1", "pdf:1", "missing:1", "failed:1"],
+                                 "lookup_complete": False}},
+                "images": {
+                    "card:1": {"source_image_url": source, "post_ids": ["12"]},
+                    "pdf:1": {"status": "ignored", "reason": "non_image_attachment"},
+                    "failed:1": {"status": "failed", "reason": "download_interrupted"},
+                },
+            }))
+
+            evidence = EvidenceIndex(data_dir).resolve({"id": "card", "source_image_url": source})
+
+        self.assertEqual(evidence["documents"][0]["expected_files"], ["card:1", "missing:1", "failed:1"])
+        self.assertFalse(evidence["documents"][0]["lookup_complete"])
 
 
 class ImageTests(unittest.TestCase):
@@ -260,6 +297,7 @@ class ImageTests(unittest.TestCase):
         def write(path, data):
             if path == self.path:
                 raise OSError("disk")
+
             save_json(path, data)
         with patch.object(images, "save_json", side_effect=write):
             result = self.process()
@@ -272,11 +310,13 @@ class ImageTests(unittest.TestCase):
         Image.new("RGB", (10, 10)).save(outside)
         link = self.directory / "downloaded_cards/link.png"
         link.symlink_to(outside)
+
         for value in ("../outside.png", str(outside), "downloaded_cards/link.png"):
             with self.subTest(value=value):
                 record = {**self.record, "원본이미지": value}
                 with self.assertRaises(ValueError):
                     self.store.upload(record, self.directory)
+
         self.assertEqual(self.client.puts, [])
 
     def test_failed_remote_verification_does_not_mark_json_ready_for_insert(self):

@@ -104,6 +104,7 @@ class OCRLayoutTests(unittest.TestCase):
 
     def test_required_date_fields_do_not_accept_null(self):
         values = dict(제목=None, 업종=None, 재해유형=None, 사고날짜="2026-10-21", 사고시간="10:01", 배포날짜="2026-10-22", 배포시간="17:00", 내용="사고", 예방대책=[])
+
         for key in ("사고날짜", "사고시간", "배포날짜", "배포시간"):
             with self.subTest(field=key), self.assertRaises(ValidationError):
                 SirenData(**{**values, key: None})
@@ -152,6 +153,7 @@ class OCRLayoutTests(unittest.TestCase):
             ("'24년 3월 2일(토) 09:15경 사고", "accident_after_release"),
             ("'24년 3월 1일(금) 17:01경 사고", "accident_after_release"),
         ]
+
         for body, code in cases:
             with self.subTest(body=body):
                 doc = prepare_document(card(body=body), 992, 1403)["prepared"]
@@ -179,6 +181,7 @@ class OCRLayoutTests(unittest.TestCase):
         for release in ["배포일시: 2024년 13월 1일 17:00", "배포일시: 2024년 3월 1일 17:99", "2024년 3월 1일 17:00"]:
             with self.subTest(release=release):
                 self.assertFalse(prepare_document(card(release=release), 992, 1403)["prepared"]["validation"]["valid"])
+
         raw = card()
         raw["images"][0]["fields"] = [f for f in raw["images"][0]["fields"] if f["inferText"] != "떨어짐"]
         self.assertIn("missing_region", [e["code"] for e in prepare_document(raw, 992, 1403)["prepared"]["validation"]["errors"]])

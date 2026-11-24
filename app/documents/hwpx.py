@@ -14,6 +14,7 @@ HH = "{http://www.hancom.co.kr/hwpml/2011/head}"
 OPF = "{http://www.idpf.org/2007/opf/}"
 EXTRACTION_VERSION = "hwpx-v3"
 MAX_XML_BYTES = 32 * 1024 * 1024
+MAX_SECTION_XML_BYTES = 48 * 1024 * 1024
 MAX_TABLE_CELLS = 100_000
 
 
@@ -22,13 +23,17 @@ class XmlBuilder(ET.TreeBuilder):
         raise ValueError("HWPX XML의 DTD는 지원하지 않습니다.")
 
 
-def read_xml(archive, name):
+def read_xml(archive, name, *, max_bytes=MAX_XML_BYTES):
     info = archive.getinfo(name)
 
-    if info.file_size > MAX_XML_BYTES or info.flag_bits & 1:
-        raise ValueError("HWPX XML 크기 또는 암호화 설정을 확인하세요.")
+    if info.flag_bits & 1:
+        raise ValueError(f"암호화된 HWPX XML을 읽을 수 없습니다: {name}")
 
-    return ET.fromstring(archive.read(info), parser=ET.XMLParser(target=XmlBuilder()))
+    if info.file_size > max_bytes:
+        raise ValueError(f"HWPX XML 크기 한도 초과: {name} ({info.file_size} > {max_bytes} bytes)")
+
+    with archive.open(info) as source:
+        return ET.parse(source, parser=ET.XMLParser(target=XmlBuilder())).getroot()
 
 
 def section_paths(archive):
@@ -299,7 +304,7 @@ def extract_hwpx(hwpx_path: str | Path) -> dict:
                 if posixpath.splitext(path)[1].lower() == ".js":
                     continue
 
-                section = read_xml(archive, path)
+                section = read_xml(archive, path, max_bytes=MAX_SECTION_XML_BYTES)
 
                 if section.tag != HS + "sec":
                     continue

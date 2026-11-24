@@ -1,11 +1,12 @@
 import hashlib
+import os
 from pathlib import Path
 import tempfile
 import unittest
 from unittest.mock import patch
 
-from app.collectors.moel.storage import upload_original, validate_storage_key
-from app.sirens.images import S3Settings
+from app.collectors.moel.storage import resolve_original_keys, upload_original, validate_storage_key
+from app.storage.s3_client import S3BucketSettings
 from tests.unit.test_siren_images import S3, S3Error
 
 
@@ -16,11 +17,23 @@ class MoelStorageTests(unittest.TestCase):
         self.path.write_bytes(b"%PDF-original")
         self.digest = hashlib.sha256(self.path.read_bytes()).hexdigest()
         self.client = S3()
-        self.settings = S3Settings("offline-moel", "ap-northeast-2")
+        self.settings = S3BucketSettings("offline-moel", "ap-northeast-2")
 
     def upload(self):
         return upload_original(self.path, "101", "201", self.digest,
                                settings=self.settings, client=self.client)
+
+    def test_moel_bucket_does_not_use_siren_image_settings(self):
+        with (
+            patch.dict(os.environ, {
+                "S3_BUCKET": "offline-moel",
+                "AWS_REGION": "ap-northeast-2",
+                "S3_PREFIX": "../invalid",
+                "S3_PUBLIC_BASE_URL": "http://invalid",
+            }),
+            patch("app.storage.s3_client.load_dotenv"),
+        ):
+            self.assertEqual(S3BucketSettings.from_environment(), self.settings)
 
     def test_repeat_reuses_object_and_changed_bytes_have_new_key(self):
         before = self.path.read_bytes()
@@ -33,6 +46,20 @@ class MoelStorageTests(unittest.TestCase):
         self.digest = hashlib.sha256(self.path.read_bytes()).hexdigest()
         self.assertNotEqual(self.upload(), key)
         self.assertEqual(len(self.client.objects), 2)
+
+    def test_law_original_reuses_only_the_verified_board_key(self):
+        item = {"external_file_key": "201", "sha256": self.digest, "mime_type": "application/pdf"}
+        prepared = [(self.path.resolve(), ".pdf", item)]
+        key = f"moel/instruction/originals/101/201/{self.digest}.pdf"
+        result = resolve_original_keys(prepared, "101", board="instruction",
+                                       settings=self.settings, client=self.client)
+        self.assertEqual(result, {"201": key})
+        with patch.object(self.client, "head_object", side_effect=AssertionError("storage access forbidden")):
+            self.assertEqual(resolve_original_keys(prepared, "101", board="instruction",
+                                                   client=self.client, verified_keys=result), result)
+            with self.assertRaisesRegex(ValueError, "현재 첨부와 다릅니다"):
+                resolve_original_keys(prepared, "101", board="revision", client=self.client, verified_keys=result)
+        self.assertEqual(len(self.client.puts), 1)
 
     def test_lost_upload_response_recovers_without_second_put(self):
         original = self.client.put_object
@@ -64,10 +91,12 @@ class MoelStorageTests(unittest.TestCase):
         def raced(**kwargs):
             nonlocal calls
             calls += 1
+
             if calls == 1:
                 self.client.put_object(Bucket=self.settings.bucket, Key=kwargs["Key"],
                     Body=self.path.read_bytes(), Metadata={"sha256": self.digest})
                 raise S3Error("404")
+
             return head(**kwargs)
         with patch.object(self.client, "head_object", side_effect=raced):
             self.upload()
@@ -78,6 +107,7 @@ class MoelStorageTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.upload()
         self.assertEqual(self.client.puts, [])
+
         for key in [str(self.path), "data/moel/file.pdf", "https://example.com/file.pdf"]:
             with self.subTest(key=key), self.assertRaises(ValueError):
                 validate_storage_key(key)

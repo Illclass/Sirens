@@ -6,10 +6,25 @@ from pathlib import Path
 from unittest.mock import Mock, patch
 
 from app.collectors.moel.state import write_json
+from app.db.moel import law, lawmaking
 from scripts.moel.lawmaking import load
 
 
 class LawmakingLoadTests(unittest.TestCase):
+    def test_completion_queries_require_notice_details_only_for_lawmaking(self):
+        for lookup, feed, notice_required in (
+            (law.completed_versions, "MOEL_REVISION", False),
+            (law.completed_versions, "MOEL_INSTRUCTION", False),
+            (lawmaking.completed_versions, "MOEL_LAWMAKING", True),
+        ):
+            with self.subTest(feed=feed):
+                connection = Mock()
+                connection.execute.return_value.fetchall.return_value = [("100", "saved-version")]
+                self.assertEqual(lookup(connection, ["100"], feed_code=feed), {"100": "saved-version"})
+                sql, params = connection.execute.call_args.args
+                self.assertEqual("JOIN legal_notices" in sql, notice_required)
+                self.assertEqual(params, (feed, ["100"]))
+
     def setUp(self):
         directory = self.enterContext(tempfile.TemporaryDirectory())
         self.root = Path(directory).resolve()
@@ -29,7 +44,7 @@ class LawmakingLoadTests(unittest.TestCase):
 
     def test_notice_without_attachments_uses_separate_feed_and_metadata(self):
         connection = Mock()
-        with patch("scripts.moel.law_load.save_law_document", return_value={"chunk_count": 0}) as save:
+        with patch("scripts.moel.law_common.load_post.save_law_document", return_value={"chunk_count": 0}) as save:
             result = load.run_load(self.root, "100", connection)
 
         self.assertEqual((result["processed"], result["failed"]), (1, 0))
@@ -65,7 +80,7 @@ class LawmakingLoadTests(unittest.TestCase):
                  "record_sha256": hashlib.sha256(self.path.read_bytes()).hexdigest()}
         state = {"version": 1, "board": "lawmaking", "baseline_ids": ["100"], "posts": {"100": entry}}
 
-        with patch("scripts.moel.law_load.save_law_document") as save:
+        with patch("scripts.moel.law_common.load_post.save_law_document") as save:
             load.load_article(self.root, self.path, Mock())
             self.assertFalse(save.call_args.kwargs["complete_manifest"])
 

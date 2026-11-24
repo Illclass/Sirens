@@ -2,7 +2,6 @@
 import hashlib
 import json
 import os
-import re
 from contextlib import ExitStack
 from dataclasses import dataclass
 from io import BytesIO
@@ -12,31 +11,54 @@ from uuid import UUID
 
 from dotenv import load_dotenv
 from PIL import Image
+from psycopg.pq import TransactionStatus
 
 from app.db.sirens.images import sync_image_key
 from app.db.sirens.image_schema import require_image_schema
 from app.paths import DATA_DIR, ENV_FILE
 from app.sirens.processing import RecordError, save_json
 from app.sirens.image_keys import validate_image_key
+from app.storage.originals import remove_local_original
+from app.storage.s3_client import S3BucketSettings, create_s3_client, error_code
 
 
 FORMATS = {"PNG": ("png", "image/png"), "JPEG": ("jpg", "image/jpeg"),
            "WEBP": ("webp", "image/webp"), "GIF": ("gif", "image/gif")}
 
 
+def cleanup_committed_image(connection, directory, record, *, store=None):
+    if getattr(getattr(connection, "info", None), "transaction_status", None) != TransactionStatus.IDLE:
+        return
+
+    cards = Path(directory).resolve() / "downloaded_cards"
+    filename = (record.get("수집정보") or {}).get("source_filename")
+
+    if filename and Path(filename).name == filename and (cards / filename).is_file():
+        candidates = [cards / filename]
+    else:
+        title = record.get("제목")
+        candidates = [path for path in cards.iterdir() if path.stem == title and path.is_file()] if cards.is_dir() else []
+
+    if len(candidates) != 1 or candidates[0].resolve() != candidates[0]:
+        return
+
+    settings = store.settings if store is not None else S3Settings.from_environment()
+    client = store.client if store is not None else create_s3_client(settings)
+    key = validate_image_key(record["원본이미지"], record_id=record["id"], prefix=settings.prefix)
+    digest = Path(key).stem
+    source = candidates[0]
+    remove_local_original(source, key, digest, settings=settings, client=client, record_archive=True)
+
+
 @dataclass(frozen=True)
-class S3Settings:
-    bucket: str
-    region: str
+class S3Settings(S3BucketSettings):
     prefix: str = "sirens/originals"
     public_base_url: str | None = None
 
-    def __post_init__(self):
-        if not re.fullmatch(r"[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]", self.bucket):
-            raise RecordError("invalid_s3_bucket")
+    configuration_error = RecordError
 
-        if not re.fullmatch(r"[a-z0-9-]+", self.region):
-            raise RecordError("invalid_aws_region")
+    def __post_init__(self):
+        super().__post_init__()
 
         if not self.prefix or any(part in ("", ".", "..") for part in self.prefix.split("/")):
             raise RecordError("invalid_s3_prefix")
@@ -55,23 +77,8 @@ class S3Settings:
 
     @classmethod
     def from_environment(cls):
-        load_dotenv(ENV_FILE)
-
-        if not os.getenv("S3_BUCKET") or not os.getenv("AWS_REGION"):
-            raise RecordError("missing_s3_bucket_or_region")
-
-        return cls(os.environ["S3_BUCKET"], os.environ["AWS_REGION"],
+        return cls(*cls._bucket_environment(),
                    os.getenv("S3_PREFIX", "sirens/originals"), os.getenv("S3_PUBLIC_BASE_URL") or None)
-
-
-def create_s3_client(settings):
-    # 모듈 import와 미리보기는 AWS 설정·인증 공급자를 조회하지 않음
-    import boto3
-    from botocore.config import Config
-
-    return boto3.client("s3", region_name=settings.region,
-                        config=Config(connect_timeout=5, read_timeout=30,
-                                      retries={"mode": "standard", "total_max_attempts": 3}))
 
 
 def original_path(record, directory):
@@ -87,10 +94,6 @@ def original_path(record, directory):
         raise RecordError("original_image_missing_or_outside_downloaded_cards")
 
     return path
-
-
-def error_code(error):
-    return str(getattr(error, "response", {}).get("Error", {}).get("Code", ""))
 
 
 class S3ImageStore:
@@ -335,5 +338,12 @@ def process_images(*, directory=None, paths=None, apply=False, sync_database=Tru
                         print(f"  DB 반영 결과: {result}", flush=True)
                     except Exception as error:
                         failed(path, "database", error)
+                        continue
+
+                    if result != "missing":
+                        try:
+                            cleanup_committed_image(connection, directory, record, store=store)
+                        except Exception as error:
+                            failed(path, "local_cleanup", error)
 
     return summary

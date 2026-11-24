@@ -192,6 +192,7 @@ class MoelCollectionTests(unittest.TestCase):
         def interrupted(path, text):
             if path.suffix == ".html":
                 raise OSError("저장 중단")
+
             original_write(path, text)
 
         with patch.object(collect, "write_once", side_effect=interrupted):
@@ -226,8 +227,10 @@ class MoelCollectionTests(unittest.TestCase):
             calls.append(url)
             response = MagicMock()
             response.__enter__.return_value = response
+
             if url == "2" and calls.count("2") == 1:
                 response.raise_for_status.side_effect = OSError("연결 중단")
+
             response.iter_content.return_value = [pdf_bytes]
             return response
 
@@ -491,8 +494,10 @@ class MoelCollectionTests(unittest.TestCase):
                     self.assertEqual(collect.main(), 0)
             self.assertEqual(fetch.call_count, 10)
             self.assertEqual(len(list(self.raw.glob("*.json"))), 10)
+
             for path, content in before.items():
                 self.assertEqual((self.raw / path).read_bytes(), content)
+
             self.assertNotIn("_scan", state.load_state(self.state_path))
 
             with patch.object(press, "fetch_html", side_effect=pages[:2]) as fetch:

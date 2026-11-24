@@ -70,6 +70,7 @@ class LawmakingChunkerTests(unittest.TestCase):
 
     def test_hwpx_comparison_requires_two_distinct_single_cells(self):
         rows = []
+
         for index, values in enumerate([
             ("현 행", "개 정 안"), ("제1조(목적) 현행", "제2조(목적) 개정"),
             ("긴 내용 " * MAX_SIZE, "개정"), ("병합", ""),
@@ -77,6 +78,7 @@ class LawmakingChunkerTests(unittest.TestCase):
             cells = [{"cell_id": f"r{index}c{column}", "column_index": column, "text": value}
                      for column, value in enumerate(values)]
             rows.append({"row_index": index, "cells": cells})
+
         rows[3]["cells"][0]["col_span"] = 2
         rows[3]["cells"][1]["covered_by"] = "r3c0"
         table = {"element_id": "table", "type": "table", "rows": rows}

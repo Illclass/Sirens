@@ -1,8 +1,12 @@
 from copy import deepcopy
+from pathlib import Path
+from tempfile import TemporaryDirectory
 import unittest
 
-from app.documents.pdf.layout import analyze_layout
-from app.documents.pdf.normalize import normalize_document
+import pymupdf
+
+from app.documents.pdf.extract import extract_pdf
+from app.documents.pdf.moel.press import PRESS_RELEASE
 
 
 def line(text, size, y):
@@ -40,6 +44,20 @@ def document(blocks, tables=None):
 
 
 class DocumentLayoutTests(unittest.TestCase):
+    def test_raw_pdf_reader_returns_source_blocks_without_table_inference(self):
+        with TemporaryDirectory() as directory:
+            source = Path(directory) / "sample.pdf"
+            with pymupdf.open() as document:
+                page = document.new_page()
+                page.insert_text((30, 45), "Source line")
+                document.save(source)
+            page = extract_pdf(source)["pages"][0]
+
+        self.assertEqual(page["blocks"][0]["lines"][0]["spans"][0]["text"], "Source line")
+        self.assertNotIn("tables", page)
+        self.assertNotIn("headings", page)
+        self.assertNotIn("elements", page)
+
     def test_text_without_a_detected_cell_is_preserved_as_paragraph(self):
         table = {
             "table_id": "p1_t0",
@@ -51,7 +69,7 @@ class DocumentLayoutTests(unittest.TestCase):
             "rows": [{"cells": [{"bbox": None, "text": None}]}],
         }
         source = document([[line("셀에 배정되지 않은 원문", 14, 250)]], [table])
-        page = normalize_document(analyze_layout(source))["pages"][0]
+        page = PRESS_RELEASE.normalize(PRESS_RELEASE.analyze(source["pages"][0]))
 
         self.assertIn(
             "셀에 배정되지 않은 원문",
@@ -65,7 +83,7 @@ class DocumentLayoutTests(unittest.TestCase):
             [{"table_id": "p1_t0", "bbox": [0, 200, 300, 400]}],
         )
         before = deepcopy(source)
-        page = analyze_layout(source)["pages"][0]
+        page = PRESS_RELEASE.analyze(source["pages"][0])
 
         self.assertEqual(page["body_font_size"], 14)
         self.assertEqual(page["headings"], [])
@@ -78,8 +96,8 @@ class DocumentLayoutTests(unittest.TestCase):
              line("- 작은 부제입니다", 14, 80)],
             [line("일반 본문입니다. " * 10, 14, 120)],
         ])
-        result = normalize_document(analyze_layout(source))
-        elements = result["pages"][0]["elements"]
+        page = PRESS_RELEASE.normalize(PRESS_RELEASE.analyze(source["pages"][0]))
+        elements = page["elements"]
 
         self.assertEqual(
             [(item["type"], item["text"]) for item in elements[:3]],
@@ -89,4 +107,4 @@ class DocumentLayoutTests(unittest.TestCase):
         )
         self.assertLess(elements[0]["bbox"][3], elements[1]["bbox"][1])
         self.assertLess(elements[1]["bbox"][3], elements[2]["bbox"][1])
-        self.assertEqual(result["pages"][0]["source_blocks"], source["pages"][0]["blocks"])
+        self.assertEqual(page["source_blocks"], source["pages"][0]["blocks"])

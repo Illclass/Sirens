@@ -8,15 +8,10 @@ from app.collectors.moel.law_board import (
 from app.collectors.moel.state import write_json
 from app.documents.hwpx import EXTRACTION_VERSION as HWPX_VERSION
 from app.documents.hwpx import extract_hwpx
-from app.documents.pdf.extract import extract_pdf
-from app.documents.pdf.layout import analyze_layout
-from app.documents.pdf.normalize import normalize_document
 
 
-PDF_VERSION = "pdf-v1"
-
-
-def process_attachment(root: Path, post: dict, attachment: dict) -> tuple[Path, bool]:
+def process_attachment(root: Path, post: dict, attachment: dict, *,
+                       structure_pdf, pdf_version) -> tuple[Path, bool]:
     """첨부 구조화 JSON의 경로와 재사용 여부 반환"""
 
     root = Path(root).resolve()
@@ -24,12 +19,14 @@ def process_attachment(root: Path, post: dict, attachment: dict) -> tuple[Path, 
 
     source = attachment_path(root, post_id, attachment)
     suffix = attachment_format(source, attachment["filename"])
+
     if suffix not in {".pdf", ".hwpx"}:
         raise ValueError(f"지원하지 않는 첨부 형식: {suffix}")
 
     source_hash = verify_attachment(source, attachment["sha256"])
 
     post_url, attachment_url = post["source_url"], attachment["source_url"]
+
     if not all(isinstance(url, str) and url for url in (post_url, attachment_url)):
         raise ValueError("게시물 또는 첨부 원본 URL이 없습니다.")
 
@@ -52,7 +49,7 @@ def process_attachment(root: Path, post: dict, attachment: dict) -> tuple[Path, 
         "source_sha256": source_hash,
         "source_format": "pdf" if is_pdf else "hwpx",
         "mime_type": "application/pdf" if is_pdf else "application/hwp+zip",
-        "extraction_version": PDF_VERSION if is_pdf else HWPX_VERSION,
+        "extraction_version": pdf_version if is_pdf else HWPX_VERSION,
     }
 
     if output.is_file():
@@ -70,7 +67,7 @@ def process_attachment(root: Path, post: dict, attachment: dict) -> tuple[Path, 
                 return output, True
 
     if is_pdf:
-        document = normalize_document(analyze_layout(extract_pdf(source)))
+        document = structure_pdf(source)
 
         verify_attachment(source, source_hash)
     else:

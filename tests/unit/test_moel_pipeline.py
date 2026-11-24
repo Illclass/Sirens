@@ -10,6 +10,7 @@ import unittest
 from unittest.mock import Mock, patch
 
 from app.collectors.moel.state import collection_lock
+from app.db.moel.schema import REQUIRED_COLUMNS
 from scripts.moel.press import run, load, structure, chunk, embed
 
 
@@ -17,6 +18,7 @@ class MoelPipelineTests(unittest.TestCase):
     def setUp(self):
         self.root = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
         self.data = self.root / 'data/moel/press'
+
         for module, name, value in [
             (load, 'ROOT', self.root), (load, 'DATA_DIR', self.data),
             (structure, 'DATA_DIR', self.data), (structure, 'ATTACHMENTS_DIR', self.data / 'attachments'),
@@ -24,6 +26,7 @@ class MoelPipelineTests(unittest.TestCase):
             (run, 'LOCK_PATH', self.data / 'pipeline/state.lock'),
         ]:
             self.enterContext(patch.object(module, name, value))
+
         self.enterContext(redirect_stdout(StringIO()))
         self.enterContext(patch.dict('os.environ', {'OPENAI_API_KEY': 'offline-test'}))
         self.enterContext(patch.object(run, 'check_database'))
@@ -100,6 +103,7 @@ class MoelPipelineTests(unittest.TestCase):
                 self.assertEqual(self.pipeline()['status'], 'success')
                 repeated = self.pipeline()
                 self.assertEqual((repeated['completed'], repeated['skipped']), (0, 1))
+
         self.api.assert_not_called()
         self.upload.assert_not_called()
 
@@ -167,8 +171,10 @@ class MoelPipelineTests(unittest.TestCase):
             result = self.pipeline()
 
         self.assertEqual((result['status'], result['completed'], result['skipped']), ('success', 0, 1))
+
         for call in (read, validate, extract, chunks, self.api, self.save, self.upload):
             call.assert_not_called()
+
         self.assertEqual(run.STATE_PATH.read_bytes(), state_before)
 
     def test_legacy_completed_state_without_revision_is_skipped(self):
@@ -214,10 +220,12 @@ class MoelSchemaTests(unittest.TestCase):
         def execute(query, parameters=()):
             if query.startswith('SELECT to_regclass'):
                 return Mock(fetchone=Mock(return_value=('exists',)))
+
             if query.startswith('SELECT attname'):
                 table = parameters[0]
-                return Mock(fetchall=Mock(return_value=[(c,) for c in run.REQUIRED_COLUMNS[table]
+                return Mock(fetchall=Mock(return_value=[(c,) for c in REQUIRED_COLUMNS[table]
                                                         if (table, c) != missing]))
+
             return Mock(fetchone=Mock(return_value=(f'vector({dimensions})',)))
         return Mock(execute=Mock(side_effect=execute))
 
@@ -227,10 +235,11 @@ class MoelSchemaTests(unittest.TestCase):
         self.assertTrue(all(call.args[0].startswith('SELECT') for call in connection.execute.call_args_list))
 
     def test_missing_required_columns_and_wrong_dimensions_are_rejected(self):
-        for table, columns in run.REQUIRED_COLUMNS.items():
+        for table, columns in REQUIRED_COLUMNS.items():
             for column in columns:
                 with self.subTest(table=table, column=column), self.assertRaisesRegex(ValueError, column):
                     run.check_database(self.database((table, column)))
+
         with self.assertRaises(ValueError):
             run.check_database(self.database(dimensions=1024))
 

@@ -47,16 +47,28 @@ class EvidenceIndex:
         # 과거 게시물 번호가 없는 경우에는 실제 첨부·기존 UUID를 근거로 연결
         file_key = attachment_key(source) or f"legacy:{accident['id']}"
         post_ids = collected.get("post_ids") or []
+        images = self.state.get("images", {})
         documents = []
 
         for post_id in sorted(set(str(value) for value in post_ids)):
             post = self.state.get("posts", {}).get(post_id, {})
+            expected_files = []
+
+            for key in post.get("attachment_ids", [file_key]):
+                attachment = images.get(key, {})
+
+                if attachment.get("status") == "ignored" and attachment.get("reason") == "non_image_attachment":
+                    continue
+
+                expected_files.append(key)
+
             documents.append({
                 "external_id": f"post:{post_id}",
                 "post_id": post_id,
                 "title": post.get("title") or collected.get("board_title"),
                 "raw_payload": post.get("source_post"),
-                "expected_files": post.get("attachment_ids", [file_key]),
+                "expected_files": expected_files,
+                "lookup_complete": post.get("lookup_complete") is True,
             })
 
         if not documents:
@@ -66,6 +78,7 @@ class EvidenceIndex:
                 "title": accident.get("title"),
                 "raw_payload": None,
                 "expected_files": [file_key],
+                "lookup_complete": True,
             })
 
         raw = {}

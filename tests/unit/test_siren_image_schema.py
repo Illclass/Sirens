@@ -14,9 +14,11 @@ from scripts.sirens import check_schema, upload_images
 
 def connection(*, legacy=False):
     rows = [(table, column) for table, columns in REQUIRED_COLUMNS.items() for column in sorted(columns)]
+
     if legacy:
         rows = [(table, {"image_key": "image_url", "storage_key": "storage_url"}.get(column, column))
                 for table, column in rows]
+
     result = Mock()
     result.execute.return_value.fetchall.return_value = rows
     result.__enter__ = Mock(return_value=result)
