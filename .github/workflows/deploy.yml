@@ -62,6 +62,9 @@ jobs:
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
+        with:
+          name: sksirens-builder
+          cleanup: false
 
       - name: Build and push Docker image to ECR
         uses: docker/build-push-action@v6
