@@ -36,3 +36,29 @@ export const aiClient: AxiosInstance = axios.create({
 
 aiClient.interceptors.request.use(attachAuthToken);
 
+let refreshing: Promise<string> | null = null;
+
+apiClient.interceptors.response.use(
+  (res) => res,
+  async (error) => {
+    const original = error.config;
+    const isAuthCall = String(original?.url || "").includes("/auth/");
+    if (error.response?.status === 401 && !original?._retry && !isAuthCall) {
+      original._retry = true;
+      try {
+        refreshing ??= apiClient
+          .post("/auth/refresh")
+          .then((r) => r.data.data.accessToken as string)
+          .finally(() => { refreshing = null; });
+        const token = await refreshing;
+        localStorage.setItem("accessToken", token);
+        original.headers.Authorization = `Bearer ${token}`;
+        return apiClient(original);
+      } catch {
+        localStorage.removeItem("accessToken");
+        window.dispatchEvent(new Event("auth-expired"));
+      }
+    }
+    return Promise.reject(error);
+  },
+);
