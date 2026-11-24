@@ -6,7 +6,7 @@ import com.safesiren.backend.global.exception.BusinessException;
 import com.safesiren.backend.global.exception.ErrorCode;
 import com.safesiren.backend.global.s3.S3UrlService;
 import com.safesiren.backend.siren.dto.SirenDetailResponse;
-import com.safesiren.backend.siren.dto.SirenDetailResponse.DomainItem;
+import com.safesiren.backend.content.dto.DomainItem;
 import com.safesiren.backend.siren.entity.Siren;
 import com.safesiren.backend.siren.repository.SirenRepository;
 import java.util.List;
