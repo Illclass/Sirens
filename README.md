@@ -54,7 +54,7 @@ app/
 ├── paths.py                   # 프로젝트·데이터·환경설정 경로
 ├── collectors/
 │   ├── kosha/                 # 사이렌 수집·다운로드·중복 확인·상태
-│   ├── news/                  # 네이버 뉴스 API 요청·기간별 조회 집계
+│   ├── news/                  # 네이버·외부 웹 검색과 언론사 원문 읽기
 │   └── moel/
 │       ├── client.py          # 보도자료·법령 웹 요청과 첨부 다운로드
 │       ├── state.py           # 원자적 상태 저장·파일 잠금
@@ -77,8 +77,12 @@ app/
 │   └── chunkers/              # 소스별 청킹 규칙과 공통 법령 도구
 ├── db/
 │   ├── sirens/                # 사이렌 적재·중복 조회·출처·이미지 키 동기화
+│   ├── news/                  # 사이렌 뉴스 대기열·기사 연결·대표 기사 저장
 │   └── moel/                  # 공통 원문 적재·스키마 검사와 소스별 콘텐츠 적재
-├── news/                      # 뉴스 검색어 생성·사고 기사 필터링
+├── news/
+│   ├── pipeline.py            # 사이렌별 뉴스 검색과 검증 순서
+│   ├── siren.py               # 사이렌 단서·네이버 검색어·기사 URL 정규화
+│   └── verification.py        # 기사 원문과 사고 단서 대조
 ├── ocr/                       # 사이렌 로컬 OCR·구조화·검증
 ├── storage/s3_client.py       # 사이트별 정책과 무관한 S3 버킷 설정·클라이언트
 ├── sirens/
@@ -90,7 +94,7 @@ app/
 └── rag/                       # 사이렌·법령·뉴스 리트리버와 질의 처리
 scripts/
 ├── sirens/                    # collect, run, upload_images, check_schema
-├── news/                      # 네이버 뉴스 조회 집계 CLI
+├── news/                      # collect, link_sirens
 ├── moel/
 │   ├── press/                 # collect, structure, chunk, embed, load, run
 │   ├── revision/              # 최근 제·개정 법령

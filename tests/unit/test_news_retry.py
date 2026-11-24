@@ -2,7 +2,8 @@ import unittest
 from datetime import date
 from unittest.mock import MagicMock, call, patch
 
-from app.db.news.siren_search import process_pending_news, search_and_verify_news
+from app.db.news.siren_search import process_pending_news
+from app.news.pipeline import search_and_verify_news
 
 
 ACCIDENT = {
@@ -17,13 +18,13 @@ EMPTY_SEARCH = {"status": "searched", "articles": [], "queries": []}
 class NewsRetryTests(unittest.TestCase):
     def setUp(self):
         self.find = self.enterContext(patch(
-            "app.db.news.siren_search.find_siren_news", return_value=EMPTY_SEARCH,
+            "app.news.pipeline.find_siren_news", return_value=EMPTY_SEARCH,
         ))
         self.verify = self.enterContext(patch(
-            "app.db.news.siren_search.verify_articles", return_value=({}, set()),
+            "app.news.pipeline.verify_articles", return_value=({}, set()),
         ))
         self.external = self.enterContext(patch(
-            "app.db.news.siren_search.search_web_news", return_value=([], None),
+            "app.news.pipeline.search_web_news", return_value=([], None),
         ))
 
     def test_changes_queries_immediately_and_checks_external_source_once_after_third_miss(self):

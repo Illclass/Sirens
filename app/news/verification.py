@@ -97,21 +97,25 @@ def event_day(match, published):
 def time_difference(reported, expected):
     if not reported or not expected:
         return None
+
     hour = int(reported["hour"])
     minute = int(reported["minute"] or reported["korean_minute"] or 0)
     period = reported["period"]
+
     if period in {"오후", "낮", "저녁", "밤"} and hour < 12:
         hour += 12
     elif period in {"오전", "새벽"} and hour == 12:
         hour = 0
     elif not period and not reported["minute"] and 1 <= hour <= 12 and not reported["hour"].startswith("0"):
         return None
+
     return abs((hour - expected.hour) * 60 + minute - expected.minute)
 
 
 def match_article(accident, published, body):
     region, objects, _, sites = accident_clues(accident)
     expected_types = expected_mechanisms(accident)
+
     if not region or not expected_types:
         return None
 
@@ -121,9 +125,11 @@ def match_article(accident, published, body):
     clues = [group for group in CLUE_VARIANTS if any(word in description for word in group)]
     anchors = list(EVENT_DATE.finditer(body))
     ranks = []
+
     for index, anchor in enumerate(anchors):
         if event_day(anchor, published) != accident["accident_date"]:
             continue
+
         end = anchors[index + 1].start() if index + 1 < len(anchors) else len(body)
         passage = body[anchor.end():min(end, anchor.end() + 380)]
         passage = INVESTIGATION.split(passage, maxsplit=1)[0]
@@ -132,14 +138,21 @@ def match_article(accident, published, body):
         clue_text = compact(lead + passage).lower()
         matched_objects = [word.lower() for word in objects if word.lower() in clue_text]
         matched_sites = [word.lower() for word in sites if word.lower() in clue_text]
+
         if region not in clue_text:
             continue
-        matched_clues = [next(word for word in group if word in clue_text) for group in clues
-                         if any(word in clue_text for word in group)]
+
+        matched_clues = [
+            next(word for word in group if word in clue_text)
+            for group in clues
+            if any(word in clue_text for word in group)
+        ]
         details = set(matched_objects + matched_sites + matched_clues)
         independent_clues = any(a not in b and b not in a for a in details for b in details)
+
         if (objects or sites) and not details:
             continue
+
         observed = {label for label, pattern in MECHANISMS.items() if re.search(pattern, normalized)}
         confirmed_types = {label for label, pattern in expected_types.items() if re.search(pattern, normalized)}
         reported = EVENT_TIME.search(passage[:60])
@@ -148,34 +161,48 @@ def match_article(accident, published, body):
         approximate_match = (
             difference is not None and difference <= 10 and reported["approximate"] and bool(details)
         )
+
         if independent_clues and (kind != "떨어짐" or confirmed_types):
             extra = CONTEXT_EQUIVALENTS.get(kind, {})
             confirmed_types.update(label for label, pattern in extra.items() if re.search(pattern, normalized))
+
         if not confirmed_types or observed.difference(confirmed_types):
             continue
+
         if difference is not None and not (time_matches or approximate_match):
             # 발견·신고 시각은 사고 시각과 다를 수 있습니다.
             discovery = re.search(r"(?:끼인|깔린)채(?:로)?발견|발견돼신고|신고가.{0,8}접수", normalized)
+
             if not independent_clues or (difference > 30 and not discovery):
                 continue
+
         if time_matches or approximate_match or independent_clues:
-            ranks.append((time_matches, independent_clues,
-                          any(word in normalized for word in FATAL_OUTCOMES), -anchor.start()))
+            ranks.append((
+                time_matches,
+                independent_clues,
+                any(word in normalized for word in FATAL_OUTCOMES),
+                -anchor.start(),
+            ))
+
     return max(ranks, default=None)
 
 
 def verify_articles(accident, articles):
     if not articles:
         return {}, set()
+
     # 본문은 이 실행에서만 사용하고 검증 점수와 원문 URL만 돌려줍니다.
     with ThreadPoolExecutor(max_workers=4) as pool:
         pages = pool.map(read_article, (article["url"] for article in articles))
         ranks, unreadable = {}, set()
+
         for article, page in zip(articles, pages, strict=True):
             if page and page[1]:
                 rank = match_article(accident, *page)
+
                 if rank is not None:
                     ranks[article["url"]] = rank
             else:
                 unreadable.add(article["url"])
+
     return ranks, unreadable

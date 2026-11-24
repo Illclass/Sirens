@@ -6,82 +6,16 @@ import psycopg
 from dotenv import load_dotenv
 
 from app.collectors.news.client import NEWS_API_URL
-from app.collectors.news.web import WEB_NEWS_FEED, WEB_SEARCH_URL, search_web_news
-from app.news.siren import article_identity, find_siren_news, legacy_article_urls
-from app.news.verification import verify_articles
+from app.collectors.news.web import WEB_NEWS_FEED, WEB_SEARCH_URL
+from app.news.pipeline import VERIFIED_RELATIONS, search_and_verify_news
+from app.news.siren import article_identity, legacy_article_urls
 from app.paths import ENV_FILE
 
 
-NAVER_SEARCH_ATTEMPTS = 3
-VERIFIED_RELATIONS = {"RELATED_NEWS", "REPRESENTATIVE_NEWS"}
 NEWS_FEEDS = {
     "NAVER_NEWS": ("NAVER", "네이버 뉴스 검색", NEWS_API_URL),
     WEB_NEWS_FEED: ("OPENAI", "외부 웹 뉴스 검색", WEB_SEARCH_URL),
 }
-
-
-def search_and_verify_news(accident, previous):
-    articles_by_url = {}
-    verified = {}
-    unreadable = set()
-    errors = []
-    naver_attempts = 0
-    limited = False
-    external_searched = False
-
-    def review_candidates(candidates):
-        new_articles = []
-        for article in candidates:
-            url = article["url"]
-            if url not in articles_by_url:
-                articles_by_url[url] = article
-                new_articles.append(article)
-        if new_articles:
-            ranks, inaccessible = verify_articles(accident, new_articles)
-            verified.update(ranks)
-            unreadable.update(inaccessible)
-
-    existing = [{"url": url, "title": title, "feed": feed} for url, title, _, feed in previous]
-    verified.update((url, ()) for url, _, kind, _ in previous if kind in VERIFIED_RELATIONS)
-    external_error = None
-    if verified:
-        articles_by_url.update((article["url"], article) for article in existing if article["url"] in verified)
-    elif accident["accident_date"]:
-        for attempt in range(1, NAVER_SEARCH_ATTEMPTS + 1):
-            result = find_siren_news(accident, search_attempt=attempt)
-            if result["status"] == "insufficient_details":
-                break
-            naver_attempts += 1
-            limited |= any(query["status"] == "page_limit" for query in result["queries"])
-            failures = [query for query in result["queries"] if query["status"] == "error"]
-            if failures:
-                errors.append({"naver_attempt": attempt, "queries": failures})
-            review_candidates([*result["articles"], *existing] if attempt == 1 else result["articles"])
-            if verified:
-                break
-        else:
-            external_searched = True
-            external, external_error = search_web_news(accident)
-            if external_error:
-                errors.append({"external_search": external_error})
-            review_candidates(external)
-
-    if verified:
-        outcome = "verified"
-    elif external_error:
-        outcome = "external_search_incomplete"
-    elif not naver_attempts:
-        outcome = "insufficient_details"
-    elif unreadable:
-        outcome = "verification_incomplete"
-    else:
-        outcome = "no_verified_articles"
-
-    return {
-        "outcome": outcome, "articles": list(articles_by_url.values()), "verified": verified,
-        "naver_attempts": naver_attempts, "limited": limited, "external_searched": external_searched,
-        "errors": errors,
-    }
 
 
 def stored_news(connection, content_id):
@@ -115,8 +49,12 @@ def link_articles(connection, content_id, articles, *, verified=None, representa
         identity = article_identity(url)
         stored_url = stored_urls.get(identity, url)
         external_id = hashlib.sha256(identity.encode()).hexdigest()
-        prior_ids = [hashlib.sha256(variant.encode()).hexdigest() for variant in legacy_article_urls(stored_url)]
+        prior_ids = [
+            hashlib.sha256(variant.encode()).hexdigest()
+            for variant in legacy_article_urls(stored_url)
+        ]
         title = article["title"]
+
         document = connection.execute(
             """
             SELECT d.document_id
@@ -127,10 +65,12 @@ def link_articles(connection, content_id, articles, *, verified=None, representa
             """,
             (list(NEWS_FEEDS), [external_id, *prior_ids], stored_url),
         ).fetchone()
+
         if document:
             document_id = document[0]
         else:
             feed = article.get("feed", "NAVER_NEWS")
+
             if feed not in feed_ids:
                 feed_ids[feed] = connection.execute(
                     """
@@ -141,6 +81,7 @@ def link_articles(connection, content_id, articles, *, verified=None, representa
                     """,
                     (feed, *NEWS_FEEDS[feed]),
                 ).fetchone()[0]
+
             document_id = connection.execute(
                 """
                 INSERT INTO public.source_document
@@ -222,19 +163,31 @@ def process_pending_news(*, siren_id=None, retry_now=False):
     """사이렌마다 검색과 원문 검증을 한 배치 안에서 완료합니다."""
     load_dotenv(ENV_FILE)
     database_url = os.getenv("DATABASE_URL")
+
     if not database_url:
         raise ValueError("DATABASE_URL이 설정되지 않았습니다.")
+
     if retry_now and siren_id is None:
         raise ValueError("즉시 재시도할 사이렌 ID가 필요합니다.")
 
     summary = {
-        "status": "success", "searched": 0, "naver_attempts": 0, "linked": 0, "verified": 0,
-        "awaiting_review": 0, "review_exhausted": 0, "external_searched": 0,
-        "skipped": 0, "limited": 0, "errors": [],
+        "status": "success",
+        "searched": 0,
+        "naver_attempts": 0,
+        "linked": 0,
+        "verified": 0,
+        "awaiting_review": 0,
+        "review_exhausted": 0,
+        "external_searched": 0,
+        "skipped": 0,
+        "limited": 0,
+        "errors": [],
     }
+
     with psycopg.connect(database_url, connect_timeout=5, autocommit=True) as connection:
         if connection.execute("SELECT to_regclass('public.siren_news_search')").fetchone()[0] is None:
             return {**summary, "status": "schema_missing"}
+
         columns = connection.execute(
             """
             SELECT count(*) FROM pg_attribute
@@ -242,6 +195,7 @@ def process_pending_news(*, siren_id=None, retry_now=False):
               AND attname IN ('next_attempt_at', 'review_retries') AND NOT attisdropped
             """
         ).fetchone()[0]
+
         if columns != 2:
             return {**summary, "status": "partial", "errors": [{"error": "news_schema_upgrade_required"}]}
 
@@ -253,6 +207,7 @@ def process_pending_news(*, siren_id=None, retry_now=False):
             """,
             (retry_now, siren_id, siren_id),
         ).fetchall()
+
         for (siren_id,) in pending:
             try:
                 with connection.transaction():
@@ -268,24 +223,36 @@ def process_pending_news(*, siren_id=None, retry_now=False):
                         """,
                         (siren_id, retry_now),
                     ).fetchone()
+
                     if row is None:
                         continue
+
                     content_id, day, clock, region, cause, description, accident_type = row
                     accident = {
-                        "accident_date": day, "accident_time": clock, "region": region, "cause_object": cause,
-                        "description": description, "accident_type": accident_type,
+                        "accident_date": day,
+                        "accident_time": clock,
+                        "region": region,
+                        "cause_object": cause,
+                        "description": description,
+                        "accident_type": accident_type,
                     }
                     previous = stored_news(connection, content_id) if day else []
+
                     if retry_now and any(kind in VERIFIED_RELATIONS for _, _, kind, _ in previous):
                         continue
+
                     result = search_and_verify_news(accident, previous)
                     articles = result["articles"]
                     verified = result["verified"]
                     representative = max(sorted(verified), key=verified.get, default=None)
-                    linked = link_articles(connection, content_id, articles, verified=verified,
-                                           representative=representative)
+
+                    linked = link_articles(
+                        connection, content_id, articles, verified=verified, representative=representative,
+                    )
+
                     outcome = result["outcome"]
                     attempts = result["naver_attempts"]
+
                     connection.execute(
                         """
                         UPDATE public.siren_news_search
@@ -296,6 +263,7 @@ def process_pending_news(*, siren_id=None, retry_now=False):
                         """,
                         (attempts, outcome, max(0, attempts - 1), siren_id),
                     )
+
                 summary["linked"] += linked
                 summary["verified"] += len(verified)
                 summary["searched"] += attempts > 0
@@ -308,9 +276,11 @@ def process_pending_news(*, siren_id=None, retry_now=False):
                 summary["skipped"] += outcome == "insufficient_details"
                 summary["limited"] += result["limited"]
                 summary["errors"].extend({"siren_id": str(siren_id), **error} for error in result["errors"])
+
             except psycopg.Error as error:
                 summary["errors"].append({"siren_id": str(siren_id), "error": type(error).__name__})
 
     if summary["errors"]:
         summary["status"] = "partial"
+
     return summary

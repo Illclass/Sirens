@@ -15,10 +15,12 @@ def search_web_news(accident):
     """검색 모델의 설명은 사용하지 않고 인용 링크만 원문 검증에 넘깁니다."""
     if not os.getenv("OPENAI_API_KEY"):
         return [], "missing_openai_api_key"
+
     query = "\n".join(
         f"{key}: {accident.get(key) or ''}"
         for key in ("accident_date", "accident_time", "region", "cause_object", "accident_type", "description")
     )
+
     try:
         with OpenAI(timeout=30, max_retries=0) as client:
             response = client.responses.create(
@@ -41,25 +43,33 @@ def search_web_news(accident):
         return [], type(error).__name__
 
     articles = {}
+
     for item in response.output:
         if item.type != "message":
             continue
+
         for content in item.content:
             if content.type != "output_text":
                 continue
+
             for annotation in content.annotations:
                 if annotation.type != "url_citation" or not annotation.title.strip():
                     continue
+
                 try:
                     url = original_url(annotation.url)
                 except ValueError:
                     continue
+
                 host = urlsplit(url).hostname
+
                 if host.endswith((".go.kr", ".kosha.or.kr", ".tistory.com")) or host in {
                     "kosha.or.kr", "v.daum.net", "news.nate.com", "search.naver.com", "blog.naver.com",
                     "taisafe.co.kr", "disaster.datapopcorn.ai", "hseteam.kr",
                 }:
                     continue
+
                 articles.setdefault(url, {"url": url, "title": annotation.title.strip(), "feed": WEB_NEWS_FEED})
+
     error = f"web_search_{response.status}" if response.status != "completed" else None
     return list(articles.values())[:8], error
