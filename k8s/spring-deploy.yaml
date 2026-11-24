@@ -27,12 +27,10 @@ spec:
         app: spring
     spec:
       serviceAccountName: s3-access
-      imagePullSecrets:
-        - name: harbor-cred
 
       containers:
         - name: spring
-          image: harbor.skala-us.com/u2-3/backend:latest
+          image: 123456789012.dkr.ecr.ap-northeast-2.amazonaws.com/teams/u2-3/app:backend-5189d52334e584d890cbda7946b06060e4d273c0
           imagePullPolicy: Always
           ports:
             - containerPort: 8080
@@ -48,7 +46,6 @@ spec:
               value: "false"
 
           envFrom:
-
             - secretRef:
                 name: rds-credentials
 

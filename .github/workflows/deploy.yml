@@ -8,14 +8,32 @@ on:
     paths:
       - 'k8s/**'
 
+permissions:
+  id-token: write
+  contents: read
+
 jobs:
   deploy:
     runs-on: self-hosted
     steps:
+      - name: Add Homebrew and Docker to PATH
+        run: echo "/opt/homebrew/bin:/usr/local/bin" >> $GITHUB_PATH
+
       - name: Checkout code
         uses: actions/checkout@v5
 
+      - name: Configure AWS credentials (OIDC)
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: arn:aws:iam::123456789012:role/gha-u2-3
+          aws-region: ap-northeast-2
+
       - name: Apply Kubernetes manifests
         run: |
-          export PATH="/opt/homebrew/bin:/usr/local/bin:$PATH"
-          kubectl apply -f k8s/ -n u2-3
+          aws eks update-kubeconfig --name skala-us --region ap-northeast-2
+          kubectl -n u2-3 apply \
+            -f k8s/spring-deploy.yaml \
+            -f k8s/react-deploy.yaml \
+            -f k8s/redis-deploy.yaml \
+            -f k8s/ai-batch-cronjob.yaml \
+            -f k8s/ingress.yaml
