@@ -16,6 +16,7 @@ import org.springframework.web.bind.annotation.RestController;
 import com.safesiren.backend.content.dto.RelatedLawResponse;
 import java.util.List;
 import org.springframework.web.bind.annotation.PathVariable;
+import com.safesiren.backend.content.dto.RelatedContentResponse;
 
 /** 소식 API (전체 최신소식, 연관 법령·뉴스) */
 @RestController
@@ -40,5 +41,12 @@ public class ContentController {
     @GetMapping("/{contentId}/related-laws") // GET /api/contents/1/related-laws
     public ResponseEntity<ApiResponse<List<RelatedLawResponse>>> getRelatedLaws(@PathVariable Long contentId) {
         return ResponseEntity.ok(ApiResponse.of(contentRelatedService.getRelatedLaws(contentId)));
+    }
+
+    /** CONTENT-07 연관 뉴스 */
+    @GetMapping("/{contentId}/related-contents") // GET /api/contents/1/related-contents
+    public ResponseEntity<ApiResponse<List<RelatedContentResponse>>> getRelatedContents(
+            @PathVariable Long contentId) {
+        return ResponseEntity.ok(ApiResponse.of(contentRelatedService.getRelatedContents(contentId)));
     }
 }

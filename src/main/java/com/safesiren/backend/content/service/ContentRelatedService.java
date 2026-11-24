@@ -15,6 +15,10 @@ import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import com.safesiren.backend.content.dto.RelatedContentResponse;
+import com.safesiren.backend.content.dto.RelatedContentRow;
+import com.safesiren.backend.content.repository.ContentRelationRepository;
+import java.util.LinkedHashMap;
 
 /** 소식 상세 하단의 연관 법령(CONTENT-06) · 연관 뉴스(CONTENT-07) */
 @Service
@@ -25,6 +29,7 @@ public class ContentRelatedService {
     private final ContentRepository contentRepository;
     private final ContentLawArticleRepository contentLawArticleRepository;
     private final SourceDocumentRepository sourceDocumentRepository;
+    private final ContentRelationRepository contentRelationRepository;
 
     /** CONTENT-06 연관 법령 */
     public List<RelatedLawResponse> getRelatedLaws(Long contentId) {
@@ -51,6 +56,20 @@ public class ContentRelatedService {
         return rows.stream()
                 .map(row -> RelatedLawResponse.from(row, urlByLawKey.get(row.lawKey())))
                 .toList();
+    }
+
+    /** CONTENT-07 연관 뉴스 */
+    public List<RelatedContentResponse> getRelatedContents(Long contentId) {
+        // 1. 없는 소식이면 404
+        validateContentExists(contentId);
+
+        // 2. 같은 뉴스가 원문 수만큼 여러 줄 나올 수 있음 → 첫 줄(첫 원문)만 남김
+        // LinkedHashMap 은 넣은 순서를 기억해서 최신순 정렬이 그대로 유지됨
+        Map<Long, RelatedContentResponse> byContentId = new LinkedHashMap<>();
+        for (RelatedContentRow row : contentRelationRepository.findRelatedNews(contentId)) {
+            byContentId.putIfAbsent(row.contentId(), RelatedContentResponse.from(row));
+        }
+        return List.copyOf(byContentId.values());
     }
 
     /** 소식이 없으면 404 */
