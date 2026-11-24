@@ -1,5 +1,23 @@
 # ==========================================================
-# KOSHA 사이렌 일일 수집·OCR·구조화·적재 CronJob (평일 월~금 오전 10:00 KST)
+# 1. MOEL(보도자료·법령·입법예고) 수집 상태 및 임베딩 캐시 영속 볼륨 (PVC)
+# ==========================================================
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: moel-data-pvc
+  namespace: u2-3
+  labels:
+    app: ai-batch
+spec:
+  accessModes:
+    - ReadWriteOnce
+  storageClassName: gp3
+  resources:
+    requests:
+      storage: 5Gi
+---
+# ==========================================================
+# 2. KOSHA 사이렌 일일 수집·OCR·구조화·적재 CronJob (평일 월~금 오전 10:00 KST)
 # ==========================================================
 apiVersion: batch/v1
 kind: CronJob
@@ -55,8 +73,82 @@ spec:
                     name: app-secret
               resources:
                 requests:
-                  cpu: "300m"
+                  cpu: "200m"
                   memory: "512Mi"
                 limits:
-                  cpu: "1150m"
-                  memory: "2048Mi"
+                  cpu: "700m"
+                  memory: "1536Mi"
+---
+# ==========================================================
+# 3. MOEL(보도자료 · 제·개정 법령 · 입법·행정예고) 일일 배치 CronJob (평일 월~금 오전 10:10 KST)
+# ==========================================================
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: moel-batch-cron
+  namespace: u2-3
+  labels:
+    app: ai-batch
+spec:
+  schedule: "10 10 * * 1-5"
+  timeZone: "Asia/Seoul"
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 2
+  failedJobsHistoryLimit: 2
+  startingDeadlineSeconds: 600
+  jobTemplate:
+    spec:
+      backoffLimit: 1
+      activeDeadlineSeconds: 3600
+      template:
+        metadata:
+          labels:
+            app: ai-batch
+            job: moel-batch
+        spec:
+          serviceAccountName: s3-access
+          imagePullSecrets:
+            - name: harbor-cred
+          restartPolicy: Never
+          securityContext:
+            fsGroup: 1000
+          volumes:
+            - name: moel-data
+              persistentVolumeClaim:
+                claimName: moel-data-pvc
+          containers:
+            - name: moel-batch
+              image: harbor.skala-us.com/u2-3/ai:latest
+              imagePullPolicy: Always
+              command: ["/bin/sh", "-c"]
+              args:
+                - |
+                  python -B -m scripts.moel.press.run ;
+                  python -B -m scripts.moel.revision.run ;
+                  python -B -m scripts.moel.lawmaking.run
+              env:
+                - name: TZ
+                  value: "Asia/Seoul"
+                - name: OMP_NUM_THREADS
+                  value: "1"
+                - name: MALLOC_ARENA_MAX
+                  value: "1"
+                - name: MALLOC_TRIM_THRESHOLD_
+                  value: "65536"
+              envFrom:
+                - secretRef:
+                    name: rds-credentials
+                - configMapRef:
+                    name: s3-config
+                - secretRef:
+                    name: app-secret
+              volumeMounts:
+                - name: moel-data
+                  mountPath: /app/data/moel
+              resources:
+                requests:
+                  cpu: "100m"
+                  memory: "256Mi"
+                limits:
+                  cpu: "700m"
+                  memory: "1024Mi"
