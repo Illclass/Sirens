@@ -1,0 +1,97 @@
+# ==========================================================
+# 1. Spring Boot 백엔드 Deployment (API · 인증 · 알림 · 메일)
+# ==========================================================
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: spring-deploy
+  namespace: u2-3
+  labels:
+    app: spring
+spec:
+  replicas: 1 # 리소스 절약 및 기본 1대 운영 설정
+  revisionHistoryLimit: 2
+  selector:
+    matchLabels:
+      app: spring
+
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 0
+      maxUnavailable: 1
+
+  template:
+    metadata:
+      labels:
+        app: spring
+    spec:
+      serviceAccountName: s3-access
+
+      containers:
+        - name: spring
+          image: 123456789012.dkr.ecr.ap-northeast-2.amazonaws.com/teams/u2-3/app:backend-5189d52334e584d890cbda7946b06060e4d273c0
+          imagePullPolicy: Always
+          ports:
+            - containerPort: 8080
+
+          env:
+            - name: SERVER_PORT
+              value: "8080"
+            - name: SPRING_PROFILES_ACTIVE
+              value: "prod"
+            - name: JPA_DDL_AUTO
+              value: "update"
+            - name: JPA_FORMAT_SQL
+              value: "false"
+
+          envFrom:
+            - secretRef:
+                name: rds-credentials
+
+            - configMapRef:
+                name: s3-config
+
+            - secretRef:
+                name: app-secret
+                optional: true # 아직 app-secret을 안 만들었어도 파드가 에러 없이 뜰 수 있게 허용
+
+          resources:
+            requests:
+              memory: "384Mi"
+              cpu: "150m"
+            limits:
+              memory: "768Mi"
+              cpu: "400m"
+
+          readinessProbe:
+            httpGet:
+              path: /actuator/health/readiness
+              port: 8080
+            initialDelaySeconds: 25
+            periodSeconds: 10
+
+          livenessProbe:
+            httpGet:
+              path: /actuator/health/liveness
+              port: 8080
+            initialDelaySeconds: 40
+            periodSeconds: 20
+---
+
+apiVersion: v1
+kind: Service
+metadata:
+  name: spring-svc
+  namespace: u2-3
+  labels:
+    app: spring
+spec:
+  type: ClusterIP
+  selector:
+    app: spring
+  ports:
+    - name: http
+      protocol: TCP
+      port: 8080
+      targetPort: 8080

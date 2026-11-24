@@ -1,0 +1,40 @@
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: safe-ingress
+  namespace: u2-3
+  annotations:
+    nginx.ingress.kubernetes.io/whitelist-source-range: "203.0.113.0/28,198.51.100.0/28"
+spec:
+  ingressClassName: public-nginx
+  tls:
+    - hosts:
+        - u2-3.skala-us.com
+      secretName: team-tls
+  rules:
+    - host: u2-3.skala-us.com
+      http:
+        paths:
+          - path: /api
+            pathType: Prefix
+            backend:
+              service:
+                name: spring-svc
+                port:
+                  number: 8080
+
+          - path: /ai
+            pathType: Prefix
+            backend:
+              service:
+                name: fastapi-svc
+                port:
+                  number: 8000
+
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: react-svc
+                port:
+                  number: 80
