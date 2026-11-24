@@ -90,3 +90,21 @@ class NewsCollectionTests(unittest.TestCase):
         self.assertEqual(report["status"], "searched")
         self.assertEqual([row["url"] for row in report["articles"]], ["https://example.test/news?id=17"])
         search.assert_any_call("울주 저장탱크 사고", top_k=100, sort="date", start=1)
+
+    @patch("app.collectors.news.collector.search_news")
+    def test_sparse_siren_keeps_only_results_with_matching_region_and_mechanism(self, search):
+        article = {
+            "title": "춘천 공사 현장에서 노동자 사망",
+            "description": "춘천 공사 현장에서 작업자가 추락해 숨졌다.",
+            "url": "https://example.test/news/1",
+            "published_at": "Fri, 13 Nov 2026 18:30:00 +0900",
+        }
+        search.return_value = [
+            article,
+            dict(article, url="https://example.test/news/2", description="춘천에서 작업자가 감전돼 숨졌다."),
+        ]
+        result = find_siren_news({
+            "accident_date": date(2026, 11, 13), "region": "강원 춘천시", "cause_object": None,
+            "description": "공사 현장에서 작업 중 추락", "accident_type": "떨어짐",
+        })
+        self.assertEqual([row["url"] for row in result["articles"]], [article["url"]])

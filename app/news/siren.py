@@ -40,10 +40,52 @@ OBJECT_ALIASES = (
     ("세라믹패널", "세라믹판넬"),
 )
 TRACKING_FIELDS = {"ref", "input", "outurl", "wlog_tag3", "influxdiv"}
+MECHANISMS = {
+    "떨어짐": (
+        r"추락|(?:작업자|근로자|노동자|재해자)[^.!?]{0,20}떨어[져졌진]"
+        r"|(?:옥상|비계|사다리|작업대)(?:위)?에서떨어[져졌진]"
+    ),
+    "끼임": r"끼[임여였인]|협착",
+    "부딪힘": r"부딪|충돌|치[여였인]|역과",
+    "깔림·뒤집힘": r"깔[려렸린림]|전도|전복",
+    "맞음": r"맞[아았은고]|낙하|가격",
+    "무너짐": r"붕괴|무너[지져졌진]|매몰",
+    "질식": r"질식|산소결핍",
+    "감전": r"감전",
+    "폭발·파열": r"폭발|파열",
+}
+EXCAVATOR_FALL = r"(?:굴착기|굴삭기)(?:(?:가|는|도)[^.!?]{0,25})?(?:추락|굴러)"
+
+# 한 사고의 경위에 공식 분류와 다른 표현이 함께 명시된 경우만 허용합니다.
+MIXED_MECHANISMS = {
+    "부딪힘": ("깔림·뒤집힘",),
+    "깔림·뒤집힘": ("부딪힘", "맞음"),
+    "무너짐": ("떨어짐", "깔림·뒤집힘"),
+}
 
 
 def compact(text):
     return "".join((text or "").split())
+
+
+def accident_kind(accident):
+    return (accident["accident_type"] or "").split("(")[0].strip()
+
+
+def expected_mechanisms(accident):
+    kind = accident_kind(accident)
+    if kind not in MECHANISMS:
+        return {kind: re.escape(compact(kind))} if kind else {}
+
+    description = compact(accident["description"])
+    patterns = {
+        label: MECHANISMS[label]
+        for label in (kind, *MIXED_MECHANISMS.get(kind, ()))
+        if label == kind or re.search(MECHANISMS[label], description)
+    }
+    if kind == "무너짐" and re.search(EXCAVATOR_FALL, description):
+        patterns["떨어짐"] = EXCAVATOR_FALL
+    return patterns
 
 
 def original_url(url):
@@ -72,7 +114,7 @@ def accident_clues(accident):
         if set(aliases).intersection(objects):
             objects.extend(word for word in aliases if word not in objects)
 
-    accident_type = (accident["accident_type"] or "").split("(")[0].strip()
+    accident_type = accident_kind(accident)
     words = TYPE_WORDS.get(accident_type, (accident_type,) if accident_type else ())
     sites = tuple(site for site in SITE_WORDS if site in description)
     return region, objects, words, sites
@@ -82,6 +124,7 @@ def find_siren_news(accident, *, max_pages=5):
     day = accident["accident_date"]
     region, objects, words, sites = accident_clues(accident)
     objects = objects or sites
+    mechanisms = expected_mechanisms(accident)
     if not region or not (objects or words):
         return {"status": "insufficient_details", "queries": [], "articles": []}
 
@@ -106,7 +149,12 @@ def find_siren_news(accident, *, max_pages=5):
         for article in articles.values():
             text = " ".join((article["title"], article["description"]))
             normalized = compact(text)
-            if region not in normalized or not any(obj in normalized for obj in objects):
+            if region not in normalized:
+                continue
+            if objects:
+                if not any(obj in normalized for obj in objects):
+                    continue
+            elif not any(re.search(pattern, normalized) for pattern in mechanisms.values()):
                 continue
             if not (date_text.search(text) or
                     (article["published_at"].astimezone(SEOUL).date() - day).days <= 1):

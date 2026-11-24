@@ -8,6 +8,10 @@ CREATE TABLE IF NOT EXISTS public.siren_news_search (
     outcome text
 );
 
+ALTER TABLE public.siren_news_search
+    ADD COLUMN IF NOT EXISTS next_attempt_at timestamptz,
+    ADD COLUMN IF NOT EXISTS review_retries smallint NOT NULL DEFAULT 0;
+
 CREATE INDEX IF NOT EXISTS idx_siren_news_search_pending
     ON public.siren_news_search (queued_at, siren_id)
     WHERE finished_at IS NULL;
