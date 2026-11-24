@@ -2,13 +2,12 @@ package com.safesiren.backend.content.entity;
 
 import java.io.Serializable;
 import java.util.UUID;
-import lombok.AccessLevel;
 import lombok.AllArgsConstructor;
 import lombok.EqualsAndHashCode;
 import lombok.NoArgsConstructor;
 
 /** content_law_article 복합 PK (content_id + law_article_id) */
-@NoArgsConstructor(access = AccessLevel.PROTECTED)
+@NoArgsConstructor
 @AllArgsConstructor
 @EqualsAndHashCode
 public class ContentLawArticleId implements Serializable {
