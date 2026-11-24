@@ -1,8 +1,10 @@
-"""사이렌 수집부터 로컬 OCR, GPT 구조화, 임베딩, DB 적재까지 실행"""
+"""사이렌 수집·구조화·DB 적재와 신규 사고의 뉴스 검색을 실행"""
 import argparse
 import fcntl
 import json
 from contextlib import contextmanager
+
+import psycopg
 
 from app.paths import DATA_DIR
 from app.sirens.processing import validate_attempts
@@ -11,6 +13,7 @@ from app.collectors.kosha.collector import collect_sirens
 from app.ocr.pipeline import main as run_ocr
 from app.db.sirens.insert import main as run_insert
 from app.db.sirens.schema import check_database_schema
+from app.db.news.siren_search import process_pending_news
 
 
 LOCK_PATH = DATA_DIR / "sirens/pipeline.lock"
@@ -78,9 +81,15 @@ def run_pipeline(
 
     database = run_insert(**insert_options)
 
+    try:
+        news = process_pending_news()
+    except (psycopg.Error, ValueError) as error:
+        news = {"status": "partial", "errors": [{"error": type(error).__name__}]}
+
     has_errors = bool(
         collection.errors or collection.failed or ocr["failed"] or ocr["held"]
         or database["failed"] or database["held"] or (images and images["failed"])
+        or news["status"] == "partial"
     )
 
     summary = {
@@ -95,6 +104,7 @@ def run_pipeline(
         "ocr": ocr,
         "database": database,
         "images": images,
+        "news": news,
     }
 
     if has_errors:

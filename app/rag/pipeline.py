@@ -1,6 +1,6 @@
 """Existing law/news retrieval orchestration; answer generation is not implemented."""
 from app.rag.laws.retriever import search_laws
-from app.rag.news.pipeline import retrieve_news
+from app.rag.news.retriever import retrieve_news
 
 
 def retrieve_all(question: str) -> dict:

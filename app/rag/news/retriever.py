@@ -1,64 +1,19 @@
-import os
-import re
-import html
-import requests
-from app.paths import ENV_FILE
-from dotenv import load_dotenv
+"""질문에 관련된 산업재해 뉴스를 검색합니다."""
+from app.collectors.news.client import search_news
+from app.news.filter import filter_accident_news
+from app.news.query_generator import generate_queries
 
 
-NEWS_API_URL = "https://naverapihub.apigw.ntruss.com/search/v1/news"
+def retrieve_news(question: str) -> list[dict]:
+    """질문을 기반으로 뉴스 검색 쿼리를 생성하고, 해당 쿼리로 뉴스 검색 결과를 반환"""
+    queries = generate_queries(question)
+    news = []
 
-def clean_text(text: str) -> str:
-    """텍스트에서 HTML 태그 제거 및 공백 정리"""
-    text = html.unescape(text)
-    text = re.sub(r"<[^>]+>", "", text)  # HTML 태그 제거
-    return text.strip()
+    for query in queries:
+        results = search_news(query, top_k=50)
+        news.extend(results)
 
-def search_news(query: str, top_k: int = 5, sort: str = "sim") -> list[dict]:
-    """네이버 뉴스 검색 API를 사용하여 뉴스 검색"""
+    unique_news = list({item["url"]: item for item in news}.values())
+    accident_news = filter_accident_news(unique_news)
 
-    if not query.strip():
-        raise ValueError("검색 질문이 비어 있습니다.")
-
-    if not 1 <= top_k <= 100:
-        raise ValueError("top_k는 1에서 100 사이의 값이어야 합니다.")
-
-    if sort not in ["sim", "date"]:
-        raise ValueError("sort는 'sim' 또는 'date' 중 하나여야 합니다.")
-
-    load_dotenv(ENV_FILE)
-    headers = {
-        "X-NCP-APIGW-API-KEY-ID": os.environ["NAVER_CLIENT_ID"],
-        "X-NCP-APIGW-API-KEY": os.environ["NAVER_CLIENT_SECRET"]
-    }
-
-    params = {
-        "query": query,
-        "display": top_k,
-        "start": 1,
-        "sort": sort,
-        "format": "json"
-    }
-
-    response = requests.get(
-        NEWS_API_URL,
-        headers=headers,
-        params=params,
-        timeout=10
-    )
-    response.raise_for_status()
-
-    data = response.json()
-
-    results = []
-
-    for item in data.get("items", []):
-        results.append({
-            "title": clean_text(item.get("title", "")),
-            "description": clean_text(item.get("description", "")),
-            "url": item.get("originallink") or item.get("link"),
-            "naver_url": item.get("link"),
-            "published_at": item.get("pubDate")
-        })
-
-    return results
+    return accident_news[:3]

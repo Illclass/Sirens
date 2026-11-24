@@ -15,6 +15,31 @@
 
 담당 분야 분류, 보고서 생성·게시·메일 발송은 향후 구현 범위입니다.
 
+## 뉴스 검색 범위 확인
+
+`.env`에 NAVER API HUB의 `NAVER_CLIENT_ID`와 `NAVER_CLIENT_SECRET`을 설정합니다.
+
+```bash
+.venv/bin/python -m scripts.news.collect
+.venv/bin/python -m scripts.news.collect --days 14 --query '작업자 추락 사망' --query '공장 끼임 사고'
+```
+
+기본 검색어 10개에는 `노동자 추락`, `작업자 치여 숨져`, `작업자 맞아 숨져` 등 사이렌 비교에서 사용한 보도 표현이 포함됩니다. `--query`를 지정하면 기본 검색어를 대체합니다. 최신순으로 검색어마다 최대 5페이지를 조회하고 기간 내 결과 수와 고유 기사 URL 수를 JSON으로 출력합니다.
+
+`cutoff_reached`는 기간 경계에 도달했음을, `results_exhausted`는 검색 결과가 끝났음을, `page_limit`은 기간 전체를 확인하기 전에 페이지 한도에 도달했음을 뜻합니다. 검색어별 실패는 `error`로 표시하며 다른 검색어의 집계도 출력합니다. 종료 코드 1은 조회 실패가 포함됐다는 뜻입니다.
+
+### 신규 사이렌의 관련 기사 검색
+
+네이버 API 데이터의 저장과 서비스 사용 범위를 확인한 뒤, 대상 PostgreSQL에 `app/db/news/siren_search.sql`을 한 번 적용합니다. 이후 신규 사이렌이 적재될 때 같은 트랜잭션으로 검색 대기열이 생성됩니다. 사이렌 배치는 DB 적재 후 사고일 00:00 KST부터 지역과 기인물·재해유형으로 최신순 검색하며, 페이지 한도에 도달하면 관련도순 첫 페이지도 확인합니다. [NAVER API HUB 검색 약관 개정 공지](https://www.ncloud.com/support/notice/all/2243)
+
+일치 단서가 있는 기사는 제목과 언론사 원문 링크를 적재하고 `content_relation`에 `RELATED_NEWS_CANDIDATE`로 연결합니다. 기사 발행 시각은 검색 범위를 판단할 때만 사용하며, 콘텐츠 시각은 DB 등록 시각입니다. 동일 URL은 기사 콘텐츠 한 건을 공유하며, 사고마다 연결 행이 생깁니다. 검색에 실패한 대기 건은 다음 배치나 아래 명령에서 재시도합니다.
+
+배치는 언론사의 공개 원문에서 사고일·지역·작업 경위를 같은 대목에서 확인합니다. 시각 또는 별도의 작업장 단서까지 일치하면 `RELATED_NEWS`로 지정하고, 검색이 완료되면 검증된 기사 중 근거가 가장 구체적인 한 건을 `REPRESENTATIVE_NEWS`로 지정합니다. 기존 대표 기사는 재실행 시 그대로 사용합니다. 원문이 열리지 않거나 근거가 부족한 기사는 후보로 표시합니다. 검증에 읽은 원문 본문은 저장하지 않습니다.
+
+```bash
+.venv/bin/python -m scripts.news.link_sirens
+```
+
 ## 폴더 구조
 
 ```text
@@ -22,6 +47,7 @@ app/
 ├── paths.py                   # 프로젝트·데이터·환경설정 경로
 ├── collectors/
 │   ├── kosha/                 # 사이렌 수집·다운로드·중복 확인·상태
+│   ├── news/                  # 네이버 뉴스 API 요청·기간별 조회 집계
 │   └── moel/
 │       ├── client.py          # 보도자료·법령 웹 요청과 첨부 다운로드
 │       ├── state.py           # 원자적 상태 저장·파일 잠금
@@ -45,6 +71,7 @@ app/
 ├── db/
 │   ├── sirens/                # 사이렌 적재·중복 조회·출처·이미지 키 동기화
 │   └── moel/                  # 공통 원문 적재·스키마 검사와 소스별 콘텐츠 적재
+├── news/                      # 뉴스 검색어 생성·사고 기사 필터링
 ├── ocr/                       # 사이렌 로컬 OCR·구조화·검증
 ├── storage/s3_client.py       # 사이트별 정책과 무관한 S3 버킷 설정·클라이언트
 ├── sirens/
@@ -53,9 +80,10 @@ app/
 │   ├── image_keys.py          # 원본 이미지 S3 키 검증
 │   ├── images.py              # S3 보관·JSON·DB 이미지 키 동기화
 │   └── processing.py          # 원자적 JSON 저장·실패 이력·재시도 제한
-└── rag/                       # 사이렌 검색과 기존 검색 초안
+└── rag/                       # 사이렌·법령·뉴스 리트리버와 질의 처리
 scripts/
 ├── sirens/                    # collect, run, upload_images, check_schema
+├── news/                      # 네이버 뉴스 조회 집계 CLI
 ├── moel/
 │   ├── press/                 # collect, structure, chunk, embed, load, run
 │   ├── revision/              # 최근 제·개정 법령

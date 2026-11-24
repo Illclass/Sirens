@@ -385,9 +385,10 @@ class PipelineImageTests(unittest.TestCase):
         with patch.object(run, "collect_sirens", return_value=CollectionResult(db_status="read_only_ok")), \
              patch.object(run, "run_ocr", side_effect=lambda **kw: events.append("ocr") or {"failed": 0, "held": 0}), \
              patch.object(run, "process_images", side_effect=lambda **kw: events.append("upload") or {"failed": 1, "ready_files": ["good.json"]}) as upload, \
+             patch.object(run, "process_pending_news", side_effect=lambda: events.append("news") or {"status": "success"}), \
              patch.object(run, "run_insert", side_effect=lambda **kw: events.append("insert") or {"failed": 0, "held": 0}) as store:
             result = run.run_pipeline(upload_images=True)
-        self.assertEqual(events, ["ocr", "upload", "insert"])
+        self.assertEqual(events, ["ocr", "upload", "insert", "news"])
         self.assertEqual(result["status"], "partial")
         self.assertTrue(upload.call_args.kwargs["apply"])
         self.assertFalse(upload.call_args.kwargs["sync_database"])
@@ -399,6 +400,7 @@ class PipelineImageTests(unittest.TestCase):
         with patch.object(run, "collect_sirens", return_value=CollectionResult(db_status="read_only_ok")), \
              patch.object(run, "run_ocr", return_value={"failed": 0, "held": 0}), \
              patch.object(run, "run_insert", return_value={"failed": 0, "held": 0}), \
+             patch.object(run, "process_pending_news", return_value={"status": "schema_missing"}), \
              patch.object(run, "process_images", side_effect=AssertionError("AWS settings")):
             self.assertEqual(run.run_pipeline()["status"], "success")
 
