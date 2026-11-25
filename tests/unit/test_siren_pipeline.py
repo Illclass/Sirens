@@ -517,6 +517,11 @@ class OCRSafetyTests(unittest.TestCase):
 
 
 class PipelineTests(unittest.TestCase):
+    def setUp(self):
+        news = patch.object(run, "process_pending_news", return_value={"status": "schema_missing"})
+        self.news = news.start()
+        self.addCleanup(news.stop)
+
     def test_failed_structure_reuses_ocr_then_resumes_through_embedding_and_db(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
