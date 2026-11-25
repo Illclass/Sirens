@@ -1,3 +1,4 @@
+import {sourceColors} from "../briefing/issue";
 import {
   getNewsSelection,
   articleAnalysis,
@@ -86,6 +87,7 @@ export default function News() {
               key={kind}
               type="button"
               data-filter={kind}
+              style={{"--source-color":sourceColors[kind]||"transparent"}}
               aria-pressed={state.filter === kind}
             >
               {kind}{" "}
