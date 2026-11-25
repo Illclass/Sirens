@@ -1,0 +1,275 @@
+"""Collect cited report inputs from PostgreSQL and propose initial work routing."""
+import json
+import re
+from collections import defaultdict
+from pathlib import Path
+
+from psycopg.rows import dict_row
+
+from app.news.pipeline import VERIFIED_RELATIONS
+
+
+ROUTING_PATH = Path(__file__).with_name("routing.json")
+SIREN_FEED = "KOSHA_SIRENS"
+NEWS_FEEDS = ("NAVER_NEWS", "WEB_NEWS")
+OFFICIAL_FEEDS = (
+    "MOEL_PRESS", "MOEL_REVISION", "MOEL_LAWMAKING", "MOEL_INSTRUCTION",
+    "MOEL_ACCIDENT_INVESTIGATION",
+)
+SOURCE_RULES = {SIREN_FEED: "NEWS-SI", "MOEL_ACCIDENT_INVESTIGATION": "NEWS-AC"}
+
+
+def load_routing(path=ROUTING_PATH):
+    config = json.loads(path.read_text(encoding="utf-8"))
+    domains = config["domains"]
+    for code, rule in config["rules"].items():
+        primary = rule["primary"]
+        references = rule["references"]
+        if primary in references or {primary, *references} - domains.keys():
+            raise ValueError(f"배정 규칙의 담당 코드가 잘못되었습니다. ({code})")
+    return config
+
+
+def _read_sources(cur, start, end, as_of, deadline_offsets):
+    cur.execute(
+        """
+        SELECT f.code AS feed, d.document_id, d.external_id, d.title, d.document_kind,
+               d.source_url, d.published_date, d.fetched_at, d.body_text, d.processing_status,
+               cd.content_id, n.notice_kind, n.notice_number, n.announced_on,
+               n.opinion_end_date, n.opinion_submission_url, n.purpose, n.major_changes,
+               d.metadata->'opinion_deadline_sources' AS deadline_sources,
+               d.metadata->>'opinion_deadline_time' AS deadline_time,
+               COALESCE(n.opinion_end_date >= %(as_of)s
+                   AND (n.opinion_start_date IS NULL OR n.opinion_start_date <= %(as_of)s), false)
+                   AS deadline_not_elapsed
+        FROM public.source_document d
+        JOIN public.source_feed f USING (feed_id)
+        LEFT JOIN public.content_document cd
+               ON cd.document_id = d.document_id AND cd.item_key = d.external_id
+        LEFT JOIN public.legal_notices n ON n.content_id = cd.content_id
+        WHERE f.code = ANY(%(feeds)s)
+          AND d.processing_status IN ('processed', 'partial')
+          AND (d.published_date IS NULL OR d.published_date <= %(as_of)s)
+          AND (d.published_date BETWEEN %(start)s AND %(end)s OR (
+              n.opinion_end_date >= %(as_of)s
+              AND (n.opinion_start_date IS NULL OR n.opinion_start_date <= %(as_of)s)
+              AND COALESCE(n.announced_on, d.published_date) <= %(as_of)s
+              AND (%(deadline_offsets)s::integer[] IS NULL
+                   OR n.opinion_end_date - %(as_of)s = ANY(%(deadline_offsets)s::integer[]))
+          ))
+        ORDER BY d.published_date DESC NULLS LAST, d.document_id
+        """,
+        {"feeds": list(OFFICIAL_FEEDS), "start": start, "end": end, "as_of": as_of,
+         "deadline_offsets": deadline_offsets},
+    )
+    official = cur.fetchall()
+    cur.execute(
+        """
+        SELECT 'KOSHA_SIRENS' AS feed, s.id AS siren_id, s.content_id, s.title,
+               s.published_date, s.accident_date, s.accident_time, s.region, s.industry,
+               s.cause_object, t.name AS accident_type, s.description, s.prevention_measures,
+               COALESCE(s.source_image_url, d.source_url) AS source_url,
+               d.document_id, d.external_id, d.document_kind, d.fetched_at, d.processing_status
+        FROM public.sirens s
+        LEFT JOIN public.accident_types t ON t.id = s.accident_type_id
+        LEFT JOIN LATERAL (
+            SELECT d.*
+            FROM public.content_document cd
+            JOIN public.source_document d USING (document_id)
+            JOIN public.source_feed f USING (feed_id)
+            WHERE cd.content_id = s.content_id AND f.code = 'KOSHA_SIRENS'
+            ORDER BY (d.document_kind = 'SIREN_POST') DESC, d.document_id
+            LIMIT 1
+        ) d ON true
+        WHERE s.published_date BETWEEN %s AND %s
+        ORDER BY s.published_date DESC, s.id
+        """,
+        (start, end),
+    )
+    return official, cur.fetchall()
+
+
+def _read_support(cur, official, sirens):
+    document_ids = [item["document_id"] for item in official + sirens if item["document_id"] is not None]
+    cur.execute(
+        """
+        SELECT c.document_id, c.content_id, c.chunk_id, c.attachment_id, c.page_start, c.page_end,
+               a.source_url AS attachment_url, c.source_sha256, c.chunk_text
+        FROM public.document_chunks c
+        LEFT JOIN public.document_attachment a
+               ON a.attachment_id = c.attachment_id AND a.document_id = c.document_id
+        WHERE c.document_id = ANY(%s::bigint[]) AND c.is_current
+        ORDER BY c.document_id, c.chunk_index, c.chunk_id
+        """,
+        (document_ids,),
+    )
+    chunks_by_document = defaultdict(list)
+    for chunk in cur.fetchall():
+        chunks_by_document[chunk["document_id"]].append(chunk)
+
+    cur.execute(
+        """
+        SELECT r.source_content_id, r.relation_type, d.document_id, d.title, d.source_url, f.code AS feed
+        FROM public.content_relation r
+        JOIN public.content_document cd ON cd.content_id = r.related_content_id AND cd.item_key = 'article'
+        JOIN public.source_document d ON d.document_id = cd.document_id
+        JOIN public.source_feed f ON f.feed_id = d.feed_id
+        WHERE r.source_content_id = ANY(%s::bigint[]) AND r.relation_type = ANY(%s)
+          AND f.code = ANY(%s) AND d.document_kind = 'NEWS_ARTICLE'
+        ORDER BY r.source_content_id, (r.relation_type = 'REPRESENTATIVE_NEWS') DESC, d.document_id
+        """,
+        ([item["content_id"] for item in sirens], sorted(VERIFIED_RELATIONS), list(NEWS_FEEDS)),
+    )
+    news_by_content = defaultdict(list)
+    for article in cur.fetchall():
+        news_by_content[article.pop("source_content_id")].append(article)
+    return chunks_by_document, news_by_content
+
+
+def _compact(text):
+    return re.sub(r"[\s·ㆍ]", "", text)
+
+
+def _contains(text, term):
+    if term.isascii():
+        return re.search(rf"(?<![A-Za-z0-9]){re.escape(term)}(?![A-Za-z0-9])", text, re.IGNORECASE) is not None
+    return _compact(term) in _compact(text)
+
+
+def _match_routes(source, rules, related_news):
+    forced = SOURCE_RULES.get(source["feed"])
+    if forced:
+        codes = [forced]
+        matches = [{"code": forced, "basis": "source", "keywords": []}]
+        if forced == "NEWS-SI" and related_news:
+            codes.append("NEWS-AC")
+            matches.append({"code": "NEWS-AC", "basis": "verified_related_news", "keywords": []})
+        return codes, matches
+    title = source["title"] or ""
+    details = " ".join(source.get(key) or "" for key in ("purpose", "major_changes"))
+    matches = []
+    for code, rule in rules.items():
+        terms = rule.get("match_terms", rule["keywords"])
+        title_hits = [term for term in terms if _contains(title, term)]
+        detail_hits = [term for term in terms if _contains(details, term)]
+        review_hits = [term for term in rule.get("review_terms", ()) if _contains(title, term) or _contains(details, term)]
+        for basis, hits in (("title", title_hits), ("notice_details", detail_hits), ("review_hint", review_hits)):
+            if hits:
+                matches.append({"code": code, "basis": basis, "keywords": hits})
+                break
+    by_title = [match["code"] for match in matches if match["basis"] == "title"]
+    # Multiple headline routes and notice-detail matches require context review.
+    return (by_title if len(by_title) == 1 else []), matches
+
+
+def _support_for(source, chunks, terms):
+    associated = [
+        chunk for chunk in chunks
+        if chunk["content_id"] is None or chunk["content_id"] == source["content_id"]
+    ]
+    ranked = sorted(associated, key=lambda chunk: -sum(_contains(chunk["chunk_text"], term) for term in terms))
+    references = []
+    for chunk in ranked[:3]:
+        references.append({
+            **{key: value for key, value in chunk.items() if key != "chunk_text"},
+            "excerpt": _excerpt(chunk["chunk_text"], terms),
+        })
+    return references
+
+
+def _excerpt(text, terms=()):
+    text = " ".join(text.split())
+    limit = 560
+    if len(text) <= limit:
+        return text
+    offsets = [text.casefold().find(term.casefold()) for term in terms]
+    offset = min((position for position in offsets if position >= 0), default=0)
+    start = max(0, offset - 120)
+    return ("…" if start else "") + text[start:start + limit] + ("…" if start + limit < len(text) else "")
+
+
+def _assign(reports, evidence_id, rules, codes, matches, *, reminder_days=None):
+    for domain, report in reports.items():
+        primary = next((code for code in codes if rules[code]["primary"] == domain), None)
+        reference = next((code for code in codes if domain in rules[code]["references"]), None)
+        relevant = [
+            match["code"] for match in matches
+            if domain == rules[match["code"]]["primary"] or domain in rules[match["code"]]["references"]
+        ]
+        if reminder_days is not None:
+            if relevant:
+                report["deadline_reminders"].append({
+                    "evidence_id": evidence_id, "days_remaining": reminder_days,
+                    "routing_status": "suggested" if primary or reference else "review",
+                })
+            continue
+        if primary:
+            report["primary"].append({"evidence_id": evidence_id, "code": primary, "default_action": rules[primary]["action"]})
+            continue
+        if reference:
+            report["references"].append({"evidence_id": evidence_id, "code": reference})
+            continue
+        if relevant:
+            report["review"].append({"evidence_id": evidence_id, "possible_codes": relevant})
+
+
+def _selection(source, start, end, as_of, deadline_offsets):
+    published = source["published_date"]
+    in_period = published is not None and start <= published <= end
+    deadline = source.get("opinion_end_date")
+    days_remaining = (deadline - as_of).days if source.get("deadline_not_elapsed") else None
+    labels = ["published_in_period"] if in_period else []
+    if deadline_offsets is None:
+        if days_remaining is not None:
+            labels.append("deadline_not_elapsed")
+    elif days_remaining in deadline_offsets:
+        labels.append("deadline_reminder")
+        if not in_period:
+            return labels, days_remaining
+    return labels, None
+
+
+def collect_evidence(connection, config, domains, start, end, as_of, *, daily=False):
+    rules = config["rules"]
+    deadline_offsets = config["daily_deadline_days"] if daily else None
+    with connection.transaction(), connection.cursor(row_factory=dict_row) as cur:
+        cur.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
+        cur.execute("SET LOCAL TIME ZONE 'Asia/Seoul'")
+        cur.execute("SET LOCAL statement_timeout = '15s'")
+        official, sirens = _read_sources(cur, start, end, as_of, deadline_offsets)
+        chunks, news = _read_support(cur, official, sirens)
+
+    reports = {
+        domain: {**config["domains"][domain], "primary": [], "references": [], "review": []}
+        for domain in domains
+    }
+    if daily:
+        for report in reports.values():
+            report["deadline_reminders"] = []
+    evidence = {}
+    for source in official + sirens:
+        evidence_id = f"siren:{source['siren_id']}" if "siren_id" in source else f"document:{source['document_id']}"
+        related_news = news[source["content_id"]]
+        codes, matches = _match_routes(source, rules, related_news)
+        keywords = sorted({term for match in matches for term in match["keywords"]})
+        attachments = _support_for(source, chunks[source["document_id"]], keywords)
+        body = source.pop("body_text", None)
+        selection, reminder_days = _selection(source, start, end, as_of, deadline_offsets)
+        evidence[evidence_id] = {
+            **source, "selection": selection, "rule_matches": matches, "suggested_routes": codes,
+            "body_excerpt": _excerpt(body, keywords) if body else None,
+            "chunks": attachments, "related_news": related_news,
+        }
+        _assign(reports, evidence_id, rules, codes, matches, reminder_days=reminder_days)
+
+    return {
+        "routing_version": config["version"],
+        "mode": "daily" if daily else "period",
+        "report_fields": config["report_fields"],
+        "priority_policy": config["priority_policy"],
+        "writing_policy": config["writing_policy"],
+        "period": {"start": start, "end": end, "as_of": as_of, "timezone": "Asia/Seoul"},
+        "reports": reports,
+        "unclassified": [key for key, item in evidence.items() if not item["rule_matches"]],
+        "evidence": evidence,
+    }

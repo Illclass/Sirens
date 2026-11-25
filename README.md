@@ -13,7 +13,7 @@
 | 중대재해 알림e 조사통계 | 잠정·확정 집계 수집·검증, 선택적 DB 적재 | `scripts/moel/fatal_accident_statistics/` |
 | 산업안전 법령 원문 | 국가법령정보센터 현행 XML 수집·조문 청킹, 별도 로컬 임베딩 명령 | `scripts/laws/` |
 
-담당 분야 분류, 보고서 생성·게시·메일 발송은 향후 구현 범위입니다.
+담당 분야별 맞춤 리포트의 근거를 읽기 전용으로 조회할 수 있습니다. 자동 분류, 보고서 생성·게시·메일 발송은 향후 구현 범위입니다.
 
 ## 뉴스 검색 범위 확인
 
@@ -46,6 +46,22 @@
 .venv/bin/python -m scripts.news.link_sirens
 .venv/bin/python -m scripts.news.link_sirens --retry-unverified <SIREN_ID>
 ```
+
+## 맞춤 리포트 근거 조회
+
+`app/reports/routing.json`에 M1~M7 업무와 분류 코드별 주 담당·참조·기본 조치를 관리합니다. 담당자 계정이나 `content_domain` 적재 없이 담당 코드를 선택해 조회할 수 있습니다.
+
+```bash
+.venv/bin/python -m scripts.reports.collect_evidence --domain M5 --domain M6 \
+  --start 2026-11-18 --end 2026-11-24 --as-of 2026-11-25 \
+  --output data/exports/sirens-report-evidence-m5-m6-20261118-24.json
+```
+
+게시일이 지정 기간에 속하는 사이렌·MOEL 자료와 기준일에 의견 제출 마감이 지나지 않은 예고를 조회합니다. 근거에는 원문 링크, 현재 청크의 식별자·페이지·발췌, DB에 보존된 마감일과 검증 뉴스가 포함됩니다. `primary`·`references`는 출처와 제목을 기반으로 제안한 배정이고, `review`는 문서 검토가 필요한 후보입니다. 검증 기사가 붙은 사이렌은 사고 근거 한 건을 공유하며 M5의 사이렌 분석과 M6의 사고사례 공유에 각각 배정합니다. 이 명령은 DB를 읽기 전용으로 사용하고 OpenAI API를 호출하지 않습니다.
+
+일일 조회에서는 `--start`, `--end`, `--as-of` 대신 `--report-date 2026-11-25`를 지정합니다. 본문 대상은 발행일 전날(KST) 게시 자료입니다. 지연 공개 사고는 게시일 기준으로 선정되며, 실제 사고일은 별도 필드에 보존됩니다. 이전에 게시된 예고는 D-7, D-3, D-1, 당일에 담당 분야의 `deadline_reminders`로만 반환합니다. 게시 자료가 없는 날에도 조회 범위를 이전 날짜로 넓히지 않습니다.
+
+M1~M7 모두 `핵심 내용 → 확인·조치 → 근거` 순서를 사용합니다. `확인·조치`에는 왜 이 업무와 관련되는지와 담당자가 할 일을 함께 적습니다. `먼저 확인`의 기준은 작업 전 안전조치, 오늘·내일 공식 기한, 실제 절차·점검 항목 변경 순이며 최대 3건을 표시합니다. `writing_policy`, `priority_policy` 및 분야별 `writing_guidance`는 초안 작성에 사용하는 설정입니다.
 
 ## 폴더 구조
 
