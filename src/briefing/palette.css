@@ -309,7 +309,7 @@ html:has(.shell:not(.logged-out)) {
   stroke: none;
 }
 .poster-dialog {
-  max-width: min(94vw, 680px);
+  max-width: 94vw;
   max-height: 92dvh;
   border: 0;
   padding: 12px 16px;
@@ -318,7 +318,10 @@ html:has(.shell:not(.logged-out)) {
 .poster-dialog img {
   display: block;
   max-width: 100%;
+  max-height: calc(92dvh - 96px);
+  width: auto;
   height: auto;
+  margin: 0 auto;
 }
 .poster-dialog::backdrop {
   background: rgb(0 0 0 / 68%);
@@ -337,9 +340,33 @@ html:has(.shell:not(.logged-out)) {
   position: sticky;
   top: 0;
   display: flex;
-  justify-content: flex-end;
+  align-items: center;
+  justify-content: space-between;
   background: white;
   z-index: 1;
+}
+.poster-zoom {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.poster-close-bar .poster-zoom button {
+  width: auto;
+  min-width: 40px;
+  height: 34px;
+  padding: 0 10px;
+  border: 1px solid rgb(0 0 0 / 18%);
+  border-radius: 6px;
+  background: white;
+  font-size: 15px;
+  line-height: 1;
+}
+.poster-close-bar .poster-zoom button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+.poster-stage {
+  overflow: auto;
 }
 body
   :is(
