@@ -19,6 +19,7 @@ class ReportEvidenceTests(unittest.TestCase):
         self.assertTrue(all(config["writing_policy"].get(field) for field in ("selection", "impact", "action")))
         self.assertEqual([rule["code"] for rule in config["priority_policy"]["order"]], ["before_work", "due_soon", "operational_change"])
         self.assertEqual(set(config["domains"]), {f"M{number}" for number in range(1, 8)})
+
         for domain, spec in config["domains"].items():
             with self.subTest(domain=domain):
                 self.assertTrue(all(spec["writing_guidance"].get(field) for field in ("impact", "action", "review")))
@@ -53,6 +54,13 @@ class ReportEvidenceTests(unittest.TestCase):
         ]
 
         self.assertEqual(_support_for({"content_id": 12}, chunks, []), [{"content_id": 12, "excerpt": "비계"}])
+
+    def test_inspection_report_prioritizes_equipment_findings_over_repeated_headings(self):
+        source = {"content_id": 1, "feed": "MOEL_PRESS", "title": "산업안전 합동 감독 결과"}
+        chunks = [{"content_id": 1, "chunk_text": "산업안전 합동 감독 결과 개요"} for _ in range(3)]
+        chunks.append({"content_id": 1, "chunk_text": "주요 위반사항 두부 제조기 체인 덮개와 믹서기 방호울 미설치"})
+
+        self.assertIn("두부 제조기 체인 덮개", _support_for(source, chunks, ["합동 감독"])[0]["excerpt"])
 
     def test_daily_deadline_is_separated_from_new_report_items(self):
         report_date = date(2026, 11, 25)

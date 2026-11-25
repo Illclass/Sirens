@@ -43,12 +43,15 @@ ENTRY = {
 def evidence_payload(*, section="primary", reminder=False):
     sources = {}
     report = {"primary": [], "references": [], "review": [], "deadline_reminders": []}
+
     if section:
         report[section] = [{"evidence_id": INCIDENT}]
         sources[INCIDENT] = SOURCE.copy()
+
     if reminder:
         report["deadline_reminders"] = [{"evidence_id": NOTICE, "days_remaining": 1, "routing_status": "suggested"}]
         sources[NOTICE] = REMINDER.copy()
+
     return {
         "mode": "daily",
         "period": {"start": "2026-11-24", "end": "2026-11-24", "as_of": "2026-11-25", "timezone": "Asia/Seoul"},
@@ -67,6 +70,30 @@ def model_client(entry):
 
 
 class DailyReportDraftTests(unittest.TestCase):
+    def test_related_law_is_linked_using_the_evidence_article(self):
+        payload = evidence_payload()
+        payload["evidence"][INCIDENT]["related_laws"] = [{
+            "law_name": "산업안전보건기준에 관한 규칙", "law_key": "version-1",
+            "version_effective_date": "2026-03-02", "effective_date": "2026-03-02",
+            "article_number": "제42조", "article_title": "추락의 방지",
+            "law_article_id": "article-1", "chunk_id": "law-chunk-1", "excerpt": "추락 방지 조문 발췌",
+            "source_url": "https://www.law.go.kr/LSW/lsSideInfoP.do?joNo=0042", "basis": "related_work",
+        }]
+
+        bundle = generate_daily_reports(payload, client=model_client(ENTRY))
+        markup = render_daily_report(bundle, "M6")
+
+        self.assertIn("관련 법령", markup)
+        self.assertIn("제42조 · 추락의 방지", markup)
+        self.assertIn("joNo=0042", markup)
+        sources, laws = markup.split('<div class="report-laws">', 1)
+        self.assertIn('<div class="report-source">', sources)
+        self.assertNotIn("joNo=0042", sources)
+        payload["evidence"][INCIDENT]["related_laws"][0]["effective_date"] = "2026-11-26"
+
+        with self.assertRaisesRegex(ValidationError, "시행되지 않은 관련 법령"):
+            generate_daily_reports(payload, client=model_client(ENTRY))
+
     def test_ranked_report_preserves_actual_deadline_and_document_sections(self):
         client = model_client(ENTRY)
         bundle = generate_daily_reports(evidence_payload(reminder=True), client=client)
@@ -110,10 +137,11 @@ class DailyReportDraftTests(unittest.TestCase):
 
         with self.assertRaisesRegex(ReportDraftError, "인용 근거 번호"):
             generate_daily_reports(evidence_payload(), client=client)
+
         self.assertEqual(client.chat.completions.parse.call_count, 2)
 
     def test_generated_number_without_source_is_rejected(self):
-        client = model_client({**ENTRY, "action": "현장 관리자에게 높이 5m 사다리 조치를 전달한다."})
+        client = model_client({**ENTRY, "facts": "작업자가 높이 5m 사다리에서 떨어졌다."})
 
         with self.assertRaisesRegex(ReportDraftError, "수치"):
             generate_daily_reports(evidence_payload(), client=client)
@@ -158,3 +186,12 @@ class DailyReportDraftTests(unittest.TestCase):
                 self.assertEqual(markup.count(f'href="{url}"'), 1)
                 self.assertEqual("첨부 원문" in markup, has_attachment)
                 self.assertIn("3~4쪽", markup)
+
+    def test_multiline_findings_are_displayed_as_separate_items(self):
+        client = model_client({**ENTRY, "facts": "컨베이어 — 안전검사 미실시\n믹서기 — 방호울 미설치"})
+        bundle = generate_daily_reports(evidence_payload(), client=client)
+
+        markup = render_daily_report(bundle, "M6")
+
+        self.assertIn('<ul class="report-findings"><li>컨베이어 — 안전검사 미실시</li>', markup)
+        self.assertIn("<li>믹서기 — 방호울 미설치</li></ul>", markup)

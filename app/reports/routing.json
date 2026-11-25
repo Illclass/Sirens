@@ -1,6 +1,25 @@
 {
   "version": 1,
   "daily_deadline_days": [7, 3, 1, 0],
+  "law_reference_policy": {
+    "max_items": 3,
+    "names": {
+      "산업안전보건법": ["산안법"],
+      "산업안전보건법 시행령": ["산안법 시행령"],
+      "산업안전보건법 시행규칙": ["산안법 시행규칙"],
+      "산업안전보건기준에 관한 규칙": ["안전보건규칙"]
+    },
+    "topics": [
+      {"all_terms": ["고소작업대"], "law": "산업안전보건기준에 관한 규칙", "article": "제186조"},
+      {"all_terms": ["이동식 사다리", "추락"], "law": "산업안전보건기준에 관한 규칙", "article": "제42조"},
+      {"all_terms": ["비계", "해체"], "law": "산업안전보건기준에 관한 규칙", "article": "제57조"},
+      {"all_terms": ["컨베이어", "안전검사"], "law": "산업안전보건법", "article": "제93조"},
+      {"all_terms": ["체인", "덮개"], "law": "산업안전보건기준에 관한 규칙", "article": "제87조"},
+      {"all_terms": ["컨베이어", "끼임"], "law": "산업안전보건기준에 관한 규칙", "article": "제192조"},
+      {"all_terms": ["컨베이어", "보수"], "law": "산업안전보건기준에 관한 규칙", "article": "제92조"},
+      {"all_terms": ["안전대", "부착설비"], "law": "산업안전보건기준에 관한 규칙", "article": "제44조"}
+    ]
+  },
   "report_fields": {
     "facts": "핵심 내용",
     "action": "확인·조치",
@@ -100,7 +119,7 @@
     "LAW-IN": {"name": "이행점검·안전보건체계", "primary": "M2", "references": ["M4", "M5"], "keywords": ["이행점검", "체크리스트", "안전보건관리체계", "경영책임자"], "action": "점검표·증적·경영진 보고 영향 검토"},
     "NEWS-AC": {"name": "중대재해 사고사례", "primary": "M6", "references": ["M5"], "additional_references": "관련 업무 담당자", "keywords": ["사망사고", "추락", "끼임", "감전", "화재·폭발", "질식"], "action": "유사 작업·사고 예방조치 확인 및 사례 전파"},
     "NEWS-SI": {"name": "중대재해 사이렌", "primary": "M5", "references": ["M6"], "keywords": ["중대재해 사이렌", "재해사례", "사고 이미지"], "action": "사례 분석·월간 공유 및 유사 위험 점검"},
-    "GOV-PO": {"match_terms": ["고용노동부 정책", "근로감독", "노동감독", "산업안전보건감독", "산업안전감독", "특별점검", "안전보건공단 공지"], "name": "정부 정책·감독 동향", "primary": "M2", "references": [], "additional_references": "관련 업무 담당자", "keywords": ["고용노동부 정책", "감독", "특별점검", "안전보건공단 공지"], "action": "정책 영향 및 내부 공유 필요성 판단"},
+    "GOV-PO": {"match_terms": ["고용노동부 정책", "근로감독", "노동감독", "산업안전보건감독", "산업안전감독", "합동 감독", "특별점검", "안전보건공단 공지"], "name": "정부 정책·감독 동향", "primary": "M2", "references": [], "additional_references": "관련 업무 담당자", "keywords": ["고용노동부 정책", "감독", "특별점검", "안전보건공단 공지"], "action": "정책 영향 및 내부 공유 필요성 판단"},
     "GOV-PR": {"match_terms": ["언론 대응", "대외 발표", "안전보건 캠페인", "안전 캠페인"], "name": "대외 보도·PR", "primary": "M2", "references": ["M5"], "keywords": ["보도자료", "언론 대응", "대외 발표", "캠페인"], "action": "대외 메시지·내부 커뮤니케이션 검토"},
     "ESG-RM": {"review_terms": ["안전보건 현황 공시"], "name": "ESG·리스크관리", "primary": "M5", "references": ["M3"], "keywords": ["ESG", "DJSI", "KCGS", "MSCI", "RM", "외부평가"], "action": "외부평가·리스크관리 자료 반영 검토"},
     "PLAN-KPI": {"name": "경영계획·KPI·CSPO 보고", "primary": "M1", "references": ["M2"], "keywords": ["KPI", "경영계획", "CSPO", "이사회", "EMD"], "action": "경영지표·보고사항 반영 검토"},

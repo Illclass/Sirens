@@ -1,4 +1,4 @@
-"""Collect cited report inputs from PostgreSQL and propose initial work routing."""
+"""PostgreSQL에서 리포트 근거를 읽고 담당 분야 배정을 제안합니다."""
 import json
 import re
 from collections import defaultdict
@@ -7,6 +7,7 @@ from pathlib import Path
 from psycopg.rows import dict_row
 
 from app.news.pipeline import VERIFIED_RELATIONS
+from app.reports.law_references import law_mentions, read_articles
 
 
 ROUTING_PATH = Path(__file__).with_name("routing.json")
@@ -17,16 +18,20 @@ OFFICIAL_FEEDS = (
     "MOEL_ACCIDENT_INVESTIGATION",
 )
 SOURCE_RULES = {SIREN_FEED: "NEWS-SI", "MOEL_ACCIDENT_INVESTIGATION": "NEWS-AC"}
+FINDING_TERMS = ("주요 위반사항", "주요 지적사항", "산업안전 분야 감독 결과", "미수검", "미설치", "미접지", "미실시")
 
 
 def load_routing(path=ROUTING_PATH):
     config = json.loads(path.read_text(encoding="utf-8"))
     domains = config["domains"]
+
     for code, rule in config["rules"].items():
         primary = rule["primary"]
         references = rule["references"]
+
         if primary in references or {primary, *references} - domains.keys():
             raise ValueError(f"배정 규칙의 담당 코드가 잘못되었습니다. ({code})")
+
     return config
 
 
@@ -104,6 +109,7 @@ def _read_support(cur, official, sirens):
         (document_ids,),
     )
     chunks_by_document = defaultdict(list)
+
     for chunk in cur.fetchall():
         chunks_by_document[chunk["document_id"]].append(chunk)
 
@@ -121,8 +127,10 @@ def _read_support(cur, official, sirens):
         ([item["content_id"] for item in sirens], sorted(VERIFIED_RELATIONS), list(NEWS_FEEDS)),
     )
     news_by_content = defaultdict(list)
+
     for article in cur.fetchall():
         news_by_content[article.pop("source_content_id")].append(article)
+
     return chunks_by_document, news_by_content
 
 
@@ -133,33 +141,51 @@ def _compact(text):
 def _contains(text, term):
     if term.isascii():
         return re.search(rf"(?<![A-Za-z0-9]){re.escape(term)}(?![A-Za-z0-9])", text, re.IGNORECASE) is not None
+
     return _compact(term) in _compact(text)
 
 
 def _match_routes(source, rules, related_news):
     forced = SOURCE_RULES.get(source["feed"])
+
     if forced:
         codes = [forced]
         matches = [{"code": forced, "basis": "source", "keywords": []}]
+
         if forced == "NEWS-SI" and related_news:
             codes.append("NEWS-AC")
             matches.append({"code": "NEWS-AC", "basis": "verified_related_news", "keywords": []})
+
         return codes, matches
+
     title = source["title"] or ""
     details = " ".join(source.get(key) or "" for key in ("purpose", "major_changes"))
     matches = []
+
     for code, rule in rules.items():
         terms = rule.get("match_terms", rule["keywords"])
         title_hits = [term for term in terms if _contains(title, term)]
         detail_hits = [term for term in terms if _contains(details, term)]
         review_hits = [term for term in rule.get("review_terms", ()) if _contains(title, term) or _contains(details, term)]
+
         for basis, hits in (("title", title_hits), ("notice_details", detail_hits), ("review_hint", review_hits)):
             if hits:
                 matches.append({"code": code, "basis": basis, "keywords": hits})
                 break
+
     by_title = [match["code"] for match in matches if match["basis"] == "title"]
-    # Multiple headline routes and notice-detail matches require context review.
+    # 제목에서 여러 업무가 잡히거나 예고 상세에만 근거가 있으면 검토 대상으로 둡니다.
     return (by_title if len(by_title) == 1 else []), matches
+
+
+def _finding_terms(source):
+    title = source.get("title") or ""
+
+    if (source.get("feed") == "MOEL_PRESS" and any(word in title for word in ("감독", "점검"))
+            and any(word in title for word in ("결과", "적발"))):
+        return FINDING_TERMS
+
+    return ()
 
 
 def _support_for(source, chunks, terms):
@@ -167,23 +193,35 @@ def _support_for(source, chunks, terms):
         chunk for chunk in chunks
         if chunk["content_id"] is None or chunk["content_id"] == source["content_id"]
     ]
-    ranked = sorted(associated, key=lambda chunk: -sum(_contains(chunk["chunk_text"], term) for term in terms))
+    findings = _finding_terms(source)
+    ranked = sorted(associated, key=lambda chunk: (
+        -sum(_contains(chunk["chunk_text"], term) for term in findings),
+        -sum(_contains(chunk["chunk_text"], term) for term in terms),
+    ))
     references = []
+
     for chunk in ranked[:3]:
         references.append({
             **{key: value for key, value in chunk.items() if key != "chunk_text"},
-            "excerpt": _excerpt(chunk["chunk_text"], terms),
+            "excerpt": _excerpt(chunk["chunk_text"], terms, focus=findings),
         })
+
     return references
 
 
-def _excerpt(text, terms=()):
+def _excerpt(text, terms=(), *, focus=(), limit=560):
     text = " ".join(text.split())
-    limit = 560
+
     if len(text) <= limit:
         return text
-    offsets = [text.casefold().find(term.casefold()) for term in terms]
-    offset = min((position for position in offsets if position >= 0), default=0)
+
+    folded = text.casefold()
+    offset = next((position for term in focus if (position := folded.find(term.casefold())) >= 0), None)
+
+    if offset is None:
+        offsets = [folded.find(term.casefold()) for term in terms]
+        offset = min((position for position in offsets if position >= 0), default=0)
+
     start = max(0, offset - 120)
     return ("…" if start else "") + text[start:start + limit] + ("…" if start + limit < len(text) else "")
 
@@ -196,19 +234,24 @@ def _assign(reports, evidence_id, rules, codes, matches, *, reminder_days=None):
             match["code"] for match in matches
             if domain == rules[match["code"]]["primary"] or domain in rules[match["code"]]["references"]
         ]
+
         if reminder_days is not None:
             if relevant:
                 report["deadline_reminders"].append({
                     "evidence_id": evidence_id, "days_remaining": reminder_days,
                     "routing_status": "suggested" if primary or reference else "review",
                 })
+
             continue
+
         if primary:
             report["primary"].append({"evidence_id": evidence_id, "code": primary, "default_action": rules[primary]["action"]})
             continue
+
         if reference:
             report["references"].append({"evidence_id": evidence_id, "code": reference})
             continue
+
         if relevant:
             report["review"].append({"evidence_id": evidence_id, "possible_codes": relevant})
 
@@ -219,46 +262,65 @@ def _selection(source, start, end, as_of, deadline_offsets):
     deadline = source.get("opinion_end_date")
     days_remaining = (deadline - as_of).days if source.get("deadline_not_elapsed") else None
     labels = ["published_in_period"] if in_period else []
+
     if deadline_offsets is None:
         if days_remaining is not None:
             labels.append("deadline_not_elapsed")
     elif days_remaining in deadline_offsets:
         labels.append("deadline_reminder")
+
         if not in_period:
             return labels, days_remaining
+
     return labels, None
 
 
 def collect_evidence(connection, config, domains, start, end, as_of, *, daily=False):
     rules = config["rules"]
+    law_policy = config["law_reference_policy"]
     deadline_offsets = config["daily_deadline_days"] if daily else None
+
     with connection.transaction(), connection.cursor(row_factory=dict_row) as cur:
         cur.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
         cur.execute("SET LOCAL TIME ZONE 'Asia/Seoul'")
         cur.execute("SET LOCAL statement_timeout = '15s'")
         official, sirens = _read_sources(cur, start, end, as_of, deadline_offsets)
         chunks, news = _read_support(cur, official, sirens)
+        sources = official + sirens
+        references = [
+            law_mentions(source, [chunk for chunk in chunks[source["document_id"]]
+                                 if chunk["content_id"] is None or chunk["content_id"] == source["content_id"]],
+                         law_policy)
+            for source in sources
+        ]
+        articles = read_articles(cur, {key for mentions in references for key in mentions}, as_of)
 
     reports = {
         domain: {**config["domains"][domain], "primary": [], "references": [], "review": []}
         for domain in domains
     }
+
     if daily:
         for report in reports.values():
             report["deadline_reminders"] = []
+
     evidence = {}
-    for source in official + sirens:
+
+    for source, mentions in zip(sources, references, strict=True):
         evidence_id = f"siren:{source['siren_id']}" if "siren_id" in source else f"document:{source['document_id']}"
         related_news = news[source["content_id"]]
         codes, matches = _match_routes(source, rules, related_news)
         keywords = sorted({term for match in matches for term in match["keywords"]})
         attachments = _support_for(source, chunks[source["document_id"]], keywords)
         body = source.pop("body_text", None)
+        findings = _finding_terms(source)
         selection, reminder_days = _selection(source, start, end, as_of, deadline_offsets)
+        related_laws = [{**articles[key], "basis": basis} for key, basis in mentions.items() if key in articles]
         evidence[evidence_id] = {
             **source, "selection": selection, "rule_matches": matches, "suggested_routes": codes,
-            "body_excerpt": _excerpt(body, keywords) if body else None,
+            "body_excerpt": _excerpt(body, keywords, focus=findings, limit=1200 if findings else 560) if body else None,
             "chunks": attachments, "related_news": related_news,
+            "related_laws": related_laws[:law_policy["max_items"]],
         }
         _assign(reports, evidence_id, rules, codes, matches, reminder_days=reminder_days)
 

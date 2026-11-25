@@ -8,7 +8,7 @@
     padding-inline: max(clamp(18px, 6vw, 45px), calc((100% - 570px) / 2));
     background: #fff;
     color: #111;
-    font: 15px/1.58 var(--document-serif);
+    font: 15px/1.72 var(--document-serif);
     color-scheme: light;
     word-break: keep-all;
     overflow-wrap: anywhere;
@@ -24,11 +24,11 @@
     border-collapse: collapse;
     background: #fff;
     font-size: 13px;
-    line-height: 1.35;
+    line-height: 1.48;
     font-variant-numeric: tabular-nums;
   }
   .report-sheet :is(th, td) {
-    padding: 3px 6px;
+    padding: 5px 6px;
     border: 1px solid #404040;
     text-align: left;
   }
@@ -42,23 +42,23 @@
     font-weight: 800;
   }
   .report-sheet h1 {
-    margin: 19px 0 2px;
+    margin: 22px 0 4px;
     font-size: clamp(23px, 4.6vw, 30px);
     letter-spacing: -.045em;
     line-height: 1.25;
   }
   .report-sheet .report-aside {
-    margin: 0 0 21px;
+    margin: 0 0 24px;
     text-align: right;
     font-size: 12px;
     color: #333;
   }
-  .report-sheet section + section { margin-top: 20px; }
+  .report-sheet section + section { margin-top: 26px; }
   .report-sheet h2 {
     display: flex;
     align-items: center;
     gap: 9px;
-    margin: 0 0 4px;
+    margin: 0 0 7px;
     font-size: 17px;
     line-height: 1.35;
     color: var(--section-ink);
@@ -72,39 +72,33 @@
   }
   .report-sheet .report-item { margin-left: 18px; }
   .report-sheet .report-item + .report-item {
-    margin-top: 12px;
-    padding-top: 12px;
+    margin-top: 17px;
+    padding-top: 16px;
     border-top: 1px solid #b8b8b8;
   }
   .report-sheet h3 {
-    margin: 0 0 3px;
+    margin: 0 0 5px;
     color: inherit;
-    font: 700 15px/1.5 var(--document-serif);
+    font: 700 15px/1.6 var(--document-serif);
   }
   .report-sheet .report-priority {
     border: 1px solid #333;
-    padding: 8px 12px;
+    padding: 10px 13px;
   }
   .report-sheet .report-priority ul { margin: 0; padding-left: 1.2em; }
-  .report-sheet .report-priority li + li { margin-top: 3px; }
+  .report-sheet .report-priority li + li { margin-top: 6px; }
   .report-sheet .report-priority a { color: var(--section-ink); text-decoration: underline; }
   .report-sheet .report-priority a:focus-visible { outline: 2px solid var(--section-ink); }
   .report-sheet .report-entry-data {
     display: grid;
     grid-template-columns: 5.5em minmax(0, 1fr);
     column-gap: 8px;
-    row-gap: 2px;
+    row-gap: 5px;
     margin: 0;
     font-size: 14px;
   }
   .report-sheet .report-entry-data dt { font-weight: 700; }
   .report-sheet .report-entry-data dd { margin: 0; }
-  .report-sheet .report-source {
-    margin: 5px 0 0;
-    color: #333;
-    font-size: 13px;
-  }
-  .report-sheet .report-source cite { font-style: normal; }
   @media (max-width: 405px) {
     .report-sheet .report-meta { grid-template-columns: 1fr; gap: 8px; }
     .report-sheet .report-item { margin-left: 0; }
@@ -116,14 +110,23 @@
   }
 
 html, body { margin: 0; background: #fff; }
-.report-sheet .report-source a, .report-sheet table a { color: var(--section-ink); }
-.report-sheet .report-date { margin: 0 0 3px; color: #333; font-size: 13px; }
+.report-sheet :is(.report-source, .report-laws, table) a { color: var(--section-ink); }
+.report-sheet .report-date { color: #333; font-size: 13px; }
 .report-sheet .review-label { color: #333; font: 600 12px var(--document-gothic); }
 .report-sheet .deadline-date { text-align: right; }
 .report-sheet td[colspan] { text-align: left; }
 .report-sheet .report-item > p { margin: 0; }
-.report-sheet .report-item > p.report-source { margin-top: 5px; }
-.report-sheet .report-checks { margin: 3px 0 0; padding-left: 1.25em; }
+.report-sheet .report-item > p.report-date { margin-bottom: 6px; }
+.report-sheet .report-checks { margin: 5px 0 0; padding-left: 1.25em; }
+.report-sheet .report-findings { margin: 0; padding-left: 1.25em; }
+.report-sheet :is(.report-findings, .report-checks, .report-source, .report-laws) li + li { margin-top: 4px; }
+.report-sheet :is(.report-source, .report-laws) { margin-top: 12px; color: #333; font-size: 13px; }
+.report-sheet :is(.report-source, .report-laws) h4 { margin: 0 0 4px; font-size: 13px; }
+.report-sheet :is(.report-source, .report-laws) ul { margin: 0; padding-left: 1.35em; }
+.report-sheet .report-laws { margin-top: 15px; padding-top: 9px; border-top: 1px solid #ddd; }
+.report-sheet .report-law-group + .report-law-group { margin-top: 8px; }
+.report-sheet .report-law-heading { display: flex; flex-wrap: wrap; gap: 0 0.75em; margin: 0 0 3px; }
+.report-sheet .report-law-version { font-size: 12px; white-space: nowrap; }
 .report-sheet article, .report-sheet tr { scroll-margin-top: 12px; }
 .report-sheet th { min-width: 3em; }
 .report-sheet nav a { color: var(--section-ink); }
