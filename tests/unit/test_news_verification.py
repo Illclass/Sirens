@@ -128,12 +128,37 @@ class NewsVerificationTests(unittest.TestCase):
     @patch("app.news.verification.read_article")
     def test_unreadable_article_never_counts_as_verified(self, read):
         read.side_effect = [None, (date(2026, 11, 14), ""), (date(2026, 11, 14), ROUNDUP)]
-        verified, unreadable = verify_articles(YEONGAM, [
+        verified, unreadable, bodies = verify_articles(YEONGAM, [
             {"url": "https://example.test/unreachable"}, {"url": "https://example.test/no-body"},
             {"url": "https://example.test/matching"},
         ])
         self.assertEqual(set(verified), {"https://example.test/matching"})
         self.assertEqual(unreadable, {"https://example.test/unreachable", "https://example.test/no-body"})
+        self.assertEqual(bodies, {"https://example.test/matching": ROUNDUP.strip()})
+
+    def test_public_article_body_blocks_are_read_without_image_metadata(self):
+        body = "작업자가 철판 인양 작업 중 떨어진 철판에 깔렸다. 노동 당국은 사고 경위를 조사하고 있다."
+        data = {
+            "props": {"pageProps": {"articleView": {"contentArrange": [
+                {"type": "image", "content": "사진 설명"},
+                {"type": "text", "content": body},
+            ]}}},
+        }
+        html = (
+            '<meta property="article:published_time" content="2026-08-21">'
+            '<script id="__NEXT_DATA__" type="application/json">'
+            + json.dumps(data, ensure_ascii=False) + "</script>"
+        ).encode()
+
+        self.assertEqual(parse_article(html), (date(2026, 8, 21), body))
+
+    def test_mbc_public_article_body_is_read_from_the_content_section(self):
+        body = "작업자가 철근을 인양하던 중 낙하한 자재에 깔렸다. 경찰은 구체적인 사고 경위를 조사하고 있다."
+        html = f'<section class="news_txt_cont"><!-- 메뉴 --><p>{body}</p></section>'.encode()
+
+        _, text = parse_article(html)
+
+        self.assertEqual(text.strip(), body)
 
     @patch("app.collectors.news.article.socket.create_connection")
     @patch("app.collectors.news.article.socket.getaddrinfo")

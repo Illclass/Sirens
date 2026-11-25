@@ -188,21 +188,28 @@ def match_article(accident, published, body):
 
 
 def verify_articles(accident, articles):
-    if not articles:
-        return {}, set()
+    """검증 점수, 읽지 못한 주소, 검증 통과 기사 본문을 돌려줍니다."""
 
-    # 본문은 이 실행에서만 사용하고 검증 점수와 원문 URL만 돌려줍니다.
+    if not articles:
+        return {}, set(), {}
+
+    ranks, unreadable, bodies = {}, set(), {}
+
     with ThreadPoolExecutor(max_workers=4) as pool:
         pages = pool.map(read_article, (article["url"] for article in articles))
-        ranks, unreadable = {}, set()
 
         for article, page in zip(articles, pages, strict=True):
-            if page and page[1]:
-                rank = match_article(accident, *page)
+            url = article["url"]
+            body = page[1].replace("\x00", "").strip() if page else ""
 
-                if rank is not None:
-                    ranks[article["url"]] = rank
-            else:
-                unreadable.add(article["url"])
+            if not body:
+                unreadable.add(url)
+                continue
 
-    return ranks, unreadable
+            rank = match_article(accident, page[0], body)
+
+            if rank is not None:
+                ranks[url] = rank
+                bodies[url] = body
+
+    return ranks, unreadable, bodies

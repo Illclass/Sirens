@@ -34,128 +34,143 @@ def stored_news(connection, content_id):
 
 
 def link_articles(connection, content_id, articles, *, verified=None, representative=None):
-    verified = verified or {}
-    articles = [article for article in articles if article["url"] in verified]
+    """같은 사고로 검증된 대표 기사 한 건과 본문을 저장합니다."""
 
-    if not articles:
+    verified = verified or {}
+    candidates = {article["url"]: article for article in articles if article["url"] in verified}
+
+    if not candidates:
         return 0
 
-    # Both search sources can find the same article at the same time.
+    if representative not in candidates:
+        representative = max(sorted(candidates), key=verified.get)
+
+    # 두 검색 출처에서 같은 기사를 동시에 찾을 수 있습니다.
     connection.execute("SELECT pg_advisory_xact_lock(hashtextextended('sirens.news.articles', 0))")
-    feed_ids = {}
-    stored_urls = {article_identity(url): url for url, _, _, _ in stored_news(connection, content_id)}
-    linked = 0
+    feed_id = None
+    existing_links = stored_news(connection, content_id)
+    existing_verified = {
+        article_identity(url)
+        for url, _, kind, _ in existing_links
+        if kind in VERIFIED_RELATIONS
+    }
 
-    for article in sorted(articles, key=lambda article: article["url"]):
-        url = article["url"]
-        identity = article_identity(url)
-        stored_url = stored_urls.get(identity, url)
-        external_id = hashlib.sha256(identity.encode()).hexdigest()
-        prior_ids = [
-            hashlib.sha256(variant.encode()).hexdigest()
-            for variant in legacy_article_urls(stored_url)
-        ]
-        title = article["title"]
+    if existing_verified and article_identity(representative) not in existing_verified:
+        return 0
 
-        document = connection.execute(
-            """
-            SELECT d.document_id
-            FROM public.source_document d JOIN public.source_feed f USING (feed_id)
-            WHERE f.code = ANY(%s) AND d.external_id = ANY(%s)
-              AND d.document_kind = 'NEWS_ARTICLE'
-            ORDER BY (d.source_url = %s) DESC, d.document_id LIMIT 1
-            """,
-            (list(NEWS_FEEDS), [external_id, *prior_ids], stored_url),
-        ).fetchone()
+    stored_urls = {article_identity(url): url for url, _, _, _ in existing_links}
+    article = candidates[representative]
+    url = article["url"]
+    identity = article_identity(url)
+    stored_url = stored_urls.get(identity, url)
+    external_id = hashlib.sha256(identity.encode()).hexdigest()
+    prior_ids = [
+        hashlib.sha256(variant.encode()).hexdigest()
+        for variant in legacy_article_urls(stored_url)
+    ]
+    title = article["title"]
+    body = article.get("body_text")
 
-        if document:
-            document_id = document[0]
-        else:
-            feed = article.get("feed", "NAVER_NEWS")
+    document = connection.execute(
+        """
+        SELECT d.document_id
+        FROM public.source_document d JOIN public.source_feed f USING (feed_id)
+        WHERE f.code = ANY(%s) AND d.external_id = ANY(%s)
+          AND d.document_kind = 'NEWS_ARTICLE'
+        ORDER BY (d.source_url = %s) DESC, d.document_id LIMIT 1
+        """,
+        (list(NEWS_FEEDS), [external_id, *prior_ids], stored_url),
+    ).fetchone()
 
-            if feed not in feed_ids:
-                feed_ids[feed] = connection.execute(
-                    """
-                    INSERT INTO public.source_feed (code, organization, name, dataset_type, list_url)
-                    VALUES (%s, %s, %s, 'NEWS', %s)
-                    ON CONFLICT (code) DO UPDATE SET updated_at = now()
-                    RETURNING feed_id
-                    """,
-                    (feed, *NEWS_FEEDS[feed]),
-                ).fetchone()[0]
+    if document:
+        document_id = document[0]
 
-            document_id = connection.execute(
-                """
-                INSERT INTO public.source_document
-                    (feed_id, external_id, source_url, title, document_kind, processing_status)
-                VALUES (%s, %s, %s, %s, 'NEWS_ARTICLE', 'processed')
-                ON CONFLICT (feed_id, external_id) DO UPDATE SET updated_at = now()
-                RETURNING document_id
-                """,
-                (feed_ids[feed], external_id, url, title),
-            ).fetchone()[0]
-        existing = connection.execute(
-            """
-            SELECT content_id FROM public.content_document
-            WHERE document_id = %s AND item_key = 'article'
-            """,
-            (document_id,),
-        ).fetchone()
-        if existing is None:
-            news_id = connection.execute(
-                """
-                INSERT INTO public.content (content_type, title, content_date)
-                VALUES ('NEWS', %s, now()) RETURNING content_id
-                """,
-                (title[:500],),
-            ).fetchone()[0]
+        if body:
             connection.execute(
                 """
-                INSERT INTO public.content_document (content_id, document_id, item_key)
-                VALUES (%s, %s, 'article')
+                UPDATE public.source_document SET body_text = %s, updated_at = now()
+                WHERE document_id = %s AND nullif(btrim(body_text), '') IS NULL
                 """,
-                (news_id, document_id),
+                (body, document_id),
             )
-        else:
-            news_id = existing[0]
+    else:
+        feed = article.get("feed", "NAVER_NEWS")
 
-        linked += connection.execute(
+        feed_id = connection.execute(
             """
-            INSERT INTO public.content_relation (source_content_id, related_content_id, relation_type)
-            VALUES (%s, %s, 'RELATED_NEWS')
-            ON CONFLICT (source_content_id, related_content_id) DO NOTHING
+            INSERT INTO public.source_feed (code, organization, name, dataset_type, list_url)
+            VALUES (%s, %s, %s, 'NEWS', %s)
+            ON CONFLICT (code) DO UPDATE SET updated_at = now()
+            RETURNING feed_id
             """,
-            (content_id, news_id),
-        ).rowcount
+            (feed, *NEWS_FEEDS[feed]),
+        ).fetchone()[0]
+
+        document_id = connection.execute(
+            """
+            INSERT INTO public.source_document
+                (feed_id, external_id, source_url, title, body_text, document_kind, processing_status)
+            VALUES (%s, %s, %s, %s, %s, 'NEWS_ARTICLE', 'processed')
+            ON CONFLICT (feed_id, external_id) DO UPDATE SET
+                body_text = CASE WHEN nullif(btrim(source_document.body_text), '') IS NULL
+                                 THEN EXCLUDED.body_text ELSE source_document.body_text END,
+                updated_at = now()
+            RETURNING document_id
+            """,
+            (feed_id, external_id, url, title, body),
+        ).fetchone()[0]
+
+    existing = connection.execute(
+        """
+        SELECT content_id FROM public.content_document
+        WHERE document_id = %s AND item_key = 'article'
+        """,
+        (document_id,),
+    ).fetchone()
+
+    if existing is None:
+        news_id = connection.execute(
+            """
+            INSERT INTO public.content (content_type, title, content_date)
+            VALUES ('NEWS', %s, now()) RETURNING content_id
+            """,
+            (title[:500],),
+        ).fetchone()[0]
 
         connection.execute(
             """
-            UPDATE public.content_relation SET relation_type = 'RELATED_NEWS'
-            WHERE source_content_id = %s AND related_content_id = %s
-              AND relation_type = 'RELATED_NEWS_CANDIDATE'
+            INSERT INTO public.content_document (content_id, document_id, item_key)
+            VALUES (%s, %s, 'article')
             """,
-            (content_id, news_id),
+            (news_id, document_id),
         )
-        if url == representative:
-            connection.execute(
-                """
-                UPDATE public.content_relation AS relation SET relation_type = 'REPRESENTATIVE_NEWS'
-                WHERE source_content_id = %s AND related_content_id = %s
-                  AND relation_type = 'RELATED_NEWS'
-                  AND NOT EXISTS (
-                      SELECT 1 FROM public.content_relation
-                      WHERE source_content_id = relation.source_content_id
-                        AND relation_type = 'REPRESENTATIVE_NEWS'
-                  )
-                """,
-                (content_id, news_id),
-            )
+    else:
+        news_id = existing[0]
 
-    if feed_ids:
+    linked = connection.execute(
+        """
+        INSERT INTO public.content_relation (source_content_id, related_content_id, relation_type)
+        VALUES (%s, %s, 'REPRESENTATIVE_NEWS')
+        ON CONFLICT (source_content_id, related_content_id) DO NOTHING
+        """,
+        (content_id, news_id),
+    ).rowcount
+
+    connection.execute(
+        """
+        UPDATE public.content_relation SET relation_type = 'REPRESENTATIVE_NEWS'
+        WHERE source_content_id = %s AND related_content_id = %s
+          AND relation_type IN ('RELATED_NEWS_CANDIDATE', 'RELATED_NEWS')
+        """,
+        (content_id, news_id),
+    )
+
+    if feed_id is not None:
         connection.execute(
-            "UPDATE public.source_feed SET last_success_at = now() WHERE feed_id = ANY(%s)",
-            (list(feed_ids.values()),),
+            "UPDATE public.source_feed SET last_success_at = now() WHERE feed_id = %s",
+            (feed_id,),
         )
+
     return linked
 
 
