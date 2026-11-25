@@ -591,18 +591,38 @@ export function initSession() {
         el("news-story-title")?.focus();
       }
     });
-    el("app").addEventListener("input", (e) => {
-      if (e.target.id === "newsSearch") {
-        state.search = e.target.value;
-        mobileNewsDetail = false;
-        const c = e.target.selectionStart;
-        render();
-        const next = el("newsSearch");
-        if (next) {
-          next.focus();
-          next.setSelectionRange(c, c);
-        }
+    let newsComposing = false;
+    const renderNewsSearch = () => {
+      const input = el("newsSearch");
+      if (!input) return;
+      const c = input.selectionStart;
+      render();
+      const next = el("newsSearch");
+      if (next) {
+        next.focus();
+        next.setSelectionRange(c, c);
       }
+    };
+    el("app").addEventListener("compositionstart", (e) => {
+      if (e.target.id === "newsSearch") newsComposing = true;
+    });
+    el("app").addEventListener("compositionend", (e) => {
+      if (e.target.id !== "newsSearch") return;
+      newsComposing = false;
+      state.search = e.target.value;
+      mobileNewsDetail = false;
+      // 다음 글자 조합이 바로 이어지면 그때는 다시 그리지 않습니다
+      setTimeout(() => {
+        if (!newsComposing) renderNewsSearch();
+      }, 50);
+    });
+    el("app").addEventListener("input", (e) => {
+      if (e.target.id !== "newsSearch") return;
+      state.search = e.target.value;
+      mobileNewsDetail = false;
+      // 한글 조합 중에는 입력칸을 다시 만들지 않도록 화면을 그리지 않습니다
+      if (e.isComposing || newsComposing) return;
+      renderNewsSearch();
     });
     const app = el("app");
     app.addEventListener("click", async (event) => {
