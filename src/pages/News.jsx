@@ -3,16 +3,19 @@ import {
   getNewsSelection,
   articleAnalysis,
   newsDetail,
+  articleUrl,
+  newsCount,
   kindLabel,
   currentNewsPage,
 } from "../features/news";
 import { state, canSend, mobileNewsDetail } from "../features/session";
-import { orderedArticles, figmaIcon } from "../features/catalog";
+import { figmaIcon } from "../features/catalog";
 import { widgetIcon } from "../features/subscriptions";
 import { featureNodes } from "../FeatureContent";
 const categories = ["전체", "고용노동부", "뉴스", "법령", "사이렌"];
 function ArticleDetail({ article }) {
-  const { id, kind, title, date, poster, url } = article;
+  const { id, kind, title, date, poster } = article;
+  const url = articleUrl(article);
   return (
     <article className="news-reading-pane" aria-labelledby="news-story-title">
       <button type="button" className="button news-list-back" data-news-back>
@@ -34,17 +37,19 @@ function ArticleDetail({ article }) {
               원문 보기
             </button>
           ) : (
-            <a
-              className="news-detail-action"
-              href={url}
-              target="_blank"
-              rel="noopener noreferrer"
-              aria-label="원문 보기 (새 탭)"
-            >
-              원문 보기
-            </a>
+            url && (
+              <a
+                className="news-detail-action"
+                href={url}
+                target="_blank"
+                rel="noopener noreferrer"
+                aria-label="원문 보기 (새 탭)"
+              >
+                원문 보기
+              </a>
+            )
           )}
-          {canSend() && (
+          {canSend() && !article.server && (
             <button
               type="button"
               className="news-detail-action"
@@ -66,7 +71,7 @@ function ArticleDetail({ article }) {
   );
 }
 export default function News() {
-  const { rows, article, pages, matches } = getNewsSelection();
+  const { rows, article, pages, total, status } = getNewsSelection();
   const filtered = state.filter !== "전체" || Boolean(state.search.trim());
   return (
     <section
@@ -92,9 +97,7 @@ export default function News() {
             >
               {kind}{" "}
               <span className="collection-filter-count">
-                {kind === "전체"
-                  ? orderedArticles.length
-                  : orderedArticles.filter((a) => a.kind === kind).length}
+                {newsCount(kind)}
               </span>
             </button>
           ))}
@@ -116,11 +119,11 @@ export default function News() {
         <section className="news-results" aria-label="소식 목록">
           <div className="news-results-head">
             <div className="collection-scope">
-              <strong>수집한 소식 {orderedArticles.length}건</strong>
+              <strong>수집한 소식 {newsCount("전체")}건</strong>
               {filtered && (
                 <span>
                   {state.filter}
-                  {state.search.trim() ? " 검색 결과" : ""} · {matches.length}건
+                  {state.search.trim() ? " 검색 결과" : ""} · {total}건
                 </span>
               )}
             </div>
@@ -144,7 +147,13 @@ export default function News() {
               </li>
             ))}
             {!rows.length && (
-              <li className="news-empty">해당하는 소식이 없어요.</li>
+              <li className="news-empty">
+                {status === "loading"
+                  ? "불러오는 중…"
+                  : status === "error"
+                    ? "소식을 불러오지 못했어요."
+                    : "해당하는 소식이 없어요."}
+              </li>
             )}
           </ul>
           {pages > 1 && (
