@@ -97,10 +97,6 @@
     .report-sheet .report-item { margin-left: 0; }
     .report-sheet .report-entry-data { grid-template-columns: 4.5em minmax(0, 1fr); }
   }
-  @media print {
-    .report-sheet .report-item { break-inside: avoid; }
-    .report-sheet h2 { break-after: avoid; }
-  }
 
 html, body { margin: 0; background: #fff; }
 .report-sheet :is(.report-source, .report-laws, table) a { color: var(--section-ink); }
@@ -123,10 +119,6 @@ html, body { margin: 0; background: #fff; }
 .report-sheet article, .report-sheet tr { scroll-margin-top: 12px; }
 .report-sheet th { min-width: 3em; }
 .report-sheet nav a { color: var(--section-ink); }
-@media print {
-  .report-sheet { padding-inline: 0; }
-  .report-sheet a { color: inherit; }
-}
 
 /* 분야별 리포트: '먼저 확인' 배너 + 출처 기준 4분할 */
 .report-sheet.report-dashboard {
@@ -229,10 +221,6 @@ html, body { margin: 0; background: #fff; }
   .report-sheet .report-info { width: 100%; min-width: 0; }
   .report-sheet .report-quadrant { padding-inline: 12px; }
 }
-@media print {
-  .report-sheet .report-grid { grid-template-columns: minmax(0, 1fr); }
-  .report-sheet .report-quadrant { box-shadow: none; break-inside: auto; }
-}
 
 /* 전사 종합: 소식 요약과 분야 리포트로 가는 배지 */
 .report-sheet .report-info thead th { font-weight: 600; }
@@ -245,3 +233,52 @@ html, body { margin: 0; background: #fff; }
 .report-sheet a.report-chip { text-decoration: none; color: var(--section-ink); }
 .report-sheet a.report-chip.report-badge-primary { color: #fff; }
 .report-sheet a.report-chip:hover { text-decoration: underline; }
+
+/*
+ * 인쇄·PDF: A4 세로, 4개 칸을 순서대로 한 줄로 이어 붙입니다.
+ * 브라우저 인쇄와 PDF 변환 엔진이 같은 규칙을 쓰도록 인쇄 규칙은 이 블록에만 둡니다.
+ * 화면용 clamp()·max() 여백과 그림자는 여기서 고정값·없음으로 덮어씁니다.
+ */
+@page {
+  size: A4;
+  margin: 15mm 13mm 16mm;
+  @top-left { content: string(report-title); font: 8pt sans-serif; color: #666; }
+  @bottom-center { content: counter(page) " / " counter(pages); font: 8pt sans-serif; color: #666; }
+}
+@media print {
+  html, body { background: #fff; }
+  .report-sheet,
+  .report-sheet.report-dashboard {
+    padding: 0;
+    font-size: 10pt;
+    line-height: 1.55;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+  .report-sheet h1 { margin: 0 0 2px; font-size: 18pt; string-set: report-title content(); }
+  .report-sheet h2 { font-size: 12pt; break-after: avoid; }
+  .report-sheet h3 { font-size: 10.5pt; break-after: avoid; }
+  .report-sheet table { font-size: 8.5pt; }
+  .report-sheet :is(.report-entry-data, .report-source, .report-laws, .report-date) { font-size: 9pt; }
+  .report-sheet .report-header { margin-bottom: 10px; }
+  .report-sheet .report-info { min-width: 0; }
+  .report-sheet .report-priority-band { margin-bottom: 12px; break-inside: avoid; }
+  .report-sheet .report-priority-band .report-priority { box-shadow: none; }
+  .report-sheet .report-grid { display: block; }
+  .report-sheet .report-quadrant {
+    margin: 0 0 10px;
+    padding: 8px 10px 10px;
+    border-top-width: 3pt;
+    border-radius: 0;
+    box-shadow: none;
+  }
+  .report-sheet .report-quadrant-note { margin-bottom: 6px; break-after: avoid; }
+  .report-sheet .report-empty { padding: 4px 0; }
+  .report-sheet .report-item { break-inside: avoid; }
+  .report-sheet .report-item + .report-item { margin-top: 10px; padding-top: 9px; }
+  .report-sheet tr { break-inside: avoid; }
+  .report-sheet thead { display: table-header-group; }
+  .report-sheet a { color: inherit; }
+  .report-sheet a.report-chip { color: var(--section-ink); }
+  .report-sheet a.report-chip.report-badge-primary { color: #fff; }
+}
