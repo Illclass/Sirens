@@ -13,7 +13,7 @@
 | 중대재해 알림e 조사통계 | 잠정·확정 집계 수집·검증, 선택적 DB 적재 | `scripts/moel/fatal_accident_statistics/` |
 | 산업안전 법령 원문 | 국가법령정보센터 현행 XML 수집·조문 청킹, 별도 로컬 임베딩 명령 | `scripts/laws/` |
 
-담당 분야별 맞춤 리포트의 근거를 읽기 전용으로 조회할 수 있습니다. 자동 분류, 보고서 생성·게시·메일 발송은 향후 구현 범위입니다.
+담당 분야별 맞춤 리포트의 근거를 읽기 전용으로 조회하고 일일 HTML 초안을 생성할 수 있습니다. 게시·메일 발송은 향후 구현 범위입니다.
 
 ## 뉴스 검색 범위 확인
 
@@ -62,6 +62,20 @@
 일일 조회에서는 `--start`, `--end`, `--as-of` 대신 `--report-date 2026-11-25`를 지정합니다. 본문 대상은 발행일 전날(KST) 게시 자료입니다. 지연 공개 사고는 게시일 기준으로 선정되며, 실제 사고일은 별도 필드에 보존됩니다. 이전에 게시된 예고는 D-7, D-3, D-1, 당일에 담당 분야의 `deadline_reminders`로만 반환합니다. 게시 자료가 없는 날에도 조회 범위를 이전 날짜로 넓히지 않습니다.
 
 M1~M7 모두 `핵심 내용 → 확인·조치 → 근거` 순서를 사용합니다. `확인·조치`에는 왜 이 업무와 관련되는지와 담당자가 할 일을 함께 적습니다. `먼저 확인`의 기준은 작업 전 안전조치, 오늘·내일 공식 기한, 실제 절차·점검 항목 변경 순이며 최대 3건을 표시합니다. `writing_policy`, `priority_policy` 및 분야별 `writing_guidance`는 초안 작성에 사용하는 설정입니다.
+
+### 일일 리포트 생성
+
+```bash
+mkdir -p data/exports
+.venv/bin/python -m scripts.reports.collect_evidence --report-date 2026-11-25 \
+  --domain M1 --domain M2 --domain M3 --domain M4 --domain M5 --domain M6 --domain M7 \
+  --output data/exports/report-evidence-2026-11-25.json
+.venv/bin/python -m scripts.reports.generate_daily \
+  --input data/exports/report-evidence-2026-11-25.json \
+  --output-dir data/reports/2026-11-25
+```
+
+`generate_daily`는 저장된 일일 근거 JSON을 받아 `.env`의 `OPENAI_API_KEY`로 본문 초안을 작성합니다. 기본 모델은 `gpt-4.1-mini`입니다. 새로 배정된 자료가 없는 날에는 API 호출 없이 공식 기한과 빈 섹션을 표시합니다. 담당 코드·출처·공식 기한은 입력에서 가져옵니다. 모델이 선택한 근거 번호와 본문 수치를 검사한 뒤 인용문을 해당 근거에서 가져옵니다. 결과 경로에는 담당별 HTML, 전체 목록인 `index.html`, 인용문을 포함한 `reports.json`이 생성됩니다.
 
 ## 폴더 구조
 

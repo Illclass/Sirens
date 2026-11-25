@@ -1,0 +1,133 @@
+.report-sheet {
+    --document-serif: "Batang", "바탕", "AppleMyungjo", "Nanum Myeongjo", "Noto Serif KR", serif;
+    --document-gothic: "Malgun Gothic", "맑은 고딕", "Apple SD Gothic Neo", "Noto Sans KR", sans-serif;
+    --section-ink: #111c82;
+    box-sizing: border-box;
+    width: 100%;
+    padding-block: clamp(24px, 6vw, 46px) 40px;
+    padding-inline: max(clamp(18px, 6vw, 45px), calc((100% - 570px) / 2));
+    background: #fff;
+    color: #111;
+    font: 15px/1.58 var(--document-serif);
+    color-scheme: light;
+    word-break: keep-all;
+    overflow-wrap: anywhere;
+  }
+  .report-sheet .report-meta {
+    display: grid;
+    grid-template-columns: minmax(0, .92fr) minmax(0, 1.08fr);
+    align-items: start;
+    gap: clamp(16px, 9vw, 62px);
+  }
+  .report-sheet table {
+    width: 100%;
+    border-collapse: collapse;
+    background: #fff;
+    font-size: 13px;
+    line-height: 1.35;
+    font-variant-numeric: tabular-nums;
+  }
+  .report-sheet :is(th, td) {
+    padding: 3px 6px;
+    border: 1px solid #404040;
+    text-align: left;
+  }
+  .report-sheet th { font-weight: 400; text-align: center; }
+  .report-sheet th[scope="row"],
+  .report-sheet time { white-space: nowrap; }
+  .report-sheet time { font-variant-numeric: tabular-nums; }
+  .report-sheet h1,
+  .report-sheet h2 {
+    font-family: var(--document-gothic);
+    font-weight: 800;
+  }
+  .report-sheet h1 {
+    margin: 19px 0 2px;
+    font-size: clamp(23px, 4.6vw, 30px);
+    letter-spacing: -.045em;
+    line-height: 1.25;
+  }
+  .report-sheet .report-aside {
+    margin: 0 0 21px;
+    text-align: right;
+    font-size: 12px;
+    color: #333;
+  }
+  .report-sheet section + section { margin-top: 20px; }
+  .report-sheet h2 {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    margin: 0 0 4px;
+    font-size: 17px;
+    line-height: 1.35;
+    color: var(--section-ink);
+  }
+  .report-sheet h2::before {
+    content: "";
+    box-sizing: border-box;
+    width: 9px;
+    height: 9px;
+    border: 1px solid currentColor;
+  }
+  .report-sheet .report-item { margin-left: 18px; }
+  .report-sheet .report-item + .report-item {
+    margin-top: 12px;
+    padding-top: 12px;
+    border-top: 1px solid #b8b8b8;
+  }
+  .report-sheet h3 {
+    margin: 0 0 3px;
+    color: inherit;
+    font: 700 15px/1.5 var(--document-serif);
+  }
+  .report-sheet .report-priority {
+    border: 1px solid #333;
+    padding: 8px 12px;
+  }
+  .report-sheet .report-priority ul { margin: 0; padding-left: 1.2em; }
+  .report-sheet .report-priority li + li { margin-top: 3px; }
+  .report-sheet .report-priority a { color: var(--section-ink); text-decoration: underline; }
+  .report-sheet .report-priority a:focus-visible { outline: 2px solid var(--section-ink); }
+  .report-sheet .report-entry-data {
+    display: grid;
+    grid-template-columns: 5.5em minmax(0, 1fr);
+    column-gap: 8px;
+    row-gap: 2px;
+    margin: 0;
+    font-size: 14px;
+  }
+  .report-sheet .report-entry-data dt { font-weight: 700; }
+  .report-sheet .report-entry-data dd { margin: 0; }
+  .report-sheet .report-source {
+    margin: 5px 0 0;
+    color: #333;
+    font-size: 13px;
+  }
+  .report-sheet .report-source cite { font-style: normal; }
+  @media (max-width: 405px) {
+    .report-sheet .report-meta { grid-template-columns: 1fr; gap: 8px; }
+    .report-sheet .report-item { margin-left: 0; }
+    .report-sheet .report-entry-data { grid-template-columns: 4.5em minmax(0, 1fr); }
+  }
+  @media print {
+    .report-sheet .report-item { break-inside: avoid; }
+    .report-sheet h2 { break-after: avoid; }
+  }
+
+html, body { margin: 0; background: #fff; }
+.report-sheet .report-source a, .report-sheet table a { color: var(--section-ink); }
+.report-sheet .report-date { margin: 0 0 3px; color: #333; font-size: 13px; }
+.report-sheet .review-label { color: #333; font: 600 12px var(--document-gothic); }
+.report-sheet .deadline-date { text-align: right; }
+.report-sheet td[colspan] { text-align: left; }
+.report-sheet .report-item > p { margin: 0; }
+.report-sheet .report-item > p.report-source { margin-top: 5px; }
+.report-sheet .report-checks { margin: 3px 0 0; padding-left: 1.25em; }
+.report-sheet article, .report-sheet tr { scroll-margin-top: 12px; }
+.report-sheet th { min-width: 3em; }
+.report-sheet nav a { color: var(--section-ink); }
+@media print {
+  .report-sheet { padding-inline: 0; }
+  .report-sheet a { color: inherit; }
+}
