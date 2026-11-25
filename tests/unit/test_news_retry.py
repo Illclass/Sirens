@@ -2,7 +2,7 @@ import unittest
 from datetime import date
 from unittest.mock import MagicMock, call, patch
 
-from app.db.news.siren_search import process_pending_news
+from app.db.news.siren_search import link_articles, process_pending_news
 from app.news.pipeline import search_and_verify_news
 
 
@@ -13,6 +13,37 @@ ACCIDENT = {
 NAVER_ARTICLE = {"url": "https://example.test/naver", "title": "네이버 후보"}
 WEB_ARTICLE = {"url": "https://example.test/web", "title": "외부 후보", "feed": "WEB_NEWS"}
 EMPTY_SEARCH = {"status": "searched", "articles": [], "queries": []}
+
+
+class NewsPersistenceTests(unittest.TestCase):
+    def test_unverified_articles_do_not_touch_news_tables(self):
+        connection = MagicMock()
+
+        self.assertEqual(link_articles(connection, 1, [NAVER_ARTICLE]), 0)
+
+        connection.execute.assert_not_called()
+
+    @patch("app.db.news.siren_search.stored_news", return_value=[])
+    def test_only_verified_article_is_written_and_can_promote_a_legacy_candidate(self, _stored):
+        connection = MagicMock()
+        lock, document, content, insert, promote, representative = (MagicMock() for _ in range(6))
+        document.fetchone.return_value = (2,)
+        content.fetchone.return_value = (3,)
+        insert.rowcount = 0  # The pair already exists as a legacy candidate.
+        connection.execute.side_effect = [lock, document, content, insert, promote, representative]
+        url = WEB_ARTICLE["url"]
+
+        self.assertEqual(link_articles(
+            connection, 1, [NAVER_ARTICLE, WEB_ARTICLE], verified={url: (True,)}, representative=url,
+        ), 0)
+
+        _, lookup, _, insert_relation, promote_candidate, set_representative = connection.execute.call_args_list
+        self.assertEqual(lookup.args[1][-1], url)
+        self.assertIn("'RELATED_NEWS'", insert_relation.args[0])
+        self.assertEqual(insert_relation.args[1], (1, 3))
+        self.assertIn("relation_type = 'RELATED_NEWS_CANDIDATE'", promote_candidate.args[0])
+        self.assertEqual(promote_candidate.args[1], (1, 3))
+        self.assertEqual(set_representative.args[1], (1, 3))
 
 
 class NewsRetryTests(unittest.TestCase):
@@ -67,6 +98,16 @@ class NewsRetryTests(unittest.TestCase):
         self.assertEqual(result["naver_attempts"], 0)
         self.find.assert_not_called()
         self.external.assert_not_called()
+
+    def test_legacy_candidate_can_be_reverified_without_a_new_search_hit(self):
+        previous = [(WEB_ARTICLE["url"], WEB_ARTICLE["title"], "RELATED_NEWS_CANDIDATE", WEB_ARTICLE["feed"])]
+        self.verify.return_value = ({WEB_ARTICLE["url"]: (True,)}, set())
+
+        result = search_and_verify_news(ACCIDENT, previous)
+
+        self.verify.assert_called_once_with(ACCIDENT, [WEB_ARTICLE])
+        self.assertEqual(result["outcome"], "verified")
+        self.assertEqual(set(result["verified"]), {WEB_ARTICLE["url"]})
 
     def test_external_error_is_recorded_without_another_external_attempt(self):
         response = {"status": "error", "articles": [], "queries": [{"status": "error"}]}

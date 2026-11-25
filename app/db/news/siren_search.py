@@ -34,6 +34,9 @@ def stored_news(connection, content_id):
 
 
 def link_articles(connection, content_id, articles, *, verified=None, representative=None):
+    verified = verified or {}
+    articles = [article for article in articles if article["url"] in verified]
+
     if not articles:
         return 0
 
@@ -42,7 +45,6 @@ def link_articles(connection, content_id, articles, *, verified=None, representa
     feed_ids = {}
     stored_urls = {article_identity(url): url for url, _, _, _ in stored_news(connection, content_id)}
     linked = 0
-    verified = verified or {}
 
     for article in sorted(articles, key=lambda article: article["url"]):
         url = article["url"]
@@ -120,23 +122,21 @@ def link_articles(connection, content_id, articles, *, verified=None, representa
         linked += connection.execute(
             """
             INSERT INTO public.content_relation (source_content_id, related_content_id, relation_type)
-            VALUES (%s, %s, %s)
+            VALUES (%s, %s, 'RELATED_NEWS')
             ON CONFLICT (source_content_id, related_content_id) DO NOTHING
             """,
-            (content_id, news_id,
-             "RELATED_NEWS" if article["url"] in verified else "RELATED_NEWS_CANDIDATE"),
+            (content_id, news_id),
         ).rowcount
 
-        if article["url"] in verified:
-            connection.execute(
-                """
-                UPDATE public.content_relation SET relation_type = 'RELATED_NEWS'
-                WHERE source_content_id = %s AND related_content_id = %s
-                  AND relation_type = 'RELATED_NEWS_CANDIDATE'
-                """,
-                (content_id, news_id),
-            )
-        if article["url"] == representative and article["url"] in verified:
+        connection.execute(
+            """
+            UPDATE public.content_relation SET relation_type = 'RELATED_NEWS'
+            WHERE source_content_id = %s AND related_content_id = %s
+              AND relation_type = 'RELATED_NEWS_CANDIDATE'
+            """,
+            (content_id, news_id),
+        )
+        if url == representative:
             connection.execute(
                 """
                 UPDATE public.content_relation AS relation SET relation_type = 'REPRESENTATIVE_NEWS'
