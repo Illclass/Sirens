@@ -389,4 +389,4 @@ export function initStatistics() {
     document.querySelector("[data-breakdown][aria-pressed=true]").focus();
   });
 }
-export { statisticsPage };
+export { statisticsPage, periodKey };

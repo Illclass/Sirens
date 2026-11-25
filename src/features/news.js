@@ -4,6 +4,13 @@ import { sourceTexts } from "../data/sources.js";
 import { widgetIcon } from "./subscriptions.js";
 import { referenceSirens } from "../data/posters.js";
 import { orderedArticles } from "./catalog.js";
+import {
+  getCounts,
+  getDetail,
+  getList,
+  isServerNews,
+  lastKnownPages,
+} from "./newsApi.js";
 const newsPageSize = 10;
 let currentNewsPage = 1;
 let newsQuery = "";
@@ -14,7 +21,10 @@ function articleAnalysis(n) {
     52: "11월 한 달 동안 배포된 사고 알림을 모은 자료입니다. 개별 알림은 사고 경위를 살피는 데 유용하며, 공개된 알림 수만으로 전체 사고 빈도를 판단하기는 어렵습니다.",
     53: "철골 위를 이동하는 과정에서 발생한 추락입니다. 광주 사례와 같은 추락 유형이지만, 이 사례에서는 작업 지점 사이의 이동 경로가 사고를 이해하는 단서입니다.",
   };
-  const text = readings[n.id] || suggestedShareReason(n);
+  const text = n.server
+    ? getDetail(n).data?.analysis
+    : readings[n.id] || suggestedShareReason(n);
+  if (!text) return "";
   const first = text.split(/(?<=[.!?])\s+|\n/)[0].trim();
   const rest = text.slice(first.length).trim();
   return `<section class="collection-note" aria-label="에이전트 분석"><h3>분석한 핵심</h3><p>${safe(first)}</p>${
@@ -55,7 +65,87 @@ function ministryNotice(n) {
     ${files ? `<div class="notice-attachments"><h3>첨부파일</h3><ul>${files}</ul></div>` : ""}
 </section>`;
 }
+const paragraphs = (text) =>
+  String(text || "")
+    .split(/\n+/)
+    .filter((t) => t.trim())
+    .map((t) => `<p class="article-body">${safe(t)}</p>`)
+    .join("");
+const section = (title, inner) => (inner ? `<section><h3>${title}</h3>${inner}</section>` : "");
+const fact = (label, value) => (value ? `<li><strong>${label}</strong> ${safe(value)}</li>` : "");
+function attachmentList(files) {
+  const items = (files || [])
+    .filter((f) => f.url)
+    .map((f) => {
+      const title = f.filename || "첨부파일";
+      return `<li><a class="notice-file" href="${safe(f.url)}" target="_blank" rel="noopener noreferrer">
+      <span class="notice-file-icon">${widgetIcon("file")}</span>
+      <span class="notice-file-copy"><strong>${safe(title)}</strong>${f.format ? `<span>${safe(f.format)}</span>` : ""}</span>
+      <span class="notice-file-action">파일 열기 ${widgetIcon("external")}</span>
+    </a></li>`;
+    })
+    .join("");
+  return items ? `<div class="notice-attachments"><h3>첨부파일</h3><ul>${items}</ul></div>` : "";
+}
+function serverDetail(n) {
+  const { status, data: d } = getDetail(n);
+  if (status === "loading") return '<p class="small muted">불러오는 중…</p>';
+  if (status === "error" || !d) return '<p class="small muted">상세 내용을 불러오지 못했어요. 잠시 후 다시 시도해 주세요.</p>';
+  if (n.type === "NEWS") {
+    const summary = d.summary || n.body;
+    const body = d.bodyText
+      ? `<section class="original-reading-column"><h3>기사 원문</h3>${paragraphs(d.bodyText)}<p class="small muted">${safe(d.licenseNote || "")}</p></section>`
+      : "";
+    return section("기사 요약", paragraphs(summary)) + body;
+  }
+  if (n.type === "MOEL") {
+    const body = d.bodyText || d.summary || n.body;
+    return `<section class="ministry-notice original-reading-column" id="notice-preview" tabindex="-1"><h3>공지 원문</h3>${paragraphs(body)}${attachmentList(d.attachments)}</section>`;
+  }
+  if (n.type === "SIREN") {
+    const facts = [
+      fact("발생", [d.accidentDate, d.accidentTime && String(d.accidentTime).slice(0, 5)].filter(Boolean).join(" ")),
+      fact("지역", d.region),
+      fact("업종", d.industry),
+      fact("재해유형", d.accidentType),
+      fact("원인물", d.causeObject),
+    ].join("");
+    const prevention = (d.preventionMeasures || []).map((m) => `<li>${safe(m)}</li>`).join("");
+    const image = d.imageUrl || d.sourceImageUrl;
+    return `<div class="synced-siren">${image ? `<img src="${safe(image)}" alt="${safe(d.title || n.title)}" loading="lazy">` : ""}
+      <div class="siren-context">${section("사고 개요", paragraphs(d.description || n.body) + (facts ? `<ul class="plain-list">${facts}</ul>` : ""))}${section("예방 대책", prevention ? `<ul>${prevention}</ul>` : "")}</div></div>`;
+  }
+  if (d.kind === "PUBLICATION") {
+    const items = (d.items || [])
+      .map(
+        (i) => `<details><summary>${safe(i.targetName || "")} ${safe(i.amendmentType || "")}</summary>
+        ${paragraphs(i.majorChanges)}${i.beforeText ? `<h4>개정 전</h4>${paragraphs(i.beforeText)}` : ""}${i.afterText ? `<h4>개정 후</h4>${paragraphs(i.afterText)}` : ""}</details>`,
+      )
+      .join("");
+    return section("제·개정 항목", items);
+  }
+  const dates = [
+    fact("공고일", d.announcedOn),
+    fact("의견 제출", [d.opinionStartDate, d.opinionEndDate].filter(Boolean).join(" ~ ")),
+  ].join("");
+  return (dates ? `<ul class="plain-list">${dates}</ul>` : "") + section("개정 이유", paragraphs(d.purpose)) + section("주요 내용", paragraphs(d.majorChanges)) || paragraphs(n.body);
+}
+function articleUrl(n) {
+  return n.server ? getDetail(n).data?.sourceUrl || "" : n.url;
+}
+function newsCount(kind) {
+  if (!isServerNews()) {
+    return kind === "전체"
+      ? orderedArticles.length
+      : orderedArticles.filter((a) => a.kind === kind).length;
+  }
+  const c = getCounts();
+  if (!c) return "";
+  const type = { 뉴스: "NEWS", 법령: "LAW", 고용노동부: "MOEL", 사이렌: "SIREN" }[kind];
+  return type ? (c[type] ?? 0) : Object.values(c).reduce((a, b) => a + b, 0);
+}
 function newsDetail(n) {
+  if (n.server) return serverDetail(n);
   if (n.kind === "고용노동부") return ministryNotice(n);
   const siren = sirenFor(n);
   const asset = referenceSirens[siren];
@@ -86,12 +176,30 @@ function newsDetail(n) {
   }
   return `<h3>${n.kind === "뉴스" ? "기사 본문" : "주요 내용"}</h3><p class="article-body">${safe(n.body)}</p>`;
 }
+function getServerSelection() {
+  let entry = getList(state.filter, state.search, currentNewsPage);
+  if (entry.status === "ok" && currentNewsPage > entry.pages) {
+    currentNewsPage = entry.pages;
+    entry = getList(state.filter, state.search, currentNewsPage);
+  }
+  const rows = entry.status === "ok" ? entry.items : [];
+  const n = rows.find((item) => item.id === state.current) || rows[0];
+  if (n) state.current = n.id;
+  return {
+    rows,
+    article: n,
+    pages: entry.status === "ok" ? entry.pages : lastKnownPages(),
+    total: entry.total,
+    status: entry.status,
+  };
+}
 function getNewsSelection() {
   const queryKey = state.filter + "\0" + state.search;
   if (newsQuery !== queryKey) {
     currentNewsPage = 1;
     newsQuery = queryKey;
   }
+  if (isServerNews()) return getServerSelection();
   const terms = state.search.trim().toLowerCase().split(/\s+/);
   const matches = orderedArticles.filter(
     (n) =>
@@ -112,7 +220,8 @@ function getNewsSelection() {
     rows,
     article: n,
     pages,
-    matches,
+    total: matches.length,
+    status: "ok",
   };
 }
 const mailDraft = () => state.mailQueue.find((q) => q.status === "pending");
@@ -128,6 +237,8 @@ export {
   mailDraft,
   getNewsSelection,
   articleAnalysis,
+  articleUrl,
+  newsCount,
   newsDetail,
   currentNewsPage,
   setCurrentNewsPage,

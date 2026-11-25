@@ -1,17 +1,21 @@
+import {sourceColors} from "../briefing/issue";
 import {
   getNewsSelection,
   articleAnalysis,
   newsDetail,
+  articleUrl,
+  newsCount,
   kindLabel,
   currentNewsPage,
 } from "../features/news";
 import { state, canSend, mobileNewsDetail } from "../features/session";
-import { orderedArticles, figmaIcon } from "../features/catalog";
+import { figmaIcon } from "../features/catalog";
 import { widgetIcon } from "../features/subscriptions";
 import { featureNodes } from "../FeatureContent";
 const categories = ["전체", "고용노동부", "뉴스", "법령", "사이렌"];
 function ArticleDetail({ article }) {
-  const { id, kind, title, date, poster, url } = article;
+  const { id, kind, title, date, poster } = article;
+  const url = articleUrl(article);
   return (
     <article className="news-reading-pane" aria-labelledby="news-story-title">
       <button type="button" className="button news-list-back" data-news-back>
@@ -33,17 +37,19 @@ function ArticleDetail({ article }) {
               원문 보기
             </button>
           ) : (
-            <a
-              className="news-detail-action"
-              href={url}
-              target="_blank"
-              rel="noopener noreferrer"
-              aria-label="원문 보기 (새 탭)"
-            >
-              원문 보기
-            </a>
+            url && (
+              <a
+                className="news-detail-action"
+                href={url}
+                target="_blank"
+                rel="noopener noreferrer"
+                aria-label="원문 보기 (새 탭)"
+              >
+                원문 보기
+              </a>
+            )
           )}
-          {canSend() && (
+          {canSend() && !article.server && (
             <button
               type="button"
               className="news-detail-action"
@@ -64,8 +70,20 @@ function ArticleDetail({ article }) {
     </article>
   );
 }
+// 1 … 현재±2 … 마지막 형태로 보여 줄 페이지 번호 목록
+function pageWindow(current, total) {
+  const set = new Set([1, total]);
+  for (let p = current - 2; p <= current + 2; p++) if (p >= 1 && p <= total) set.add(p);
+  const list = [...set].sort((a, b) => a - b);
+  const out = [];
+  list.forEach((p, i) => {
+    if (i && p - list[i - 1] > 1) out.push("…" + p);
+    out.push(p);
+  });
+  return out;
+}
 export default function News() {
-  const { rows, article, pages, matches } = getNewsSelection();
+  const { rows, article, pages, total, status } = getNewsSelection();
   const filtered = state.filter !== "전체" || Boolean(state.search.trim());
   return (
     <section
@@ -86,13 +104,12 @@ export default function News() {
               key={kind}
               type="button"
               data-filter={kind}
+              style={{"--source-color":sourceColors[kind]||"transparent"}}
               aria-pressed={state.filter === kind}
             >
               {kind}{" "}
               <span className="collection-filter-count">
-                {kind === "전체"
-                  ? orderedArticles.length
-                  : orderedArticles.filter((a) => a.kind === kind).length}
+                {newsCount(kind)}
               </span>
             </button>
           ))}
@@ -114,11 +131,11 @@ export default function News() {
         <section className="news-results" aria-label="소식 목록">
           <div className="news-results-head">
             <div className="collection-scope">
-              <strong>수집한 소식 {orderedArticles.length}건</strong>
+              <strong>수집한 소식 {newsCount("전체")}건</strong>
               {filtered && (
                 <span>
                   {state.filter}
-                  {state.search.trim() ? " 검색 결과" : ""} · {matches.length}건
+                  {state.search.trim() ? " 검색 결과" : ""} · {total}건
                 </span>
               )}
             </div>
@@ -142,7 +159,13 @@ export default function News() {
               </li>
             ))}
             {!rows.length && (
-              <li className="news-empty">해당하는 소식이 없어요.</li>
+              <li className="news-empty">
+                {status === "loading"
+                  ? "불러오는 중…"
+                  : status === "error"
+                    ? "소식을 불러오지 못했어요."
+                    : "해당하는 소식이 없어요."}
+              </li>
             )}
           </ul>
           {pages > 1 && (
@@ -155,21 +178,22 @@ export default function News() {
               >
                 {featureNodes(widgetIcon("previous"))}
               </button>
-              {Array.from(
-                {
-                  length: pages,
-                },
-                (_, i) => i + 1,
-              ).map((page) => (
-                <button
-                  type="button"
-                  key={page}
-                  data-news-page={page}
-                  aria-current={page === currentNewsPage ? "page" : undefined}
-                >
-                  {page}
-                </button>
-              ))}
+              {pageWindow(currentNewsPage, pages).map((page) =>
+                typeof page === "string" ? (
+                  <span key={page} className="news-page-gap" aria-hidden="true">
+                    …
+                  </span>
+                ) : (
+                  <button
+                    type="button"
+                    key={page}
+                    data-news-page={page}
+                    aria-current={page === currentNewsPage ? "page" : undefined}
+                  >
+                    {page}
+                  </button>
+                ),
+              )}
               <button
                 type="button"
                 data-news-page={currentNewsPage + 1}
