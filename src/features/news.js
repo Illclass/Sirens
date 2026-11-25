@@ -96,6 +96,8 @@ function serverDetail(n) {
     const body = d.bodyText
       ? `<section class="original-reading-column"><h3>기사 원문</h3>${paragraphs(d.bodyText)}<p class="small muted">${safe(d.licenseNote || "")}</p></section>`
       : "";
+    if (!summary && !d.bodyText)
+      return `<p class="small muted">요약 정보가 아직 없습니다.${d.sourceUrl ? " 원문 보기에서 내용을 확인해 주세요." : ""}</p>`;
     return section("기사 요약", paragraphs(summary)) + body;
   }
   if (n.type === "MOEL") {
@@ -112,7 +114,7 @@ function serverDetail(n) {
     ].join("");
     const prevention = (d.preventionMeasures || []).map((m) => `<li>${safe(m)}</li>`).join("");
     const image = d.imageUrl || d.sourceImageUrl;
-    return `<div class="synced-siren">${image ? `<img src="${safe(image)}" alt="${safe(d.title || n.title)}" loading="lazy">` : ""}
+    return `<div class="synced-siren">${image ? `<button type="button" class="poster-button" data-poster="server" data-poster-src="${safe(image)}" data-poster-title="${safe(d.title || n.title)}" aria-label="사이렌 원본 이미지 확대"><img src="${safe(image)}" alt="${safe(d.title || n.title)}" loading="lazy"><span>원본 이미지 크게 보기</span></button>` : ""}
       <div class="siren-context">${section("사고 개요", paragraphs(d.description || n.body) + (facts ? `<ul class="plain-list">${facts}</ul>` : ""))}${section("예방 대책", prevention ? `<ul>${prevention}</ul>` : "")}</div></div>`;
   }
   if (d.kind === "PUBLICATION") {
