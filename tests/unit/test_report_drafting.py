@@ -116,6 +116,43 @@ class DailyReportDraftTests(unittest.TestCase):
         self.assertIn("11. 26.", markup)
         self.assertIn(SOURCE["prevention_measures"][0], markup)
 
+    def test_m6_uses_the_representative_article_as_a_separate_fact_source(self):
+        payload = evidence_payload()
+        article = {
+            "title": "사다리 추락 보도", "source_url": "https://example.test/news",
+            "relation_type": "REPRESENTATIVE_NEWS", "body_excerpt": "작업자는 추락 뒤 병원으로 옮겨졌다.",
+        }
+        payload["evidence"][INCIDENT]["related_news"] = [
+            {**article, "relation_type": "RELATED_NEWS", "body_excerpt": "다른 기사 발췌"},
+            article,
+        ]
+
+        with self.assertRaisesRegex(ReportDraftError, "대표 기사 본문 번호"):
+            generate_daily_reports(payload, client=model_client(ENTRY))
+
+        client = model_client({
+            **ENTRY, "facts": "작업자가 사다리에서 추락했다. 보도에 따르면 작업자는 병원으로 옮겨졌다.",
+            "fact_sources": [2, 4],
+        })
+
+        bundle = generate_daily_reports(payload, client=client)
+
+        report = bundle["reports"]["M6"]["primary"][0]
+        self.assertEqual(report["fact_citations"][-1], {
+            "source": "representative_news", "quote": article["body_excerpt"],
+        })
+        request = client.chat.completions.parse.call_args.kwargs["messages"][1]["content"]
+        self.assertNotIn("다른 기사 발췌", request)
+        markup = render_daily_report(bundle, "M6")
+        self.assertIn('대표 기사 본문 인용 · <a href="https://example.test/news"', markup)
+        self.assertEqual(markup.count('href="https://example.test/news"'), 1)
+
+        payload["reports"]["M5"] = payload["reports"].pop("M6")
+        client = model_client(ENTRY)
+        generate_daily_reports(payload, client=client)
+        request = client.chat.completions.parse.call_args.kwargs["messages"][1]["content"]
+        self.assertNotIn(article["body_excerpt"], request)
+
     @patch("app.reports.drafting.OpenAI")
     def test_reminder_only_report_skips_the_model(self, openai):
         bundle = generate_daily_reports(evidence_payload(section=None, reminder=True))
@@ -131,6 +168,37 @@ class DailyReportDraftTests(unittest.TestCase):
         self.assertEqual(bundle["reports"]["M6"]["primary"], [])
         self.assertEqual(bundle["reports"]["M6"]["review"][0]["priority"], "none")
         self.assertEqual(bundle["reports"]["M6"]["priorities"], [])
+
+    def test_allocated_reference_uses_evidence_when_the_model_omits_it(self):
+        omitted = {
+            **ENTRY, "decision": "omit", "title": "", "facts": "", "action": "",
+            "fact_sources": [], "action_sources": [], "priority": "none", "priority_line": "",
+        }
+        client = model_client(omitted)
+        payload = evidence_payload(section="references")
+        bundle = generate_daily_reports(payload, client=client)
+        report = bundle["reports"]["M6"]
+
+        self.assertEqual(report["references"][0]["facts"], SOURCE["description"])
+        self.assertEqual(report["references"][0]["prevention_checks"], SOURCE["prevention_measures"])
+        self.assertEqual(report["priorities"], [])
+        self.assertIn(INCIDENT, bundle["evidence"])
+
+        references = render_daily_report(bundle, "M6").split('id="reference-title"', 1)[1]
+        self.assertIn(SOURCE["description"], references)
+        self.assertIn(SOURCE["source_url"], references)
+        self.assertEqual(generate_daily_reports(evidence_payload(), client=client)["reports"]["M6"]["primary"], [])
+
+    def test_allocated_reference_stays_in_references_if_model_marks_it_for_review(self):
+        payload = evidence_payload(section="references")
+        client = model_client({**ENTRY, "decision": "review"})
+
+        bundle = generate_daily_reports(payload, client=client)
+        report = bundle["reports"]["M6"]
+
+        self.assertEqual(report["references"][0]["evidence_id"], INCIDENT)
+        self.assertEqual(report["references"][0]["priority"], "none")
+        self.assertEqual(report["review"], [])
 
     def test_generated_citation_from_another_record_is_rejected(self):
         client = model_client({**ENTRY, "action_sources": [8]})

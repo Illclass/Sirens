@@ -7,6 +7,7 @@ from pathlib import Path
 from psycopg.rows import dict_row
 
 from app.news.pipeline import VERIFIED_RELATIONS
+from app.news.siren import accident_clues
 from app.reports.law_references import law_mentions, read_articles
 
 
@@ -19,6 +20,7 @@ OFFICIAL_FEEDS = (
 )
 SOURCE_RULES = {SIREN_FEED: "NEWS-SI", "MOEL_ACCIDENT_INVESTIGATION": "NEWS-AC"}
 FINDING_TERMS = ("주요 위반사항", "주요 지적사항", "산업안전 분야 감독 결과", "미수검", "미설치", "미접지", "미실시")
+NEWS_EVENT = re.compile(r"[①②③④⑤⑥⑦⑧⑨⑩]\s*(\d{1,2})\.(\d{1,2})\.\s*(\d{1,2}:\d{2})")
 
 
 def load_routing(path=ROUTING_PATH):
@@ -94,7 +96,7 @@ def _read_sources(cur, start, end, as_of, deadline_offsets):
     return official, cur.fetchall()
 
 
-def _read_support(cur, official, sirens):
+def _read_support(cur, official, sirens, *, include_news_body):
     document_ids = [item["document_id"] for item in official + sirens if item["document_id"] is not None]
     cur.execute(
         """
@@ -115,7 +117,8 @@ def _read_support(cur, official, sirens):
 
     cur.execute(
         """
-        SELECT r.source_content_id, r.relation_type, d.document_id, d.title, d.source_url, f.code AS feed
+        SELECT r.source_content_id, r.relation_type, d.document_id, d.title, d.source_url, f.code AS feed,
+               CASE WHEN %s AND r.relation_type = 'REPRESENTATIVE_NEWS' THEN d.body_text END AS body_text
         FROM public.content_relation r
         JOIN public.content_document cd ON cd.content_id = r.related_content_id AND cd.item_key = 'article'
         JOIN public.source_document d ON d.document_id = cd.document_id
@@ -124,12 +127,22 @@ def _read_support(cur, official, sirens):
           AND f.code = ANY(%s) AND d.document_kind = 'NEWS_ARTICLE'
         ORDER BY r.source_content_id, (r.relation_type = 'REPRESENTATIVE_NEWS') DESC, d.document_id
         """,
-        ([item["content_id"] for item in sirens], sorted(VERIFIED_RELATIONS), list(NEWS_FEEDS)),
+        (include_news_body, [item["content_id"] for item in sirens], sorted(VERIFIED_RELATIONS), list(NEWS_FEEDS)),
     )
     news_by_content = defaultdict(list)
+    sirens_by_content = {item["content_id"]: item for item in sirens}
 
     for article in cur.fetchall():
-        news_by_content[article.pop("source_content_id")].append(article)
+        body = article.pop("body_text")
+        content_id = article.pop("source_content_id")
+
+        if body and body.strip():
+            excerpt = _news_excerpt(sirens_by_content[content_id], body)
+
+            if excerpt:
+                article["body_excerpt"] = excerpt
+
+        news_by_content[content_id].append(article)
 
     return chunks_by_document, news_by_content
 
@@ -226,6 +239,36 @@ def _excerpt(text, terms=(), *, focus=(), limit=560):
     return ("…" if start else "") + text[start:start + limit] + ("…" if start + limit < len(text) else "")
 
 
+def _news_excerpt(siren, body):
+    """사고를 번호로 나열한 기사에서는 같은 날짜·시각·지역의 대목을 사용합니다."""
+
+    events = list(NEWS_EVENT.finditer(body))
+
+    if len(events) < 2:
+        return _excerpt(body, limit=1800)
+
+    day, clock = siren["accident_date"], siren["accident_time"]
+
+    if not day or not clock:
+        return None
+
+    region, _, _, _ = accident_clues(siren)
+
+    for index, event in enumerate(events):
+        month, day_number, event_clock = event.groups()
+
+        if (int(month), int(day_number), event_clock.zfill(5)) != (day.month, day.day, clock.strftime("%H:%M")):
+            continue
+
+        end = events[index + 1].start() if index + 1 < len(events) else len(body)
+        passage = re.split(r"\s+-\s+\(|\s+▲", body[event.start() + 1:end], maxsplit=1)[0]
+
+        if region and _contains(passage, region):
+            return _excerpt(passage, limit=1800)
+
+    return None
+
+
 def _assign(reports, evidence_id, rules, codes, matches, *, reminder_days=None):
     for domain, report in reports.items():
         primary = next((code for code in codes if rules[code]["primary"] == domain), None)
@@ -285,7 +328,7 @@ def collect_evidence(connection, config, domains, start, end, as_of, *, daily=Fa
         cur.execute("SET LOCAL TIME ZONE 'Asia/Seoul'")
         cur.execute("SET LOCAL statement_timeout = '15s'")
         official, sirens = _read_sources(cur, start, end, as_of, deadline_offsets)
-        chunks, news = _read_support(cur, official, sirens)
+        chunks, news = _read_support(cur, official, sirens, include_news_body="M6" in domains)
         sources = official + sirens
         references = [
             law_mentions(source, [chunk for chunk in chunks[source["document_id"]]

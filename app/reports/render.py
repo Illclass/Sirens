@@ -59,14 +59,17 @@ def _citations(item, record, domain):
     if record.get("notice_number"):
         label += f' · {record["notice_number"]}'
 
-    cited_chunks = {citation["source"] for field in ("fact_citations", "action_citations")
-                    for citation in item[field]}
+    cited_sources = {
+        citation["source"]
+        for field in ("fact_citations", "action_citations")
+        for citation in item[field]
+    }
     attachments = {}
 
     for chunk in sorted(record["chunks"], key=lambda item: item.get("page_start") or 0):
         url = chunk.get("attachment_url")
 
-        if chunk["chunk_id"] not in cited_chunks or not url:
+        if chunk["chunk_id"] not in cited_sources or not url:
             continue
 
         pages = attachments.setdefault(url, [])
@@ -86,11 +89,14 @@ def _citations(item, record, domain):
     )
 
     if domain == "M6" and is_siren:
-        article = next((news for news in record["related_news"]
-                        if news["relation_type"] == "REPRESENTATIVE_NEWS"), None)
+        article = next(
+            (news for news in record["related_news"] if news["relation_type"] == "REPRESENTATIVE_NEWS"),
+            None,
+        )
 
         if article and article["source_url"] != source_url and article["source_url"] not in attachments:
-            citations.append("관련 보도 " + _link(article["source_url"], article["title"]))
+            article_label = "대표 기사 본문 인용" if "representative_news" in cited_sources else "관련 보도"
+            citations.append(f"{article_label} · " + _link(article["source_url"], article["title"]))
 
     return "".join(f"<li>{citation}</li>" for citation in citations)
 

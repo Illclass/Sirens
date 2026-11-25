@@ -1,7 +1,7 @@
 import unittest
-from datetime import date
+from datetime import date, time
 
-from app.reports.evidence import _assign, _match_routes, _selection, _support_for, load_routing
+from app.reports.evidence import _assign, _match_routes, _news_excerpt, _selection, _support_for, load_routing
 
 
 class ReportEvidenceTests(unittest.TestCase):
@@ -54,6 +54,20 @@ class ReportEvidenceTests(unittest.TestCase):
         ]
 
         self.assertEqual(_support_for({"content_id": 12}, chunks, []), [{"content_id": 12, "excerpt": "비계"}])
+
+    def test_roundup_only_supplies_the_matching_accident_to_the_report(self):
+        accident = {
+            "accident_date": date(2026, 11, 7), "accident_time": time(8, 55),
+            "region": "전남광주 북구", "cause_object": "철판",
+            "description": "철판 절단 작업 중 추락", "accident_type": "떨어짐",
+        }
+        body = (
+            "① 11.7. 08:55경 / 전남광주 북구 월출동 / 철판 절단 작업 중 추락 "
+            "② 11.7. 10:22경 / 경기 안성시 / 용접 작업 중 추락"
+        )
+
+        self.assertEqual(_news_excerpt(accident, body), "11.7. 08:55경 / 전남광주 북구 월출동 / 철판 절단 작업 중 추락")
+        self.assertIsNone(_news_excerpt({**accident, "region": "경기 안성시"}, body))
 
     def test_inspection_report_prioritizes_equipment_findings_over_repeated_headings(self):
         source = {"content_id": 1, "feed": "MOEL_PRESS", "title": "산업안전 합동 감독 결과"}
