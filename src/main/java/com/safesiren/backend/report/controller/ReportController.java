@@ -11,6 +11,8 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+import com.safesiren.backend.report.dto.ReportDetailResponse;
+import org.springframework.web.bind.annotation.PathVariable;
 
 /** 정보 리포트 API */
 @RestController
@@ -26,5 +28,11 @@ public class ReportController {
             @AuthenticationPrincipal Long userId, // 필터가 토큰에서 꺼내 넣어준 로그인 사용자 번호
             @RequestParam YearMonth month) { // 필수. 형식이 틀리면 400, 없으면 400
         return ResponseEntity.ok(ApiResponse.of(reportService.getCalendar(userId, month)));
+    }
+
+    /** REPORT-02 정보 리포트 상세: GET /api/reports/90002 */
+    @GetMapping("/{reportId}")
+    public ResponseEntity<ApiResponse<ReportDetailResponse>> getReport(@PathVariable Long reportId) {
+        return ResponseEntity.ok(ApiResponse.of(reportService.getReport(reportId)));
     }
 }

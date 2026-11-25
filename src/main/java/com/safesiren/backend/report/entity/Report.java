@@ -10,12 +10,14 @@ import java.time.LocalDate;
 import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
+import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.type.SqlTypes;
 
 /**
  * AI 가 만든 리포트 (조회 전용)
  * - DAILY: 전체 리포트 (domain_code = null, 날짜당 1건)
  * - CUSTOM: 분야별 리포트 (domain_code = 'M1'~'M7', 날짜·분야당 1건)
- * REPORT-01 달력에 필요한 컬럼만 매핑. 제목·본문·PDF 는 REPORT-02 에서 추가
+ * REPORT-01 달력: id·종류·날짜·분야 / REPORT-02 상세: + 제목·요약·헤드라인·본문·PDF 키
  */
 @Entity
 @Table(name = "report")
@@ -36,4 +38,24 @@ public class Report {
 
     @Column(name = "domain_code", length = 20)
     private String domainCode; // DAILY 는 null, CUSTOM 은 'M1'~'M7'
+
+    @Column(name = "title", nullable = false, length = 300)
+    private String title; // 날짜 요약 제목
+
+    @Column(name = "summary", columnDefinition = "TEXT")
+    private String summary; // 날짜 요약 설명 (없을 수 있음)
+
+    @Column(name = "headline", length = 500)
+    private String headline; // 종합 분석 제목 (없을 수 있음)
+
+    /**
+     * 본문 블록 JSON 을 해석하지 않고 문자열 그대로 받음
+     * → 저장 형식이 명세와 달라도 엔티티 조회에서 실패하지 않음 (해석은 ReportBodyParser 가 안전하게)
+     */
+    @JdbcTypeCode(SqlTypes.JSON) // DB 타입 jsonb ↔ 자바 String
+    @Column(name = "body_paragraphs", nullable = false)
+    private String bodyParagraphs;
+
+    @Column(name = "pdf_key", columnDefinition = "TEXT")
+    private String pdfKey; // S3 키 (예: 'reports/2026-11-16-M5.pdf'). 아직 못 만들었으면 null
 }
