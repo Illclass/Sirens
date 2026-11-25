@@ -146,6 +146,68 @@ class DailyReportDraftTests(unittest.TestCase):
         with self.assertRaisesRegex(ReportDraftError, "수치"):
             generate_daily_reports(evidence_payload(), client=client)
 
+    def test_m2_preserves_each_numbered_inspection_finding(self):
+        payload = evidence_payload()
+        payload["reports"]["M2"] = payload["reports"].pop("M6")
+        payload["evidence"][INCIDENT] = {
+            **SOURCE, "feed": "MOEL_PRESS", "title": "제조공장 합동 감독 결과",
+            "body_excerpt": "주요 위반사항은 ① 컨베이어 끼임 방지조치 미실시(→ 말림 위험), "
+                            "② 체인 덮개 미설치, ③ 믹서기 방호울 미설치, "
+                            "④ 이동용 전선 미접지, ⑤ 성형실 계단 난간 미설치 등이었다.",
+            "prevention_measures": [],
+        }
+        client = model_client({
+            **ENTRY, "facts": "", "fact_sources": [], "action_sources": [3],
+            "action": "사내에 유사 설비가 있으면 안전보건 담당자가 이행점검표와 대조한다.",
+        })
+
+        bundle = generate_daily_reports(payload, client=client)
+
+        item = bundle["reports"]["M2"]["primary"][0]
+        self.assertEqual(item["facts"].splitlines(), [
+            "컨베이어 끼임 방지조치 미실시", "체인 덮개 미설치", "믹서기 방호울 미설치",
+            "이동용 전선 미접지", "성형실 계단 난간 미설치",
+        ])
+        self.assertEqual(item["fact_citations"][0]["source"], "body")
+
+    def test_m2_rejects_a_real_count_attributed_to_the_wrong_finding(self):
+        payload = evidence_payload()
+        payload["reports"]["M2"] = payload["reports"].pop("M6")
+        payload["evidence"][INCIDENT]["description"] = "불법파견 등 총 39건의 노동관계법 위반이 확인됐다."
+        entry = {**ENTRY, "facts": "불법파견 39건이 확인됐다."}
+
+        with self.assertRaisesRegex(ReportDraftError, "수치와 집계 항목"):
+            generate_daily_reports(payload, client=model_client(entry))
+
+        entry["facts"] = payload["evidence"][INCIDENT]["description"]
+        bundle = generate_daily_reports(payload, client=model_client(entry))
+        self.assertEqual(bundle["reports"]["M2"]["primary"][0]["facts"], entry["facts"])
+
+    def test_m5_preserves_the_incident_specific_action(self):
+        payload = evidence_payload()
+        payload["reports"]["M5"] = payload["reports"].pop("M6")
+        entry = {
+            **ENTRY, "action": "관리감독자가 작업 전 사다리 사용 발판을 확인한다. 제한 발판을 써야 하면 작업 방법을 바꿔 재확인한다.",
+        }
+
+        bundle = generate_daily_reports(payload, client=model_client(entry))
+
+        item = bundle["reports"]["M5"]["primary"][0]
+        self.assertEqual(item["action"], entry["action"])
+        self.assertEqual(item["prevention_checks"], SOURCE["prevention_measures"])
+        self.assertEqual(bundle["reports"]["M5"]["priorities"][0]["text"], SOURCE["prevention_measures"][0])
+
+    def test_m5_rejects_turning_an_elevated_platform_condition_into_an_instruction(self):
+        payload = evidence_payload()
+        payload["reports"]["M5"] = payload["reports"].pop("M6")
+        payload["evidence"][INCIDENT]["prevention_measures"] = [
+            "붐대를 상승시킨 상태에서 작업대 밖으로 벗어나지 않도록 하여야 합니다.",
+        ]
+        entry = {**ENTRY, "action": "관리감독자가 작업 전 붐대 상승 상태 유지 여부를 확인한다."}
+
+        with self.assertRaisesRegex(ReportDraftError, "원문에 없는 조치"):
+            generate_daily_reports(payload, client=model_client(entry))
+
     def test_unknown_model_item_cannot_be_assigned_to_another_source(self):
         client = model_client({**ENTRY, "item_id": 2})
 
