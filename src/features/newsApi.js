@@ -2,28 +2,60 @@ import { apiClient } from "../api/client";
 import { render } from "./workspace.js";
 
 const PAGE_SIZE = 10;
+const MAX_LISTS = 50;
+const RETRY_AFTER_MS = 3000;
+const DETAIL_TTL_MS = 5 * 60 * 1000;
 const TYPE_BY_KIND = { 뉴스: "NEWS", 법령: "LAW", 고용노동부: "MOEL", 사이렌: "SIREN" };
 const KIND_BY_TYPE = { NEWS: "뉴스", LAW: "법령", MOEL: "고용노동부", SIREN: "사이렌" };
 const DETAIL_PATH = { NEWS: "news", SIREN: "sirens", LAW: "laws", MOEL: "moel-notices" };
-const RETRY_AFTER_MS = 3000;
+
+// 데모 모드(VITE_DEMO_LOGIN=true)일 때만 샘플 데이터를 사용합니다
+const demoMode = import.meta.env.VITE_DEMO_LOGIN === "true";
+export const isServerNews = () => !demoMode;
 
 const lists = new Map();
 const details = new Map();
 let counts = null;
-let pendingKey = null;
+let latestKey = null;
 let timer = null;
 let lastPages = 1;
+let gen = 0;
+let cacheToken;
+let countsLoading = false;
+let countsTriedAt = 0;
 
-function hasToken() {
+function readToken() {
   try {
-    return Boolean(localStorage.getItem("accessToken"));
+    return localStorage.getItem("accessToken") || "";
   } catch {
-    return false;
+    return "";
   }
 }
 
-// 로그인 토큰이 있으면 서버 데이터, 없으면(데모 로그인) 기존 샘플 데이터
-export const isServerNews = hasToken;
+// 로그아웃·재로그인·세션 만료로 토큰이 바뀌면 캐시를 비웁니다
+export function clearNewsCache() {
+  gen += 1;
+  clearTimeout(timer);
+  timer = null;
+  lists.clear();
+  details.clear();
+  counts = null;
+  countsTriedAt = 0;
+  latestKey = null;
+  lastPages = 1;
+}
+
+function syncToken() {
+  const token = readToken();
+  if (cacheToken === undefined) {
+    cacheToken = token;
+    return;
+  }
+  if (token !== cacheToken) {
+    cacheToken = token;
+    clearNewsCache();
+  }
+}
 
 function normalize(item) {
   return {
@@ -38,47 +70,73 @@ function normalize(item) {
   };
 }
 
-async function loadList(key, params) {
+async function loadList(key, params, g) {
+  let result;
   try {
     const res = await apiClient.get("/contents", { params });
     const d = res.data?.data || {};
-    if (d.countByType) counts = d.countByType;
-    const pages = Math.max(1, d.totalPages || 1);
-    lastPages = pages;
-    lists.set(key, {
+    result = {
       status: "ok",
       items: (d.items || []).map(normalize),
       total: d.totalElements || 0,
-      pages,
-    });
+      pages: Math.max(1, d.totalPages || 1),
+      counts: d.countByType,
+    };
   } catch {
-    lists.set(key, { status: "error", at: Date.now(), items: [], total: 0, pages: lastPages });
+    result = { status: "error", at: Date.now(), items: [], total: 0, pages: lastPages };
   }
+  if (g !== gen) return;
+  // 가장 최근에 요청한 조건의 응답만 건수·페이지 수를 갱신합니다
+  if (result.status === "ok") {
+    // 탭 건수는 검색어와 무관한 전체 건수만 저장합니다
+    if (!params.keyword && result.counts) counts = result.counts;
+    if (key === latestKey) lastPages = result.pages;
+  }
+  lists.set(key, result);
   render();
 }
 
 export function getList(filter, search, page) {
+  syncToken();
   const keyword = search.trim();
   const key = [filter, keyword, page].join("\0");
+  const prevKey = latestKey;
+  latestKey = key;
   const hit = lists.get(key);
   if (hit && !(hit.status === "error" && Date.now() - hit.at > RETRY_AFTER_MS)) return hit;
-  if (hit?.status === "loading") return hit;
 
-  if (pendingKey && pendingKey !== key && lists.get(pendingKey)?.status === "loading") {
-    lists.delete(pendingKey);
+  if (prevKey && prevKey !== key && lists.get(prevKey)?.status === "loading") {
+    lists.delete(prevKey);
   }
   clearTimeout(timer);
   const entry = { status: "loading", items: [], total: 0, pages: lastPages };
   lists.set(key, entry);
-  pendingKey = key;
+  while (lists.size > MAX_LISTS) lists.delete(lists.keys().next().value);
   const params = { page, size: PAGE_SIZE };
   if (TYPE_BY_KIND[filter]) params.type = TYPE_BY_KIND[filter];
   if (keyword) params.keyword = keyword;
-  timer = setTimeout(() => loadList(key, params), keyword ? 300 : 0);
+  const g = gen;
+  timer = setTimeout(() => loadList(key, params, g), keyword ? 300 : 0);
   return entry;
 }
 
 export function getCounts() {
+  syncToken();
+  if (!counts && !countsLoading && Date.now() - countsTriedAt > RETRY_AFTER_MS) {
+    countsLoading = true;
+    countsTriedAt = Date.now();
+    const g = gen;
+    apiClient
+      .get("/contents", { params: { page: 1, size: 1 } })
+      .then((res) => {
+        if (g === gen) counts = res.data?.data?.countByType || null;
+      })
+      .catch(() => {})
+      .finally(() => {
+        countsLoading = false;
+        if (g === gen) render();
+      });
+  }
   return counts;
 }
 
@@ -87,22 +145,35 @@ export function lastKnownPages() {
 }
 
 export function getDetail(article) {
+  syncToken();
   const key = article.type + ":" + article.id;
   const hit = details.get(key);
-  if (hit) return hit;
-  const entry = { status: "loading", data: null };
+  const age = hit ? Date.now() - hit.at : 0;
+  const stale =
+    hit &&
+    !hit.fetching &&
+    ((hit.status === "error" && age > RETRY_AFTER_MS) ||
+      (hit.status === "ok" && age > DETAIL_TTL_MS));
+  if (hit && !stale) return hit;
+
+  const entry = hit
+    ? { ...hit, fetching: true }
+    : { status: "loading", data: null, at: Date.now(), fetching: true };
   details.set(key, entry);
+  const g = gen;
   apiClient
     .get("/" + DETAIL_PATH[article.type] + "/" + article.id)
-    .then((res) => details.set(key, { status: "ok", data: res.data?.data || {} }))
-    .catch(() => details.set(key, { status: "error", data: null }))
-    .finally(() => render());
+    .then((res) => {
+      if (g === gen) details.set(key, { status: "ok", data: res.data?.data || {}, at: Date.now() });
+    })
+    .catch(() => {
+      if (g !== gen) return;
+      // 갱신에 실패해도 이전 내용이 있으면 계속 보여 줍니다
+      if (hit?.status === "ok") details.set(key, { ...hit, fetching: false, at: Date.now() });
+      else details.set(key, { status: "error", data: null, at: Date.now() });
+    })
+    .finally(() => {
+      if (g === gen) render();
+    });
   return entry;
-}
-
-// 로그아웃·세션 만료 때 비웁니다
-export function clearNewsCache() {
-  lists.clear();
-  details.clear();
-  counts = null;
 }

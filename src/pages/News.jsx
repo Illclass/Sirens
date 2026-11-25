@@ -70,6 +70,18 @@ function ArticleDetail({ article }) {
     </article>
   );
 }
+// 1 … 현재±2 … 마지막 형태로 보여 줄 페이지 번호 목록
+function pageWindow(current, total) {
+  const set = new Set([1, total]);
+  for (let p = current - 2; p <= current + 2; p++) if (p >= 1 && p <= total) set.add(p);
+  const list = [...set].sort((a, b) => a - b);
+  const out = [];
+  list.forEach((p, i) => {
+    if (i && p - list[i - 1] > 1) out.push("…" + p);
+    out.push(p);
+  });
+  return out;
+}
 export default function News() {
   const { rows, article, pages, total, status } = getNewsSelection();
   const filtered = state.filter !== "전체" || Boolean(state.search.trim());
@@ -166,21 +178,22 @@ export default function News() {
               >
                 {featureNodes(widgetIcon("previous"))}
               </button>
-              {Array.from(
-                {
-                  length: pages,
-                },
-                (_, i) => i + 1,
-              ).map((page) => (
-                <button
-                  type="button"
-                  key={page}
-                  data-news-page={page}
-                  aria-current={page === currentNewsPage ? "page" : undefined}
-                >
-                  {page}
-                </button>
-              ))}
+              {pageWindow(currentNewsPage, pages).map((page) =>
+                typeof page === "string" ? (
+                  <span key={page} className="news-page-gap" aria-hidden="true">
+                    …
+                  </span>
+                ) : (
+                  <button
+                    type="button"
+                    key={page}
+                    data-news-page={page}
+                    aria-current={page === currentNewsPage ? "page" : undefined}
+                  >
+                    {page}
+                  </button>
+                ),
+              )}
               <button
                 type="button"
                 data-news-page={currentNewsPage + 1}
