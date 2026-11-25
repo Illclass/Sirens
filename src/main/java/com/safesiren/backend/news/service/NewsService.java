@@ -55,9 +55,7 @@ public class NewsService {
 
         // 3. 공공누리 제1유형일 때만 기사 전문 + 출처 문구 (아니면 저작권 때문에 요약만)
         String bodyText = PUBLIC_LICENSE.equalsIgnoreCase(license) ? blankToNull(row.bodyText()) : null;
-        String licenseNote = bodyText == null
-                ? null
-                : "출처 · " + organization + " (공공누리 제1유형)";
+        String licenseNote = bodyText == null ? null : buildLicenseNote(organization);
 
         // 4. 언론사: 부서 이름 → 없으면 수집 기관 / 요약: 원문 요약 → 없으면 미리보기
         String source = firstNonBlank(row.departmentName(), organization);
@@ -91,5 +89,12 @@ public class NewsService {
     /** "" 이나 공백뿐인 값은 null 로 */
     private static String blankToNull(String value) {
         return value == null || value.isBlank() ? null : value;
+    }
+
+    /** 출처 문구. 기관 이름이 없으면 "출처 · null" 이 되지 않게 유형만 표시 */
+    private static String buildLicenseNote(String organization) {
+        return organization == null
+                ? "출처 · 공공누리 제1유형"
+                : "출처 · " + organization + " (공공누리 제1유형)";
     }
 }
