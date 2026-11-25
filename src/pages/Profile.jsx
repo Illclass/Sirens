@@ -1,8 +1,8 @@
 import { state, canSend } from "../features/session";
-import { contentHomePrefs, navShortcut } from "../features/subscriptions";
 import { defaultTeam } from "../features/mail";
 import { areaName } from "../features/report";
-import { featureNodes } from "../FeatureContent";
+import { MailSummary } from "../briefing/MailSummary";
+
 export function Avatar({ user }) {
   return /^data:image\/(?:png|jpeg|webp);base64,/.test(user.avatar || "") ? (
     <img src={user.avatar} alt="프로필 사진" />
@@ -11,72 +11,50 @@ export function Avatar({ user }) {
   );
 }
 export default function Profile() {
-  const user = state.demoUser,
-    prefs = contentHomePrefs();
-  const count = new Set(
-    prefs.layout
-      .flat()
-      .filter((k) => k !== "saved" && !prefs.hidden.includes(k)),
-  ).size;
+  const user = state.demoUser;
+  const fields = [
+    ["메일 주소", user.email],
+    ["담당 분야", areaName()],
+    ["정기 소식 수신", user.mailing !== false ? "수신" : "미수신"],
+  ];
   return (
-    <>
-      <div className="page-intro">
-        <div>
-          <h1>마이페이지</h1>
-        </div>
-      </div>
-      <section className="card synced-profile account-sheet">
-        <header className="profile-identity">
-          <div className="profile-photo">
-            <Avatar user={user} />
-          </div>
-          <div>
-            <h2>{user.name}</h2>
-            <p>
-              {user.team || defaultTeam} · {canSend() ? "기획담당자" : "담당자"}
-            </p>
-          </div>
-          <button
-            className="button sm logout-link"
-            type="button"
-            data-demo-logout
-          >
-            로그아웃
-          </button>
-        </header>
-        <dl className="profile-fields">
-          <div>
-            <dt>메일 주소</dt>
-            <dd>{user.email}</dd>
-          </div>
-          <div>
-            <dt>담당 분야</dt>
-            <dd>{areaName()}</dd>
-          </div>
-          <div>
-            <dt>정기 소식 수신</dt>
-            <dd>{user.mailing !== false ? "수신" : "미수신"}</dd>
-          </div>
-        </dl>
-        <section className="account-usage">
-          <header>
-            <h2>소식 이용 현황</h2>
-            {featureNodes(
-              navShortcut("홈 위젯 관리", 'data-content-go="home"'),
-            )}
-          </header>
-          <dl className="profile-metrics">
-            <div>
-              <dt>구독 위젯</dt>
-              <dd>{count}개</dd>
+    <article className="my-workspace">
+      <header className="my-title">
+        <h1>마이페이지</h1>
+        <button className="home-go" data-demo-logout>
+          로그아웃
+        </button>
+      </header>
+      <div className="my-columns">
+        <section className="my-account">
+          <h2>내 계정</h2>
+          <div className="my-identity">
+            <div className="profile-photo">
+              <Avatar user={user} />
             </div>
             <div>
-              <dt>저장한 소식</dt>
-              <dd>{state.savedNews.length}건</dd>
+              <strong>{user.name}</strong>
+              <p>
+                {user.team || defaultTeam} ·{" "}
+                {canSend() ? "기획담당자" : "담당자"}
+              </p>
             </div>
+          </div>
+          <dl>
+            {fields.map(([label, value]) => (
+              <div key={label}>
+                <dt>{label}</dt>
+                <dd>{value}</dd>
+              </div>
+            ))}
           </dl>
         </section>
-      </section>
-    </>
+        <div className="my-activity">
+          <section>
+            <MailSummary profile />
+          </section>
+        </div>
+      </div>
+    </article>
   );
 }

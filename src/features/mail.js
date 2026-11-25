@@ -90,7 +90,7 @@ function pageCompose() {
   return (
     cleanIntro("메일함") +
     `<form id="sync-mail-form" class="card share-sheet">
-    <header class="share-source">${selected ? `<span class="share-meta">${safe(kindLabel(selected.kind))} · ${safe(selected.date)}</span>` : ""}<h2>${selected ? safe(selected.title) : "공유할 자료를 선택하세요"}</h2>
+    <div class="agent-stamp"><strong>Agent</strong><span>${selected?"공유 초안 · 수신자와 내용 검토":"공유 자료 선택 대기"}</span></div><header class="share-source">${selected ? `<span class="share-meta">${safe(kindLabel(selected.kind))} · ${safe(selected.date)}</span>` : ""}<h2>${selected ? safe(selected.title) : "공유할 자료를 선택하세요"}</h2>
     <button type="button" class="sync-source-trigger" data-open-mail-sources data-selected-source="${selected?.id ?? ""}" aria-controls="share-source-picker" aria-expanded="false">자료 선택<span class="source-chevron" aria-hidden="true"></span></button></header>
     <section id="share-source-picker" aria-label="공유할 소식 선택" hidden><div class="news-search source-search">${widgetIcon("search")}<input type="search" id="share-source-search" aria-label="공유할 소식 검색" placeholder="제목·본문·발행기관 검색"></div><div class="source-filters" role="group" aria-label="자료 유형">${kinds.map((kind) => `<button type="button" data-source-kind="${safe(kind)}" aria-pressed="${kind === "전체"}">${safe(kindLabel(kind))}</button>`).join("")}</div>
         <div class="source-picker-list">${orderedArticles
@@ -209,7 +209,7 @@ function shareStory(message, index, sent) {
       <div class="story-text">${source ? `${sent ? `<h4>공유한 자료</h4><p>${safe(source.title)}</p>` : ""}<h4>${safe(kindLabel(source.kind))} 요약</h4><p>${safe(summary)}</p>` : ""}${reason ? `<h4>${message.shareReason != null ? "공유한 이유" : "전달 내용"}</h4><p>${safe(reason)}</p>` : ""}</div>
       ${source ? navShortcut(linkLabel || "자료 보기", `data-linked-news="${source.id}"`) : ""}</section>`;
 }
-function receivedInformation() {
+export function inboxSnapshot() {
   const u = state.demoUser;
   const identity = [u.person, u.email, u.name].map((v) => v.toLowerCase());
   const received = state.sent.filter(
@@ -225,6 +225,10 @@ function receivedInformation() {
     .reverse()
     .concat(sampleMail)
     .filter((m) => !prefs.deleted.includes(String(m.id ?? "sample")));
+  return {messages,prefs};
+}
+function receivedInformation() {
+  const {messages,prefs}=inboxSnapshot();
   const rows = messages
     .map((message, index) => {
       const id = String(message.id ?? "sample");
