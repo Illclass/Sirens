@@ -79,6 +79,14 @@ mkdir -p data/exports
 
 `generate_daily`는 저장된 일일 근거 JSON을 받아 `.env`의 `OPENAI_API_KEY`로 본문 초안을 작성합니다. 기본 모델은 `gpt-4.1-mini`입니다. 새로 배정된 자료가 없는 날에는 API 호출 없이 공식 기한과 빈 섹션을 표시합니다. 담당 코드·출처·공식 기한은 입력에서 가져옵니다. 모델이 선택한 근거 번호와 본문 수치를 검사한 뒤 인용문을 해당 근거에서 가져옵니다. 결과 경로에는 담당별 HTML, 전체 목록인 `index.html`, 인용문을 포함한 `reports.json`이 생성됩니다.
 
+레이아웃이나 CSS만 바꾼 경우에는 저장된 `reports.json`으로 HTML을 다시 만듭니다. OpenAI와 DB를 호출하지 않으므로 같은 본문으로 화면만 비교할 수 있습니다. 결과는 항상 새 디렉터리에 쓰며, 기존 리포트 디렉터리는 덮어쓰지 않습니다.
+
+```bash
+.venv/bin/python -m scripts.reports.render_daily \
+  --input data/reports/2026-11-25/reports.json \
+  --output-dir data/reports/2026-11-25-rerender
+```
+
 ## 폴더 구조
 
 ```text

@@ -1,7 +1,9 @@
 """검증된 보고서를 흰 배경 공문서 양식의 HTML로 만듭니다."""
+import json
 from datetime import date
 from html import escape
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from urllib.parse import urlsplit
 
 
@@ -318,3 +320,27 @@ def render_index(bundle):
     <tbody>{"".join(titles)}</tbody>
   </table>
 </main>""")
+
+
+def write_report_files(output_dir, bundle):
+    """리포트 bundle로 분야별 HTML, index.html, reports.json을 새 디렉터리에 한 번에 씁니다.
+
+    입력: output_dir(아직 없는 경로), bundle(generate_daily_reports 결과 또는 저장된 reports.json)
+    출력: 없음. 모든 파일을 임시 디렉터리에 쓴 뒤 output_dir로 이름을 바꾸므로,
+    렌더링 중 오류가 나면 output_dir은 만들어지지 않습니다. 이미 있는 경로는 덮어쓰지 않습니다.
+    """
+
+    output_dir = Path(output_dir)
+    output_dir.parent.mkdir(parents=True, exist_ok=True)
+
+    with TemporaryDirectory(dir=output_dir.parent, prefix=".report-") as staging:
+        directory = Path(staging)
+
+        for domain in bundle["reports"]:
+            (directory / f"{domain}.html").write_text(render_daily_report(bundle, domain), encoding="utf-8")
+
+        (directory / "index.html").write_text(render_index(bundle), encoding="utf-8")
+        (directory / "reports.json").write_text(
+            json.dumps(bundle, ensure_ascii=False, indent=2) + "\n", encoding="utf-8",
+        )
+        directory.rename(output_dir)

@@ -3,7 +3,6 @@ import argparse
 import json
 import sys
 from pathlib import Path
-from tempfile import TemporaryDirectory
 
 from dotenv import load_dotenv
 from openai import OpenAIError
@@ -11,23 +10,7 @@ from pydantic import ValidationError
 
 from app.paths import ENV_FILE
 from app.reports.drafting import DEFAULT_MODEL, generate_daily_reports
-from app.reports.render import render_daily_report, render_index
-
-
-def _write_reports(output_dir, bundle):
-    output_dir.parent.mkdir(parents=True, exist_ok=True)
-
-    with TemporaryDirectory(dir=output_dir.parent, prefix=".report-") as staging:
-        directory = Path(staging)
-
-        for domain in bundle["reports"]:
-            (directory / f"{domain}.html").write_text(render_daily_report(bundle, domain), encoding="utf-8")
-
-        (directory / "index.html").write_text(render_index(bundle), encoding="utf-8")
-        (directory / "reports.json").write_text(
-            json.dumps(bundle, ensure_ascii=False, indent=2) + "\n", encoding="utf-8",
-        )
-        directory.rename(output_dir)
+from app.reports.render import write_report_files
 
 
 def main(argv=None):
@@ -45,7 +28,7 @@ def main(argv=None):
     try:
         payload = json.loads(args.input.read_text(encoding="utf-8"))
         bundle = generate_daily_reports(payload, model=args.model)
-        _write_reports(args.output_dir, bundle)
+        write_report_files(args.output_dir, bundle)
     except OpenAIError as error:
         status = getattr(error, "status_code", None)
         print(f"OpenAI 호출 실패 ({type(error).__name__}, HTTP={status})", file=sys.stderr)
