@@ -125,6 +125,7 @@ class EvidenceRecord(BaseModel):
     selection: list[str]
     published_date: date | None = None
     accident_date: date | None = None
+    accident_time: str | None = None
     description: str | None = None
     prevention_measures: list[str] | None = None
     body_excerpt: str | None = None

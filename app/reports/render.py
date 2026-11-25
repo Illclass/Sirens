@@ -4,10 +4,23 @@ from datetime import date
 from html import escape
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from urllib.parse import urlsplit
+from urllib.parse import quote, urlsplit
 
 
 STYLE_PATH = Path(__file__).with_name("report.css")
+SIREN_ID_FIELD = "{siren_id}"
+SIREN_URL_ENV = "REPORT_SIREN_URL_TEMPLATE"
+QUADRANTS = {
+    "incident": ("현장 사고", "KOSHA 중대재해 사이렌 · 재해조사보고서 · 사고일 최신순"),
+    "law": ("법령·제도 변경", "제·개정 · 입법·행정예고 · 훈령·예규·고시 · 의견 제출 마감"),
+    "policy": ("정책·감독 결과", "고용노동부 보도자료"),
+    "news": ("뉴스·유사 사고", "현장 사고의 관련 보도와 과거 유사 사고"),
+}
+QUADRANT_FEEDS = {
+    "KOSHA_SIRENS": "incident", "MOEL_ACCIDENT_INVESTIGATION": "incident",
+    "MOEL_REVISION": "law", "MOEL_LAWMAKING": "law", "MOEL_INSTRUCTION": "law",
+}
+GROUP_LABELS = {"primary": "주 담당", "references": "참조", "review": "검토 후보"}
 
 
 def _day(value, *, year=False):
@@ -132,25 +145,44 @@ def _related_laws(record):
     return f'<div class="report-laws"><h4>관련 법령</h4>{"".join(blocks)}</div>'
 
 
-def _similar_accidents(record, domain):
-    accidents = record.get("similar_accidents", ())
+def check_siren_url_template(template):
+    """프론트엔드 사이렌 상세 URL 규칙을 확인합니다.
 
-    if domain not in {"M5", "M6"} or not accidents:
-        return ""
+    입력: '{siren_id}'를 포함한 http(s) URL 규칙 또는 빈 값
+    출력: 사용할 규칙(빈 값이면 None). 규칙이 잘못되면 ValueError를 냅니다.
+    """
 
-    links = [
-        "<li>" + _link(item["source_url"], f'{_day(item["accident_date"], year=True)} {item["summary"]}') + "</li>"
-        for item in accidents
-    ]
-    return f'<div class="report-source"><h4>유사 사고</h4><ul>{"".join(links)}</ul></div>'
+    if not template:
+        return None
+
+    try:
+        parsed = urlsplit(template.replace(SIREN_ID_FIELD, "id"))
+    except ValueError:
+        parsed = None
+
+    if (SIREN_ID_FIELD not in template or parsed is None
+            or parsed.scheme not in {"http", "https"} or not parsed.hostname):
+        raise ValueError(f"사이렌 상세 URL 규칙은 {SIREN_ID_FIELD}를 포함한 http(s) 주소여야 합니다.")
+
+    return template
 
 
-def _entry(item, record, domain, anchor, *, review=False):
-    title = escape(item["title"])
+def _siren_url(template, siren_id, fallback):
+    """규칙이 있으면 프론트엔드 상세 화면, 없으면 KOSHA 원본 주소를 반환합니다."""
 
-    if review:
-        title += ' <span class="review-label">· 검토 후보</span>'
+    if template and siren_id:
+        return template.replace(SIREN_ID_FIELD, quote(str(siren_id), safe=""))
 
+    return fallback
+
+
+def _evidence_siren_id(key):
+    return key.removeprefix("siren:") if key.startswith("siren:") else None
+
+
+def _entry(item, record, domain, anchor, group, *, title_url=None):
+    title = _link(title_url, item["title"]) if title_url else escape(item["title"])
+    badge = f'<span class="report-badge report-badge-{group}">{GROUP_LABELS[group]}</span>'
     dates = []
 
     if record.get("accident_date"):
@@ -167,19 +199,53 @@ def _entry(item, record, domain, anchor, *, review=False):
         fact_body = '<ul class="report-findings">' + "".join(f"<li>{escape(line)}</li>" for line in facts if line.strip()) + "</ul>"
 
     points = "".join(f"<li>{escape(line)}</li>" for line in item["prevention_checks"])
-    checks = f'<ul class="report-checks">{points}</ul>' if points else ""
+    checks = (f'<p class="report-checks-label">원문 예방대책</p><ul class="report-checks">{points}</ul>'
+              if points else "")
     return f"""
     <article id="{anchor}" class="report-item" aria-labelledby="{anchor}-title">
-      <h3 id="{anchor}-title">○ {title}</h3>
+      <h3 id="{anchor}-title">{badge} {title}</h3>
       {detail}
       <dl class="report-entry-data">
         <dt>핵심 내용</dt><dd>{fact_body}</dd>
-        <dt>확인·조치</dt><dd>{escape(item["action"])}{checks}</dd>
+        <dt>확인·조치 <span class="report-ai-tag">AI 제안</span></dt><dd>{escape(item["action"])}{checks}</dd>
       </dl>
       <div class="report-source"><h4>근거</h4><ul>{_citations(item, record, domain)}</ul></div>
       {_related_laws(record)}
-      {_similar_accidents(record, domain)}
     </article>"""
+
+
+def _news_groups(incidents, siren_template):
+    """현장 사고 칸의 각 사고에 연결된 보도와 과거 유사 사고를 사고별로 묶습니다."""
+
+    groups = []
+
+    for anchor, item, record in incidents:
+        news = [
+            "<li>" + _link(article["source_url"], article["title"])
+            + (' <span class="report-date">· 대표 기사</span>' if article["relation_type"] == "REPRESENTATIVE_NEWS" else "")
+            + "</li>"
+            for article in record.get("related_news", ())
+        ]
+        similar = [
+            "<li>" + _link(
+                _siren_url(siren_template, accident["siren_id"], accident["source_url"]),
+                f'{_day(accident["accident_date"], year=True)} {accident["summary"]}',
+            ) + "</li>"
+            for accident in record.get("similar_accidents", ())
+        ]
+
+        if not news and not similar:
+            continue
+
+        blocks = [f'<div class="report-source"><h4>{label}</h4><ul>{"".join(links)}</ul></div>'
+                  for label, links in (("관련 보도", news), ("과거 유사 사고", similar)) if links]
+        groups.append(f"""
+    <div class="report-item report-news-group">
+      <h3><a href="#{anchor}">{escape(item["title"])}</a></h3>
+      {"".join(blocks)}
+    </div>""")
+
+    return "".join(groups)
 
 
 def _deadline_rows(entries, report, evidence, as_of):
@@ -217,29 +283,77 @@ def _deadline_rows(entries, report, evidence, as_of):
         rows.append(f'<tr id="deadline-{index}"><td>{title}</td>'
                     f'<td class="deadline-date">{_deadline(source)} ({marker})</td></tr>')
 
-    fallback = '<tr><td colspan="2">해당 분야 마감 알림 없음</td></tr>'
-    return ("".join(rows) or fallback), {key: f"deadline-{index}" for index, key in enumerate(ordered, 1)}
+    return "".join(rows), {key: f"deadline-{index}" for index, key in enumerate(ordered, 1)}
 
 
-def render_daily_report(bundle, domain):
+def _incident_order(entries):
+    """현장 사고를 사고일·시각 최신순으로 정렬합니다. 같은 시각이면 근거 ID 순서입니다."""
+
+    entries = sorted(entries, key=lambda entry: entry[1]["evidence_id"])
+    return sorted(entries, reverse=True, key=lambda entry: (
+        entry[2].get("accident_date") or entry[2].get("published_date") or "",
+        entry[2].get("accident_time") or "",
+    ))
+
+
+def _quadrant(code, body):
+    title, note = QUADRANTS[code]
+    return f"""
+  <section class="report-quadrant report-quadrant-{code}" aria-labelledby="{code}-title">
+    <h2 id="{code}-title">{title}</h2>
+    <p class="report-quadrant-note">{note}</p>
+    {body or '<p class="report-empty">소식 없음</p>'}
+  </section>"""
+
+
+def render_daily_report(bundle, domain, *, siren_url=None):
+    """담당 분야 리포트를 '먼저 확인' 배너와 출처 기준 4분할(현장 사고·법령·정책·뉴스)로 그립니다.
+
+    입력: bundle(reports.json 형식), domain(M1~M7), siren_url(프론트엔드 사이렌 상세 URL 규칙, 선택)
+    출력: HTML 문자열. 항목이 없는 칸은 '소식 없음'으로 표시합니다.
+    """
+
+    siren_template = check_siren_url_template(siren_url)
     report = bundle["reports"][domain]
     evidence = bundle["evidence"]
     period = bundle["period"]
-    groups = ("primary", "references", "review")
-    entries = [item for group in groups for item in report[group]]
-    deadline_rows, deadlines = _deadline_rows(entries, report, evidence, period["as_of"])
-    anchors = {}
-    sections = {}
+    entries = [(group, item) for group in GROUP_LABELS for item in report[group]]
+    deadline_rows, deadlines = _deadline_rows([item for _, item in entries], report, evidence, period["as_of"])
+    buckets = {code: [] for code in QUADRANTS if code != "news"}
 
-    for group in groups:
-        sections[group] = []
+    for group, item in entries:
+        record = evidence[item["evidence_id"]]
+        buckets[QUADRANT_FEEDS.get(record["feed"], "policy")].append((group, item, record))
 
-        for index, item in enumerate(report[group], 1):
+    buckets["incident"] = _incident_order(buckets["incident"])
+    anchors, bodies, incidents = {}, {}, []
+
+    for code, bucket in buckets.items():
+        cards = []
+
+        for index, (group, item, record) in enumerate(bucket, 1):
             key = item["evidence_id"]
-            anchor = f"{group}-{index}"
+            anchor = f"{code}-{index}"
             anchors[key] = anchor
-            sections[group].append(_entry(item, evidence[key], domain, anchor, review=group == "review"))
+            title_url = None
 
+            if record["feed"] == "KOSHA_SIRENS":
+                # KOSHA 원본은 근거란에 이미 연결되므로 제목은 프론트엔드 상세 화면에만 연결합니다.
+                title_url = _siren_url(siren_template, _evidence_siren_id(key), None)
+                incidents.append((anchor, item, record))
+
+            cards.append(_entry(item, record, domain, anchor, group, title_url=title_url))
+
+        bodies[code] = "".join(cards)
+
+    if deadline_rows:
+        bodies["law"] = f"""
+    <table class="report-deadlines" aria-label="의견 제출 마감">
+      <thead><tr><th colspan="2">의견 제출 마감</th></tr></thead>
+      <tbody>{deadline_rows}</tbody>
+    </table>{bodies["law"]}"""
+
+    bodies["news"] = _news_groups(incidents, siren_template)
     priority_lines = []
 
     for item in report["priorities"]:
@@ -260,43 +374,28 @@ def render_daily_report(bundle, domain):
         status = "우선 조치 항목이 없습니다." if entries else "전날 게시분 기준으로 새로 배정된 소식이 없습니다."
         priority_body = f'<p>{status}</p>'
 
-    primary = "".join(sections["primary"]) or '<div class="report-item"><p>새로 배정된 항목 없음</p></div>'
-    references = "".join(sections["references"] + sections["review"])
-
-    if not references:
-        references = '<div class="report-item"><p>새로 배정된 참조·검토 항목 없음</p></div>'
-
+    quadrants = "".join(_quadrant(code, bodies[code]) for code in QUADRANTS)
     return _document(f"{domain} 안전보건 담당자 맞춤 리포트", f"""
-<article class="report-sheet" aria-labelledby="report-title">
-  <header>
-    <div class="report-meta">
-      <table aria-label="리포트 기본 정보">
-        <tbody>
-          <tr><th scope="row">담당자</th><td>{escape(domain)}</td></tr>
-          <tr><th scope="row">업무명</th><td>{escape(report["name"])}</td></tr>
-          <tr><th scope="row">보고 대상일</th><td>{_day(period["end"], year=True)}</td></tr>
-        </tbody>
-      </table>
-      <table aria-label="주요 마감일">
-        <thead><tr><th colspan="2">주요 마감일 · 의견 제출</th></tr></thead>
-        <tbody>{deadline_rows}</tbody>
-      </table>
+<article class="report-sheet report-dashboard" aria-labelledby="report-title">
+  <header class="report-header">
+    <div>
+      <h1 id="report-title">안전보건 담당자 맞춤 리포트</h1>
+      <p class="report-aside">검토용 초안 · {_day(period["as_of"], year=True)} 발행 기준(KST)</p>
     </div>
-    <h1 id="report-title">안전보건 담당자 맞춤 리포트</h1>
-    <p class="report-aside">검토용 초안 · {_day(period["as_of"], year=True)} 발행 기준(KST)</p>
+    <table class="report-info" aria-label="리포트 기본 정보">
+      <tbody>
+        <tr><th scope="row">담당자</th><td>{escape(domain)}</td></tr>
+        <tr><th scope="row">업무명</th><td>{escape(report["name"])}</td></tr>
+        <tr><th scope="row">보고 대상일</th><td>{_day(period["end"], year=True)}</td></tr>
+      </tbody>
+    </table>
   </header>
-  <section aria-labelledby="priority-title">
+  <section class="report-priority-band" aria-labelledby="priority-title">
     <h2 id="priority-title">먼저 확인</h2>
-    <div class="report-item report-priority">{priority_body}</div>
+    <div class="report-priority">{priority_body}</div>
   </section>
-  <section aria-labelledby="primary-title">
-    <h2 id="primary-title">주 담당 업무</h2>
-    {primary}
-  </section>
-  <section aria-labelledby="reference-title">
-    <h2 id="reference-title">참조 업무</h2>
-    {references}
-  </section>
+  <div class="report-grid">{quadrants}
+  </div>
 </article>""")
 
 
@@ -322,10 +421,11 @@ def render_index(bundle):
 </main>""")
 
 
-def write_report_files(output_dir, bundle):
+def write_report_files(output_dir, bundle, *, siren_url=None):
     """리포트 bundle로 분야별 HTML, index.html, reports.json을 새 디렉터리에 한 번에 씁니다.
 
-    입력: output_dir(아직 없는 경로), bundle(generate_daily_reports 결과 또는 저장된 reports.json)
+    입력: output_dir(아직 없는 경로), bundle(generate_daily_reports 결과 또는 저장된 reports.json),
+          siren_url(프론트엔드 사이렌 상세 URL 규칙, 없으면 KOSHA 원본으로 연결)
     출력: 없음. 모든 파일을 임시 디렉터리에 쓴 뒤 output_dir로 이름을 바꾸므로,
     렌더링 중 오류가 나면 output_dir은 만들어지지 않습니다. 이미 있는 경로는 덮어쓰지 않습니다.
     """
@@ -337,7 +437,7 @@ def write_report_files(output_dir, bundle):
         directory = Path(staging)
 
         for domain in bundle["reports"]:
-            (directory / f"{domain}.html").write_text(render_daily_report(bundle, domain), encoding="utf-8")
+            (directory / f"{domain}.html").write_text(render_daily_report(bundle, domain, siren_url=siren_url), encoding="utf-8")
 
         (directory / "index.html").write_text(render_index(bundle), encoding="utf-8")
         (directory / "reports.json").write_text(

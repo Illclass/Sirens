@@ -1,6 +1,7 @@
 """저장된 근거 JSON으로 분야별 일일 리포트 HTML을 생성합니다."""
 import argparse
 import json
+import os
 import sys
 from pathlib import Path
 
@@ -10,7 +11,7 @@ from pydantic import ValidationError
 
 from app.paths import ENV_FILE
 from app.reports.drafting import DEFAULT_MODEL, generate_daily_reports
-from app.reports.render import write_report_files
+from app.reports.render import SIREN_URL_ENV, check_siren_url_template, write_report_files
 
 
 def main(argv=None):
@@ -26,9 +27,10 @@ def main(argv=None):
     load_dotenv(ENV_FILE)
 
     try:
+        siren_url = check_siren_url_template(os.getenv(SIREN_URL_ENV))
         payload = json.loads(args.input.read_text(encoding="utf-8"))
         bundle = generate_daily_reports(payload, model=args.model)
-        write_report_files(args.output_dir, bundle)
+        write_report_files(args.output_dir, bundle, siren_url=siren_url)
     except OpenAIError as error:
         status = getattr(error, "status_code", None)
         print(f"OpenAI 호출 실패 ({type(error).__name__}, HTTP={status})", file=sys.stderr)

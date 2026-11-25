@@ -108,7 +108,7 @@ class DailyReportDraftTests(unittest.TestCase):
         self.assertFalse(request["store"])
 
         markup = render_daily_report(bundle, "M6")
-        self.assertIn("<dt>확인·조치</dt>", markup)
+        self.assertIn("<dt>확인·조치 <span class=\"report-ai-tag\">AI 제안</span></dt>", markup)
         self.assertNotIn("<dt>업무 영향</dt>", markup)
         self.assertIn("https://example.test/kosha", markup)
         self.assertIn("https://example.test/deadline", markup)
@@ -144,8 +144,10 @@ class DailyReportDraftTests(unittest.TestCase):
         request = client.chat.completions.parse.call_args.kwargs["messages"][1]["content"]
         self.assertNotIn("다른 기사 발췌", request)
         markup = render_daily_report(bundle, "M6")
-        self.assertIn('대표 기사 본문 인용 · <a href="https://example.test/news"', markup)
-        self.assertEqual(markup.count('href="https://example.test/news"'), 1)
+        incident, news = markup.split('id="news-title"', 1)
+        self.assertIn('대표 기사 본문 인용 · <a href="https://example.test/news"', incident)
+        self.assertEqual(incident.count('href="https://example.test/news"'), 1)
+        self.assertEqual(news.count('href="https://example.test/news"'), 2)
 
         payload["reports"]["M5"] = payload["reports"].pop("M6")
         client = model_client(ENTRY)
@@ -184,7 +186,7 @@ class DailyReportDraftTests(unittest.TestCase):
         self.assertEqual(report["priorities"], [])
         self.assertIn(INCIDENT, bundle["evidence"])
 
-        references = render_daily_report(bundle, "M6").split('id="reference-title"', 1)[1]
+        references = render_daily_report(bundle, "M6").split('id="incident-title"', 1)[1].split('id="law-title"', 1)[0]
         self.assertIn(SOURCE["description"], references)
         self.assertIn(SOURCE["source_url"], references)
         self.assertEqual(generate_daily_reports(evidence_payload(), client=client)["reports"]["M6"]["primary"], [])

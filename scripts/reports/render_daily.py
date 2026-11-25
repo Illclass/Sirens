@@ -1,10 +1,14 @@
 """저장된 reports.json으로 일일 리포트 HTML을 다시 만듭니다. OpenAI와 DB는 호출하지 않습니다."""
 import argparse
 import json
+import os
 import sys
 from pathlib import Path
 
-from app.reports.render import write_report_files
+from dotenv import load_dotenv
+
+from app.paths import ENV_FILE
+from app.reports.render import SIREN_URL_ENV, check_siren_url_template, write_report_files
 
 
 def _check_bundle(bundle):
@@ -34,10 +38,13 @@ def main(argv=None):
     if args.output_dir.exists() or args.output_dir.is_symlink():
         parser.error("--output-dir은 아직 없는 디렉터리를 지정하세요.")
 
+    load_dotenv(ENV_FILE)
+
     try:
+        siren_url = check_siren_url_template(os.getenv(SIREN_URL_ENV))
         bundle = json.loads(args.input.read_text(encoding="utf-8"))
         _check_bundle(bundle)
-        write_report_files(args.output_dir, bundle)
+        write_report_files(args.output_dir, bundle, siren_url=siren_url)
     except KeyError as error:
         print(f"reports.json 형식이 현재 렌더러와 맞지 않습니다 (누락된 키: {error})", file=sys.stderr)
         return 1
