@@ -1,8 +1,7 @@
 package com.safesiren.backend.siren.dto;
 
 import com.fasterxml.jackson.annotation.JsonFormat;
-import com.safesiren.backend.content.entity.ContentDomain;
-import com.safesiren.backend.content.entity.DomainRole;
+import com.safesiren.backend.content.dto.DomainItem;
 import java.time.LocalDate;
 import java.time.LocalTime;
 import java.util.List;
@@ -25,15 +24,4 @@ public record SirenDetailResponse(
         List<String> preventionMeasures, // 없으면 []
         List<DomainItem> domains // 담당 분야 (PRIMARY 먼저)
 ) {
-
-    /** 담당 분야 한 줄 — CONTENT-03~05 에서도 같은 모양으로 재사용 */
-    public record DomainItem(
-            String code, // 'M2'
-            DomainRole role, // PRIMARY / REF (JSON 에는 "PRIMARY" 글자로 나감)
-            String relevanceNote // 없으면 null
-    ) {
-        public static DomainItem from(ContentDomain cd) {
-            return new DomainItem(cd.getDomainCode(), cd.getDomainRole(), cd.getRelevanceNote());
-        }
-    }
 }
