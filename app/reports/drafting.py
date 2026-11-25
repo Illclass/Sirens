@@ -111,6 +111,13 @@ class RelatedLaw(BaseModel):
     basis: Literal["source_citation", "related_work"]
 
 
+class SimilarAccident(BaseModel):
+    siren_id: str
+    accident_date: date
+    summary: str
+    source_url: str
+
+
 class EvidenceRecord(BaseModel):
     title: str | None = None
     feed: str
@@ -131,6 +138,7 @@ class EvidenceRecord(BaseModel):
     chunks: list[SourceChunk] = Field(default_factory=list)
     related_news: list[RelatedNews] = Field(default_factory=list)
     related_laws: list[RelatedLaw] = Field(default_factory=list)
+    similar_accidents: list[SimilarAccident] = Field(default_factory=list)
 
 
 class DailyEvidence(BaseModel):
@@ -152,6 +160,13 @@ class DailyEvidence(BaseModel):
         for key, record in self.evidence.items():
             if any(max(law.effective_date, law.version_effective_date) > period.as_of for law in record.related_laws):
                 raise ValueError(f"발행일에 시행되지 않은 관련 법령이 있습니다. ({key})")
+
+            if any(
+                f"siren:{item.siren_id}" == key
+                or item.accident_date >= min(period.start, record.accident_date or period.start)
+                for item in record.similar_accidents
+            ):
+                raise ValueError(f"유사 사고에 현재 또는 이후 사례가 포함돼 있습니다. ({key})")
 
         for domain, report in self.reports.items():
             seen = set()

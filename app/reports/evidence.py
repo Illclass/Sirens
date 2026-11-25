@@ -9,6 +9,7 @@ from psycopg.rows import dict_row
 from app.news.pipeline import VERIFIED_RELATIONS
 from app.news.siren import accident_clues
 from app.reports.law_references import law_mentions, read_articles
+from app.reports.similar_accidents import read_similar_accidents
 
 
 ROUTING_PATH = Path(__file__).with_name("routing.json")
@@ -337,6 +338,7 @@ def collect_evidence(connection, config, domains, start, end, as_of, *, daily=Fa
             for source in sources
         ]
         articles = read_articles(cur, {key for mentions in references for key in mentions}, as_of)
+        similar = read_similar_accidents(cur, sirens, start) if {"M5", "M6"}.intersection(domains) else {}
 
     reports = {
         domain: {**config["domains"][domain], "primary": [], "references": [], "review": []}
@@ -364,6 +366,7 @@ def collect_evidence(connection, config, domains, start, end, as_of, *, daily=Fa
             "body_excerpt": _excerpt(body, keywords, focus=findings, limit=1200 if findings else 560) if body else None,
             "chunks": attachments, "related_news": related_news,
             "related_laws": related_laws[:law_policy["max_items"]],
+            "similar_accidents": similar.get(source.get("siren_id"), []),
         }
         _assign(reports, evidence_id, rules, codes, matches, reminder_days=reminder_days)
 

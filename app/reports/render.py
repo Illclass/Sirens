@@ -130,6 +130,19 @@ def _related_laws(record):
     return f'<div class="report-laws"><h4>관련 법령</h4>{"".join(blocks)}</div>'
 
 
+def _similar_accidents(record, domain):
+    accidents = record.get("similar_accidents", ())
+
+    if domain not in {"M5", "M6"} or not accidents:
+        return ""
+
+    links = [
+        "<li>" + _link(item["source_url"], f'{_day(item["accident_date"], year=True)} {item["summary"]}') + "</li>"
+        for item in accidents
+    ]
+    return f'<div class="report-source"><h4>유사 사고</h4><ul>{"".join(links)}</ul></div>'
+
+
 def _entry(item, record, domain, anchor, *, review=False):
     title = escape(item["title"])
 
@@ -163,6 +176,7 @@ def _entry(item, record, domain, anchor, *, review=False):
       </dl>
       <div class="report-source"><h4>근거</h4><ul>{_citations(item, record, domain)}</ul></div>
       {_related_laws(record)}
+      {_similar_accidents(record, domain)}
     </article>"""
 
 

@@ -1,0 +1,91 @@
+"""사이렌에 저장된 벡터로 과거의 유사 사고를 찾습니다."""
+
+import re
+from collections import defaultdict
+
+from app.news.siren import accident_clues, compact
+
+
+MAX_CANDIDATES = 24
+MAX_LINKS = 2
+MIN_SIMILARITY = 0.68
+WORK_TERMS = (
+    ("운반", "하역", "상차", "하차", "인양", "양중", "적재"),
+    ("설치", "조립", "체결"),
+    ("해체", "철거"),
+    ("정비", "보수", "수리", "점검"),
+    ("용접", "용단"),
+    ("절단", "절삭", "재단"),
+    ("청소", "세척"),
+)
+
+
+def _matching_work(accident, candidate):
+    _, objects, _, _ = accident_clues(accident)
+    current_text = compact(accident["description"] or "")
+    candidate_text = compact(candidate["description"] or "")
+    candidate_object = compact(candidate["cause_object"] or "")
+
+    return any(term in candidate_text or candidate_object and candidate_object in term for term in objects) or any(
+        any(term in current_text for term in group) and any(term in candidate_text for term in group)
+        for group in WORK_TERMS
+    )
+
+
+def read_similar_accidents(cur, sirens, before):
+    """같은 재해유형과 작업 단서를 가진 이전 게시분만 반환합니다."""
+
+    if not sirens:
+        return {}
+
+    cur.execute(
+        """
+        SELECT seed.id AS seed_id, neighbor.* FROM public.sirens seed
+        CROSS JOIN LATERAL (
+            SELECT s.id AS siren_id, s.accident_date, s.accident_time, s.region, s.cause_object,
+                   s.description, s.source_image_url AS source_url,
+                   1 - (s.embedding <=> seed.embedding) AS similarity
+            FROM public.sirens s
+            WHERE seed.embedding IS NOT NULL AND s.embedding IS NOT NULL
+              AND s.id <> seed.id AND s.accident_type_id = seed.accident_type_id
+              AND s.published_date < %(before)s
+              AND s.accident_date < COALESCE(seed.accident_date, seed.published_date)
+              AND s.source_image_url ~* '^https?://'
+            ORDER BY s.embedding <=> seed.embedding, s.id
+            LIMIT %(limit)s
+        ) neighbor
+        WHERE seed.id = ANY(%(ids)s::uuid[]) AND neighbor.similarity >= %(similarity)s
+        ORDER BY seed.id, neighbor.similarity DESC, neighbor.siren_id
+        """,
+        {"ids": [row["siren_id"] for row in sirens], "before": before,
+         "similarity": MIN_SIMILARITY, "limit": MAX_CANDIDATES},
+    )
+    seeds = {row["siren_id"]: row for row in sirens}
+    similar = defaultdict(list)
+    seen = defaultdict(set)
+
+    for row in cur.fetchall():
+        seed_id = row["seed_id"]
+
+        if len(similar[seed_id]) >= MAX_LINKS or not _matching_work(seeds[seed_id], row):
+            continue
+
+        event_key = (row["accident_date"], row["accident_time"], row["region"])
+
+        if not all(event_key):
+            event_key = (row["accident_date"], compact(row["description"] or ""))
+
+        if event_key in seen[seed_id]:
+            continue
+
+        seen[seed_id].add(event_key)
+        description = " ".join((row["description"] or "").split())
+        summary = re.sub(r"^.*?\)\s*\d{1,2}:\d{2}\s*경\s*", "", description)
+        similar[seed_id].append({
+            "siren_id": str(row["siren_id"]),
+            "accident_date": row["accident_date"],
+            "summary": summary[:159].rstrip() + "…" if len(summary) > 160 else summary,
+            "source_url": row["source_url"],
+        })
+
+    return similar
