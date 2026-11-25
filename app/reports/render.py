@@ -215,11 +215,15 @@ def _entry(item, record, domain, anchor, group, *, title_url=None):
 
 
 def _news_groups(incidents, siren_template):
-    """현장 사고 칸의 각 사고에 연결된 보도와 과거 유사 사고를 사고별로 묶습니다."""
+    """현장 사고 칸의 각 사고에 연결된 보도와 과거 유사 사고를 사고별로 묶습니다.
+
+    입력: incidents[(사고 카드로 가는 href, 사고 제목, 근거 레코드)], siren_template
+    출력: HTML 문자열. 보도와 유사 사고가 모두 없는 사고는 생략합니다.
+    """
 
     groups = []
 
-    for anchor, item, record in incidents:
+    for href, title, record in incidents:
         news = [
             "<li>" + _link(article["source_url"], article["title"])
             + (' <span class="report-date">· 대표 기사</span>' if article["relation_type"] == "REPRESENTATIVE_NEWS" else "")
@@ -241,7 +245,7 @@ def _news_groups(incidents, siren_template):
                   for label, links in (("관련 보도", news), ("과거 유사 사고", similar)) if links]
         groups.append(f"""
     <div class="report-item report-news-group">
-      <h3><a href="#{anchor}">{escape(item["title"])}</a></h3>
+      <h3><a href="{escape(href, quote=True)}">{escape(title)}</a></h3>
       {"".join(blocks)}
     </div>""")
 
@@ -286,14 +290,63 @@ def _deadline_rows(entries, report, evidence, as_of):
     return "".join(rows), {key: f"deadline-{index}" for index, key in enumerate(ordered, 1)}
 
 
-def _incident_order(entries):
-    """현장 사고를 사고일·시각 최신순으로 정렬합니다. 같은 시각이면 근거 ID 순서입니다."""
+def _newest_first(items, record_of, key_of, code):
+    """칸 안의 항목을 최신순으로 정렬합니다. 같은 값이면 근거 ID 순서입니다.
 
-    entries = sorted(entries, key=lambda entry: entry[1]["evidence_id"])
-    return sorted(entries, reverse=True, key=lambda entry: (
-        entry[2].get("accident_date") or entry[2].get("published_date") or "",
-        entry[2].get("accident_time") or "",
-    ))
+    현장 사고는 사고일·시각, 그 외 칸은 게시일을 기준으로 합니다.
+    """
+
+    def moment(item):
+        record = record_of(item)
+
+        if code == "incident":
+            return record.get("accident_date") or record.get("published_date") or "", record.get("accident_time") or ""
+
+        return record.get("published_date") or "", ""
+
+    return sorted(sorted(items, key=key_of), key=moment, reverse=True)
+
+
+def _domain_layout(report, evidence, as_of):
+    """한 분야의 배정 항목을 4분할 칸으로 나누고 칸별 앵커를 정합니다.
+
+    입력: report(분야 리포트), evidence(근거 레코드), as_of(발행 기준일)
+    출력: entries, buckets{칸: [(앵커, 구분, 항목, 레코드)]}, anchors{근거 ID: 앵커},
+          deadline_rows(마감 표 HTML), deadlines{근거 ID: 마감 행 앵커}
+    분야별 리포트와 전사 종합이 같은 함수를 써서 종합 화면의 링크가 분야 리포트의 카드와 맞습니다.
+    """
+
+    entries = [(group, item) for group in GROUP_LABELS for item in report[group]]
+    deadline_rows, deadlines = _deadline_rows([item for _, item in entries], report, evidence, as_of)
+    grouped = {code: [] for code in QUADRANTS if code != "news"}
+
+    for group, item in entries:
+        record = evidence[item["evidence_id"]]
+        grouped[QUADRANT_FEEDS.get(record["feed"], "policy")].append((group, item, record))
+
+    grouped["incident"] = _newest_first(
+        grouped["incident"], lambda entry: entry[2], lambda entry: entry[1]["evidence_id"], "incident",
+    )
+    buckets, anchors = {}, {}
+
+    for code, bucket in grouped.items():
+        buckets[code] = []
+
+        for index, (group, item, record) in enumerate(bucket, 1):
+            anchor = f"{code}-{index}"
+            anchors[item["evidence_id"]] = anchor
+            buckets[code].append((anchor, group, item, record))
+
+    return {"entries": entries, "buckets": buckets, "anchors": anchors,
+            "deadline_rows": deadline_rows, "deadlines": deadlines}
+
+
+def _deadline_table(rows):
+    return f"""
+    <table class="report-deadlines" aria-label="의견 제출 마감">
+      <thead><tr><th colspan="2">의견 제출 마감</th></tr></thead>
+      <tbody>{rows}</tbody>
+    </table>"""
 
 
 def _quadrant(code, body):
@@ -317,41 +370,27 @@ def render_daily_report(bundle, domain, *, siren_url=None):
     report = bundle["reports"][domain]
     evidence = bundle["evidence"]
     period = bundle["period"]
-    entries = [(group, item) for group in GROUP_LABELS for item in report[group]]
-    deadline_rows, deadlines = _deadline_rows([item for _, item in entries], report, evidence, period["as_of"])
-    buckets = {code: [] for code in QUADRANTS if code != "news"}
+    layout = _domain_layout(report, evidence, period["as_of"])
+    entries, anchors, deadlines = layout["entries"], layout["anchors"], layout["deadlines"]
+    bodies, incidents = {}, []
 
-    for group, item in entries:
-        record = evidence[item["evidence_id"]]
-        buckets[QUADRANT_FEEDS.get(record["feed"], "policy")].append((group, item, record))
-
-    buckets["incident"] = _incident_order(buckets["incident"])
-    anchors, bodies, incidents = {}, {}, []
-
-    for code, bucket in buckets.items():
+    for code, bucket in layout["buckets"].items():
         cards = []
 
-        for index, (group, item, record) in enumerate(bucket, 1):
-            key = item["evidence_id"]
-            anchor = f"{code}-{index}"
-            anchors[key] = anchor
+        for anchor, group, item, record in bucket:
             title_url = None
 
             if record["feed"] == "KOSHA_SIRENS":
                 # KOSHA 원본은 근거란에 이미 연결되므로 제목은 프론트엔드 상세 화면에만 연결합니다.
-                title_url = _siren_url(siren_template, _evidence_siren_id(key), None)
-                incidents.append((anchor, item, record))
+                title_url = _siren_url(siren_template, _evidence_siren_id(item["evidence_id"]), None)
+                incidents.append((f"#{anchor}", item["title"], record))
 
             cards.append(_entry(item, record, domain, anchor, group, title_url=title_url))
 
         bodies[code] = "".join(cards)
 
-    if deadline_rows:
-        bodies["law"] = f"""
-    <table class="report-deadlines" aria-label="의견 제출 마감">
-      <thead><tr><th colspan="2">의견 제출 마감</th></tr></thead>
-      <tbody>{deadline_rows}</tbody>
-    </table>{bodies["law"]}"""
+    if layout["deadline_rows"]:
+        bodies["law"] = _deadline_table(layout["deadline_rows"]) + bodies["law"]
 
     bodies["news"] = _news_groups(incidents, siren_template)
     priority_lines = []
@@ -399,25 +438,156 @@ def render_daily_report(bundle, domain, *, siren_url=None):
 </article>""")
 
 
-def render_index(bundle):
-    titles = []
+def _domain_chip(domain, anchor, group=None):
+    label = escape(domain) + (f" {GROUP_LABELS[group]}" if group else "")
+    style = f" report-badge-{group}" if group else ""
+    href = escape(f"{domain}.html#{anchor}", quote=True)
+    return f'<a class="report-badge report-chip{style}" href="{href}">{label}</a>'
+
+
+def _brief(code, key, entry, siren_template):
+    """전사 종합 칸의 한 소식: 제목, 날짜, 원문 링크, 배정된 분야 배지."""
+
+    record = entry["record"]
+    title = escape(entry["title"])
+
+    if record["feed"] == "KOSHA_SIRENS":
+        detail = _siren_url(siren_template, _evidence_siren_id(key), None)
+        title = _link(detail, entry["title"]) if detail else title
+
+    meta = []
+
+    if record.get("accident_date"):
+        meta.append("사고일 " + _day(record["accident_date"]))
+    elif record.get("published_date"):
+        meta.append("게시일 " + _day(record["published_date"]))
+
+    if record.get("opinion_end_date"):
+        meta.append("공식 의견 제출 " + _deadline(record))
+
+    if record.get("source_url"):
+        meta.append(_link(record["source_url"], "원문"))
+
+    chips = "".join(_domain_chip(domain, anchor, group) for domain, group, anchor in entry["links"])
+    return f"""
+    <article class="report-item report-brief" id="all-{code}-{entry['index']}">
+      <h3>{title}</h3>
+      <p class="report-date">{" · ".join(meta)}</p>
+      <p class="report-chips">{chips}</p>
+    </article>"""
+
+
+def render_index(bundle, *, siren_url=None):
+    """전사 일일 종합 리포트를 분야별 리포트와 같은 출처 기준 4분할로 그립니다.
+
+    입력: bundle(reports.json 형식), siren_url(프론트엔드 사이렌 상세 URL 규칙, 선택)
+    출력: HTML 문자열. 여러 분야에 배정된 소식은 한 번만 표시하고 분야 배지로 각 분야 리포트의 카드에 연결합니다.
+    LLM을 다시 호출하지 않고 분야별 결과만 모읍니다.
+    """
+
+    siren_template = check_siren_url_template(siren_url)
+    evidence = bundle["evidence"]
+    period = bundle["period"]
+    group_rank = {group: index for index, group in enumerate(GROUP_LABELS)}
+    reason_rank = {"before_work": 0, "due_soon": 1, "operational_change": 2}
+    combined = {code: {} for code in QUADRANTS if code != "news"}
+    deadline_links, priorities, rows = {}, {}, []
 
     for domain, report in bundle["reports"].items():
-        assigned = sum(len(report[section]) for section in ("primary", "references", "review"))
+        layout = _domain_layout(report, evidence, period["as_of"])
+        assigned = len(layout["entries"])
         reminders = len(report["deadline_reminders"])
-        titles.append(
-            f'<tr><th scope="row"><a href="{escape(domain)}.html">{escape(domain)}</a></th>'
+        rows.append(
+            f'<tr><th scope="row"><a href="{escape(domain, quote=True)}.html">{escape(domain)}</a></th>'
             f'<td>{escape(report["name"])}</td><td>{assigned}건</td><td>{reminders}건</td></tr>'
         )
 
-    return _document("안전보건 담당자 맞춤 리포트", f"""
-<main class="report-sheet" aria-labelledby="report-title">
-  <h1 id="report-title">안전보건 담당자 맞춤 리포트</h1>
-  <p class="report-aside">검토용 초안 · {_day(bundle["period"]["as_of"], year=True)} 발행 기준(KST)</p>
-  <table aria-label="담당 분야별 리포트">
-    <thead><tr><th>담당자</th><th>업무명</th><th>본문</th><th>마감 알림</th></tr></thead>
-    <tbody>{"".join(titles)}</tbody>
-  </table>
+        for code, bucket in layout["buckets"].items():
+            for anchor, group, item, record in bucket:
+                entry = combined[code].setdefault(item["evidence_id"], {
+                    "record": record, "title": item["title"], "rank": group_rank[group], "links": [],
+                })
+
+                # 여러 분야에 배정되면 주 담당 분야에서 작성한 제목을 우선합니다.
+                if group_rank[group] < entry["rank"]:
+                    entry.update(title=item["title"], rank=group_rank[group])
+
+                entry["links"].append((domain, group, anchor))
+
+        for key, anchor in layout["deadlines"].items():
+            deadline_links.setdefault(key, []).append((domain, anchor))
+
+        for item in report["priorities"]:
+            key = item["evidence_id"]
+            anchor = layout["deadlines"][key] if item["reason"] == "due_soon" else layout["anchors"][key]
+            priority = priorities.setdefault(key, {**item, "links": []})
+            priority["links"].append((domain, anchor))
+
+    bodies, incidents = {}, []
+
+    for code, entries in combined.items():
+        ordered = _newest_first(entries.items(), lambda pair: pair[1]["record"], lambda pair: pair[0], code)
+        cards = []
+
+        for index, (key, entry) in enumerate(ordered, 1):
+            entry["index"] = index
+            cards.append(_brief(code, key, entry, siren_template))
+
+            if entry["record"]["feed"] == "KOSHA_SIRENS":
+                incidents.append((f"#all-{code}-{index}", entry["title"], entry["record"]))
+
+        bodies[code] = "".join(cards)
+
+    deadline_rows = []
+
+    for key in sorted(deadline_links, key=lambda key: (evidence[key]["opinion_end_date"], key)):
+        record = evidence[key]
+        days = (date.fromisoformat(record["opinion_end_date"]) - date.fromisoformat(period["as_of"])).days
+        marker = "당일" if days == 0 else f"D-{days}"
+        chips = "".join(_domain_chip(domain, anchor) for domain, anchor in deadline_links[key])
+        deadline_rows.append(
+            f'<tr><td>{_link(record["source_url"], record["title"] or "의견 제출 안내")}'
+            f'<span class="report-chips">{chips}</span></td>'
+            f'<td class="deadline-date">{_deadline(record)} ({marker})</td></tr>'
+        )
+
+    if deadline_rows:
+        bodies["law"] = _deadline_table("".join(deadline_rows)) + bodies["law"]
+
+    bodies["news"] = _news_groups(incidents, siren_template)
+    priority_lines = []
+
+    for key, item in sorted(priorities.items(), key=lambda pair: reason_rank.get(pair[1]["reason"], len(reason_rank))):
+        text = "공식 의견 제출 " + _deadline(evidence[key]) if item["reason"] == "due_soon" else escape(item["text"])
+        chips = "".join(_domain_chip(domain, anchor) for domain, anchor in item["links"])
+        priority_lines.append(f'<li><strong>{escape(item["title"])}</strong> — {text} {chips}</li>')
+
+    if priority_lines:
+        priority_body = f'<ul>{"".join(priority_lines)}</ul>'
+    elif any(combined.values()):
+        priority_body = "<p>우선 조치 항목이 없습니다.</p>"
+    else:
+        priority_body = "<p>전날 게시분 기준으로 새로 배정된 소식이 없습니다.</p>"
+
+    quadrants = "".join(_quadrant(code, bodies[code]) for code in QUADRANTS)
+    return _document("안전보건 일일 종합 리포트", f"""
+<main class="report-sheet report-dashboard" aria-labelledby="report-title">
+  <header class="report-header">
+    <div>
+      <h1 id="report-title">안전보건 일일 종합 리포트</h1>
+      <p class="report-aside">검토용 초안 · {_day(period["as_of"], year=True)} 발행 기준(KST) · 보고 대상일 {_day(period["end"], year=True)}</p>
+    </div>
+    <table class="report-info" aria-label="담당 분야별 리포트">
+      <thead><tr><th>담당자</th><th>업무명</th><th>본문</th><th>마감 알림</th></tr></thead>
+      <tbody>{"".join(rows)}</tbody>
+    </table>
+  </header>
+  <section class="report-priority-band" aria-labelledby="priority-title">
+    <h2 id="priority-title">먼저 확인</h2>
+    <div class="report-priority">{priority_body}</div>
+  </section>
+  <div class="report-grid">{quadrants}
+  </div>
 </main>""")
 
 
@@ -439,7 +609,7 @@ def write_report_files(output_dir, bundle, *, siren_url=None):
         for domain in bundle["reports"]:
             (directory / f"{domain}.html").write_text(render_daily_report(bundle, domain, siren_url=siren_url), encoding="utf-8")
 
-        (directory / "index.html").write_text(render_index(bundle), encoding="utf-8")
+        (directory / "index.html").write_text(render_index(bundle, siren_url=siren_url), encoding="utf-8")
         (directory / "reports.json").write_text(
             json.dumps(bundle, ensure_ascii=False, indent=2) + "\n", encoding="utf-8",
         )

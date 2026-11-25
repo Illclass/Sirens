@@ -1,7 +1,7 @@
 import unittest
 
 from app.reports.drafting import generate_daily_reports
-from app.reports.render import check_siren_url_template, render_daily_report
+from app.reports.render import check_siren_url_template, render_daily_report, render_index
 from tests.unit.test_report_drafting import ENTRY, INCIDENT, evidence_payload, model_client
 
 
@@ -88,6 +88,55 @@ class QuadrantLayoutTests(unittest.TestCase):
         for template in ("https://app.example.test/sirens", "javascript:alert({siren_id})", "/sirens/{siren_id}"):
             with self.assertRaises(ValueError):
                 check_siren_url_template(template)
+
+
+def shared_bundle():
+    """M6 주 담당, M5 참조로 같은 사이렌이 배정되고 M6에 마감 알림이 있는 bundle입니다."""
+
+    bundle = generate_daily_reports(evidence_payload(reminder=True), client=model_client(ENTRY))
+    entry = bundle["reports"]["M6"]["primary"][0]
+    bundle["reports"]["M5"] = {
+        "name": "위험성평가", "primary": [], "review": [], "deadline_reminders": [], "priorities": [],
+        "references": [{**entry, "title": "참조용 제목"}],
+    }
+    return bundle
+
+
+class CompanyIndexTests(unittest.TestCase):
+    def test_shared_item_is_listed_once_with_links_to_each_domain_card(self):
+        bundle = shared_bundle()
+        parts = quadrants(render_index(bundle))
+
+        self.assertEqual(parts["incident"].count('class="report-item report-brief"'), 1)
+        self.assertIn(ENTRY["title"], parts["incident"])
+        self.assertNotIn("참조용 제목", parts["incident"])
+        self.assertIn('href="M6.html#incident-1">M6 주 담당</a>', parts["incident"])
+        self.assertIn('href="M5.html#incident-1">M5 참조</a>', parts["incident"])
+        self.assertIn('id="incident-1"', render_daily_report(bundle, "M5"))
+
+    def test_deadline_and_priority_link_to_the_domain_report(self):
+        markup = render_index(shared_bundle())
+        parts = quadrants(markup)
+
+        self.assertIn("의견 제출 마감", parts["law"])
+        self.assertIn('href="M6.html#deadline-1">M6</a>', parts["law"])
+        self.assertIn("(D-1)", parts["law"])
+        priority = markup.split('id="priority-title"', 1)[1].split('id="incident-title"', 1)[0]
+        self.assertIn('href="M6.html#incident-1">M6</a>', priority)
+        self.assertIn('href="M6.html#deadline-1">M6</a>', priority)
+
+    def test_empty_day_shows_no_news_in_every_quadrant(self):
+        markup = render_index(generate_daily_reports(evidence_payload(section=None)))
+
+        for code, part in quadrants(markup).items():
+            self.assertIn("소식 없음", part, code)
+
+        self.assertIn("새로 배정된 소식이 없습니다", markup)
+
+    def test_index_siren_link_uses_the_frontend_template(self):
+        markup = render_index(shared_bundle(), siren_url="https://app.example.test/sirens/{siren_id}")
+
+        self.assertIn('href="https://app.example.test/sirens/example"', quadrants(markup)["incident"])
 
 
 if __name__ == "__main__":

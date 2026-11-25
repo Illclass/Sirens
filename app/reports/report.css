@@ -233,3 +233,15 @@ html, body { margin: 0; background: #fff; }
   .report-sheet .report-grid { grid-template-columns: minmax(0, 1fr); }
   .report-sheet .report-quadrant { box-shadow: none; break-inside: auto; }
 }
+
+/* 전사 종합: 소식 요약과 분야 리포트로 가는 배지 */
+.report-sheet .report-info thead th { font-weight: 600; }
+.report-sheet .report-brief h3 { margin-bottom: 2px; }
+.report-sheet .report-brief .report-date { margin: 0; }
+.report-sheet .report-chips { display: inline-flex; flex-wrap: wrap; gap: 4px; margin: 6px 0 0; }
+.report-sheet td .report-chips { display: flex; margin-top: 4px; }
+.report-sheet .report-priority .report-chips,
+.report-sheet .report-priority li > .report-chip { margin-left: 4px; }
+.report-sheet a.report-chip { text-decoration: none; color: var(--section-ink); }
+.report-sheet a.report-chip.report-badge-primary { color: #fff; }
+.report-sheet a.report-chip:hover { text-decoration: underline; }
