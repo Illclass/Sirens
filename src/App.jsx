@@ -29,8 +29,9 @@ import { initSubscriptions } from "./features/subscriptions.js";
 import { initCatalog } from "./features/catalog.js";
 import { initActions } from "./features/actions.js";
 import "./styles.css";
-import Wordmark from "./Wordmark";
+import Wordmark, { BrandDefinitions } from "./Wordmark";
 import Home from "./Home";
+import PosterViewer from "./components/PosterViewer";
 import { Fragment } from "react";
 import { createRoot } from "react-dom/client";
 import { flushSync } from "react-dom";
@@ -91,9 +92,21 @@ function Login() {
 function Sidebar({ user, active }) {
   return (
     <aside className="side">
-      <div className="logo">
+      <button
+        type="button"
+        className="logo brand-home"
+        aria-label="홈으로 이동"
+        disabled={!user}
+        onClick={() => {
+          if (state.page !== "home") {
+            state.page = "home";
+            render();
+          }
+          window.scrollTo({ top: 0, behavior: "instant" });
+        }}
+      >
         <Wordmark />
-      </div>
+      </button>
       {user && (
         <section className="side-profile">
           <button
@@ -121,7 +134,7 @@ function Sidebar({ user, active }) {
         </section>
       )}
       <div className="sidetitle">WORKSPACE</div>
-      <nav className="menu" id="menu">
+      <nav className="menu" id="menu" hidden>
         {user &&
           navigation.map(([id, label]) => (
             <button
@@ -234,6 +247,7 @@ function App({ revision }) {
 
   return (
     <div className={"shell" + (user ? "" : " logged-out")}>
+      <BrandDefinitions />
       <Sidebar user={user} active={active} />
       <main className="main">
         <header className="top">
@@ -269,6 +283,7 @@ function App({ revision }) {
           </Fragment>
         </div>
       </main>
+      {user && <PosterViewer />}
     </div>
   );
 }
