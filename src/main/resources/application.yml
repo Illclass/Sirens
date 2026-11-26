@@ -1,5 +1,6 @@
 server:
   port: ${SERVER_PORT}
+  shutdown: graceful
   tomcat:
     threads:
       max: 50
@@ -11,6 +12,8 @@ server:
 spring:
   application:
     name: safesiren-backend
+  lifecycle:
+    timeout-per-shutdown-phase: 20s
   config:
     import: optional:file:.env[.properties]
   profiles:
