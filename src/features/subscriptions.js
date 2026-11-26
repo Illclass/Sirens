@@ -47,7 +47,7 @@ const electricalDemo = {
   id: 41,
   kind: "뉴스",
   code: "NEWS-AC",
-  date: "2026-11-18",
+  date: "2026-11-26",
   title: "배전반 점검 중 감전 위험 사례",
   org: "SIRENS 시연 자료",
   url: "",
