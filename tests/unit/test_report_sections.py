@@ -106,6 +106,14 @@ def shared_bundle():
 
 
 class DeadlineTableTests(unittest.TestCase):
+    def test_deadline_shows_the_date_without_time(self):
+        payload = evidence_payload(section=None, reminder=True)
+        payload["evidence"]["document:notice"]["deadline_time"] = "18:00"
+        markup = render_daily_report(generate_daily_reports(payload), "M6")
+
+        self.assertIn('<time datetime="2026-11-26">11. 26.</time>', markup)
+        self.assertNotIn("18:00", markup)
+
     def test_review_candidate_deadline_is_listed_without_the_label(self):
         payload = evidence_payload(section=None, reminder=True)
         payload["reports"]["M6"]["deadline_reminders"][0]["routing_status"] = "review"

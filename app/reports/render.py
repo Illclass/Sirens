@@ -61,11 +61,10 @@ def _document(title, article):
 
 
 def _deadline(record):
+    """의견 제출 마감일입니다. 원문에 시각이 있는 자료와 없는 자료가 섞여 있어 날짜만 통일해 표시합니다."""
+
     day = record["opinion_end_date"]
-    clock = record.get("deadline_time")
-    label = _day(day) + (f" {clock}" if clock else "")
-    machine_date = day + ("T" + clock if clock else "")
-    return f'<time datetime="{escape(machine_date, quote=True)}">{escape(label)}</time>'
+    return f'<time datetime="{escape(day, quote=True)}">{escape(_day(day))}</time>'
 
 
 def _citations(item, record, domain):
