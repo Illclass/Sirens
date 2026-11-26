@@ -5,7 +5,7 @@ import { Worksites } from "./Worksites";
 import { cases, sourceColors, issueDate } from "./issue";
 import { activeReportDay } from "../features/report";
 import { isServerNews, openSourceUrl } from "../features/newsApi";
-import { collectedFor, dateLabel, kindLabel, kindOrder, monthStatus, monthTotal, sampleCollectedFor } from "./monthData";
+import { collectedFor, dateLabel, kindLabel, kindOrder, monthRetrying, monthStatus, monthTotal, sampleCollectedFor } from "./monthData";
 
 function SourceLink({ article, children }) {
   if (!article?.url) return children;
@@ -76,7 +76,7 @@ function Category({ group: { kind, count, articles, color }, scale, day }) {
             <span style={{ width: count ? (100 * total) / scale + "%" : 0 }} />
           </span>
           <span className="month-total">
-            오늘 <em style={count ? undefined : { color: "#222" }}>{count}건</em> · 11월 누적 <strong>{total}건</strong>
+            {day === 26 ? "오늘" : `${day}일`} <em style={count ? undefined : { color: "#222" }}>{count}건</em> · 11월 누적 <strong>{total}건</strong>
           </span>
         </span>
       </h4>
@@ -261,9 +261,11 @@ export function IssueBody() {
               <h4 className="ai-summary-title">
                 <span aria-hidden="true">✦</span> AI 전체 요약
               </h4>
-              <span className="ai-summary-meta">
-                수집 자료 {collected.length}건을 읽고 정리했어요 · {distribution.length}개 주제
-              </span>
+              {collected.length > 0 && (
+                <span className="ai-summary-meta">
+                  수집 자료 {collected.length}건을 읽고 정리했어요 · {distribution.length}개 주제
+                </span>
+              )}
             </header>
             <div className="ai-summary-body">
               <div className="digest-distribution">
@@ -289,13 +291,23 @@ export function IssueBody() {
                     </p>
                   </>
                 ) : (
-                  <p>
-                    <b>수집 현황</b>{" "}
-                    {distribution
-                      .map(({ kind, count }) => `${kindLabel[kind] || kind} ${count}건`)
-                      .join(", ")}
-                    을 모았습니다.
-                  </p>
+                  distribution.length ? (
+                    <p>
+                      <b>수집 현황</b>{" "}
+                      {distribution
+                        .map(({ kind, count }) => `${kindLabel[kind] || kind} ${count}건`)
+                        .join(", ")}
+                      을 모았습니다.
+                    </p>
+                  ) : (
+                    <p>
+                      {status === "loading"
+                        ? "이달 소식을 불러오는 중입니다…"
+                        : status === "error"
+                          ? "소식을 불러오지 못했습니다."
+                          : "이 날 수집된 소식이 없습니다."}
+                    </p>
+                  )
                 )}
                 <ul className="ai-chips">
                   {sectors.map(({ kind, color, count }) => (
@@ -317,7 +329,11 @@ export function IssueBody() {
             </button>
           </div>
           {status === "loading" && <p className="empty-note">이달 소식을 불러오는 중입니다…</p>}
-          {status === "error" && <p className="empty-note">소식을 불러오지 못했습니다. 잠시 뒤 다시 시도합니다.</p>}
+          {status === "error" && (
+            <p className="empty-note">
+              {monthRetrying() ? "소식을 불러오지 못했습니다. 잠시 뒤 다시 시도합니다." : "소식을 불러오지 못했습니다. 새로고침해 주세요."}
+            </p>
+          )}
           {status === "ok" && !collected.length && <p className="empty-note">이 날 수집된 소식이 없습니다.</p>}
           {(collected.length ? sectors : []).map((group) => (
             <Category

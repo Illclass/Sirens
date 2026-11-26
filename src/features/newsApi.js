@@ -1,5 +1,6 @@
 import { apiClient } from "../api/client";
 import { render } from "./workspace.js";
+import { toast } from "./session.js";
 
 const PAGE_SIZE = 10;
 const MAX_LISTS = 50;
@@ -179,28 +180,42 @@ export function getDetail(article) {
 }
 
 // 홈 목록의 소식을 누르면 원문 주소를 받아 새 탭으로 연다. 목록 응답에는 원문 주소가 없어 상세에서 가져온다.
-// 팝업 차단을 피하려고 탭을 먼저 연 뒤 주소를 넣는다.
+// 이미 받아 둔 상세가 있으면 탭을 먼저 열지 않고 바로 판단하고, 없으면 팝업 차단을 피하려고 탭을 먼저 연 뒤 주소를 넣는다.
+// 원문 주소가 없거나 요청이 실패하면 빈 탭을 닫고 안내를 보여 준다.
 export function openSourceUrl(article) {
+  syncToken();
+  const valid = (url) => typeof url === "string" && /^https?:\/\//i.test(url);
+  const none = () => toast("원문 링크가 없습니다.");
+  const key = article.type + ":" + article.id;
+  const hit = details.get(key);
+  if (hit?.status === "ok") {
+    const url = hit.data?.sourceUrl;
+    if (valid(url)) window.open(url, "_blank", "noopener,noreferrer");
+    else none();
+    return;
+  }
   const win = window.open("", "_blank");
+  const g = gen;
   const go = (url) => {
-    if (typeof url === "string" && /^https?:\/\//i.test(url)) {
+    if (g !== gen) {
+      if (win) win.close();
+      return; // 그 사이 로그인이 바뀌었다
+    }
+    if (valid(url)) {
       if (win) {
         win.opener = null;
         win.location.href = url;
       } else window.open(url, "_blank", "noopener,noreferrer");
-    } else if (win) win.close();
+    } else {
+      if (win) win.close();
+      none();
+    }
   };
-  const key = article.type + ":" + article.id;
-  const hit = details.get(key);
-  if (hit?.status === "ok") {
-    go(hit.data?.sourceUrl);
-    return;
-  }
   apiClient
     .get("/" + DETAIL_PATH[article.type] + "/" + article.id)
     .then((res) => {
       const data = res.data?.data || {};
-      details.set(key, { status: "ok", data, at: Date.now() });
+      if (g === gen) details.set(key, { status: "ok", data, at: Date.now() });
       go(data.sourceUrl);
     })
     .catch(() => go(""));

@@ -2,6 +2,8 @@ import { apiClient } from "../api/client";
 import { orderedArticles } from "../features/catalog";
 import { isServerNews } from "../features/newsApi";
 import { render } from "../features/workspace";
+import { activeReportDay, setActiveReportDay } from "../features/report";
+import { state } from "../features/session";
 import { figmaContent } from "../data/reports";
 import { issueDate } from "./issue";
 
@@ -25,12 +27,25 @@ const MONTH_PREFIX = "2026-11";
 const PAGE_SIZE = 100;
 const MAX_PAGES = 12;
 const RETRY_AFTER_MS = 3000;
+const MAX_FAILURES = 3; // 연속 실패 3번이면 자동 재시도를 멈춘다(새로고침하면 다시 시도)
 const KIND_BY_TYPE = { NEWS: "뉴스", LAW: "법령", MOEL: "고용노동부", SIREN: "사이렌" };
 
 let cache = null; // { status: "loading" | "ok" | "error", items, at }
 let loading = false;
 let cacheToken;
 let gen = 0;
+let failures = 0;
+let picked = false; // 처음 불러온 뒤 기본 선택일을 한 번만 고른다
+
+function reset() {
+  cache = null;
+  loading = false;
+  gen += 1; // 진행 중인 요청과 대기 중인 재시도는 결과를 버린다
+  failures = 0;
+  picked = false;
+}
+// 로그인이 풀리면 집계와 재시도를 모두 정리한다
+if (typeof window !== "undefined") window.addEventListener("auth-expired", reset);
 
 function readToken() {
   try {
@@ -38,6 +53,19 @@ function readToken() {
   } catch {
     return "";
   }
+}
+
+// 홈 화면을 보고 있을 때만 다시 그린다. 로그인 화면이나 다른 화면의 입력값을 날리지 않기 위해서다.
+// 첫 인사 연출이 끝나기 전에는 기다렸다가 그린다(연출이 중간에 끊기지 않게).
+function renderSoon(g, tries = 0) {
+  if (g !== gen) return;
+  if (!state.demoUser || state.page !== "home") return;
+  const stage = document.querySelector("dialog.arrival-stage");
+  if (stage?.open && tries < 40) {
+    setTimeout(() => renderSoon(g, tries + 1), 500);
+    return;
+  }
+  render();
 }
 
 async function loadMonth(g) {
@@ -66,30 +94,31 @@ async function loadMonth(g) {
       if (!list.length || page >= (data.totalPages || 1) || (lastDate && lastDate < MONTH_PREFIX + "-01")) break;
     }
     if (g !== gen) return;
+    failures = 0;
     cache = { status: "ok", items, at: Date.now() };
+    // 선택한 날(기본 26일)에 소식이 없으면 소식이 있는 가장 최근 날을 기본으로 고른다
+    if (!picked) {
+      picked = true;
+      const days = items.map((article) => Number(article.date.slice(8, 10)));
+      if (days.length && !days.includes(activeReportDay)) setActiveReportDay(Math.max(...days));
+    }
   } catch {
     if (g !== gen) return;
+    failures += 1;
     cache = { status: "error", items: [], at: Date.now() };
-    setTimeout(() => {
-      if (g === gen) render();
-    }, RETRY_AFTER_MS);
+    if (failures < MAX_FAILURES) setTimeout(() => renderSoon(g), RETRY_AFTER_MS);
   }
   loading = false;
-  render();
+  renderSoon(g);
 }
 
 function month() {
   const token = readToken();
-  if (cacheToken !== undefined && token !== cacheToken) {
-    // 로그아웃·재로그인으로 토큰이 바뀌면 집계를 새로 한다
-    cache = null;
-    loading = false;
-    gen += 1;
-  }
+  if (cacheToken !== undefined && token !== cacheToken) reset(); // 로그아웃·재로그인
   cacheToken = token;
   if (cache?.status === "ok") return cache;
   if (loading) return cache || { status: "loading", items: [] };
-  if (cache?.status === "error" && Date.now() - cache.at < RETRY_AFTER_MS) return cache;
+  if (cache?.status === "error" && (failures >= MAX_FAILURES || Date.now() - cache.at < RETRY_AFTER_MS)) return cache;
   loading = true;
   cache = { status: "loading", items: [] };
   loadMonth(gen);
@@ -98,6 +127,8 @@ function month() {
 
 // 서버 모드에서 홈 데이터를 불러오는 상태: "loading" | "ok" | "error" (데모는 항상 "ok")
 export const monthStatus = () => (isServerNews() ? month().status : "ok");
+// 실패했지만 자동으로 다시 시도하는 중인지(3번 연속 실패하면 멈춘다)
+export const monthRetrying = () => failures < MAX_FAILURES;
 
 // ---------- 샘플(데모 로그인) ----------
 // 샘플 자료의 날짜가 11/18까지라서, 24·25일은 그보다 앞선 자료까지만 수집된 것으로 보여 준다.
