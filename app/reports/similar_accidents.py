@@ -3,7 +3,7 @@
 import re
 from collections import defaultdict
 
-from app.news.siren import accident_clues, compact
+from app.news.siren import accident_clues, accident_kind, compact
 
 
 MAX_CANDIDATES = 24
@@ -18,6 +18,10 @@ WORK_TERMS = (
     ("절단", "절삭", "재단"),
     ("청소", "세척"),
 )
+# 질식·중독은 설비 이름이나 작업 동사보다 '밀폐된 설비 내부에 들어가 작업했다'는 점이 같은 사고입니다.
+# 예: 저장탱크 내부 배출 작업 질식과 반응기 내부 흡수제 교체 질식. 다른 재해유형에는 '내부'가 너무 넓어 쓰지 않습니다.
+CONFINED_TYPES = ("질식", "중독", "중독·질식")
+CONFINED_TERMS = ("밀폐공간", "내부", "탱크", "반응기", "배관", "맨홀", "정화조", "집수정", "피트", "저장조")
 
 
 def _matching_work(accident, candidate):
@@ -26,9 +30,11 @@ def _matching_work(accident, candidate):
     candidate_text = compact(candidate["description"] or "")
     candidate_object = compact(candidate["cause_object"] or "")
 
+    groups = WORK_TERMS + ((CONFINED_TERMS,) if accident_kind(accident) in CONFINED_TYPES else ())
+
     return any(term in candidate_text or candidate_object and candidate_object in term for term in objects) or any(
         any(term in current_text for term in group) and any(term in candidate_text for term in group)
-        for group in WORK_TERMS
+        for group in groups
     )
 
 
