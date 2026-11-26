@@ -9,6 +9,7 @@ from openai import ContentFilterFinishReasonError, LengthFinishReasonError, Open
 from pydantic import BaseModel, Field, model_validator
 
 from app.reports.evidence import load_routing
+from app.reports.impact import suggest_references
 
 
 # 분야별 필드 비교(2026-11)에서 M2·M5·M6 모두 더 구체적이어서 기본값으로 씁니다. --model로 바꿀 수 있습니다.
@@ -37,6 +38,7 @@ DRAFT_PROMPT = """안전보건 담당자에게 전달할 한국어 일일 리포
 - 입력의 item_id마다 하나씩 그대로 반환한다.
 - decision: 이 분야 업무에서 확인하거나 할 일이 있으면 include, 적용 범위를 먼저 확인할 구체적인 이유가 있으면 review, 담당 업무와 명백히 무관하면 omit.
 - section이 primary·references인 항목은 배정 규칙이 업무 연결을 이미 확인했다. 원문이 담당 업무와 명백히 무관할 때만 omit한다. 법령 제·개정이나 정부 정책·감독 동향처럼 당장 현장 조치가 없어도 확인·기록할 점이 있으면 include하고 priority는 none으로 둔다. references는 이 분야가 참고할 점 위주로 쓴다. review 후보를 주 담당으로 승격하지 않는다.
+- assignment_reason이 있는 항목은 배정 규칙이 아니라 업무 영향 판단으로 추가된 참조다. 그 업무 관점에서 쓰고, 원문에서 그 연결이 확인되지 않으면 omit한다.
 - omit이면 문자열은 빈 값, details와 근거 목록은 빈 배열, priority는 none이다.
 
 [작성 원칙]
@@ -72,6 +74,8 @@ class Assignment(BaseModel):
     code: str | None = None
     possible_codes: list[str] = Field(default_factory=list)
     default_action: str | None = None
+    # AI 업무 영향 판단으로 추가된 참조: {"task", "reason", "citations"}
+    ai_impact: dict | None = None
 
 
 class Reminder(BaseModel):
@@ -611,7 +615,10 @@ def _request_batch(client, model, inputs, config):
         model_inputs.append({
             # default_action은 원문 발췌로 대체할 때만 씁니다. 모델에 주면 원문 대신 그 문장을 옮겨 써서 보내지 않습니다.
             **{key: value for key, value in item.items()
-               if key not in ("evidence_id", "inspection_source", "default_action")},
+               if key not in ("evidence_id", "inspection_source", "default_action", "ai_impact")},
+            # AI가 추가한 참조는 배정 이유를 함께 줘서 그 업무 관점으로 쓰게 합니다.
+            **({"assignment_reason": f"{item['ai_impact']['task']}: {item['ai_impact']['reason']}"}
+               if item.get("ai_impact") else {}),
             "sources": sources,
         })
 
@@ -702,13 +709,57 @@ def _priority_items(report, evidence, issue_date, policy):
     ]
 
 
-def generate_daily_reports(payload, *, client=None, model=DEFAULT_MODEL):
-    """신규 항목의 본문을 작성하고 마감 알림은 DB에 기록된 값으로 구성합니다."""
+def _add_impact_references(bundle, config, client, model):
+    """배정된 소식마다 AI가 판단한 추가 분야를 그 분야의 참조로 넣고, 추가 내역과 오류를 돌려줍니다."""
+
+    assigned = {}
+
+    for domain, raw in bundle.reports.items():
+        for section in BODY_SECTIONS:
+            for assignment in getattr(raw, section):
+                assigned.setdefault(assignment.evidence_id, set()).add(domain)
+
+    domains = {
+        code: {key: config["domains"][code][key] for key in ("name", "tasks", "perspective")}
+        for code in bundle.reports
+    }
+    items = [{
+        "evidence_id": key, "assigned": sorted(owners),
+        "candidates": [domain for domain in bundle.reports if domain not in owners],
+        "sources": _source_texts(bundle.evidence[key], ""),
+    } for key, owners in assigned.items()]
+    suggestions, error = suggest_references(
+        items, domains, client=client, model=model, request_options=_completion_options(model),
+    )
+    added = []
+
+    for key, impacts in suggestions.items():
+        for impact in impacts:
+            bundle.reports[impact["domain"]].references.append(
+                Assignment(evidence_id=key, ai_impact={field: impact[field] for field in ("task", "reason", "citations")}),
+            )
+            added.append({"domain": impact["domain"], "evidence_id": key, "task": impact["task"], "reason": impact["reason"]})
+
+    return added, error
+
+
+def generate_daily_reports(payload, *, client=None, model=DEFAULT_MODEL, impact=False):
+    """신규 항목의 본문을 작성하고 마감 알림은 DB에 기록된 값으로 구성합니다.
+
+    impact=True이면 초안 작성 전에 AI 업무 영향 판단으로 배정 규칙이 놓친 분야를 참조로 추가합니다.
+    """
 
     bundle = DailyEvidence.model_validate(payload)
     config = load_routing()
     inputs = []
     reports = {}
+    impact_added, impact_error = [], None
+
+    if impact and bundle.reports:
+        if client is None:
+            client = OpenAI(timeout=180 if _is_reasoning_model(model) else 55, max_retries=1)
+
+        impact_added, impact_error = _add_impact_references(bundle, config, client, model)
 
     for domain, raw in bundle.reports.items():
         if domain not in config["domains"]:
@@ -767,6 +818,11 @@ def generate_daily_reports(payload, *, client=None, model=DEFAULT_MODEL):
 
         entry = generated[domain, key]
 
+        if entry is None and item.get("ai_impact"):
+            # AI가 추가한 참조를 초안 모델이 무관하다고 보면 원문 발췌로 채우지 않고 뺍니다.
+            omissions.append({"domain": domain, "evidence_id": key, "section": item["section"]})
+            continue
+
         if entry is None:
             if item["section"] != "references":
                 # 모델이 담당 업무와 무관하다고 판단해 뺀 항목도 추적할 수 있게 남깁니다.
@@ -784,6 +840,9 @@ def generate_daily_reports(payload, *, client=None, model=DEFAULT_MODEL):
         if section == "review" or decision == "review":
             entry.update(priority="none", priority_line="")
 
+        if item.get("ai_impact"):
+            entry["ai_impact"] = item["ai_impact"]
+
         reports[domain][section].append(entry)
         retained.add(key)
 
@@ -798,5 +857,7 @@ def generate_daily_reports(payload, *, client=None, model=DEFAULT_MODEL):
             {"domain": domain, "evidence_id": key, "error": error} for (domain, key), error in failures.items()
         ],
         "draft_omissions": omissions,
+        "impact_references": impact_added,
+        "impact_error": impact_error,
         "evidence": {key: record.model_dump(mode="json") for key, record in bundle.evidence.items() if key in retained},
     }

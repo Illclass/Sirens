@@ -204,6 +204,14 @@ def _entry(item, record, domain, anchor, group, *, title_url=None):
     if item.get("draft_failed"):
         label += ' <span class="review-label">· 자동 요약 실패(원문 발췌)</span>'
 
+    impact = item.get("ai_impact")
+    impact_row = ""
+
+    if impact:
+        # 배정 규칙이 아니라 AI 업무 영향 판단으로 들어온 참조임을 표시하고 판단 이유를 남깁니다.
+        label += ' <span class="review-label">· AI 판단</span>'
+        impact_row = f'<dt>배정 이유</dt><dd>{escape(impact["task"])} — {escape(impact["reason"])}</dd>'
+
     # 모델이 쓰지 않은 원문 기반 항목(generated=False)에는 'AI 제안'을 붙이지 않습니다.
     ai_tag = ' <span class="report-ai-tag">AI 제안</span>' if item.get("generated", True) else ""
     dates = []
@@ -231,7 +239,7 @@ def _entry(item, record, domain, anchor, group, *, title_url=None):
       <h3 id="{anchor}-title">○ {title} {label}</h3>
       {detail}
       <dl class="report-entry-data">
-        <dt>핵심 내용</dt><dd>{fact_body}</dd>
+        <dt>핵심 내용</dt><dd>{fact_body}</dd>{impact_row}
         {_action_rows(item, ai_tag, checks)}
         <dt>근거</dt><dd class="report-source"><ul class="report-news-list">{_citations(item, record, domain)}</ul></dd>
         {_related_laws(record)}

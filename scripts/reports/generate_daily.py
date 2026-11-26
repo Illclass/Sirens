@@ -19,6 +19,7 @@ def main(argv=None):
     parser.add_argument("--input", type=Path, required=True, help="일일 근거 JSON")
     parser.add_argument("--output-dir", type=Path, required=True, help="결과를 저장할 새 디렉터리")
     parser.add_argument("--model", default=DEFAULT_MODEL, help="OpenAI 구조화 출력 모델")
+    parser.add_argument("--no-impact", action="store_true", help="AI 업무 영향 판단(참조 분야 추가)을 하지 않습니다")
     args = parser.parse_args(argv)
 
     if args.output_dir.exists() or args.output_dir.is_symlink():
@@ -29,8 +30,11 @@ def main(argv=None):
     try:
         siren_url = check_siren_url_template(os.getenv(SIREN_URL_ENV))
         payload = json.loads(args.input.read_text(encoding="utf-8"))
-        bundle = generate_daily_reports(payload, model=args.model)
+        bundle = generate_daily_reports(payload, model=args.model, impact=not args.no_impact)
         write_report_files(args.output_dir, bundle, siren_url=siren_url)
+
+        if bundle["impact_error"]:
+            print(f"경고: {bundle['impact_error']}", file=sys.stderr)
 
         for omission in bundle["draft_omissions"]:
             print(f"참고: {omission['domain']} {omission['section']} {omission['evidence_id']} 항목은 "
