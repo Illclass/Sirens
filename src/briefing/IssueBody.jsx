@@ -1,6 +1,6 @@
 import { orderedArticles } from "../features/catalog";
 import { setActiveReportDay } from "../features/report";
-import { canSend } from "../features/session";
+import { canSend, state } from "../features/session";
 import { AgentMark } from "./AgentMark";
 import { Worksites } from "./Worksites";
 import { cases, collectionDigest, sourceColors, issueDate } from "./issue";
@@ -10,6 +10,7 @@ function SourceLink({ article, children }) {
   return (
     <a
       className="origin-link"
+      onClick={() => { if (cases.some(point => point.id === article.id)) rememberCase(article.id, issueDate); }}
       href={article.url}
       target="_blank"
       rel="noopener noreferrer"
@@ -86,6 +87,44 @@ function donutGradient(sectors, total) {
   return total ? `conic-gradient(${stops.join(",")})` : "#dce4ef";
 }
 
+function caseReadKey(id) {
+  return "sirens:case-open:" + state.demoUser.id + ":" + id;
+}
+function firstOpenedEdition(id) {
+  try { return localStorage.getItem(caseReadKey(id)) || ""; }
+  catch { return ""; }
+}
+function rememberCase(id, edition) {
+  try {
+    if (!firstOpenedEdition(id)) localStorage.setItem(caseReadKey(id), edition);
+  } catch { /* The comparison also works without local storage. */ }
+}
+/*
+ * 리포트 간 비교 기준 | 필요한 근거
+ * 지난 판단   | 이전 리포트 발행일과 실제 분석 문장
+ * 새 근거     | 이후 수집한 자료의 날짜, 원문, 새로 확인한 작업 조건
+ * 달라진 해석 | 새 근거가 지난 판단을 보완·수정·재확인하는 이유
+ * 같은 날의 두 사고 원문을 대조하는 아래 표는 리포트 간 비교와 구분한다.
+ */
+function compareScenes(points) {
+  const scenes = points.map(point => ({ ...point, opened: !!firstOpenedEdition(point.id) }));
+  const reference = scenes.filter(scene => scene.opened);
+  const paired = reference.length === 1 && scenes.length === 2;
+  if (paired) scenes.sort((left, right) => Number(right.opened) - Number(left.opened));
+  return {
+    scenes, paired,
+    title: paired ? scenes[0].city + "에서 본 위험, " + scenes[1].city + "에서는?" : "추락 직전, 두 현장은 무엇이 달랐나",
+    insight: paired && scenes[0].id === 9
+      ? "광주 사례에서 눈에 띄는 지점은 절단이 끝나는 때입니다. 양주 사례를 함께 보면, 작업 장소로 건너가는 도중에도 발을 딛는 곳이 달라진다는 점까지 보입니다."
+      : "양주 사례에서는 작업자가 어디로 발을 옮기는지가 보입니다. 광주 사례까지 보면, 작업 중 기대고 있는 부재가 절단 뒤에도 몸을 받쳐 줄 수 있는지로 시선이 넓어집니다."
+  };
+}
+const sceneRows = [
+  ["직전 동작", {53:"철골로 건너감", 9:"철판에 기대어 절단"}],
+  ["몸을 받친 곳", {53:"발밑의 작업대", 9:"몸을 기댄 측면 철판"}],
+  ["결정적 차이", {53:"사람이 발판을 옮김", 9:"몸을 받치던 철판이 잘림"}]
+];
+
 export function IssueBody() {
   const collected = orderedArticles.filter(
     (article) => article.date <= issueDate,
@@ -97,15 +136,31 @@ export function IssueBody() {
   const distribution = sectors
     .filter((group) => group.count)
     .sort((a, b) => b.count - a.count);
+  const comparison = compareScenes(cases);
   const ring = donutGradient(sectors, collected.length);
   return (
     <section className="model-home">
       <div className="unified-analysis">
         <section className="gather" aria-label="비교에 사용한 수집 소식">
-          <p className="gather-summary">
-            수집 {collected.length}건 중 사고 직전 동작을 비교한 {cases.length}
-            건
-          </p>
+          <div className="risk-edition">
+  <header className="reading-brief-head">
+    <div className="signal-story">
+      <div className="brief-title-line"><strong>오늘의 위험 신호 · 추락</strong><time dateTime={issueDate}>{issueDate.replaceAll("-", ".")}</time></div>
+      <h1>몸을 받치던 곳이 바뀌는 순간,<br/><em>추락 위험</em></h1>
+      <aside className="condition-map" aria-label="두 추락 사고의 차이"><header><strong>{comparison.title}</strong></header>
+        <p className="pair-reason"><strong>비교한 이유</strong> 같은 날 배포된 두 원문에는 추락 직전 작업자의 몸을 무엇이 받치고 있었는지가 모두 기록돼 있습니다.</p>
+        <table aria-label="양주와 광주 추락 직전 상황 비교"><thead><tr><th scope="col">비교 기준</th>
+          {comparison.scenes.map(scene => <th scope="col" key={scene.id}><span className="scene-heading">{scene.city}{scene.opened && <small>열어봄</small>}</span><time>{collected.find(a=>a.id===scene.id)?.date}</time></th>)}
+        </tr></thead><tbody>{sceneRows.map(([label, values]) => <tr key={label} className={label === "결정적 차이" ? "scene-difference" : undefined}><th scope="row">{label}</th>{comparison.scenes.map(scene => <td key={scene.id}>{values[scene.id]}</td>)}</tr>)}
+        </tbody><tfoot><tr><th scope="row">출처</th>{comparison.scenes.map(scene => <td key={scene.id}><SourceLink article={collected.find(a=>a.id===scene.id)}>{scene.city} 원문</SourceLink></td>)}</tr></tfoot></table></aside>
+      <div className="signal-context"><h2>두 사례를 함께 보면</h2>
+        <p>{comparison.insight}</p>
+      </div>
+    </div>
+  </header>
+  
+</div>
+          <p className="gather-summary" hidden></p>
           <div className="source-meter" hidden>
             <div className="source-lanes"></div>
             <p className="incoming-title"></p>
@@ -122,79 +177,15 @@ export function IssueBody() {
               </li>
             ))}
           </ul>
-          <section className="delivery-reason">
-            <h3>이 두 사례를 고른 이유</h3>
-            <table className="signal-table">
-              <caption>비교 기준 · 추락 직전의 동작과 지지점</caption>
-              <thead>
-                <tr>
-                  <th>원문에서 확인한 항목</th>
-                  <th scope="col" data-case-key="53">
-                    양주
-                  </th>
-                  <th scope="col" data-case-key="9">
-                    광주
-                  </th>
-                </tr>
-              </thead>
-              <tbody>
-                <tr>
-                  <th scope="row">사고 유형</th>
-                  <td>추락</td>
-                  <td>추락</td>
-                </tr>
-                <tr>
-                  <th scope="row">직전 동작</th>
-                  <td>작업대에서 철골로 이동</td>
-                  <td>기대던 철판 절단</td>
-                </tr>
-                <tr>
-                  <th scope="row">달라진 지지점</th>
-                  <td>발을 디디는 곳</td>
-                  <td>몸을 기대는 곳</td>
-                </tr>
-              </tbody>
-            </table>
-            <p>
-              <strong>비교 결과</strong> 서로 다른 작업에서 몸을 받치던 조건이
-              달라진 순간이 드러납니다.
-            </p>
-            <small>
-              비교 범위 밖 · 영동은 끼임 사고, 월간 모음은 여러 사건을 묶은
-              자료입니다.
-            </small>
-          </section>
+          
         </section>
-        <h2>추락 직전</h2>
-        <p className="analysis-lead">
-          양주에서는 <mark className="steel-term">발 디딜 곳</mark>이,
-          광주에서는 <mark className="plate-term">몸을 기대던 곳</mark>이
-          바뀌었습니다.
-        </p>
+        <h2>두 사고의 현장 기록</h2>
         <figure className="trace-figure">
           <Worksites />
-          <figcaption>사례 개념도 · 실제 배치와 다를 수 있습니다</figcaption>
+          <figcaption><span className="scene-sources"><span id="point-53">양주 사고</span><span id="point-9">광주 사고</span></span>사례 개념도 · 실제 배치와 다를 수 있습니다</figcaption>
         </figure>
         <section className="reading-notes" aria-label="사고 비교와 관련 자료">
-          <p>
-            <strong>사고 비교</strong>{" "}
-            <span id="point-53">
-              <SourceLink article={collected.find((a) => a.id === 53)}>
-                양주 사고
-              </SourceLink>
-            </span>
-            에서는 작업자가 용접을 하러 고소작업대에서 철골로 건너던 중
-            추락했습니다.{" "}
-            <span id="point-9">
-              <SourceLink article={collected.find((a) => a.id === 9)}>
-                광주 사고
-              </SourceLink>
-            </span>
-            에서는 작업자가 기대고 있던 측면 철판의 절단이 끝나자 균형을
-            잃었습니다.
-          </p>
-          <p>
-            <strong>노동부 동향</strong> 두 사례를{" "}
+          <p><strong>노동부 동향</strong> 두 사례를{" "}
             <SourceLink article={collected.find((a) => a.id === 6)}>
               근로자 참여에 관한 노동부 발표
             </SourceLink>
@@ -210,6 +201,7 @@ export function IssueBody() {
             책임을 판단하기는 어렵습니다.
           </p>
         </section>
+        <section className="weather-priority" aria-label="11월 주의할 날씨 위험"><h2>주의할 날씨 위험 <small>11월</small></h2><dl className="weather-pairs"><div><dt><svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/></svg><span>건조한 날 · 화재</span></dt><dd>난방기 주변 가연물과 화기 작업 구역의 화재 위험</dd></div><div><dt><svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"><path d="M10 14.5V5a2.5 2.5 0 0 1 5 0v9.5a5 5 0 1 1-5 0ZM12.5 8v9M17 7h3m-3 4h2"/></svg><span>한파 · 밀폐 공간</span></dt><dd>환기가 줄어든 밀폐 작업장의 산소결핍 위험</dd></div><div><dt><svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"><path d="M6 14a4 4 0 0 1-1-7.9 6 6 0 0 1 11.4-1A4.5 4.5 0 1 1 18 14ZM8 17l-2 4m7-4-2 4m7-4-2 4"/></svg><span>눈·비 뒤 영하권 · 결빙</span></dt><dd>젖은 발판과 옥외 통로의 결빙·미끄러짐 위험</dd></div></dl></section>
       </div>
       <div className="collection-nav">
         <button
@@ -221,12 +213,7 @@ export function IssueBody() {
         </button>
       </div>
       <section className="rank-collection">
-        <div className="rank-heading">
-          <h3>수집 소식</h3>
-          <p>
-            총 <strong>{collected.length}건</strong>
-          </p>
-        </div>
+        
         <div className="rank-list">
           <div className="collection-abstract">
             <header className="digest-agent">
@@ -271,7 +258,7 @@ export function IssueBody() {
             </figure>
             <footer className="digest-source-footer">
               <button type="button" data-content-go="news">
-                소식 전체보기 <span aria-hidden="true">→</span>
+                소식 전체보기
               </button>
             </footer>
           </div>

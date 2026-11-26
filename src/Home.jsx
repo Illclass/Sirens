@@ -6,7 +6,6 @@ import { AgentMark } from "./briefing/AgentMark";
 import { BriefingPlayback } from "./briefing/BriefingPlayback";
 import { useRailMotion } from "./briefing/useRailMotion";
 import { IssueBody } from "./briefing/IssueBody";
-import { issueDate } from "./briefing/issue";
 import "./briefing/briefing.css";
 
 export default function Home() {
@@ -23,17 +22,6 @@ export default function Home() {
       </aside>
       <div className="brief-center">
         <article className="reading-brief">
-          <header className="reading-brief-head">
-            <div>
-              <p>정보 리포트 · 발행본</p>
-              <div className="brief-title-line">
-                <h1>안전보건 브리핑</h1>
-                <time dateTime={issueDate}>
-                  {issueDate.replaceAll("-", ".")}
-                </time>
-              </div>
-            </div>
-          </header>
           <div className="brief-delivery" ref={delivery}>
             <dialog className="arrival-stage" aria-label="브리핑 시작">
               <div className="delivery-entry" data-name={state.demoUser.name}>
