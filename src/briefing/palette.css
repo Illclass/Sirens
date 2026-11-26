@@ -1430,6 +1430,7 @@ body
 #root #app .home-calendar-rail .home-calendar-grid > .heat[data-level="2"] { background: var(--heat-2); }
 #root #app .home-calendar-rail .home-calendar-grid > .heat[data-level="3"] { background: var(--heat-3); color: #fff; }
 #root #app .home-calendar-rail .home-calendar-grid > .heat[data-level="4"] { background: var(--heat-4); color: #fff; }
+#root #app .home-calendar-rail .home-calendar-grid > .heat[data-level="0"] { background: #fff; }
 #root #app .home-calendar-rail .home-calendar-grid > button.heat::after { display: none; }
 #root #app .home-calendar-rail .home-calendar-grid > button.heat { cursor: pointer; }
 #root #app .home-calendar-rail .home-calendar-grid > button.heat:hover { box-shadow: 0 0 0 2px rgb(54 23 206 / 35%); }
@@ -1605,3 +1606,15 @@ body
     linear-gradient(120deg, #3617ce, #4aa66f 60%, #e9b24a) border-box;
 }
 #root #app .ai-summary .digest-wheel b { background: #fff; }
+
+/* 달력: 오른쪽 칸이 좁아져도 카드 밖으로 나가지 않게 칸 크기를 폭에 맞춰 줄이고(최대 30px),
+   선택한 날의 보라 링이 옆 칸 배경에 가려지지 않게 위로 올린다 */
+#root #app .home-calendar-rail .home-calendar-grid { grid-template-columns: repeat(7, minmax(0, 1fr)); }
+#root #app .home-calendar-rail .home-calendar-grid > :nth-child(n + 8) {
+  width: 100%;
+  max-width: 30px;
+  height: auto;
+  aspect-ratio: 1 / 1;
+  margin: 1px auto;
+}
+#root #app .home-calendar-rail .home-calendar-grid > button.heat[aria-pressed="true"] { z-index: 1; }
