@@ -11,7 +11,7 @@ class ReportEvidenceTests(unittest.TestCase):
     def test_generic_job_training_is_not_emergency_response(self):
         source = {"feed": "MOEL_PRESS", "title": "직업훈련 우수사례 수상"}
 
-        self.assertEqual(_match_routes(source, self.rules, []), ([], []))
+        self.assertEqual(_match_routes(source, self.rules), ([], []))
 
     def test_all_domains_preserve_the_report_fields_and_define_work_specific_guidance(self):
         config = load_routing()
@@ -29,25 +29,27 @@ class ReportEvidenceTests(unittest.TestCase):
             "feed": "MOEL_LAWMAKING", "title": "근로감독관 집무규정(산업안전보건) 행정예고",
             "major_changes": "중대재해 수사에 관한 의견 요청 근거 마련",
         }
-        codes, matches = _match_routes(source, self.rules, [])
+        codes, matches = _match_routes(source, self.rules)
         self.assertEqual(codes, ["GOV-PO"])
         self.assertEqual([match["code"] for match in matches], ["GOV-PO"])
 
         source["major_changes"] += ", 중대재해 대응 절차 정비"
-        codes, matches = _match_routes(source, self.rules, [])
+        codes, matches = _match_routes(source, self.rules)
         reports = {"M5": {"primary": [], "references": [], "review": []}}
 
         _assign(reports, "document:1", self.rules, codes, matches)
 
         self.assertEqual(codes, ["GOV-PO"])
-        self.assertEqual(reports["M5"]["review"], [{"evidence_id": "document:1", "possible_codes": ["LAW-CS"]}])
+        # 정부 정책·감독(GOV-PO)은 '관련 업무 담당자'를 참조로 붙이므로 검토 후보가 아니라 참조가 됩니다.
+        self.assertEqual(reports["M5"]["review"], [])
+        self.assertEqual(reports["M5"]["references"], [{"evidence_id": "document:1", "code": "LAW-CS"}])
 
     def test_safety_law_amendment_goes_to_m2_and_to_the_subject_in_its_details(self):
         source = {"feed": "MOEL_LAWMAKING", "title": "「산업안전보건법 시행규칙」 일부개정령(안) 입법예고"}
-        self.assertEqual(_match_routes(source, self.rules, [])[0], ["LAW-SH"])
+        self.assertEqual(_match_routes(source, self.rules)[0], ["LAW-SH"])
 
         source["major_changes"] = "위험성평가 절차를 보완하고 유해·위험요인 기록 기준을 정비"
-        codes, matches = _match_routes(source, self.rules, [])
+        codes, matches = _match_routes(source, self.rules)
         reports = {domain: {"primary": [], "references": [], "review": []} for domain in ("M2", "M5", "M6")}
 
         _assign(reports, "document:2", self.rules, codes, matches)
@@ -62,28 +64,49 @@ class ReportEvidenceTests(unittest.TestCase):
             "(참고) 산업안전보건본부장, 대불산단 불시점검": "GOV-PO",
             "「작업시간대 조정 집중 지도」 한파 대비 노동자 건강보호 대책 추진": "LAW-HL",
             "\"현장이 원하는 걸 물었다\" 종사자 설문 통해 「현장 안전 핸드북」 제작·배포": "EDU-SH",
-            "산업재해예방시설자금 융자금 지원사업 및 클린사업장 조성지원사업 운영규정 일부 개정": "SUP-FEE",
-            "산업안전보건업무 수수료 일부개정안 행정예고": "SUP-FEE",
+            "산업재해예방시설자금 융자금 지원사업 및 클린사업장 조성지원사업 운영규정 일부 개정": "LAW-BU",
             "2026년 안전보건 우수사례 경진대회 시상": "GRP-SHE",
         }
 
         for title, code in cases.items():
             with self.subTest(title=title):
-                self.assertEqual(_match_routes({"feed": "MOEL_PRESS", "title": title}, self.rules, [])[0], [code])
+                self.assertEqual(_match_routes({"feed": "MOEL_PRESS", "title": title}, self.rules)[0], [code])
 
-        for title in ("(2026년 사업주훈련 우수사례 경진대회) 대상 수상", "청년 노동자의 장시간 노동 기획감독 실시"):
+        for title in ("(2026년 사업주훈련 우수사례 경진대회) 대상 수상", "청년 노동자의 장시간 노동 기획감독 실시",
+                      "산업안전보건업무 수수료 일부개정안 행정예고"):
             with self.subTest(title=title):
-                self.assertEqual(_match_routes({"feed": "MOEL_PRESS", "title": title}, self.rules, []), ([], []))
+                self.assertEqual(_match_routes({"feed": "MOEL_PRESS", "title": title}, self.rules), ([], []))
 
-    def test_siren_with_verified_news_gives_each_domain_one_primary_entry(self):
-        source = {"feed": "KOSHA_SIRENS"}
-        codes, matches = _match_routes(source, self.rules, [{"relation_type": "REPRESENTATIVE_NEWS"}])
+    def test_siren_goes_to_m5_as_primary_and_m6_as_reference(self):
+        source = {"feed": "KOSHA_SIRENS", "description": "작업자가 사다리에서 떨어져 사망했다."}
+        codes, matches = _match_routes(source, self.rules)
         reports = {domain: {"primary": [], "references": [], "review": []} for domain in ("M5", "M6")}
 
         _assign(reports, "siren:1", self.rules, codes, matches)
 
-        self.assertEqual([reports[domain]["primary"][0]["code"] for domain in reports], ["NEWS-SI", "NEWS-AC"])
-        self.assertTrue(all(not report["references"] for report in reports.values()))
+        self.assertEqual(codes, ["NEWS-SI"])
+        self.assertEqual([item["code"] for item in reports["M5"]["primary"]], ["NEWS-SI"])
+        self.assertEqual(reports["M6"]["primary"], [])
+        self.assertEqual([item["code"] for item in reports["M6"]["references"]], ["NEWS-SI"])
+
+    def test_policy_and_accident_rules_add_related_work_owners_as_references(self):
+        source = {"feed": "MOEL_PRESS", "title": "(참고) 대불산단 불시점검",
+                  "body_text": "협력사 작업장에서 안전모와 안전대 미착용이 확인됐다."}
+        codes, matches = _match_routes(source, self.rules)
+        reports = {domain: {"primary": [], "references": [], "review": []} for domain in ("M2", "M3", "M5")}
+
+        _assign(reports, "document:3", self.rules, codes, matches)
+
+        self.assertEqual(codes, ["GOV-PO"])
+        self.assertEqual([item["code"] for item in reports["M2"]["primary"]], ["GOV-PO"])
+        self.assertEqual([item["code"] for item in reports["M3"]["references"]], ["LAW-PPE"])
+        self.assertEqual(reports["M5"]["review"], [])
+
+        source["body_text"] = "협력사 작업장에서 안전모 미착용이 확인됐다."
+        self.assertEqual([m for m in _match_routes(source, self.rules)[1] if m["basis"] == "related_work"], [])
+
+        siren = {"feed": "KOSHA_SIRENS", "description": "안전모와 안전대를 착용하지 않은 채 작업했다."}
+        self.assertEqual([m for m in _match_routes(siren, self.rules)[1] if m["basis"] == "related_work"], [])
 
     def test_shared_document_does_not_cite_another_accidents_chunk(self):
         chunks = [

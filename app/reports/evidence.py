@@ -159,18 +159,43 @@ def _contains(text, term):
     return _compact(term) in _compact(text)
 
 
-def _match_routes(source, rules, related_news):
+def _related_matches(source, rules, codes):
+    """설계의 '관련 업무 담당자' 참조입니다.
+
+    배정된 규칙에 additional_references가 있으면(정부 정책·감독, 사고사례), 제목·본문·예고 상세·사고 설명에서
+    다른 규칙의 키워드가 서로 다른 2개 이상 나올 때 그 규칙의 주 담당 분야를 참조로 붙입니다.
+    출력: [{"code", "basis": "related_work", "keywords"}]
+    """
+
+    if not any(rules[code].get("additional_references") for code in codes):
+        return []
+
+    parts = [source.get(key) for key in ("title", "purpose", "major_changes", "body_text", "description")]
+    text = " ".join(part for part in [*parts, *(source.get("prevention_measures") or [])] if isinstance(part, str))
+    assigned = {rules[code]["primary"] for code in codes} | {domain for code in codes for domain in rules[code]["references"]}
+    related = []
+
+    for code, rule in rules.items():
+        if code in codes or rule.get("base_rule") or rule["primary"] in assigned:
+            continue
+
+        hits = [term for term in rule.get("match_terms", rule["keywords"]) if _contains(text, term)]
+
+        if len(hits) >= 2:
+            related.append({"code": code, "basis": "related_work", "keywords": hits})
+            assigned.add(rule["primary"])
+
+    return related
+
+
+def _match_routes(source, rules):
     forced = SOURCE_RULES.get(source["feed"])
 
     if forced:
+        # 사이렌은 설계대로 M5 주 담당·M6 참조(NEWS-SI)입니다. 관련 기사가 있어도 M6 주 담당으로 올리지 않습니다.
         codes = [forced]
         matches = [{"code": forced, "basis": "source", "keywords": []}]
-
-        if forced == "NEWS-SI" and related_news:
-            codes.append("NEWS-AC")
-            matches.append({"code": "NEWS-AC", "basis": "verified_related_news", "keywords": []})
-
-        return codes, matches
+        return codes, matches + _related_matches(source, rules, codes)
 
     title = source["title"] or ""
     details = " ".join(source.get(key) or "" for key in ("purpose", "major_changes"))
@@ -209,7 +234,7 @@ def _match_routes(source, rules, related_news):
         by_detail = [match["code"] for match in matches if match["basis"] == "notice_details"]
         codes = base + codes + [code for code in by_detail if code not in codes]
 
-    return codes, matches
+    return codes, matches + _related_matches(source, rules, codes)
 
 
 def _finding_terms(source):
@@ -294,9 +319,15 @@ def _assign(reports, evidence_id, rules, codes, matches, *, reminder_days=None):
     for domain, report in reports.items():
         primary = next((code for code in codes if rules[code]["primary"] == domain), None)
         reference = next((code for code in codes if domain in rules[code]["references"]), None)
+        # '관련 업무 담당자'로 찾은 분야는 검토 후보가 아니라 참조로 둡니다.
+        reference = reference or next((
+            match["code"] for match in matches
+            if match.get("basis") == "related_work" and rules[match["code"]]["primary"] == domain
+        ), None)
         relevant = [
             match["code"] for match in matches
-            if domain == rules[match["code"]]["primary"] or domain in rules[match["code"]]["references"]
+            if match.get("basis") != "related_work"
+            and (domain == rules[match["code"]]["primary"] or domain in rules[match["code"]]["references"])
         ]
 
         if reminder_days is not None:
@@ -374,7 +405,7 @@ def collect_evidence(connection, config, domains, start, end, as_of, *, daily=Fa
     for source, mentions in zip(sources, references, strict=True):
         evidence_id = f"siren:{source['siren_id']}" if "siren_id" in source else f"document:{source['document_id']}"
         related_news = news[source["content_id"]]
-        codes, matches = _match_routes(source, rules, related_news)
+        codes, matches = _match_routes(source, rules)
         keywords = sorted({term for match in matches for term in match["keywords"]})
         attachments = _support_for(source, chunks[source["document_id"]], keywords)
         body = source.pop("body_text", None)
