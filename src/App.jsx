@@ -21,6 +21,7 @@ import {
   initSession,
   loginFromServer,
   loginDemoByEmail,
+  refreshSession,
 } from "./features/session.js";
 import {
   configureWorkspaceScroll,
@@ -374,3 +375,5 @@ function update() {
 setWorkspaceRenderer(update);
 update();
 configureWorkspaceScroll();
+// 새로고침해도 서버 기준으로 로그인 상태를 다시 확인한다. (데모 로그인은 제외)
+if (!DEMO_LOGIN) refreshSession();

@@ -1,16 +1,43 @@
 import { useEffect, useRef, useState } from "react";
 import { referenceSirens } from "../data/posters";
 
+const MIN_ZOOM = 1;
+const MAX_ZOOM = 3;
+const ZOOM_STEP = 0.5;
+
+// 화면 안에 포스터가 꼭 맞게 들어가는 크기(확대해도 창 크기는 이 값으로 고정)
+function fitSize(natural) {
+  const maxW = Math.min(window.innerWidth * 0.94, 520) - 32;
+  const maxH = window.innerHeight * 0.92 - 96;
+  const scale = Math.min(maxW / natural.w, maxH / natural.h);
+  return { w: Math.floor(natural.w * scale), h: Math.floor(natural.h * scale) };
+}
+
 // Both the React report and the news detail use the same data-poster index.
 export default function PosterViewer() {
   const dialog = useRef(null);
   const [poster, setPoster] = useState(null);
+  const [zoom, setZoom] = useState(MIN_ZOOM);
+  const [natural, setNatural] = useState(null);
+  const stage = useRef(null);
+  const drag = useRef(null);
+  const [dragging, setDragging] = useState(false);
   useEffect(() => {
     const app = document.getElementById("app");
     function open(event) {
       const trigger = event.target.closest("[data-poster]");
-      if (trigger)
-        setPoster(referenceSirens[Number(trigger.dataset.poster)] ?? null);
+      if (!trigger) return;
+      setZoom(MIN_ZOOM);
+      setNatural(null);
+      // 서버 사이렌: 이미지 주소를 직접 전달받아 확대합니다
+      if (trigger.dataset.posterSrc) {
+        setPoster({
+          img: trigger.dataset.posterSrc,
+          title: trigger.dataset.posterTitle || "사이렌",
+        });
+        return;
+      }
+      setPoster(referenceSirens[Number(trigger.dataset.poster)] ?? null);
     }
     app.addEventListener("click", open);
     return () => app.removeEventListener("click", open);
@@ -19,6 +46,33 @@ export default function PosterViewer() {
     if (poster) dialog.current.showModal();
   }, [poster]);
   if (!poster) return null;
+  const change = (next) =>
+    setZoom(Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, next)));
+  const fit = zoom === MIN_ZOOM;
+  const box = natural ? fitSize(natural) : null;
+  // 확대한 상태에서 마우스로 끌어 이동
+  const startDrag = (e) => {
+    if (fit || e.pointerType !== "mouse" || e.button !== 0) return;
+    const el = stage.current;
+    drag.current = {
+      x: e.clientX,
+      y: e.clientY,
+      left: el.scrollLeft,
+      top: el.scrollTop,
+    };
+    el.setPointerCapture(e.pointerId);
+    setDragging(true);
+  };
+  const moveDrag = (e) => {
+    const d = drag.current;
+    if (!d) return;
+    stage.current.scrollLeft = d.left - (e.clientX - d.x);
+    stage.current.scrollTop = d.top - (e.clientY - d.y);
+  };
+  const endDrag = () => {
+    drag.current = null;
+    setDragging(false);
+  };
   return (
     <dialog
       ref={dialog}
@@ -26,8 +80,39 @@ export default function PosterViewer() {
       id="siren-original-dialog"
       aria-label={poster.title + " 원본"}
       onClose={() => setPoster(null)}
+      onKeyDown={(e) => {
+        if (e.key === "+" || e.key === "=") change(zoom + ZOOM_STEP);
+        if (e.key === "-") change(zoom - ZOOM_STEP);
+        if (e.key === "0") change(MIN_ZOOM);
+      }}
     >
       <div className="poster-close-bar">
+        <div className="poster-zoom" role="group" aria-label="이미지 확대 조절">
+          <button
+            type="button"
+            aria-label="축소"
+            disabled={zoom <= MIN_ZOOM}
+            onClick={() => change(zoom - ZOOM_STEP)}
+          >
+            −
+          </button>
+          <button
+            type="button"
+            aria-label="원래 크기로"
+            disabled={fit}
+            onClick={() => change(MIN_ZOOM)}
+          >
+            {Math.round(zoom * 100)}%
+          </button>
+          <button
+            type="button"
+            aria-label="확대"
+            disabled={zoom >= MAX_ZOOM}
+            onClick={() => change(zoom + ZOOM_STEP)}
+          >
+            +
+          </button>
+        </div>
         <button
           type="button"
           data-close-poster
@@ -37,7 +122,40 @@ export default function PosterViewer() {
           ×
         </button>
       </div>
-      <img src={poster.img} alt={poster.title + " 원본"} />
+      <div
+        ref={stage}
+        className="poster-stage"
+        style={box ? { width: box.w, height: box.h } : undefined}
+        onPointerDown={startDrag}
+        onPointerMove={moveDrag}
+        onPointerUp={endDrag}
+        onPointerCancel={endDrag}
+      >
+        <img
+          src={poster.img}
+          alt={poster.title + " 원본"}
+          onLoad={(e) =>
+            setNatural({
+              w: e.currentTarget.naturalWidth,
+              h: e.currentTarget.naturalHeight,
+            })
+          }
+          draggable={false}
+          style={{
+            userSelect: "none",
+            cursor: fit ? "zoom-in" : dragging ? "grabbing" : "grab",
+            ...(box && {
+              width: box.w * zoom,
+              height: "auto",
+              maxWidth: "none",
+              maxHeight: "none",
+            }),
+          }}
+          onClick={() => {
+            if (fit) change(2);
+          }}
+        />
+      </div>
     </dialog>
   );
 }
