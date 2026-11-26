@@ -77,7 +77,9 @@ class SectionLayoutTests(unittest.TestCase):
 
         self.assertIn('href="https://app.example.test/sirens/example"', parts["incident"])
         self.assertIn('href="https://example.test/kosha"', parts["incident"])
-        self.assertIn('href="#incident-1"', parts["news"])
+        # 뉴스 묶음의 사고 제목은 링크 없이 두고, 보도는 기사 링크 하나만 둡니다.
+        self.assertNotIn('href="#incident-1"', parts["news"])
+        self.assertIn("<h3>○ 이동식 사다리 추락 사고</h3>", parts["news"])
         self.assertIn('href="https://example.test/news"', parts["news"])
         self.assertIn('href="https://app.example.test/sirens/11111111-1111-1111-1111-111111111111"', parts["news"])
 

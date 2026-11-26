@@ -72,7 +72,29 @@ class ImpactInReportTests(unittest.TestCase):
         self.assertEqual(bundle["impact_references"][0]["domain"], "M3")
         markup = render_daily_report(bundle, "M3")
         self.assertIn("· AI 판단", markup)
+        self.assertIn('<h2 id="incident-title">현장 사고 · 참조</h2>', markup)
+        self.assertNotIn("· 참조</span>", markup)
         self.assertIn("<dt>배정 이유</dt><dd>도급·발주 구조 — ", markup)
+
+    def test_primary_and_reference_items_get_separate_subheadings(self):
+        judgment = ImpactBatch(items=[ItemImpact(item_id=1, impacts=[impact(domain="M5", task="사이렌 사례", ids=(2,))])])
+        payload = payload_with_m3()
+        payload["reports"]["M5"] = {"primary": [], "references": [], "review": [], "deadline_reminders": []}
+        drafts = GeneratedBatch.model_validate({"entries": [
+            ENTRY, {**ENTRY, "item_id": 2, "details": ["사다리 최상부 발판 위험", "발판 사용 제한", "관리감독자 · 작업 전"]},
+        ]})
+        client = MagicMock()
+        client.chat.completions.parse.side_effect = [parsed(judgment), parsed(drafts)]
+        bundle = generate_daily_reports(payload, client=client, impact=True)
+        bundle["reports"]["M5"]["primary"] = [dict(bundle["reports"]["M5"]["references"][0], ai_impact=None,
+                                                   evidence_id=INCIDENT)]
+
+        markup = render_daily_report(bundle, "M5")
+
+        main, rest = markup.split('<h2 id="incident-title">현장 사고</h2>', 1)[1].split(
+            '<h2 id="incident-references-title">현장 사고 · 참조</h2>', 1)
+        self.assertIn("· 주 담당", main)
+        self.assertIn("· AI 판단", rest.split('id="law-title"', 1)[0])
 
     def test_judgment_failure_keeps_the_keyword_assignments(self):
         client = MagicMock()

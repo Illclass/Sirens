@@ -199,7 +199,8 @@ def _action_rows(item, ai_tag, checks):
 
 def _entry(item, record, domain, anchor, group, *, title_url=None):
     title = _link(title_url, item["title"]) if title_url else escape(item["title"])
-    label = f'<span class="review-label">· {GROUP_LABELS[group]}</span>'
+    # 참조는 섹션 부제목('현장 사고 · 참조')에 표시하므로 항목 제목 옆에는 붙이지 않습니다.
+    label = "" if group == "references" else f'<span class="review-label">· {GROUP_LABELS[group]}</span>'
 
     if item.get("draft_failed"):
         label += ' <span class="review-label">· 자동 요약 실패(원문 발췌)</span>'
@@ -279,7 +280,7 @@ def _news_groups(incidents, siren_template):
                        for label, links in (("관련 보도", news), ("과거 유사 사고", similar)) if links)
         groups.append(f"""
     <div class="report-item report-news-group">
-      <h3>○ <a href="{escape(href, quote=True)}">{escape(title)}</a></h3>
+      <h3>○ {escape(title)}</h3>
       <dl class="report-entry-data">{rows}</dl>
     </div>""")
 
@@ -393,11 +394,32 @@ def _deadline_table(rows):
   </section>"""
 
 
-def _section(code, body):
-    return f"""
+def _section(code, body, references=""):
+    """출처 기준 섹션입니다. 참조 항목은 '현장 사고 · 참조'처럼 부제목을 따로 두어 주 담당 항목과 구분합니다.
+
+    참조만 있으면 '· 참조' 부제목 하나만 두고, 둘 다 없으면 '소식 없음'으로 표시합니다.
+    """
+
+    if references and not body:
+        return f"""
+  <section class="report-section-{code} report-section-references" aria-labelledby="{code}-title">
+    <h2 id="{code}-title">{SECTIONS[code]} · 참조</h2>
+    {references}
+  </section>"""
+
+    main = f"""
   <section class="report-section-{code}" aria-labelledby="{code}-title">
     <h2 id="{code}-title">{SECTIONS[code]}</h2>
     {body or '<div class="report-item"><p>소식 없음</p></div>'}
+  </section>"""
+
+    if not references:
+        return main
+
+    return main + f"""
+  <section class="report-section-{code} report-section-references" aria-labelledby="{code}-references-title">
+    <h2 id="{code}-references-title">{SECTIONS[code]} · 참조</h2>
+    {references}
   </section>"""
 
 
@@ -414,10 +436,10 @@ def render_daily_report(bundle, domain, *, siren_url=None):
     period = bundle["period"]
     layout = _domain_layout(report, evidence, period["as_of"])
     entries, anchors, deadlines = layout["entries"], layout["anchors"], layout["deadlines"]
-    bodies, incidents = {}, []
+    bodies, references, incidents = {}, {}, []
 
     for code, bucket in layout["buckets"].items():
-        cards = []
+        cards, reference_cards = [], []
 
         for anchor, group, item, record in bucket:
             title_url = None
@@ -427,9 +449,11 @@ def render_daily_report(bundle, domain, *, siren_url=None):
                 title_url = _siren_url(siren_template, _evidence_siren_id(item["evidence_id"]), None)
                 incidents.append((f"#{anchor}", item["title"], record))
 
-            cards.append(_entry(item, record, domain, anchor, group, title_url=title_url))
+            card = _entry(item, record, domain, anchor, group, title_url=title_url)
+            (reference_cards if group == "references" else cards).append(card)
 
         bodies[code] = "".join(cards)
+        references[code] = "".join(reference_cards)
 
     bodies["news"] = _news_groups(incidents, siren_template)
     priority_lines = []
@@ -452,7 +476,7 @@ def render_daily_report(bundle, domain, *, siren_url=None):
         status = "우선 조치 항목이 없습니다." if entries else "전날 게시분 기준으로 새로 배정된 소식이 없습니다."
         priority_body = f'<p>{status}</p>'
 
-    sections = "".join(_section(code, bodies[code]) for code in SECTIONS)
+    sections = "".join(_section(code, bodies[code], references.get(code, "")) for code in SECTIONS)
     return _document(f"{domain} 안전보건 담당자 맞춤 리포트", f"""
 <article class="report-sheet" aria-labelledby="report-title">
   <header>
