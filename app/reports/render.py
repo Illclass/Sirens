@@ -142,7 +142,8 @@ def _related_laws(record):
           <ul>{"".join(articles)}</ul>
         </div>""")
 
-    return f'<div class="report-laws"><h4>관련 법령</h4>{"".join(blocks)}</div>'
+    # 근거와 같은 두 열 행: 왼쪽 '관련 법령', 오른쪽 법령별 조문 목록
+    return f'<dt>관련 법령</dt><dd class="report-laws">{"".join(blocks)}</dd>'
 
 
 def check_siren_url_template(template):
@@ -232,9 +233,9 @@ def _entry(item, record, domain, anchor, group, *, title_url=None):
       <dl class="report-entry-data">
         <dt>핵심 내용</dt><dd>{fact_body}</dd>
         {_action_rows(item, ai_tag, checks)}
+        <dt>근거</dt><dd class="report-source"><ul class="report-news-list">{_citations(item, record, domain)}</ul></dd>
+        {_related_laws(record)}
       </dl>
-      <div class="report-source"><h4>근거</h4><ul>{_citations(item, record, domain)}</ul></div>
-      {_related_laws(record)}
     </article>"""
 
 
@@ -265,12 +266,13 @@ def _news_groups(incidents, siren_template):
         if not news and not similar:
             continue
 
-        blocks = [f'<div class="report-source"><h4>{label}</h4><ul>{"".join(links)}</ul></div>'
-                  for label, links in (("관련 보도", news), ("과거 유사 사고", similar)) if links]
+        # 사고 항목의 '핵심 내용'처럼 왼쪽 열에 구분, 오른쪽 본문 열에 목록을 두어 글 시작 위치를 맞춥니다.
+        rows = "".join(f'<dt>{label}</dt><dd><ul class="report-news-list">{"".join(links)}</ul></dd>'
+                       for label, links in (("관련 보도", news), ("과거 유사 사고", similar)) if links)
         groups.append(f"""
     <div class="report-item report-news-group">
       <h3>○ <a href="{escape(href, quote=True)}">{escape(title)}</a></h3>
-      {"".join(blocks)}
+      <dl class="report-entry-data">{rows}</dl>
     </div>""")
 
     return "".join(groups)
@@ -456,7 +458,7 @@ def render_daily_report(bundle, domain, *, siren_url=None):
       </table>
     </div>
     <h1 id="report-title">안전보건 담당자 맞춤 리포트</h1>
-    <p class="report-aside">검토용 초안 · {_day(period["as_of"], year=True)} 발행 기준(KST)</p>
+    <p class="report-aside">{_day(period["as_of"], year=True)}</p>
   </header>{_deadline_table(layout["deadline_rows"])}
   <section aria-labelledby="priority-title">
     <h2 id="priority-title">먼저 확인</h2>
@@ -601,7 +603,7 @@ def render_index(bundle, *, siren_url=None):
       </table>
     </div>
     <h1 id="report-title">안전보건 일일 종합 리포트</h1>
-    <p class="report-aside">검토용 초안 · 보고 대상일 {_day(period["end"], year=True)} · {_day(period["as_of"], year=True)} 발행 기준(KST)</p>
+    <p class="report-aside">{_day(period["as_of"], year=True)}</p>
   </header>{_deadline_table("".join(deadline_rows))}
   <section aria-labelledby="priority-title">
     <h2 id="priority-title">먼저 확인</h2>

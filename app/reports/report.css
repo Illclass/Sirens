@@ -181,6 +181,32 @@ html, body { margin: 0; background: #fff; }
   .report-sheet .report-deadline-table .deadline-links { white-space: normal; }
 }
 
+/* 리포트 제목: 공문서 보고서처럼 위아래 파란 굵은 줄 사이에 가운데 정렬 */
+.report-sheet h1#report-title {
+  margin: 24px 0 6px;
+  padding: 9px 0 8px;
+  border-top: 3px solid #1f3fd1;
+  border-bottom: 3px solid #1f3fd1;
+  text-align: center;
+}
+
+/* 뉴스·유사 사고: 사고 항목과 같은 두 열(구분 | 목록) */
+.report-sheet .report-news-group h3 { margin-bottom: 10px; }
+.report-sheet .report-news-list { margin: 0; padding-left: 1.2em; }
+.report-sheet .report-news-list li + li { margin-top: 6px; }
+.report-sheet .report-news-list a { color: var(--section-ink); }
+
+/* 근거·관련 법령도 핵심 내용과 같은 두 열 행으로 둡니다. */
+.report-sheet .report-entry-data dd:is(.report-source, .report-laws) {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  font-size: 13px;
+  color: #333;
+}
+.report-sheet .report-entry-data dd.report-laws .report-law-group + .report-law-group { margin-top: 8px; }
+.report-sheet .report-entry-data dd.report-laws ul { margin: 2px 0 0; padding-left: 1.2em; }
+
 /*
  * 인쇄·PDF: A4 세로. 브라우저 인쇄와 PDF 변환 엔진이 같은 규칙을 쓰도록 인쇄 규칙은 이 블록에만 둡니다.
  * 화면용 clamp()·max() 여백은 여기서 고정값으로 덮어씁니다.
