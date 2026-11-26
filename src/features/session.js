@@ -441,17 +441,46 @@ function loginDemo(id) {
   render();
 }
 // 서버 응답을 기존 demoUser 모양으로 바꿔 로그인 처리한다. (필드명은 실제 응답으로 확인 필요)
-export function loginFromServer(me) {
-  const id = String(me.userId ?? me.id);
-  accounts[id] = {
-    id,
+function accountFromMe(me) {
+  return {
+    id: String(me.userId ?? me.id),
     name: me.name ?? "",
     email: me.email ?? "",
     permission: me.role === "ADMIN" ? "sender" : "reader",
     person: me.domainCode ?? me.domain?.code ?? "M1",
     team: me.teamName ?? me.team?.name,
   };
-  loginDemo(id);
+}
+export function loginFromServer(me) {
+  const account = accountFromMe(me);
+  accounts[account.id] = account;
+  loginDemo(account.id);
+}
+
+// 앱을 열거나 새로고침할 때 저장된 로그인이 아직 유효한지 /users/me로 다시 확인한다.
+// 유효하면 서버 정보로 갱신하고, 토큰이 없거나 만료(401·403)면 로그아웃한다.
+// 네트워크 오류처럼 판단할 수 없는 경우에는 로그인 상태를 그대로 둔다.
+function endSession() {
+  localStorage.removeItem("accessToken");
+  state.demoUser = null;
+  state.page = "home";
+  render();
+}
+export async function refreshSession() {
+  if (!state.demoUser) return;
+  if (!localStorage.getItem("accessToken")) return endSession();
+  try {
+    const { data } = await apiClient.get("/users/me");
+    const account = accountFromMe(data.data);
+    if (account.id !== state.demoUser.id) return loginFromServer(data.data);
+    accounts[account.id] = account;
+    // 서버 값을 우선하고 아바타·수신 설정 같은 로컬 값은 유지한다.
+    state.demoUser = { ...state.demoUser, ...account };
+    render();
+  } catch (error) {
+    const status = error.response?.status;
+    if (status === 401 || status === 403) endSession();
+  }
 }
 
 // 토큰 재발급이 실패하면 로그인 화면으로 돌아간다.
