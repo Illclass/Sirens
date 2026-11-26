@@ -1,4 +1,5 @@
 package com.safesiren.backend.notification.entity;
+
 import jakarta.persistence.*;
 import java.time.OffsetDateTime;
 import lombok.AccessLevel;
@@ -84,4 +85,34 @@ public class Notification {
             this.hiddenAt = now;
         }
     }
+
+    /** 발송 성공 → SENT (잠금 해제, 발송 시각 기록) */
+    public void markSent(String messageId, OffsetDateTime sentAt) {
+        this.emailStatus = "SENT";
+        this.providerMessageId = messageId;
+        this.emailedAt = sentAt; // DB 제약: SENT 이면 emailed_at 필수
+        this.emailAttemptCount = this.emailAttemptCount + 1;
+        this.emailLockedAt = null; // DB 제약: SENDING 이 아니면 잠금 시각 없음
+        this.emailNextRetryAt = null;
+        this.emailLastError = null;
+    }
+
+    /** 일시적 실패 → RETRY (nextRetryAt 이 지나면 배치 B 가 다시 보냄) */
+    public void markRetry(String error, OffsetDateTime nextRetryAt) {
+        this.emailStatus = "RETRY";
+        this.emailAttemptCount = this.emailAttemptCount + 1;
+        this.emailLockedAt = null;
+        this.emailNextRetryAt = nextRetryAt;
+        this.emailLastError = error;
+    }
+
+    /** 최종 실패 → FAILED (주소 오류, 최대 시도 초과) */
+    public void markFailed(String error) {
+        this.emailStatus = "FAILED";
+        this.emailAttemptCount = this.emailAttemptCount + 1;
+        this.emailLockedAt = null;
+        this.emailNextRetryAt = null;
+        this.emailLastError = error;
+    }
+
 }
