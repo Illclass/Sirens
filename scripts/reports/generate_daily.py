@@ -32,6 +32,10 @@ def main(argv=None):
         bundle = generate_daily_reports(payload, model=args.model)
         write_report_files(args.output_dir, bundle, siren_url=siren_url)
 
+        for omission in bundle["draft_omissions"]:
+            print(f"참고: {omission['domain']} {omission['section']} {omission['evidence_id']} 항목은 "
+                  "모델이 담당 업무와 무관하다고 판단해 리포트에서 제외했습니다.", file=sys.stderr)
+
         for failure in bundle["draft_failures"]:
             print(f"경고: {failure['domain']} {failure['evidence_id']} 항목은 초안 검증에 실패해 원문 발췌로 대체했습니다. "
                   f"({failure['error']})", file=sys.stderr)

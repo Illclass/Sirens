@@ -179,7 +179,18 @@ def _match_routes(source, rules, related_news):
     for code, rule in rules.items():
         terms = rule.get("match_terms", rule["keywords"])
         title_hits = [term for term in terms if _contains(title, term)]
+
+        if not title_hits and rule.get("title_all_terms"):
+            # 제목에 묶음마다 한 단어씩 모두 있어야 합니다(예: 안전 + 우수사례). 일반 우수사례·시상은 제외됩니다.
+            group_hits = [next((term for term in group if _contains(title, term)), None) for group in rule["title_all_terms"]]
+            title_hits = group_hits if all(group_hits) else []
+
         detail_hits = [term for term in terms if _contains(details, term)]
+
+        if len(detail_hits) < 2:
+            # 예고 상세의 단어 하나로는 업무 관련성을 판단하지 않습니다. 서로 다른 키워드 2개 이상일 때만 인정합니다.
+            detail_hits = []
+
         review_hits = [term for term in rule.get("review_terms", ()) if _contains(title, term) or _contains(details, term)]
 
         for basis, hits in (("title", title_hits), ("notice_details", detail_hits), ("review_hint", review_hits)):
@@ -188,8 +199,17 @@ def _match_routes(source, rules, related_news):
                 break
 
     by_title = [match["code"] for match in matches if match["basis"] == "title"]
+    base = [code for code in by_title if rules[code].get("base_rule")]
+    topical = [code for code in by_title if code not in base]
     # 제목에서 여러 업무가 잡히거나 예고 상세에만 근거가 있으면 검토 대상으로 둡니다.
-    return (by_title if len(by_title) == 1 else []), matches
+    codes = topical if len(topical) == 1 else []
+
+    if base:
+        # 산업안전 법령 제·개정은 M2에 기본 배정하고, 예고 상세의 주제(키워드 2개 이상)에 맞는 분야에도 배정합니다.
+        by_detail = [match["code"] for match in matches if match["basis"] == "notice_details"]
+        codes = base + codes + [code for code in by_detail if code not in codes]
+
+    return codes, matches
 
 
 def _finding_terms(source):

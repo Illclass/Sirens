@@ -24,11 +24,16 @@ class ReportEvidenceTests(unittest.TestCase):
             with self.subTest(domain=domain):
                 self.assertTrue(all(spec["writing_guidance"].get(field) for field in ("impact", "action", "review")))
 
-    def test_notice_details_leave_a_subject_for_review(self):
+    def test_notice_details_need_two_keywords_to_leave_a_subject_for_review(self):
         source = {
             "feed": "MOEL_LAWMAKING", "title": "근로감독관 집무규정(산업안전보건) 행정예고",
             "major_changes": "중대재해 수사에 관한 의견 요청 근거 마련",
         }
+        codes, matches = _match_routes(source, self.rules, [])
+        self.assertEqual(codes, ["GOV-PO"])
+        self.assertEqual([match["code"] for match in matches], ["GOV-PO"])
+
+        source["major_changes"] += ", 중대재해 대응 절차 정비"
         codes, matches = _match_routes(source, self.rules, [])
         reports = {"M5": {"primary": [], "references": [], "review": []}}
 
@@ -36,6 +41,39 @@ class ReportEvidenceTests(unittest.TestCase):
 
         self.assertEqual(codes, ["GOV-PO"])
         self.assertEqual(reports["M5"]["review"], [{"evidence_id": "document:1", "possible_codes": ["LAW-CS"]}])
+
+    def test_safety_law_amendment_goes_to_m2_and_to_the_subject_in_its_details(self):
+        source = {"feed": "MOEL_LAWMAKING", "title": "「산업안전보건법 시행규칙」 일부개정령(안) 입법예고"}
+        self.assertEqual(_match_routes(source, self.rules, [])[0], ["LAW-SH"])
+
+        source["major_changes"] = "위험성평가 절차를 보완하고 유해·위험요인 기록 기준을 정비"
+        codes, matches = _match_routes(source, self.rules, [])
+        reports = {domain: {"primary": [], "references": [], "review": []} for domain in ("M2", "M5", "M6")}
+
+        _assign(reports, "document:2", self.rules, codes, matches)
+
+        self.assertEqual(codes, ["LAW-SH", "LAW-RA"])
+        self.assertEqual([item["code"] for item in reports["M2"]["primary"]], ["LAW-SH"])
+        self.assertEqual([item["code"] for item in reports["M5"]["primary"]], ["LAW-RA"])
+        self.assertEqual([item["code"] for item in reports["M6"]["references"]], ["LAW-RA"])
+
+    def test_added_subject_keywords_route_previously_unclassified_titles(self):
+        cases = {
+            "(참고) 산업안전보건본부장, 대불산단 불시점검": "GOV-PO",
+            "「작업시간대 조정 집중 지도」 한파 대비 노동자 건강보호 대책 추진": "LAW-HL",
+            "\"현장이 원하는 걸 물었다\" 종사자 설문 통해 「현장 안전 핸드북」 제작·배포": "EDU-SH",
+            "산업재해예방시설자금 융자금 지원사업 및 클린사업장 조성지원사업 운영규정 일부 개정": "LAW-BU",
+            "산업안전보건업무 수수료 일부개정안 행정예고": "LAW-BU",
+            "2026년 안전보건 우수사례 경진대회 시상": "GRP-SHE",
+        }
+
+        for title, code in cases.items():
+            with self.subTest(title=title):
+                self.assertEqual(_match_routes({"feed": "MOEL_PRESS", "title": title}, self.rules, [])[0], [code])
+
+        for title in ("(2026년 사업주훈련 우수사례 경진대회) 대상 수상", "청년 노동자의 장시간 노동 기획감독 실시"):
+            with self.subTest(title=title):
+                self.assertEqual(_match_routes({"feed": "MOEL_PRESS", "title": title}, self.rules, []), ([], []))
 
     def test_siren_with_verified_news_gives_each_domain_one_primary_entry(self):
         source = {"feed": "KOSHA_SIRENS"}

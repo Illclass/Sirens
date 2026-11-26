@@ -346,6 +346,23 @@ class DailyReportDraftTests(unittest.TestCase):
         self.assertIn(SOURCE["source_url"], references)
         self.assertEqual(generate_daily_reports(evidence_payload(), client=client)["reports"]["M6"]["primary"], [])
 
+    def test_omitted_primary_item_is_recorded_and_reference_is_not(self):
+        omitted = {
+            **ENTRY, "decision": "omit", "title": "", "facts": "", "action": "",
+            "fact_sources": [], "action_sources": [], "priority": "none", "priority_line": "",
+        }
+        client = model_client(omitted)
+
+        bundle = generate_daily_reports(evidence_payload(), client=client)
+
+        self.assertEqual(bundle["reports"]["M6"]["primary"], [])
+        self.assertEqual(bundle["draft_omissions"], [{"domain": "M6", "evidence_id": INCIDENT, "section": "primary"}])
+        prompt = client.chat.completions.parse.call_args.kwargs["messages"][0]["content"]
+        self.assertIn("명백히 무관할 때만 omit", prompt)
+
+        references = generate_daily_reports(evidence_payload(section="references"), client=model_client(omitted))
+        self.assertEqual(references["draft_omissions"], [])
+
     def test_allocated_reference_stays_in_references_if_model_marks_it_for_review(self):
         payload = evidence_payload(section="references")
         client = model_client({**ENTRY, "decision": "review"})
@@ -404,6 +421,17 @@ class DailyReportDraftTests(unittest.TestCase):
         entry["facts"] = payload["evidence"][INCIDENT]["description"]
         bundle = generate_daily_reports(payload, client=model_client(entry))
         self.assertEqual(bundle["reports"]["M2"]["primary"][0]["facts"], entry["facts"])
+
+    def test_m2_allows_dates_and_article_numbers_outside_statistics(self):
+        payload = self.notice_payload()
+        payload["reports"]["M2"] = payload["reports"].pop("M6")
+        payload["evidence"][INCIDENT]["major_changes"] = "ㅇ 12.8일 시행 예정인 법 체계에 맞춰 명칭을 변경하고 제46조를 정비"
+        entry = {**ENTRY, "facts": "12월 8일 시행 예정인 법 체계에 맞춰 명칭을 바꾸고 제46조를 정비함.",
+                 "fact_sources": [4], "action_sources": [4], "priority": "none", "priority_line": ""}
+
+        bundle = generate_daily_reports(payload, client=model_client(entry))
+
+        self.assertEqual(bundle["draft_failures"], [])
 
     def test_m5_preserves_the_incident_specific_action(self):
         payload = evidence_payload()
