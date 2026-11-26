@@ -1,9 +1,12 @@
+import hashlib
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 import pymupdf
 
+from scripts.moel.lawmaking.load import notice_detail_fields
 from scripts.moel.lawmaking.structure import (
     attachment_roles, is_notice_text, notice_descriptions, notice_fields, notice_submissions, pdf_layout_sources,
     repeal_clause,
@@ -11,6 +14,32 @@ from scripts.moel.lawmaking.structure import (
 
 
 class LawmakingStructureTests(unittest.TestCase):
+    def test_reloading_a_legacy_hwp_restores_the_archived_attachment(self):
+        content = b"archived hwp"
+        original = {
+            "file_id": "100", "filename": "100_예고문.hwp", "local_path": "attachments/123/100_예고문.hwp",
+            "sha256": hashlib.sha256(content).hexdigest(),
+        }
+        post = {"post_id": "123", "title": "일부개정 입법예고", "attachments": [original]}
+        notice = {"attachments": [{"attachment_file_id": "100", "structured_path": None, "roles": ["notice"]}]}
+
+        def restore_file(source, board, post_id, file_id, digest):
+            source.parent.mkdir(parents=True)
+            source.write_bytes(content)
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            with patch("app.collectors.moel.law_board.restore_attachment", side_effect=restore_file) as restore, \
+                    patch("scripts.moel.lawmaking.load.read_hwp_paragraphs", return_value=[
+                        "1. 개정 이유", "현장 의견을 반영함.", "2. 주요 내용", "점검 기준을 정비함.",
+                    ]):
+                fields = notice_detail_fields(root, post, notice)
+
+            restore.assert_called_once_with(root / original["local_path"], "lawmaking", "123", "100", original["sha256"])
+
+        self.assertEqual(fields["purpose"], "현장 의견을 반영함.")
+        self.assertEqual(fields["major_changes"], "점검 기준을 정비함.")
+
     def test_submission_contacts_use_only_explicit_opinion_instructions(self):
         result = notice_submissions([[
             "담당자 이메일: help@example.org", "3. 의견 제출",

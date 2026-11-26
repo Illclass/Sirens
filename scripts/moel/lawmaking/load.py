@@ -35,8 +35,8 @@ def notice_documents(root, post, notice, *, alternates=None, legacy=None, repeal
         original = indexed[file_id]
 
         if item["structured_path"] is None:
-            if legacy is not None:
-                source = attachment_path(root, post["post_id"], original)
+            if legacy is not None and Path(original["filename"]).suffix.lower() in {".hwp", ".hwpx"}:
+                source = attachment_path(root, post["post_id"], original, board="lawmaking")
 
                 if source.is_file() and attachment_format(source, original["filename"]) == ".hwp":
                     verify_attachment(source, original["sha256"])

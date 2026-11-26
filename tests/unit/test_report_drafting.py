@@ -516,6 +516,30 @@ class DailyReportDraftTests(unittest.TestCase):
 
         self.assertEqual(bundle["draft_failures"], [])
 
+    def test_m2_checks_action_statistics_without_the_display_label(self):
+        payload = evidence_payload()
+        payload["reports"]["M2"] = payload["reports"].pop("M6")
+        detail = "점검 대상은 3개소다."
+        payload["evidence"][INCIDENT]["prevention_measures"] = [detail]
+        entry = {**ENTRY, "details": [detail, "안전보건 담당이 점검표와 대조한다."]}
+
+        bundle = generate_daily_reports(payload, client=model_client(entry))
+
+        self.assertEqual(bundle["draft_failures"], [])
+        self.assertEqual(bundle["reports"]["M2"]["primary"][0]["action"].splitlines()[0], f"업무 영향: {detail}")
+        entry["details"][0] = "위반 사업장은 3개소다."
+        self.assert_draft_rejected(payload, model_client(entry), "수치와 집계 항목", domain="M2")
+
+    def test_unknown_domain_is_rejected_before_impact_judgment(self):
+        payload = evidence_payload()
+        payload["reports"]["X1"] = payload["reports"].pop("M6")
+
+        with patch("app.reports.drafting.OpenAI") as client:
+            with self.assertRaisesRegex(ReportDraftError, "알 수 없는 담당 분야.*X1"):
+                generate_daily_reports(payload, impact=True)
+
+        client.assert_not_called()
+
     def test_m5_preserves_the_incident_specific_action(self):
         payload = evidence_payload()
         payload["reports"]["M5"] = payload["reports"].pop("M6")

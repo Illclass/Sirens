@@ -51,6 +51,19 @@ class ValidAdditionsTests(unittest.TestCase):
 
         self.assertEqual(len(_valid_additions(entry, ITEM, DOMAINS)), 1)
 
+    def test_keeps_only_the_first_valid_proposal_per_domain(self):
+        entry = ItemImpact(item_id=1, impacts=[
+            impact(ids=(3,)),
+            impact(),
+            impact(task="안전보호구"),
+            impact(domain="M4", task="보건관리"),
+        ])
+
+        added = _valid_additions(entry, ITEM, DOMAINS)
+
+        self.assertEqual([(item["domain"], item["task"]) for item in added],
+                         [("M3", "도급·발주 구조"), ("M4", "보건관리")])
+
 
 class ImpactInReportTests(unittest.TestCase):
     def test_ai_reference_is_drafted_labelled_and_recorded(self):

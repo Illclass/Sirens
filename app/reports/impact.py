@@ -48,13 +48,15 @@ class ImpactBatch(BaseModel):
 
 
 def _valid_additions(entry, item, domains):
-    """모델 제안 중 규칙을 지킨 추가만 남깁니다(후보 분야, 업무명, 근거 번호, 예방대책 단독 근거 제외, 상한)."""
+    """모델 제안에서 분야별 첫 유효 제안만 최대 세 건 남깁니다."""
 
     keys = list(item["sources"])
     added = []
+    seen_domains = set()
 
     for impact in entry.impacts if entry else []:
-        if not impact.add or impact.domain not in item["candidates"] or impact.task not in domains[impact.domain]["tasks"]:
+        if (not impact.add or impact.domain in seen_domains or impact.domain not in item["candidates"]
+                or impact.task not in domains[impact.domain]["tasks"]):
             continue
 
         ids = impact.source_ids
@@ -71,8 +73,12 @@ def _valid_additions(entry, item, domains):
             "domain": impact.domain, "task": impact.task, "reason": impact.reason.strip(),
             "citations": [{"source": key, "quote": item["sources"][key]} for key in cited],
         })
+        seen_domains.add(impact.domain)
 
-    return added[:MAX_ADDED]
+        if len(added) == MAX_ADDED:
+            break
+
+    return added
 
 
 def suggest_references(items, domains, *, client, model, request_options):

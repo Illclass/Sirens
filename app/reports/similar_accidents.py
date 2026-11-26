@@ -39,7 +39,7 @@ def _matching_work(accident, candidate):
 
 
 def read_similar_accidents(cur, sirens, before):
-    """같은 재해유형과 작업 단서를 가진 이전 게시분만 반환합니다."""
+    """같은 재해유형 또는 중독·질식 그룹에서 작업 단서가 유사한 이전 게시분을 반환합니다."""
 
     if not sirens:
         return {}
@@ -47,13 +47,17 @@ def read_similar_accidents(cur, sirens, before):
     cur.execute(
         """
         SELECT seed.id AS seed_id, neighbor.* FROM public.sirens seed
+        LEFT JOIN public.accident_types seed_type ON seed_type.id = seed.accident_type_id
         CROSS JOIN LATERAL (
             SELECT s.id AS siren_id, s.accident_date, s.accident_time, s.region, s.cause_object,
                    s.description, s.source_image_url AS source_url,
                    1 - (s.embedding <=> seed.embedding) AS similarity
             FROM public.sirens s
+            LEFT JOIN public.accident_types candidate_type ON candidate_type.id = s.accident_type_id
             WHERE seed.embedding IS NOT NULL AND s.embedding IS NOT NULL
-              AND s.id <> seed.id AND s.accident_type_id = seed.accident_type_id
+              AND s.id <> seed.id
+              AND (s.accident_type_id = seed.accident_type_id
+                   OR (seed_type.name = ANY(%(confined_types)s) AND candidate_type.name = ANY(%(confined_types)s)))
               AND s.published_date < %(before)s
               AND s.accident_date < COALESCE(seed.accident_date, seed.published_date)
               AND s.source_image_url ~* '^https?://'
@@ -64,7 +68,7 @@ def read_similar_accidents(cur, sirens, before):
         ORDER BY seed.id, neighbor.similarity DESC, neighbor.siren_id
         """,
         {"ids": [row["siren_id"] for row in sirens], "before": before,
-         "similarity": MIN_SIMILARITY, "limit": MAX_CANDIDATES},
+         "similarity": MIN_SIMILARITY, "limit": MAX_CANDIDATES, "confined_types": list(CONFINED_TYPES)},
     )
     seeds = {row["siren_id"]: row for row in sirens}
     similar = defaultdict(list)

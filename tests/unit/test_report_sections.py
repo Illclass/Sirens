@@ -153,6 +153,20 @@ class CompanyIndexTests(unittest.TestCase):
         self.assertIn('href="M6.html#incident-1">M6</a>', priority)
         self.assertIn('href="M6.html#deadline-1">M6</a>', priority)
 
+    def test_shared_priority_ranks_the_strongest_reason_and_keeps_both_links(self):
+        bundle = shared_bundle()
+        reports = bundle["reports"]
+        work_priority = next(item for item in reports["M6"]["priorities"] if item["evidence_id"] == INCIDENT)
+        reports["M5"]["priorities"] = [{**work_priority, "reason": "operational_change", "text": "나중에 점검표 변경"}]
+        bundle["reports"] = {"M5": reports["M5"], "M6": reports["M6"]}
+
+        priority = render_index(bundle).split('id="priority-title"', 1)[1].split('id="incident-title"', 1)[0]
+
+        self.assertLess(priority.index(ENTRY["priority_line"]), priority.index("공식 의견 제출"))
+        self.assertNotIn("나중에 점검표 변경", priority)
+        self.assertIn('href="M5.html#incident-1">M5</a>', priority)
+        self.assertIn('href="M6.html#incident-1">M6</a>', priority)
+
     def test_empty_day_shows_no_news_in_every_section(self):
         markup = render_index(generate_daily_reports(evidence_payload(section=None)))
 

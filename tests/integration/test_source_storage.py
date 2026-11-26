@@ -3,6 +3,7 @@ import json
 import os
 import tempfile
 import unittest
+from datetime import date
 from pathlib import Path
 from unittest.mock import patch
 from uuid import uuid4
@@ -12,6 +13,7 @@ import psycopg
 from psycopg import sql
 from dotenv import load_dotenv
 from pgvector.psycopg import register_vector
+from psycopg.rows import dict_row
 
 from app.collectors.moel.storage import upload_original
 from app.db.sirens.evidence import EvidenceIndex
@@ -21,6 +23,7 @@ from app.db.sirens.links import LinkWriter
 from app.db.sirens.lookup import is_duplicate
 from app.db.sirens.transform import transform_siren
 from app.paths import ENV_FILE
+from app.reports.similar_accidents import read_similar_accidents
 from app.storage.s3_client import S3BucketSettings
 from scripts.moel.press import load, run
 from tests.unit.test_siren_images import S3
@@ -46,14 +49,14 @@ class IsolatedConnection:
     def transaction(self):
         return self.connection.transaction()
 
-    def cursor(self):
-        return IsolatedCursor(self)
+    def cursor(self, *, row_factory=None):
+        return IsolatedCursor(self, row_factory=row_factory)
 
 
 class IsolatedCursor:
-    def __init__(self, connection):
+    def __init__(self, connection, *, row_factory=None):
         self.connection = connection
-        self.cursor = connection.connection.cursor()
+        self.cursor = connection.connection.cursor(row_factory=row_factory)
 
     def __enter__(self):
         return self
@@ -66,6 +69,9 @@ class IsolatedCursor:
 
     def fetchone(self):
         return self.cursor.fetchone()
+
+    def fetchall(self):
+        return self.cursor.fetchall()
 
 
 @unittest.skipUnless(os.getenv("RUN_ISOLATED_DB_TESTS") == "1", "격리 DB 테스트는 명시적으로 실행합니다.")
@@ -184,6 +190,44 @@ class SourceStorageTests(unittest.TestCase):
                 "(SELECT content_id FROM sirens WHERE id=%s)", (record["id"],),
             ).fetchone()
             self.assertEqual(row, (record["원본이미지"], "a" * 64))
+
+    def test_similar_accident_sql_accepts_distinct_confined_types_only(self):
+        fixtures = (
+            ("질식", "ASPHYXIA", "저장탱크 내부에서 설비 정비 중 질식", 0.0),
+            ("중독", "POISONING", "맨홀 내부에서 설비 정비 중 중독", 0.1),
+            ("중독·질식", "POISONING_ASPHYXIA", "반응기 내부에서 설비 정비 중 질식", 0.2),
+            ("떨어짐", "FALL", "탱크 내부에서 설비 정비 중 사다리에서 떨어짐", 0.0),
+        )
+
+        with tempfile.TemporaryDirectory() as directory:
+            writer = LinkWriter(self.connection, EvidenceIndex(Path(directory)))
+            ids = []
+
+            for type_id, (name, code, description, offset) in enumerate(fixtures, 1):
+                self.connection.execute("INSERT INTO accident_types (id, name, code) VALUES (%s, %s, %s)",
+                                        (type_id, name, code))
+                record = accident(name, f"https://example.test/confined-{type_id}.png")
+                day = date(2026, 11, 8 - type_id).isoformat()
+                record.update(사고날짜=day, 배포날짜=day, 내용=description, 재해유형=name)
+                mapped = transform_siren(record)
+                mapped["accident_type_id"] = type_id
+                vector = np.zeros(1536)
+                vector[:2] = (1, offset)
+
+                with self.connection.transaction():
+                    self.assertTrue(store_new_record(self.connection, writer, mapped, vector))
+
+                siren_id = self.connection.execute(
+                    "SELECT id FROM sirens WHERE source_image_url = %s", (record["이미지링크"],),
+                ).fetchone()[0]
+                ids.append(siren_id)
+
+            seed = {"siren_id": ids[0], "description": fixtures[0][2], "cause_object": None,
+                    "accident_type": fixtures[0][0], "region": None}
+            with self.connection.cursor(row_factory=dict_row) as cur:
+                similar = read_similar_accidents(cur, [seed], date(2026, 11, 8))
+
+        self.assertEqual([item["siren_id"] for item in similar[ids[0]]], [str(ids[1]), str(ids[2])])
 
     def test_pdf_free_articles_rollback_retry_and_repeat(self):
         original = json.loads(next(path for _, path in load.article_paths() if path.is_file()).read_text())

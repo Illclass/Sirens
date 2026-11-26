@@ -583,6 +583,10 @@ def render_index(bundle, *, siren_url=None):
             key = item["evidence_id"]
             anchor = layout["deadlines"][key] if item["reason"] == "due_soon" else layout["anchors"][key]
             priority = priorities.setdefault(key, {**item, "links": []})
+
+            if reason_rank.get(item["reason"], len(reason_rank)) < reason_rank.get(priority["reason"], len(reason_rank)):
+                priority.update(reason=item["reason"], title=item["title"], text=item["text"])
+
             priority["links"].append((domain, anchor))
 
     bodies, incidents = {}, []

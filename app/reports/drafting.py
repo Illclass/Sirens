@@ -474,7 +474,7 @@ def _validate_entry(entry, item):
     priority_line = entry.priority_line if priority != "none" else ""
     fields = (
         ("facts", facts, fact_citations),
-        ("action", action, action_support),
+        ("action", "\n".join(details), action_support),
         ("priority_line", priority_line, action_support),
     )
 
@@ -751,6 +751,11 @@ def generate_daily_reports(payload, *, client=None, model=DEFAULT_MODEL, impact=
 
     bundle = DailyEvidence.model_validate(payload)
     config = load_routing()
+
+    for domain in bundle.reports:
+        if domain not in config["domains"]:
+            raise ReportDraftError(f"알 수 없는 담당 분야입니다. ({domain})")
+
     inputs = []
     reports = {}
     impact_added, impact_error = [], None
@@ -762,9 +767,6 @@ def generate_daily_reports(payload, *, client=None, model=DEFAULT_MODEL, impact=
         impact_added, impact_error = _add_impact_references(bundle, config, client, model)
 
     for domain, raw in bundle.reports.items():
-        if domain not in config["domains"]:
-            raise ReportDraftError(f"알 수 없는 담당 분야입니다. ({domain})")
-
         domain_spec = config["domains"][domain]
         reports[domain] = {
             "name": domain_spec["name"], "primary": [], "references": [], "review": [],
