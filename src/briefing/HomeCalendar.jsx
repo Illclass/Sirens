@@ -1,8 +1,7 @@
 import { useState } from "react";
-import { figmaContent } from "../data/reports";
 import { activeReportDay, setActiveReportDay } from "../features/report";
 import { render } from "../features/workspace";
-import { monthDays } from "./monthData";
+import { isDayOpen, monthDays } from "./monthData";
 
 // 리포트가 있는 달(샘플은 2026년 11월)
 const REPORT_YEAR = 2026;
@@ -57,7 +56,7 @@ export function HomeCalendar() {
           <span key={"blank" + i} aria-hidden="true" />
         ))}
         {Array.from({ length: lastDay }, (_, i) => i + 1).map((d) =>
-          hasReports && figmaContent.reports[d] ? (
+          hasReports && isDayOpen(d, counts) ? (
             <button
               type="button"
               key={d}
