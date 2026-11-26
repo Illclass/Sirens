@@ -70,6 +70,23 @@ def model_client(entry):
 
 
 class DailyReportDraftTests(unittest.TestCase):
+    def assert_draft_rejected(self, payload, client, pattern, domain="M6"):
+        """검증에 실패한 항목이 리포트를 멈추지 않고 원문 발췌로 대체되는지 확인합니다."""
+
+        bundle = generate_daily_reports(payload, client=client)
+        self.assertEqual(len(bundle["draft_failures"]), 1)
+        self.assertRegex(bundle["draft_failures"][0]["error"], pattern)
+        entry = next(item for section in ("primary", "references", "review") for item in bundle["reports"][domain][section])
+        self.assertTrue(entry["draft_failed"])
+        self.assertFalse(entry["generated"])
+        self.assertEqual(entry["facts"], payload["evidence"][INCIDENT]["description"])
+        self.assertEqual(entry["title"], payload["evidence"][INCIDENT]["description"])
+        self.assertEqual(entry["priority"], "none")
+        markup = render_daily_report(bundle, domain)
+        self.assertIn("자동 요약 실패(원문 발췌)", markup)
+        self.assertNotIn("AI 제안", markup)
+        return bundle
+
     def test_related_law_is_linked_using_the_evidence_article(self):
         payload = evidence_payload()
         payload["evidence"][INCIDENT]["related_laws"] = [{
@@ -127,17 +144,22 @@ class DailyReportDraftTests(unittest.TestCase):
             article,
         ]
 
-        with self.assertRaisesRegex(ReportDraftError, "대표 기사 본문 번호"):
-            generate_daily_reports(payload, client=model_client(ENTRY))
+        self.assert_draft_rejected(payload, model_client(ENTRY), "news_fact에 대표 기사")
+        self.assert_draft_rejected(payload, model_client({
+            **ENTRY, "facts": "작업자가 사다리에서 추락했다. 보도에 따르면 작업자는 병원으로 옮겨졌다.",
+            "news_fact": "작업자는 병원으로 옮겨졌다.",
+        }), "facts에는 사이렌 사고 설명만")
 
         client = model_client({
-            **ENTRY, "facts": "작업자가 사다리에서 추락했다. 보도에 따르면 작업자는 병원으로 옮겨졌다.",
-            "fact_sources": [2, 4],
+            **ENTRY, "facts": "작업자가 사다리에서 추락했다.", "news_fact": "보도에 따르면 작업자는 병원으로 옮겨졌다.",
+            "fact_sources": [2],
         })
 
         bundle = generate_daily_reports(payload, client=client)
 
         report = bundle["reports"]["M6"]["primary"][0]
+        self.assertEqual(report["facts"], "작업자가 사다리에서 추락했다. 보도에 따르면 작업자는 병원으로 옮겨졌다.")
+        self.assertEqual([cite["source"] for cite in report["fact_citations"]], ["description", "representative_news"])
         self.assertEqual(report["fact_citations"][-1], {
             "source": "representative_news", "quote": article["body_excerpt"],
         })
@@ -163,6 +185,139 @@ class DailyReportDraftTests(unittest.TestCase):
         self.assertIsNone(bundle["model"])
         self.assertEqual(bundle["reports"]["M6"]["primary"], [])
         self.assertEqual(bundle["reports"]["M6"]["priorities"][0]["evidence_id"], NOTICE)
+
+    def test_m6_siren_numbers_are_allowed_but_article_numbers_are_not(self):
+        article = {
+            "title": "사다리 추락 보도", "source_url": "https://example.test/news",
+            "relation_type": "REPRESENTATIVE_NEWS", "body_excerpt": "작업자는 약 3m 높이에서 떨어져 병원으로 옮겨졌다.",
+        }
+        payload = evidence_payload()
+        payload["evidence"][INCIDENT]["description"] = "높이 2m 이동식 사다리에서 작업자가 떨어져 사망했다."
+        payload["evidence"][INCIDENT]["related_news"] = [article]
+        entry = {**ENTRY, "fact_sources": [2], "news_fact": "작업자는 병원으로 옮겨졌다."}
+
+        bundle = generate_daily_reports(payload, client=model_client({**entry, "facts": "높이 2m 사다리에서 떨어져 사망했다."}))
+        self.assertEqual(bundle["draft_failures"], [])
+        self.assertIn("높이 2m", bundle["reports"]["M6"]["primary"][0]["facts"])
+
+        self.assert_draft_rejected(
+            payload, model_client({**entry, "facts": "약 3m 높이 사다리에서 떨어져 사망했다."}), "기사 수치는 news_fact",
+        )
+
+    def notice_payload(self, section="primary"):
+        """사이렌 대신 입법예고 한 건이 배정된 일일 근거입니다. sources: 1 title, 2 body, 3 purpose, 4 changes."""
+
+        payload = evidence_payload(section=section)
+        payload["evidence"][INCIDENT] = {
+            "title": "산업안전보건 기준 일부개정안 행정예고", "feed": "MOEL_LAWMAKING",
+            "source_url": "https://example.test/notice", "selection": ["published_in_period"],
+            "published_date": "2026-11-24",
+            "body_excerpt": "행정절차법 제46조에 따라 다음과 같이 공고합니다.",
+            "purpose": "작업발판 기준을 명확히 하려는 것임.",
+            "major_changes": "작업발판 폭 기준과 안전난간 설치 기준을 정비함. " * 6,
+        }
+        return payload
+
+    def test_prevention_cannot_support_facts_and_citation_errors_name_the_cause(self):
+        self.assert_draft_rejected(
+            evidence_payload(), model_client({**ENTRY, "fact_sources": [2, 3]}), "facts에는 예방대책을 쓰지 마세요",
+        )
+        self.assert_draft_rejected(
+            evidence_payload(), model_client({**ENTRY, "action_sources": [1, 2, 3, 4]}), r"action_sources는 .*현재 4개",
+        )
+        self.assert_draft_rejected(
+            evidence_payload(), model_client({**ENTRY, "action_sources": [9]}), r"없는 근거 번호.*1~",
+        )
+
+    def test_notice_facts_may_be_longer_than_accident_facts(self):
+        long_facts = "작업발판 폭 기준과 안전난간 설치 기준을 정비함. " * 8
+        entry = {**ENTRY, "facts": long_facts[:250], "fact_sources": [4], "action_sources": [4],
+                 "priority": "none", "priority_line": ""}
+
+        bundle = generate_daily_reports(self.notice_payload(), client=model_client(entry))
+        self.assertEqual(bundle["draft_failures"], [])
+
+        bundle = generate_daily_reports(evidence_payload(), client=model_client({**ENTRY, "facts": "사다리 추락 " * 40}))
+        self.assertRegex(bundle["draft_failures"][0]["error"], r"facts가 200자를 넘었습니다\(현재 \d+자\)")
+
+    def test_empty_review_candidate_is_omitted_instead_of_failing(self):
+        empty = {**ENTRY, "decision": "review", "title": "", "facts": "", "action": "",
+                 "fact_sources": [], "action_sources": [], "priority": "none", "priority_line": ""}
+
+        bundle = generate_daily_reports(evidence_payload(section="review"), client=model_client(empty))
+
+        self.assertEqual(bundle["draft_failures"], [])
+        self.assertEqual(bundle["reports"]["M6"]["review"], [])
+
+    def test_failed_notice_falls_back_to_major_changes_not_the_boilerplate(self):
+        bundle = generate_daily_reports(self.notice_payload(), client=model_client({**ENTRY, "action_sources": [9]}))
+        entry = bundle["reports"]["M6"]["primary"][0]
+
+        self.assertTrue(entry["draft_failed"])
+        self.assertTrue(entry["facts"].startswith("작업발판 폭 기준"))
+        self.assertEqual(entry["fact_citations"][0]["source"], "changes")
+
+    def test_before_work_requires_official_prevention_measures(self):
+        entry = {**ENTRY, "facts": "작업발판 기준을 정비함.", "fact_sources": [4], "action_sources": [4]}
+
+        bundle = generate_daily_reports(self.notice_payload(), client=model_client(entry))
+        item = bundle["reports"]["M6"]["primary"][0]
+
+        self.assertEqual(item["priority"], "operational_change")
+        self.assertEqual(item["priority_line"], ENTRY["priority_line"])
+        siren = generate_daily_reports(evidence_payload(), client=model_client(ENTRY))["reports"]["M6"]["primary"][0]
+        self.assertEqual(siren["priority"], "before_work")
+
+    def test_accident_date_is_hidden_from_the_model_but_kept_in_citations(self):
+        payload = evidence_payload()
+        dated = "'26년 11월 23일(월) 09:32경 " + SOURCE["description"]
+        payload["evidence"][INCIDENT]["description"] = dated
+        client = model_client({**ENTRY, "facts": SOURCE["description"]})
+
+        bundle = generate_daily_reports(payload, client=client)
+
+        request = client.chat.completions.parse.call_args.kwargs["messages"][1]["content"]
+        self.assertNotIn("11월 23일", request)
+        self.assertIn(SOURCE["description"], request)
+        self.assertEqual(bundle["reports"]["M6"]["primary"][0]["fact_citations"][0]["quote"], dated)
+
+    def test_every_invalid_item_is_reported_in_the_retry_prompt(self):
+        payload = evidence_payload()
+        payload["reports"]["M5"] = {**payload["reports"]["M6"]}
+        invalid = {**ENTRY, "facts": "2026년 사다리에서 작업자가 떨어졌다."}
+        result = GeneratedBatch.model_validate({"entries": [invalid, {**invalid, "item_id": 2}]})
+        client = MagicMock()
+        client.chat.completions.parse.return_value = SimpleNamespace(
+            choices=[SimpleNamespace(message=SimpleNamespace(parsed=result))],
+        )
+
+        bundle = generate_daily_reports(payload, client=client)
+
+        self.assertEqual({failure["domain"] for failure in bundle["draft_failures"]}, {"M5", "M6"})
+        retry = client.chat.completions.parse.call_args_list[1].kwargs["messages"]
+        self.assertIn("1번 facts의 수치", retry[0]["content"])
+        self.assertIn("2번 facts의 수치", retry[0]["content"])
+        self.assertEqual([item["item_id"] for item in json.loads(retry[1]["content"])["items"]], [1, 2])
+
+    def test_only_failed_items_are_retried_and_passing_items_are_kept(self):
+        payload = evidence_payload()
+        payload["reports"]["M5"] = {**payload["reports"]["M6"]}
+        invalid = {**ENTRY, "item_id": 2, "facts": "2026년 사다리에서 작업자가 떨어졌다."}
+        first = GeneratedBatch.model_validate({"entries": [ENTRY, invalid]})
+        second = GeneratedBatch.model_validate({"entries": [{**ENTRY, "item_id": 2, "title": "재시도 제목"}]})
+        client = MagicMock()
+        client.chat.completions.parse.side_effect = [
+            SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(parsed=batch))])
+            for batch in (first, second)
+        ]
+
+        bundle = generate_daily_reports(payload, client=client)
+
+        self.assertEqual(bundle["draft_failures"], [])
+        retry = json.loads(client.chat.completions.parse.call_args_list[1].kwargs["messages"][1]["content"])
+        self.assertEqual([item["item_id"] for item in retry["items"]], [2])
+        titles = {domain: report["primary"][0]["title"] for domain, report in bundle["reports"].items()}
+        self.assertEqual(titles, {"M6": ENTRY["title"], "M5": "재시도 제목"})
 
     def test_review_candidate_never_becomes_a_primary_item(self):
         bundle = generate_daily_reports(evidence_payload(section="review"), client=model_client(ENTRY))
@@ -205,16 +360,14 @@ class DailyReportDraftTests(unittest.TestCase):
     def test_generated_citation_from_another_record_is_rejected(self):
         client = model_client({**ENTRY, "action_sources": [8]})
 
-        with self.assertRaisesRegex(ReportDraftError, "인용 근거 번호"):
-            generate_daily_reports(evidence_payload(), client=client)
+        self.assert_draft_rejected(evidence_payload(), client, "없는 근거 번호")
 
         self.assertEqual(client.chat.completions.parse.call_count, 2)
 
     def test_generated_number_without_source_is_rejected(self):
         client = model_client({**ENTRY, "facts": "작업자가 높이 5m 사다리에서 떨어졌다."})
 
-        with self.assertRaisesRegex(ReportDraftError, "수치"):
-            generate_daily_reports(evidence_payload(), client=client)
+        self.assert_draft_rejected(evidence_payload(), client, "수치")
 
     def test_m2_preserves_each_numbered_inspection_finding(self):
         payload = evidence_payload()
@@ -246,8 +399,7 @@ class DailyReportDraftTests(unittest.TestCase):
         payload["evidence"][INCIDENT]["description"] = "불법파견 등 총 39건의 노동관계법 위반이 확인됐다."
         entry = {**ENTRY, "facts": "불법파견 39건이 확인됐다."}
 
-        with self.assertRaisesRegex(ReportDraftError, "수치와 집계 항목"):
-            generate_daily_reports(payload, client=model_client(entry))
+        self.assert_draft_rejected(payload, model_client(entry), "수치와 집계 항목", domain="M2")
 
         entry["facts"] = payload["evidence"][INCIDENT]["description"]
         bundle = generate_daily_reports(payload, client=model_client(entry))
@@ -275,8 +427,7 @@ class DailyReportDraftTests(unittest.TestCase):
         ]
         entry = {**ENTRY, "action": "관리감독자가 작업 전 붐대 상승 상태 유지 여부를 확인한다."}
 
-        with self.assertRaisesRegex(ReportDraftError, "원문에 없는 조치"):
-            generate_daily_reports(payload, client=model_client(entry))
+        self.assert_draft_rejected(payload, model_client(entry), "원문에 없는 조치", domain="M5")
 
     def test_unknown_model_item_cannot_be_assigned_to_another_source(self):
         client = model_client({**ENTRY, "item_id": 2})

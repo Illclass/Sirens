@@ -31,6 +31,10 @@ def main(argv=None):
         payload = json.loads(args.input.read_text(encoding="utf-8"))
         bundle = generate_daily_reports(payload, model=args.model)
         write_report_files(args.output_dir, bundle, siren_url=siren_url)
+
+        for failure in bundle["draft_failures"]:
+            print(f"경고: {failure['domain']} {failure['evidence_id']} 항목은 초안 검증에 실패해 원문 발췌로 대체했습니다. "
+                  f"({failure['error']})", file=sys.stderr)
     except OpenAIError as error:
         status = getattr(error, "status_code", None)
         print(f"OpenAI 호출 실패 ({type(error).__name__}, HTTP={status})", file=sys.stderr)

@@ -5,8 +5,8 @@ from app.reports.render import check_siren_url_template, render_daily_report, re
 from tests.unit.test_report_drafting import ENTRY, INCIDENT, evidence_payload, model_client
 
 
-def quadrants(markup):
-    """4분할 칸별 HTML을 순서대로 나눕니다."""
+def sections(markup):
+    """섹션별 HTML을 순서대로 나눕니다."""
 
     parts = {}
     rest = markup.split('id="incident-title"', 1)[1]
@@ -22,23 +22,26 @@ def siren(base, key, accident_date, accident_time, title):
     return key, {**base, "title": title, "accident_date": accident_date, "accident_time": accident_time}
 
 
-class QuadrantLayoutTests(unittest.TestCase):
-    def test_empty_day_marks_every_quadrant_as_no_news(self):
+class SectionLayoutTests(unittest.TestCase):
+    def test_empty_day_marks_every_section_as_no_news(self):
         bundle = generate_daily_reports(evidence_payload(section=None))
-        parts = quadrants(render_daily_report(bundle, "M6"))
+        parts = sections(render_daily_report(bundle, "M6"))
 
         for code, part in parts.items():
             self.assertIn("소식 없음", part, code)
 
-    def test_items_are_split_by_source_and_deadlines_move_to_the_law_quadrant(self):
+    def test_items_are_split_by_source_and_deadlines_stay_in_the_header(self):
         bundle = generate_daily_reports(evidence_payload(reminder=True), client=model_client(ENTRY))
-        parts = quadrants(render_daily_report(bundle, "M6"))
+        markup = render_daily_report(bundle, "M6")
+        header = markup.split('id="report-title"', 1)[0]
+        parts = sections(markup)
 
-        self.assertIn(ENTRY["title"], parts["incident"])
-        self.assertIn("주 담당", parts["incident"])
-        self.assertIn('id="deadline-1"', parts["law"])
-        self.assertNotIn("소식 없음", parts["law"])
+        self.assertIn(f"○ {ENTRY['title']} <span class=\"review-label\">· 주 담당</span>", parts["incident"])
+        self.assertIn("주요 마감일 · 의견 제출", header)
+        self.assertIn('id="deadline-1"', header)
+        self.assertIn("소식 없음", parts["law"])
         self.assertIn("소식 없음", parts["policy"])
+        self.assertNotIn("report-badge", markup)
 
     def test_sirens_are_ordered_by_accident_date_and_time(self):
         bundle = generate_daily_reports(evidence_payload(), client=model_client(ENTRY))
@@ -54,7 +57,7 @@ class QuadrantLayoutTests(unittest.TestCase):
             {**entry, "evidence_id": key, "title": record["title"]} for key, record in records.items()
         ]
         bundle["reports"]["M6"]["priorities"] = []
-        incident = quadrants(render_daily_report(bundle, "M6"))["incident"]
+        incident = sections(render_daily_report(bundle, "M6"))["incident"]
         positions = [incident.index(title) for title in ("저녁 사고", "오전 사고", "오래된 사고")]
 
         self.assertEqual(positions, sorted(positions))
@@ -70,7 +73,7 @@ class QuadrantLayoutTests(unittest.TestCase):
         }]
         bundle = generate_daily_reports(payload, client=model_client(ENTRY))
         template = "https://app.example.test/sirens/{siren_id}"
-        parts = quadrants(render_daily_report(bundle, "M6", siren_url=template))
+        parts = sections(render_daily_report(bundle, "M6", siren_url=template))
 
         self.assertIn('href="https://app.example.test/sirens/example"', parts["incident"])
         self.assertIn('href="https://example.test/kosha"', parts["incident"])
@@ -78,7 +81,7 @@ class QuadrantLayoutTests(unittest.TestCase):
         self.assertIn('href="https://example.test/news"', parts["news"])
         self.assertIn('href="https://app.example.test/sirens/11111111-1111-1111-1111-111111111111"', parts["news"])
 
-        default = quadrants(render_daily_report(bundle, "M6"))
+        default = sections(render_daily_report(bundle, "M6"))
         self.assertNotIn("app.example.test", "".join(default.values()))
         self.assertIn('href="https://example.test/old-kosha"', default["news"])
 
@@ -105,7 +108,7 @@ def shared_bundle():
 class CompanyIndexTests(unittest.TestCase):
     def test_shared_item_is_listed_once_with_links_to_each_domain_card(self):
         bundle = shared_bundle()
-        parts = quadrants(render_index(bundle))
+        parts = sections(render_index(bundle))
 
         self.assertEqual(parts["incident"].count('class="report-item report-brief"'), 1)
         self.assertIn(ENTRY["title"], parts["incident"])
@@ -116,19 +119,21 @@ class CompanyIndexTests(unittest.TestCase):
 
     def test_deadline_and_priority_link_to_the_domain_report(self):
         markup = render_index(shared_bundle())
-        parts = quadrants(markup)
+        parts = sections(markup)
 
-        self.assertIn("의견 제출 마감", parts["law"])
-        self.assertIn('href="M6.html#deadline-1">M6</a>', parts["law"])
-        self.assertIn("(D-1)", parts["law"])
+        header = markup.split('id="report-title"', 1)[0]
+        self.assertIn("주요 마감일 · 의견 제출", header)
+        self.assertIn('href="M6.html#deadline-1">M6</a>', header)
+        self.assertIn("(D-1)", header)
+        self.assertNotIn("의견 제출 안내", parts["law"])
         priority = markup.split('id="priority-title"', 1)[1].split('id="incident-title"', 1)[0]
         self.assertIn('href="M6.html#incident-1">M6</a>', priority)
         self.assertIn('href="M6.html#deadline-1">M6</a>', priority)
 
-    def test_empty_day_shows_no_news_in_every_quadrant(self):
+    def test_empty_day_shows_no_news_in_every_section(self):
         markup = render_index(generate_daily_reports(evidence_payload(section=None)))
 
-        for code, part in quadrants(markup).items():
+        for code, part in sections(markup).items():
             self.assertIn("소식 없음", part, code)
 
         self.assertIn("새로 배정된 소식이 없습니다", markup)
@@ -136,7 +141,7 @@ class CompanyIndexTests(unittest.TestCase):
     def test_index_siren_link_uses_the_frontend_template(self):
         markup = render_index(shared_bundle(), siren_url="https://app.example.test/sirens/{siren_id}")
 
-        self.assertIn('href="https://app.example.test/sirens/example"', quadrants(markup)["incident"])
+        self.assertIn('href="https://app.example.test/sirens/example"', sections(markup)["incident"])
 
 
 if __name__ == "__main__":
