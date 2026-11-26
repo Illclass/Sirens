@@ -177,3 +177,31 @@ export function getDetail(article) {
     });
   return entry;
 }
+
+// 홈 목록의 소식을 누르면 원문 주소를 받아 새 탭으로 연다. 목록 응답에는 원문 주소가 없어 상세에서 가져온다.
+// 팝업 차단을 피하려고 탭을 먼저 연 뒤 주소를 넣는다.
+export function openSourceUrl(article) {
+  const win = window.open("", "_blank");
+  const go = (url) => {
+    if (typeof url === "string" && /^https?:\/\//i.test(url)) {
+      if (win) {
+        win.opener = null;
+        win.location.href = url;
+      } else window.open(url, "_blank", "noopener,noreferrer");
+    } else if (win) win.close();
+  };
+  const key = article.type + ":" + article.id;
+  const hit = details.get(key);
+  if (hit?.status === "ok") {
+    go(hit.data?.sourceUrl);
+    return;
+  }
+  apiClient
+    .get("/" + DETAIL_PATH[article.type] + "/" + article.id)
+    .then((res) => {
+      const data = res.data?.data || {};
+      details.set(key, { status: "ok", data, at: Date.now() });
+      go(data.sourceUrl);
+    })
+    .catch(() => go(""));
+}

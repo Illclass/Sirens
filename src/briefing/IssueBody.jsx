@@ -4,7 +4,8 @@ import { AgentMark } from "./AgentMark";
 import { Worksites } from "./Worksites";
 import { cases, sourceColors, issueDate } from "./issue";
 import { activeReportDay } from "../features/report";
-import { collectedFor, dateLabel, kindLabel, kindOrder, monthTotal } from "./monthData";
+import { isServerNews, openSourceUrl } from "../features/newsApi";
+import { collectedFor, dateLabel, kindLabel, kindOrder, monthStatus, monthTotal, sampleCollectedFor } from "./monthData";
 
 function SourceLink({ article, children }) {
   if (!article?.url) return children;
@@ -40,6 +41,16 @@ function Category({ group: { kind, count, articles, color }, scale, day }) {
           <span className="row-title">{article.title}</span>
           <span className="source-arrow" aria-hidden="true">↗</span>
         </button>
+      ) : article.server ? (
+        <button
+          type="button"
+          className="origin-link"
+          onClick={() => openSourceUrl(article)}
+          style={{ border: 0, font: "inherit", textAlign: "left", cursor: "pointer" }}
+        >
+          <span className="row-title">{article.title}</span>
+          <span className="source-arrow" aria-hidden="true">↗</span>
+        </button>
       ) : article.url ? (
         <SourceLink article={article}>
           <span className="row-title">{article.title}</span>
@@ -54,7 +65,7 @@ function Category({ group: { kind, count, articles, color }, scale, day }) {
     </div>
   );
   return (
-    <section className="kind-digest" style={{ "--source-color": color }}>
+    <section className="kind-digest" style={{ "--source-color": color, ...(count ? {} : { opacity: 0.55 }) }}>
       <h4 className="kind-head">
         <span className="kind-name">
           <i aria-hidden="true" style={{ background: color }} />
@@ -62,14 +73,19 @@ function Category({ group: { kind, count, articles, color }, scale, day }) {
         </span>
         <span className="kind-stat">
           <span className="kind-track" role="img" aria-label={`${kind} 11월 누적 ${total}건`}>
-            <span style={{ width: (100 * total) / scale + "%" }} />
+            <span style={{ width: count ? (100 * total) / scale + "%" : 0 }} />
           </span>
           <span className="month-total">
-            오늘 <em>{count}건</em> · 11월 누적 <strong>{total}건</strong>
+            오늘 <em style={count ? undefined : { color: "#222" }}>{count}건</em> · 11월 누적 <strong>{total}건</strong>
           </span>
         </span>
       </h4>
       <div className="kind-items">
+        {!count && (
+          <p className="empty-note" style={{ margin: 0, padding: "10px 0 14px", fontSize: 13, color: "#777" }}>
+            {day === 26 ? "오늘" : `${day}일`} 수집된 {kind === "뉴스" || kind === "고용노동부" ? kindLabel[kind] : kind + " 소식"}{kind === "뉴스" ? "가" : "이"} 없습니다.
+          </p>
+        )}
         {articles.slice(0, 3).map(renderRow)}
         {articles.length > 3 && (
           <details className="more-items">
@@ -225,6 +241,8 @@ function RiskBriefing({ count, day, children }) {
 export function IssueBody() {
   const day = activeReportDay;
   const collected = collectedFor(day);
+  const status = monthStatus();
+  const sample = sampleCollectedFor(day); // AI 위험 브리핑 시연 본문이 쓰는 샘플 기사
   const sectors = kindOrder.map((kind) => {
     const articles = collected.filter((a) => a.kind === kind);
     return { kind, color: sourceColors[kind], articles, count: articles.length };
@@ -232,7 +250,7 @@ export function IssueBody() {
   const distribution = sectors.filter((group) => group.count);
   const comparison = compareScenes(cases);
   const ring = donutGradient(sectors, collected.length);
-  const scale = Math.max(...distribution.map((g) => monthTotal(g.kind, g.count, day)), 1);
+  const scale = Math.max(...sectors.map((g) => monthTotal(g.kind, g.count, day)), 1);
   return (
     <section className="model-home">
       <section className="rank-collection">
@@ -258,7 +276,7 @@ export function IssueBody() {
                 </div>
               </div>
               <div className="ai-summary-text">
-                {day === 26 ? (
+                {day === 26 && !isServerNews() ? (
                   <>
                     <p>
                       <b>사고와 점검</b> 추락·끼임 사례는 사고 직전의 동작을, 노동부
@@ -298,7 +316,10 @@ export function IssueBody() {
               전체 아카이빙 →
             </button>
           </div>
-          {distribution.map((group) => (
+          {status === "loading" && <p className="empty-note">이달 소식을 불러오는 중입니다…</p>}
+          {status === "error" && <p className="empty-note">소식을 불러오지 못했습니다. 잠시 뒤 다시 시도합니다.</p>}
+          {status === "ok" && !collected.length && <p className="empty-note">이 날 수집된 소식이 없습니다.</p>}
+          {(collected.length ? sectors : []).map((group) => (
             <Category
               key={group.kind}
               group={group}
@@ -319,9 +340,9 @@ export function IssueBody() {
       <aside className="condition-map" aria-label="두 추락 사고의 차이"><header><strong>{comparison.title}</strong></header>
         <p className="pair-reason"><strong>비교한 이유</strong> 같은 날 배포된 두 원문에는 추락 직전 작업자의 몸을 무엇이 받치고 있었는지가 모두 기록돼 있습니다.</p>
         <table aria-label="양주와 광주 추락 직전 상황 비교"><thead><tr><th scope="col">비교 기준</th>
-          {comparison.scenes.map(scene => <th scope="col" key={scene.id}><span className="scene-heading">{scene.city}{scene.opened && <small>열어봄</small>}</span><time>{collected.find(a=>a.id===scene.id)?.date}</time></th>)}
+          {comparison.scenes.map(scene => <th scope="col" key={scene.id}><span className="scene-heading">{scene.city}{scene.opened && <small>열어봄</small>}</span><time>{sample.find(a=>a.id===scene.id)?.date}</time></th>)}
         </tr></thead><tbody>{sceneRows.map(([label, values]) => <tr key={label} className={label === "결정적 차이" ? "scene-difference" : undefined}><th scope="row">{label}</th>{comparison.scenes.map(scene => <td key={scene.id}>{values[scene.id]}</td>)}</tr>)}
-        </tbody><tfoot><tr><th scope="row">출처</th>{comparison.scenes.map(scene => <td key={scene.id}><SourceLink article={collected.find(a=>a.id===scene.id)}>{scene.city} 원문</SourceLink></td>)}</tr></tfoot></table></aside>
+        </tbody><tfoot><tr><th scope="row">출처</th>{comparison.scenes.map(scene => <td key={scene.id}><SourceLink article={sample.find(a=>a.id===scene.id)}>{scene.city} 원문</SourceLink></td>)}</tr></tfoot></table></aside>
       <div className="signal-context"><h2>두 사례를 함께 보면</h2>
         <p>{comparison.insight}</p>
       </div>
@@ -355,7 +376,7 @@ export function IssueBody() {
         </figure>
         <section className="reading-notes" aria-label="사고 비교와 관련 자료">
           <p><strong>노동부 동향</strong> 두 사례를{" "}
-            <SourceLink article={collected.find((a) => a.id === 6)}>
+            <SourceLink article={sample.find((a) => a.id === 6)}>
               근로자 참여에 관한 노동부 발표
             </SourceLink>
             와 함께 보면, ‘용접·절단’이라는 공정명만으로 알기 어려운 이동 경로와
@@ -363,7 +384,7 @@ export function IssueBody() {
           </p>
           <p>
             <strong>관련 법령</strong> 함께 수집된{" "}
-            <SourceLink article={collected.find((a) => a.id === 3)}>
+            <SourceLink article={sample.find((a) => a.id === 3)}>
               11월 12일 시행규칙 개정안
             </SourceLink>
             은 발행일 기준 의견 수렴 단계여서, 이 자료만으로 두 사고 당시의 법적
