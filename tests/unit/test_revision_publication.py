@@ -6,10 +6,45 @@ from pathlib import Path
 import pymupdf
 
 from app.documents.hwp_text import section_paragraphs, section_two_column_tables
-from scripts.moel.revision.publication import comparison_pairs, pdf_comparison_pairs
+from scripts.moel.revision.publication import (
+    annex_comparison_pairs, comparison_pairs, pdf_comparison_pairs, publication_details,
+)
+from scripts.moel.revision.summary import version_excerpt
 
 
 class RevisionPublicationTests(unittest.TestCase):
+    def test_summary_fallback_keeps_comparison_columns_empty(self):
+        post = {"title": "업무 시행규칙 일부개정령", "attachments": []}
+        body = (
+            "붙임과 같이 개정하였음을 알려드립니다.\n"
+            "〈개정이유 및 주요내용〉\n"
+            "제출 서식에 등록일을 추가하고 접수 담당 기관을 변경함.\n"
+            "참고 사항\n원문 링크 안내"
+        )
+
+        details = publication_details(Path("."), post, body)
+
+        self.assertEqual(details["major_changes"], "제출 서식에 등록일을 추가하고 접수 담당 기관을 변경함.")
+        self.assertIsNone(details["before_text"])
+        self.assertIsNone(details["after_text"])
+        self.assertIsNone(publication_details(Path("."), post, "붙임과 같이 개정되었습니다."))
+
+    def test_version_excerpt_only_uses_annotations_for_the_promulgated_version(self):
+        original = (
+            "업무 시행규칙\n[시행 2024. 1. 1.] [고용노동부령 제405호, 2023. 12. 29., 일부개정]\n"
+            "제1조(종전 규정) 종전 문구. <개정 2022. 4. 1.>\n"
+            "제2조(접수) 본문에서 확인한 요건. <개정 2021. 7. 6.,\n2023. 12. 29.>\n"
+            "부칙 <제405호, 2023. 12. 29.>\n"
+            "제1조(다른 법령의 개정) 다른 법령에만 적용. <개정 2023. 12. 29.>"
+        )
+
+        summary = version_excerpt(original, "업무 시행규칙")
+
+        self.assertIn("제2조(접수) — 본문에서 확인한 요건.", summary)
+        self.assertNotIn("종전 문구", summary)
+        self.assertNotIn("다른 법령에만 적용", summary)
+        self.assertIsNone(version_excerpt(original, "업무 시행령"))
+
     def test_hwp_text_excludes_embedded_control_payload(self):
         control = b"\x03\x00" + "숨은표식문자".encode("utf-16-le") + b"\x03\x00"
         value = "제1조 ".encode("utf-16-le") + control + "본문\r".encode("utf-16-le")
@@ -84,3 +119,31 @@ class RevisionPublicationTests(unittest.TestCase):
                 list(pdf_comparison_pairs(source, document)),
                 [("Before start\nBefore continued", "After start\nAfter continued")],
             )
+
+    def test_annex_comparison_keeps_labels_and_changed_values(self):
+        def table(old, new):
+            return {"type": "table", "rows": [
+                {"cells": [{"column_index": col, "text": value} for col, value in enumerate(row)]}
+                for row in [
+                    ("직 급 별", "현 행", "개정안", "증 감"),
+                    ("총계", old, new, "+1"),
+                    ("일반직 계", "10", "10", ""),
+                    ("ㆍ", "ㆍ", "ㆍ", ""),
+                ]
+            ]}
+
+        document = {"sections": [{"elements": [
+            {"type": "paragraph", "text": "신·구정원대비표, 별첨"},
+            {"type": "paragraph", "text": "[별표 4]"},
+            table("12", "13"),
+            {"type": "paragraph", "text": "신·구정원대비표"},
+            {"type": "paragraph", "text": "[별표 5]"},
+            table("659", "660"),
+            {"type": "paragraph", "text": "[별표 6]"},
+            table("664", "665"),
+        ]}]}
+
+        self.assertEqual(list(annex_comparison_pairs(document)), [
+            ("[별표 5]\n총계: 659", "[별표 5]\n총계: 660"),
+            ("[별표 6]\n총계: 664", "[별표 6]\n총계: 665"),
+        ])

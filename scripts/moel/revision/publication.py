@@ -9,10 +9,13 @@ import pymupdf
 from app.collectors.moel.law_board import attachment_format, attachment_path, read_file, verify_attachment
 from app.documents.chunkers.legal import comparison_columns, iter_tables
 from app.documents.hwp_text import read_hwp_two_column_tables
+from app.documents.hwpx import extract_hwpx
+from scripts.moel.revision.summary import major_changes
 
 
 AMENDMENT = re.compile(r"\s*(일부개정|전부개정|제정|폐지)(?:법률|령|안)?(?:\s*공포)?\s*$")
 PUBLICATION_NUMBER = re.compile(r"(고용노동부령|대통령령|법률)\s*제\s*(\d+)\s*호")
+ANNEX_LABEL = re.compile(r"\[별표\d+(?:의\d+)?\]")
 
 
 def date_from_body(body, label):
@@ -30,6 +33,14 @@ def date_from_body(body, label):
         return None
 
 
+def row_values(row):
+    return {
+        cell["column_index"]: (cell.get("text") or "").strip()
+        for cell in row["cells"]
+        if not cell.get("covered_by") and cell.get("col_span", 1) == cell.get("row_span", 1) == 1
+    }
+
+
 def comparison_pairs(document):
     units = document["pages"] if document["source_format"] == "pdf" else document["sections"]
 
@@ -45,16 +56,56 @@ def comparison_pairs(document):
                     continue
 
                 for row in table["rows"][1:]:
-                    cells = {
-                        cell["column_index"]: (cell.get("text") or "").strip()
-                        for cell in row["cells"]
-                        if not cell.get("covered_by")
-                        and (cell.get("col_span") or 1) == (cell.get("row_span") or 1) == 1
-                    }
+                    cells = row_values(row)
                     before, after = (cells.get(column, "") for column in columns)
 
                     if before and after and "".join(before.split()) != "".join(after.split()):
                         yield before, after
+
+
+def annex_comparison_pairs(document):
+    """신·구정원대비표에서 별표 번호와 직급별 전후 값을 함께 보존합니다."""
+
+    in_comparison = False
+    annex = ""
+
+    for unit in document["sections"]:
+        for element in unit["elements"]:
+            if element["type"] in {"paragraph", "heading_candidate"}:
+                original = element.get("text", "").strip()
+                label = re.sub(r"[\s·ㆍ․]", "", original)
+
+                if label == "신구정원대비표":
+                    in_comparison = True
+                    annex = ""
+                elif in_comparison and ANNEX_LABEL.fullmatch(label):
+                    annex = original
+                elif label in {"부칙", "신구조문대비표"}:
+                    in_comparison = False
+
+            if not annex or not in_comparison or element["type"] != "table" or not element["rows"]:
+                continue
+
+            rows = element["rows"]
+            headers = {column: "".join(value.split()) for column, value in row_values(rows[0]).items()}
+
+            if headers != {0: "직급별", 1: "현행", 2: "개정안", 3: "증감"}:
+                continue
+
+            before, after = [annex], [annex]
+
+            for row in rows[1:]:
+                cells = row_values(row)
+                grade, old, new = (cells.get(column, "") for column in (0, 1, 2))
+
+                if grade and re.fullmatch(r"[\d,]+", old) and re.fullmatch(r"[\d,]+", new) and old != new:
+                    before.append(f"{grade}: {old}")
+                    after.append(f"{grade}: {new}")
+
+            if len(before) > 1:
+                yield "\n".join(before), "\n".join(after)
+
+            annex = ""
 
 
 def ruled_columns(page):
@@ -136,10 +187,11 @@ def pdf_comparison_pairs(source, document):
 
 
 def publication_details(root, post, body):
-    """같은 첨부 표의 양쪽 문구를 순서대로 보존합니다."""
+    """대비표를 우선하고 없으면 원문에 명시된 개정 요지를 사용합니다."""
 
     pairs = {}
     pdf_sources = []
+    hwpx_documents = []
 
     def add_pairs(comparisons):
         for before, after in comparisons:
@@ -159,16 +211,34 @@ def publication_details(root, post, body):
         else:
             source = attachment_path(root, post["post_id"], attachment, board="revision")
 
-            if not source.is_file() or attachment_format(source, attachment["filename"]) != ".hwp":
+            if not source.is_file():
+                continue
+
+            suffix = attachment_format(source, attachment["filename"])
+
+            if suffix not in {".hwp", ".hwpx"}:
                 continue
 
             verify_attachment(source, attachment["sha256"])
-            document = {"source_format": "hwp", "sections": [{"elements": read_hwp_two_column_tables(source)}]}
+
+            if suffix == ".hwpx":
+                # DB 재사용으로 구조화 파일이 없는 경우에도 원본에서 대비표를 확인합니다.
+                try:
+                    document = {**extract_hwpx(source), "source_format": "hwpx"}
+                except ValueError:
+                    continue
+
+                if document["source_sha256"] != attachment["sha256"]:
+                    raise ValueError("제·개정 HWPX 원본이 추출 중 변경되었습니다.")
+            else:
+                document = {"source_format": "hwp", "sections": [{"elements": read_hwp_two_column_tables(source)}]}
 
         add_pairs(comparison_pairs(document))
 
         if document["source_format"] == "pdf":
             pdf_sources.append((attachment, document))
+        elif document["source_format"] == "hwpx":
+            hwpx_documents.append(document)
 
     # 구조화 표에서 대비 조문을 찾지 못하면 원본 PDF의 좌우 열을 확인합니다.
     if not pairs:
@@ -179,21 +249,33 @@ def publication_details(root, post, body):
             add_pairs(pdf_comparison_pairs(source, document))
 
     if not pairs:
-        return None
+        for document in hwpx_documents:
+            add_pairs(annex_comparison_pairs(document))
 
     body = body or ""
     title = post["title"].strip()
     amendment = AMENDMENT.search(title)
-    number = PUBLICATION_NUMBER.search(body)
-    before, after = zip(*pairs.values())
+    number = PUBLICATION_NUMBER.search(body) if pairs else None
+    target_name = title[:amendment.start()].strip(" 「」") if amendment else title
+    before_text = after_text = summary = None
+
+    if pairs:
+        before, after = zip(*pairs.values())
+        before_text, after_text = "\n\n".join(before), "\n\n".join(after)
+    else:
+        summary = major_changes(root, post, body, target_name)
+
+        if not summary:
+            return None
 
     return {
-        "target_name": title[:amendment.start()].strip(" 「」") if amendment else title,
+        "target_name": target_name,
         "legal_type": post.get("law_type"),
         "publication_number": f"{number[1]} 제{number[2]}호" if number else None,
-        "promulgation_date": date_from_body(body, "공포"),
-        "effective_date": date_from_body(body, "시행"),
+        "promulgation_date": date_from_body(body, "공포") if pairs else None,
+        "effective_date": date_from_body(body, "시행") if pairs else None,
         "amendment_type": amendment[1] if amendment else None,
-        "before_text": "\n\n".join(before),
-        "after_text": "\n\n".join(after),
+        "major_changes": summary,
+        "before_text": before_text,
+        "after_text": after_text,
     }
