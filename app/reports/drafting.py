@@ -432,7 +432,8 @@ def _validate_entry(entry, item):
     if "representative_news" in sources:
         # 사이렌 설명(facts)과 대표 기사(news_fact)를 따로 받아 코드가 '보도에 따르면'으로 잇습니다.
         # 기사에서 더할 사실이 없으면 news_fact를 비워도 됩니다.
-        news_fact = re.sub(r"^\s*보도에\s*따르면[,\s]*", "", entry.news_fact).strip()
+        # 코드가 '보도에 따르면'을 붙이므로 모델이 앞에 쓴 '보도에/기사에 따르면'은 지웁니다.
+        news_fact = re.sub(r"^\s*(?:보도|기사)에\s*따르면[,\s]*", "", entry.news_fact).strip()
         fact_citations = [cite for cite in fact_citations if cite["source"] != "representative_news"]
 
         if "보도에 따르면" in facts:

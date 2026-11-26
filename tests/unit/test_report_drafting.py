@@ -135,7 +135,7 @@ class DailyReportDraftTests(unittest.TestCase):
         self.assertFalse(request["store"])
 
         markup = render_daily_report(bundle, "M6")
-        self.assertIn("<dt>확인·조치 <span class=\"report-ai-tag\">AI 제안</span></dt>", markup)
+        self.assertIn("<dt class=\"report-group\">확인·조치 <span class=\"report-ai-tag\">AI 제안</span></dt>", markup)
         self.assertNotIn("<dt>업무 영향</dt>", markup)
         self.assertIn("https://example.test/kosha", markup)
         self.assertIn("https://example.test/deadline", markup)
@@ -165,7 +165,7 @@ class DailyReportDraftTests(unittest.TestCase):
         }), "facts에는 사이렌 사고 설명만")
 
         client = model_client({
-            **ENTRY, "facts": "작업자가 사다리에서 추락했다.", "news_fact": "보도에 따르면 작업자는 병원으로 옮겨졌다.",
+            **ENTRY, "facts": "작업자가 사다리에서 추락했다.", "news_fact": "기사에 따르면 작업자는 병원으로 옮겨졌다.",
             "fact_sources": [2],
         })
 

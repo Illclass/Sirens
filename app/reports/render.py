@@ -181,16 +181,20 @@ def _evidence_siren_id(key):
     return key.removeprefix("siren:") if key.startswith("siren:") else None
 
 
-def _action_body(item):
-    """확인·조치를 분야별 필드(예: 전달 대상, 핵심 메시지)로 나눠 보여줍니다. 필드가 없는 예전 항목은 문장 그대로 씁니다."""
+def _action_rows(item, ai_tag, checks):
+    """확인·조치 행입니다.
+
+    분야별 필드(예: 업무 영향, 할 일)가 있으면 '확인·조치' 제목 줄 아래에 필드마다 한 행씩 두어
+    핵심 내용과 같은 열에서 글이 시작되게 합니다. 필드가 없는 예전 항목과 원문 대체 항목은 문장 하나로 씁니다.
+    """
 
     details = item.get("details")
 
     if not details:
-        return escape(item["action"])
+        return f'<dt>확인·조치{ai_tag}</dt><dd>{escape(item["action"])}{checks}</dd>'
 
     rows = "".join(f"<dt>{escape(detail['label'])}</dt><dd>{escape(detail['text'])}</dd>" for detail in details)
-    return f'<dl class="report-details">{rows}</dl>'
+    return f'<dt class="report-group">확인·조치{ai_tag}</dt>{rows}'
 
 
 def _entry(item, record, domain, anchor, group, *, title_url=None):
@@ -228,7 +232,7 @@ def _entry(item, record, domain, anchor, group, *, title_url=None):
       {detail}
       <dl class="report-entry-data">
         <dt>핵심 내용</dt><dd>{fact_body}</dd>
-        <dt>확인·조치{ai_tag}</dt><dd>{_action_body(item)}{checks}</dd>
+        {_action_rows(item, ai_tag, checks)}
       </dl>
       <div class="report-source"><h4>근거</h4><ul>{_citations(item, record, domain)}</ul></div>
       {_related_laws(record)}
@@ -274,6 +278,8 @@ def _news_groups(incidents, siren_template):
 
 
 def _deadline_rows(entries, report, evidence, as_of):
+    """주요 마감일 표의 행과 행 앵커입니다. 검토 후보도 함께 올리고, 배정 구분 글자는 표시하지 않습니다."""
+
     deadlines = {item["evidence_id"]: item for item in report["deadline_reminders"]}
 
     for item in entries:
@@ -294,19 +300,13 @@ def _deadline_rows(entries, report, evidence, as_of):
         title = _link(source["source_url"], source["title"] or "의견 제출 안내")
         proof = next((entry for entry in source["deadline_sources"] or []
                       if entry["date"] == source["opinion_end_date"] and entry["source_url"]), None)
+        guide = ""
 
         if proof:
             page = f' {proof["page_number"]}쪽' if proof["page_number"] else ""
-            title += " · " + _link(proof["source_url"], "제출 안내" + page)
+            guide = _link(proof["source_url"], "제출 안내" + page)
 
-        days = item["days_remaining"]
-        marker = "당일" if days == 0 else f"D-{days}"
-
-        if item["routing_status"] == "review":
-            title += ' <span class="review-label">· 검토 후보</span>'
-
-        rows.append(f'<tr id="deadline-{index}"><td>{title}</td>'
-                    f'<td class="deadline-date">{_deadline(source)} ({marker})</td></tr>')
+        rows.append(_deadline_row(f"deadline-{index}", source, item["days_remaining"], title, guide))
 
     return "".join(rows), {key: f"deadline-{index}" for index, key in enumerate(ordered, 1)}
 
@@ -362,14 +362,26 @@ def _domain_layout(report, evidence, as_of):
             "deadline_rows": deadline_rows, "deadlines": deadlines}
 
 
-def _deadline_table(rows, empty="해당 분야 마감 알림 없음"):
-    """머리글 오른쪽의 '주요 마감일 · 의견 제출' 표입니다. 행이 없으면 empty 문구를 표시합니다."""
+def _deadline_row(row_id, record, days, title, extra):
+    """마감 표의 한 행: 마감일·D-n | 자료 제목 | 제출 안내(또는 분야 링크)."""
+
+    marker = "당일" if days == 0 else f"D-{days}"
+    row_id = f' id="{row_id}"' if row_id else ""
+    return (f'<tr{row_id}><td class="deadline-date">{_deadline(record)} <span class="deadline-dday">{marker}</span></td>'
+            f'<td class="deadline-title">{title}</td><td class="deadline-links">{extra}</td></tr>')
+
+
+def _deadline_table(rows):
+    """머리글 아래 전체 폭으로 두는 '주요 마감일 · 의견 제출' 섹션입니다. 마감이 없으면 섹션을 만들지 않습니다."""
+
+    if not rows:
+        return ""
 
     return f"""
-      <table aria-label="주요 마감일">
-        <thead><tr><th colspan="2">주요 마감일 · 의견 제출</th></tr></thead>
-        <tbody>{rows or f'<tr><td colspan="2">{empty}</td></tr>'}</tbody>
-      </table>"""
+  <section class="report-deadlines" aria-labelledby="deadline-title">
+    <h2 id="deadline-title">주요 마감일 · 의견 제출</h2>
+    <table class="report-deadline-table" aria-label="주요 마감일"><tbody>{rows}</tbody></table>
+  </section>"""
 
 
 def _section(code, body):
@@ -442,11 +454,11 @@ def render_daily_report(bundle, domain, *, siren_url=None):
           <tr><th scope="row">업무명</th><td>{escape(report["name"])}</td></tr>
           <tr><th scope="row">보고 대상일</th><td>{_day(period["end"], year=True)}</td></tr>
         </tbody>
-      </table>{_deadline_table(layout["deadline_rows"])}
+      </table>
     </div>
     <h1 id="report-title">안전보건 담당자 맞춤 리포트</h1>
     <p class="report-aside">검토용 초안 · {_day(period["as_of"], year=True)} 발행 기준(KST)</p>
-  </header>
+  </header>{_deadline_table(layout["deadline_rows"])}
   <section aria-labelledby="priority-title">
     <h2 id="priority-title">먼저 확인</h2>
     <div class="report-item report-priority">{priority_body}</div>
@@ -560,12 +572,9 @@ def render_index(bundle, *, siren_url=None):
     for key in sorted(deadline_links, key=lambda key: (evidence[key]["opinion_end_date"], key)):
         record = evidence[key]
         days = (date.fromisoformat(record["opinion_end_date"]) - date.fromisoformat(period["as_of"])).days
-        marker = "당일" if days == 0 else f"D-{days}"
         links = " · ".join(_domain_link(domain, anchor) for domain, anchor in deadline_links[key])
-        deadline_rows.append(
-            f'<tr><td>{_link(record["source_url"], record["title"] or "의견 제출 안내")} · {links}</td>'
-            f'<td class="deadline-date">{_deadline(record)} ({marker})</td></tr>'
-        )
+        title = _link(record["source_url"], record["title"] or "의견 제출 안내")
+        deadline_rows.append(_deadline_row(None, record, days, title, links))
 
     bodies["news"] = _news_groups(incidents, siren_template)
     priority_lines = []
@@ -590,11 +599,11 @@ def render_index(bundle, *, siren_url=None):
       <table aria-label="담당 분야별 리포트">
         <thead><tr><th>담당자</th><th>업무명</th><th>본문</th><th>마감 알림</th></tr></thead>
         <tbody>{"".join(rows)}</tbody>
-      </table>{_deadline_table("".join(deadline_rows), "마감 알림 없음")}
+      </table>
     </div>
     <h1 id="report-title">안전보건 일일 종합 리포트</h1>
     <p class="report-aside">검토용 초안 · 보고 대상일 {_day(period["end"], year=True)} · {_day(period["as_of"], year=True)} 발행 기준(KST)</p>
-  </header>
+  </header>{_deadline_table("".join(deadline_rows))}
   <section aria-labelledby="priority-title">
     <h2 id="priority-title">먼저 확인</h2>
     <div class="report-item report-priority">{priority_body}</div>

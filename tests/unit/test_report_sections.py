@@ -33,7 +33,7 @@ class SectionLayoutTests(unittest.TestCase):
     def test_items_are_split_by_source_and_deadlines_stay_in_the_header(self):
         bundle = generate_daily_reports(evidence_payload(reminder=True), client=model_client(ENTRY))
         markup = render_daily_report(bundle, "M6")
-        header = markup.split('id="report-title"', 1)[0]
+        header = markup.split('id="priority-title"', 1)[0]
         parts = sections(markup)
 
         self.assertIn(f"○ {ENTRY['title']} <span class=\"review-label\">· 주 담당</span>", parts["incident"])
@@ -105,6 +105,19 @@ def shared_bundle():
     return bundle
 
 
+class DeadlineTableTests(unittest.TestCase):
+    def test_review_candidate_deadline_is_listed_without_the_label(self):
+        payload = evidence_payload(section=None, reminder=True)
+        payload["reports"]["M6"]["deadline_reminders"][0]["routing_status"] = "review"
+        bundle = generate_daily_reports(payload)
+
+        markup = render_daily_report(bundle, "M6")
+        deadlines = markup.split('id="deadline-title"', 1)[1].split('id="priority-title"', 1)[0]
+
+        self.assertIn('id="deadline-1"', deadlines)
+        self.assertNotIn("검토 후보", deadlines)
+
+
 class CompanyIndexTests(unittest.TestCase):
     def test_shared_item_is_listed_once_with_links_to_each_domain_card(self):
         bundle = shared_bundle()
@@ -121,10 +134,10 @@ class CompanyIndexTests(unittest.TestCase):
         markup = render_index(shared_bundle())
         parts = sections(markup)
 
-        header = markup.split('id="report-title"', 1)[0]
+        header = markup.split('id="priority-title"', 1)[0]
         self.assertIn("주요 마감일 · 의견 제출", header)
         self.assertIn('href="M6.html#deadline-1">M6</a>', header)
-        self.assertIn("(D-1)", header)
+        self.assertIn("<span class=\"deadline-dday\">D-1</span>", header)
         self.assertNotIn("의견 제출 안내", parts["law"])
         priority = markup.split('id="priority-title"', 1)[1].split('id="incident-title"', 1)[0]
         self.assertIn('href="M6.html#incident-1">M6</a>', priority)
