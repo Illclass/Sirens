@@ -346,6 +346,19 @@ class DailyReportDraftTests(unittest.TestCase):
         self.assertIn(SOURCE["source_url"], references)
         self.assertEqual(generate_daily_reports(evidence_payload(), client=client)["reports"]["M6"]["primary"], [])
 
+    def test_default_action_is_kept_for_fallback_but_not_sent_to_the_model(self):
+        payload = self.notice_payload()
+        payload["reports"]["M2"] = payload["reports"].pop("M6")
+        payload["reports"]["M2"]["primary"] = [{"evidence_id": INCIDENT, "code": "LAW-SH", "default_action": "기본 조치 문장"}]
+        client = model_client({**ENTRY, "action_sources": [9]})
+
+        bundle = generate_daily_reports(payload, client=client)
+
+        request = client.chat.completions.parse.call_args.kwargs["messages"][1]["content"]
+        self.assertNotIn("기본 조치 문장", request)
+        self.assertNotIn("default_action", request)
+        self.assertEqual(bundle["reports"]["M2"]["primary"][0]["action"], "기본 조치 문장")
+
     def test_section_label_is_removed_from_generated_titles(self):
         for title in ("사다리 추락 사고(참조)", "사다리 추락 사고 [주 담당]", "사다리 추락 사고 (검토 후보)"):
             with self.subTest(title=title):

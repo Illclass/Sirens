@@ -33,7 +33,7 @@ section이 references이면 이미 참조 업무로 배정된 항목이다. incl
 omit의 나머지 문자열(news_fact 포함)은 빈 값, 인용 근거 목록은 빈 배열, priority는 none이다. review 후보는 주 담당으로 승격하지 않는다.
 title은 사고 유형 또는 문서의 핵심 변경을 짧게 쓴다. 주 담당·참조·검토 같은 배정 구분은 코드가 표시하므로 title에 붙이지 않는다. facts는 원문에서 확인한 핵심 사실을 간결하게 쓴다. 사이렌 예방대책은 코드가 따로 붙이므로 facts에 옮겨 쓰지 않는다.
 감독·점검 결과는 설비 이름과 실제로 지적된 결함·미이행 항목을 붙여 쓴다. inspection_findings가 있으면 facts와 fact_sources는 비운다. 코드가 원문 목록과 인용을 붙인다. 이때 action은 '사내에 유사 설비가 있으면'으로 시작해, 목록의 지적을 모두 점검 대상(방호, 접지, 난간 등)으로 연결하고 누락을 누구에게 보완 요청할지 쓴다. 감독받은 외부 업체명을 action에 쓰거나 그 업체를 점검하라고 하지 않는다.
-action은 왜 해당 업무에 관련되는지와 누가 무엇을 확인하거나 전달할지를 한두 문장으로 적는다. 법령·정책 문서의 action은 원문의 구체적인 변경 항목(예: 위원회 신설, 인증 면제 대상, 수수료 징수 방식)을 하나 이상 이름으로 들고, 그 항목 때문에 확인할 내부 문서나 절차를 쓴다. '개정 대상과 시행일을 확인하고 공유한다'처럼 어느 문서에나 맞는 문장을 쓰지 않으며, 여러 항목에 같은 action을 반복하지 않는다.
+action은 왜 해당 업무에 관련되는지와 누가 무엇을 확인하거나 전달할지를 한두 문장으로 적는다. tasks와 guidance는 판단 기준이다. 그 문장이나 문서·업무 목록을 action에 그대로 옮기지 않는다. 법령·정책 문서의 action은 원문의 구체적인 변경 항목(예: 위원회 신설, 인증 면제 대상, 수수료 징수 방식)을 하나 이상 이름으로 들고, 그 항목 때문에 확인할 내부 문서나 절차를 쓴다. '개정 대상과 시행일을 확인하고 공유한다'처럼 어느 문서에나 맞는 문장을 쓰지 않으며, 여러 항목에 같은 action을 반복하지 않는다.
 사고라면 장소의 세부 상황보다 사고 유형과 원문 예방대책을 우선한다. M6는 현장 관리자에게 전달할 작업 전 조치를 구체적으로 쓴다.
 news_fact는 sources에 representative_news가 있을 때만 쓰고, 그 외에는 빈 값이다.
 M6에 representative_news가 있으면 사고 설명과 대표 기사 본문을 대조한다. facts에는 description에만 있는 사실을 한 문장으로 쓰고 fact_sources에 description 번호를 넣는다. facts에는 기사의 수치나 결과와 날짜를 쓰지 않는다. news_fact에는 기사에서 추가로 확인된 사실을 한 문장으로 쓴다. '보도에 따르면'은 코드가 붙이므로 news_fact에 쓰지 않는다. 추가로 확인된 사실이 없다면 기사에서 교차 확인된 사실을 쓴다. 예를 들어 사이렌은 '고소작업대에 부딪혀 추락', 기사는 '고소작업대에서 추락'이라고 하면, 기사에서 추락 높이와 위치를 가져오지 않고 병원 이송처럼 두 설명과 충돌하지 않는 사실만 보충한다. 종합 기사의 다른 사고는 사용하지 않는다. 작업 전 확인·조치는 사이렌의 공식 예방대책을 근거로 쓴다.
@@ -591,7 +591,9 @@ def _request_batch(client, model, inputs, config):
             for index, (key, text) in enumerate(item["sources"].items(), 1)
         ]
         model_inputs.append({
-            **{key: value for key, value in item.items() if key not in ("evidence_id", "inspection_source")},
+            # default_action은 원문 발췌로 대체할 때만 씁니다. 모델에 주면 원문 대신 그 문장을 옮겨 써서 보내지 않습니다.
+            **{key: value for key, value in item.items()
+               if key not in ("evidence_id", "inspection_source", "default_action")},
             "sources": sources,
         })
 
