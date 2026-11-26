@@ -346,6 +346,44 @@ class DailyReportDraftTests(unittest.TestCase):
         self.assertIn(SOURCE["source_url"], references)
         self.assertEqual(generate_daily_reports(evidence_payload(), client=client)["reports"]["M6"]["primary"], [])
 
+    def test_section_label_is_removed_from_generated_titles(self):
+        for title in ("사다리 추락 사고(참조)", "사다리 추락 사고 [주 담당]", "사다리 추락 사고 (검토 후보)"):
+            with self.subTest(title=title):
+                bundle = generate_daily_reports(evidence_payload(), client=model_client({**ENTRY, "title": title}))
+                self.assertEqual(bundle["reports"]["M6"]["primary"][0]["title"], "사다리 추락 사고")
+
+    def test_identical_actions_are_rewritten_once_then_accepted(self):
+        payload = self.notice_payload()
+        payload["reports"]["M2"] = payload["reports"].pop("M6")
+        payload["evidence"]["document:2"] = {**payload["evidence"][INCIDENT], "title": "다른 개정안 행정예고"}
+        payload["reports"]["M2"]["primary"].append({"evidence_id": "document:2"})
+        same = {**ENTRY, "facts": "작업발판 기준을 정비함.", "fact_sources": [4], "action_sources": [4],
+                "priority": "none", "priority_line": "", "action": "개정 대상과 시행일을 확인한다."}
+
+        def batch(*entries):
+            result = GeneratedBatch.model_validate({"entries": list(entries)})
+            return SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(parsed=result))])
+
+        client = MagicMock()
+        client.chat.completions.parse.side_effect = [
+            batch(same, {**same, "item_id": 2}),
+            batch({**same, "action": "작업발판 폭 기준을 점검표와 대조한다."},
+                  {**same, "item_id": 2, "action": "안전난간 기준을 점검표와 대조한다."}),
+        ]
+        bundle = generate_daily_reports(payload, client=client)
+
+        retry = client.chat.completions.parse.call_args_list[1].kwargs["messages"][0]["content"]
+        self.assertIn("같은 분야의 다른 항목과 같습니다", retry)
+        self.assertEqual([item["action"] for item in bundle["reports"]["M2"]["primary"]],
+                         ["작업발판 폭 기준을 점검표와 대조한다.", "안전난간 기준을 점검표와 대조한다."])
+
+        client = MagicMock()
+        client.chat.completions.parse.side_effect = [batch(same, {**same, "item_id": 2}), batch(same, {**same, "item_id": 2})]
+        bundle = generate_daily_reports(payload, client=client)
+
+        self.assertEqual(bundle["draft_failures"], [])
+        self.assertEqual(len(bundle["reports"]["M2"]["primary"]), 2)
+
     def test_omitted_primary_item_is_recorded_and_reference_is_not(self):
         omitted = {
             **ENTRY, "decision": "omit", "title": "", "facts": "", "action": "",
