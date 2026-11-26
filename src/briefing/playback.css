@@ -405,7 +405,7 @@
 }
 .rank-list .collection-abstract:has(.digest-agent) {
   padding: clamp(14px, 2vw, 22px);
-  border: 1px solid #c7d5e3;
+  border: 0;box-shadow:0 2px 5px rgb(31 38 60 / 8%),0 6px 15px -6px rgb(31 38 60 / 14%);
   border-radius: 8px;
   background: #f4f8fc;
 }
@@ -888,9 +888,9 @@
   --home-gutter: max(60px, calc((100% - 1540px) / 2));
 }
 #root .shell:has(.workspace-home) #app.container {
-  padding-inline: 0;
+  padding-inline: 0; padding-block-start:clamp(24px,5vw,48px);
 }
-#root .shell:has(.workspace-home) .workspace-home {
+#root .shell:has(.workspace-home) .workspace-home { margin-block-start:0;
   width: auto;
   margin-inline: var(--home-gutter);
 }

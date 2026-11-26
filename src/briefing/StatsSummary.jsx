@@ -11,18 +11,12 @@ export function StatsSummary() {
   return (
     <aside className="stats-rail" aria-label="재해 통계 요약">
       <h2>재해 통계</h2>
+
       <p>
-        {year}년 1~{Number(quarter) * 3}월 누적
+        {Number(year) - 1}년·{year}년 각 1~{Number(quarter) * 3}월 누적
       </p>
       <figure className="yoy-figure">
-        <figcaption>
-          사망사고{" "}
-          <strong>
-            {delta === 0
-              ? "전년과 동일"
-              : Math.abs(delta) + "건 " + (delta > 0 ? "증가" : "감소")}
-          </strong>
-        </figcaption>
+        <figcaption>{year}년 사망사고 <strong>{current}건</strong></figcaption>
         {[
           [Number(year) - 1, previous],
           [year, current],
@@ -37,6 +31,7 @@ export function StatsSummary() {
           </div>
         ))}
       </figure>
+      <p>{delta === 0 ? "전년 동기와 동일" : `빗금은 전년 동기 대비 ${Math.abs(delta)}건 ${delta > 0 ? "증가" : "감소"}분`}</p>
       <p>
         사망자 <b>{deaths}명</b>
       </p>

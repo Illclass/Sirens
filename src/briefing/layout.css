@@ -570,7 +570,7 @@
   color: #264e7a;
   font: inherit;
   text-decoration: underline;
-  text-decoration-color: #7993b3;
+  text-decoration-color:currentColor;
   text-underline-offset: 3px;
 }
 .mail-rail .has-unread::before {
@@ -605,14 +605,8 @@
   background: linear-gradient(transparent 65%, #e0d9ff 65%);
 }
 
-.reading-notes a[href$="sirens-source-2.jpg"] {
-  color: #aa263c;
-  text-decoration-color: #e67784;
-}
-.reading-notes a[href$="sirens-source-3.jpg"] {
-  color: #3617ce;
-  text-decoration-color: #9988e4;
-}
+
+
 .collection-abstract p b {
   color: #233953;
   margin-right: 0.4em;
