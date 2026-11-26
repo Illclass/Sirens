@@ -166,7 +166,8 @@ def save_moel_document(feed, article, attachments, connection=None):
         with connection.cursor() as cur:
             feed_id = upsert_feed(cur, feed)
             # UPSERT가 원문 행을 잠그므로 동시 최초 적재도 콘텐츠를 중복 생성하지 않음
-            document_id = upsert_document(cur, feed_id, article)
+            # 동일 원문을 다시 적재할 때 이미 교정한 기호가 되돌아가지 않도록 합니다.
+            document_id = upsert_document(cur, feed_id, article, preserve_corrected_body=True)
             content_id = upsert_content(cur, document_id, article)
 
             chunk_ids = {}

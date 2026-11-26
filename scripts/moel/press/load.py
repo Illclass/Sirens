@@ -15,6 +15,7 @@ from app.db.moel.source import EMBEDDING_DIMENSIONS, EMBEDDING_MODELS, get_conne
 from app.documents.chunkers.press import chunk_document
 from app.paths import PROJECT_ROOT
 from app.storage.originals import cleanup_committed_originals
+from scripts.moel.press.body import restore_from_attachments
 
 
 ROOT = PROJECT_ROOT
@@ -167,6 +168,7 @@ def load_article(path, connection=None):
 
     # 모든 PDF를 검증한 뒤 게시물 단위로 저장하여 일부 첨부만 적재되는 것을 방지
     attachments = [prepare_attachment(raw, a) for a in raw["attachments"]]
+    body = restore_from_attachments(body, attachments)
     originals = []
 
     # 검증된 원본만 업로드 DB 실패 후 재실행하면 같은 S3 객체를 재사용

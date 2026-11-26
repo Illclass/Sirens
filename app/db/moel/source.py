@@ -156,7 +156,7 @@ def metadata_text(metadata, key, limit):
     return value if 0 < len(value) <= limit else None
 
 
-def upsert_document(cur, feed_id, article):
+def upsert_document(cur, feed_id, article, *, preserve_corrected_body=False):
     metadata = dict(article.get("metadata") or {})
 
     if "embedding_model" in metadata:
@@ -176,7 +176,14 @@ def upsert_document(cur, feed_id, article):
             contact_phone = COALESCE(EXCLUDED.contact_phone, source_document.contact_phone),
             source_category = COALESCE(EXCLUDED.source_category, source_document.source_category),
             published_date = EXCLUDED.published_date, published_time = EXCLUDED.published_time,
-            body_text = COALESCE(EXCLUDED.body_text, source_document.body_text),
+            body_text = CASE
+                WHEN %s AND EXCLUDED.payload_hash = source_document.payload_hash
+                    AND length(regexp_replace(COALESCE(source_document.body_text, ''), '[^？�]', '', 'g'))
+                      < length(regexp_replace(COALESCE(EXCLUDED.body_text, ''), '[^？�]', '', 'g'))
+                    AND source_document.body_text IS NOT NULL
+                THEN source_document.body_text
+                ELSE COALESCE(EXCLUDED.body_text, source_document.body_text)
+            END,
             metadata = source_document.metadata || EXCLUDED.metadata,
             raw_payload = COALESCE(EXCLUDED.raw_payload, source_document.raw_payload),
             payload_hash = COALESCE(EXCLUDED.payload_hash, source_document.payload_hash),
@@ -189,7 +196,7 @@ def upsert_document(cur, feed_id, article):
          article.get("published_date"),
          article.get("published_time"), article.get("body_text"), Jsonb(metadata),
          Jsonb(article["raw_payload"]) if article.get("raw_payload") is not None else None,
-         article.get("payload_hash")),
+         article.get("payload_hash"), preserve_corrected_body),
     )
 
     return cur.fetchone()[0]
