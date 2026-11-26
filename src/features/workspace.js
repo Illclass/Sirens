@@ -123,6 +123,46 @@ function watchReadingBlocks(view) {
       readingObserver.observe(node);
     });
 }
+const detailTrail = [];
+let returningToDetail = false;
+let returnAlignment;
+function mountDetailReturn(view) {
+  const app = el("app");
+  if (!app || !["news","report","stats","inbox","compose","manage"].includes(view) || ["#privacy","#terms"].includes(location.hash)) return;
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = "detail-return";
+  if (view === "news") button.classList.add("news-return");
+  else if (view !== "stats" && view !== "report") button.classList.add("detail-return-sticky");
+  button.textContent = "← 뒤로가기";
+  button.onclick = () => {
+    const previous = detailTrail.pop() || {page:"home", y:0};
+    returningToDetail = true;
+    state.page = previous.page;
+    try { render(); } finally { returningToDetail = false; }
+    const main = el("app");
+    main.tabIndex = -1;
+    main.focus({preventScroll:true});
+    window.scrollTo({top:previous.y,behavior:"instant"});
+  };
+  const topPaper = view === "inbox" && app.querySelector(".report-paper");
+  if (topPaper) {
+    button.classList.add("detail-return-top");
+    button.classList.remove("detail-return-sticky");
+    topPaper.prepend(button);
+    return;
+  }
+  app.append(button);
+  const edge = app.querySelector(".report-paper, .news-workspace-body, .share-sheet, .inbox-list, .official-stats") || app.querySelector(".mail-tabs") || app;
+  const align = () => {
+    button.style.marginRight = Math.max(0, app.getBoundingClientRect().right -
+      parseFloat(getComputedStyle(app).paddingRight) - edge.getBoundingClientRect().right) + "px";
+  };
+  align();
+  returnAlignment = new ResizeObserver(align);
+  returnAlignment.observe(app);
+  if (edge !== app) returnAlignment.observe(edge);
+}
 function render() {
   if (state.page !== "news") setShowArticleAnalysis(false);
   const positions =
@@ -131,6 +171,12 @@ function render() {
     !motionPreference.matches
       ? widgetPositions()
       : null;
+  returnAlignment?.disconnect();
+  el("app")?.querySelector(".detail-return")?.remove();
+  if (!state.demoUser || state.page === "home") detailTrail.length = 0;
+  else if (!returningToDetail && renderedView !== state.page && renderedView !== "login") {
+    detailTrail.push({page:renderedView || "home", y:window.scrollY});
+  }
   updateView();
   const view = state.demoUser ? state.page : "login";
   if (renderedView && renderedView !== view && !motionPreference.matches) {
@@ -292,6 +338,7 @@ function render() {
   }
   connectArticleScroll();
   watchReadingBlocks(view);
+  mountDetailReturn(view);
   renderedView = view;
   renderedDetail = detail;
 }

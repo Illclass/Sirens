@@ -70,12 +70,12 @@ function AnalysisItem({ item }) {
     </section>
   );
 }
-export default function Report() {
+function reportData(day) {
   const {
     summary: [headline, summary],
     analysis,
     related,
-  } = figmaContent.reports[activeReportDay];
+  } = figmaContent.reports[day];
   const links = related.filter(([, id]) =>
     orderedArticles.some((a) => a.id === Number(id)),
   );
@@ -94,6 +94,94 @@ export default function Report() {
           caption: source.title,
         }
       : null;
+  return { headline, summary, analysis, links, source, extra };
+}
+// 헤드라인과 요약. 받은 소식의 daily 리포트도 이 부분을 그대로 쓴다.
+export function ReportDigest({ day }) {
+  const { headline, summary, source } = reportData(day);
+  return (
+    <section className="card report-digest">
+      <div>
+        <header className="paper-heading">
+          <strong>SIRENS 정보 리포트</strong>
+          <p className="report-date">
+            <time dateTime={`2026-11-${day}`}>
+              2026년 11월 {day}일 {["화요일", "수요일", "목요일"][day - 24]}
+            </time>
+          </p>
+        </header>
+        <h2>{headline}</h2>
+        <p>{summary}</p>
+      </div>
+      {source && (
+        <div className="report-source-only">
+          <small>관련 소식</small>
+          <button type="button" data-linked-news={source.id}>
+            {source.title} 보기 →
+          </button>
+        </div>
+      )}
+    </section>
+  );
+}
+// 안전보건 종합 분석 전체. 받은 소식의 내 담당 리포트도 이 부분을 쓴다.
+export function ReportAnalysis({ day }) {
+  const { analysis, links, extra } = reportData(day);
+  return (
+    <article
+      className="card synced-report"
+      aria-labelledby="daily-analysis-title"
+    >
+      <header className="report-analysis-heading">
+        <div className="analysis-dateline">
+          <span>안전보건 종합 분석</span>
+        </div>
+        <h2 id="daily-analysis-title" className="report-story-heading">
+          {analysis.title}
+        </h2>
+      </header>
+      <div className="report-story">
+        <p className="report-lead">{analysis.lead}</p>
+        <div className="report-analysis-items">
+          {analysis.items.map((item) => (
+            <AnalysisItem key={item.title} item={item} />
+          ))}
+        </div>
+        {analysis.items.map((item) => (
+          <Evidence key={item.title} item={item} />
+        ))}
+        <Evidence item={extra} />
+        {analysis.other.length > 0 && (
+          <div className="report-other-news">
+            {analysis.other.map((item) => (
+              <Fragment key={item.title}>
+                <AnalysisItem item={item} />
+                <Evidence item={item} />
+              </Fragment>
+            ))}
+          </div>
+        )}
+      </div>
+      <section className="report-related">
+        <h2>함께 볼 최근 소식</h2>
+        <ul>
+          {links.map(([row, id, label, description]) => (
+            <li key={row} id={"report-source-" + row}>
+              <div>
+                <strong>{label}</strong>
+                <p className="small muted">{description}</p>
+              </div>
+              {featureNodes(
+                navShortcut("보러가기", `data-linked-news="${id}"`),
+              )}
+            </li>
+          ))}
+        </ul>
+      </section>
+    </article>
+  );
+}
+export default function Report() {
   return (
     <>
       <h1 className="visually-hidden">정보 리포트</h1>
@@ -112,80 +200,8 @@ export default function Report() {
           </button>
         </div>
         <div className="report-paper">
-          <section className="card report-digest">
-            <div>
-              <header className="paper-heading">
-                <strong>SIRENS 정보 리포트</strong>
-                <p className="report-date">
-                  <time dateTime={`2026-11-${activeReportDay}`}>
-                    2026년 11월 {activeReportDay}일{" "}
-                    {["월요일", "화요일", "수요일"][activeReportDay - 16]}
-                  </time>
-                </p>
-              </header>
-              <h2>{headline}</h2>
-              <p>{summary}</p>
-            </div>
-            {source && (
-              <div className="report-source-only">
-                <small>관련 소식</small>
-                <button type="button" data-linked-news={source.id}>
-                  {source.title} 보기 →
-                </button>
-              </div>
-            )}
-          </section>
-          <article
-            className="card synced-report"
-            aria-labelledby="daily-analysis-title"
-          >
-            <header className="report-analysis-heading">
-              <div className="analysis-dateline">
-                <span>안전보건 종합 분석</span>
-              </div>
-              <h2 id="daily-analysis-title" className="report-story-heading">
-                {analysis.title}
-              </h2>
-            </header>
-            <div className="report-story">
-              <p className="report-lead">{analysis.lead}</p>
-              <div className="report-analysis-items">
-                {analysis.items.map((item) => (
-                  <AnalysisItem key={item.title} item={item} />
-                ))}
-              </div>
-              {analysis.items.map((item) => (
-                <Evidence key={item.title} item={item} />
-              ))}
-              <Evidence item={extra} />
-              {analysis.other.length > 0 && (
-                <div className="report-other-news">
-                  {analysis.other.map((item) => (
-                    <Fragment key={item.title}>
-                      <AnalysisItem item={item} />
-                      <Evidence item={item} />
-                    </Fragment>
-                  ))}
-                </div>
-              )}
-            </div>
-            <section className="report-related">
-              <h2>함께 볼 최근 소식</h2>
-              <ul>
-                {links.map(([row, id, label, description]) => (
-                  <li key={row} id={"report-source-" + row}>
-                    <div>
-                      <strong>{label}</strong>
-                      <p className="small muted">{description}</p>
-                    </div>
-                    {featureNodes(
-                      navShortcut("보러가기", `data-linked-news="${id}"`),
-                    )}
-                  </li>
-                ))}
-              </ul>
-            </section>
-          </article>
+          <ReportDigest day={activeReportDay} />
+          <ReportAnalysis day={activeReportDay} />
         </div>
       </div>
     </>

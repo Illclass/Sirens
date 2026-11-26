@@ -2,11 +2,12 @@
 :root {
   --sir-ink: #252a3d;
   --sir-accent: #3617ce;
-  --sir-deep: #30216d;
-  --sir-tint: #f5f3fc;
+  --sir-deep: #2a2090;
+  --sir-tint: #f3f2fb;
   --sir-line: #dfe1e8;
   --sir-muted: #5c6072;
-  --case-yangju: #ff404e;
+  --sir-risk:#b62640; --sir-data:#3617ce; --sir-prior:#cdcdee; --sir-track:#e8e9ef;
+  --case-yangju: #4a9be0;
   --case-gwangju: #3617ce;
 }
 html:has(.shell:not(.logged-out)),
@@ -115,17 +116,17 @@ body:has(.shell:not(.logged-out)),
   color: #e2deff;
 }
 #root #app .workspace-home :is(.mail-rail, .stats-rail) {
-  padding: 4px;
-  border: 0;
-  border-radius: 0;
-  background: transparent;
+  padding: 14px;
+  border: 1px solid var(--sir-line);
+  border-radius: 8px;
+  background: white;
 }
 @media (min-width: 951px) {
   #root #app .workspace-home :is(.mail-rail, .stats-rail) {
     background: white;
     padding: 16px;
     border-radius: 8px;
-    box-shadow: 0 7px 10px -6px rgb(31 36 47 / 29%);
+    box-shadow: none;
     position: sticky;
     top: 76px;
     max-height: calc(100dvh - 92px);
@@ -134,22 +135,20 @@ body:has(.shell:not(.logged-out)),
   }
 }
 .stats-rail .yoy-figure figcaption strong {
-  color: #3617ce;
+  color: var(--sir-ink);
 }
 .stats-rail .yoy-row {
-  color: #524980;
+  color: var(--sir-muted);
 }
-.workspace-home {
-  --comparison-lavender: #a69bd8;
-}
+
 .stats-rail .yoy-row b {
-  background: var(--comparison-lavender);
+  background: var(--sir-prior);
 }
 #root #app .share-source-row .origin-link {
   display: block;
   align-content: center;
   background: transparent;
-  color: #222227;
+  color: var(--sir-ink);
   padding: 6px 0;
   text-decoration: none;
 }
@@ -160,7 +159,7 @@ body:has(.shell:not(.logged-out)),
 .share-source-row .source-arrow {
   display: inline-block;
   margin-left: 0.3em;
-  color: #716298;
+  color: var(--sir-accent);
 }
 #root #app .share-source-row button[data-sync-compose] {
   background: transparent;
@@ -168,29 +167,27 @@ body:has(.shell:not(.logged-out)),
   box-shadow: none;
 }
 .stats-rail .yoy-row:last-child b {
-  background: #6654ba;
+  background: var(--sir-data);
 }
 .workspace-home .stats-rail .yoy-row em {
   background: repeating-linear-gradient(135deg, #f4f1fc 0 4px, #9385c7 4px 5px);
   border-right-color: #9385c7;
 }
 .stats-rail .mini-types em {
-  background: #d98082;
+  background: var(--sir-data);
 }
 .stats-rail .mini-types li:nth-child(2) em {
-  background: #c95972;
+  background: var(--sir-data);
 }
 .stats-rail .mini-types li:first-child em {
-  background: #a53760;
+  background: var(--sir-data);
 }
 #root #app .source-cells .received {
   background: #717994;
 }
-#root #app [data-article-id="53"].matched,
 #root #app th[data-case-key="53"] .case-token {
   background: var(--case-yangju);
 }
-#root #app [data-article-id="9"].matched,
 #root #app th[data-case-key="9"] .case-token {
   background: var(--case-gwangju);
 }
@@ -400,10 +397,10 @@ body
   .workspace-home
   .mail-rail
   :is(header h2, header > span, .mail-preview, .mail-empty) {
-  color: #222227;
+  color: var(--sir-ink);
 }
 .workspace-home .mail-rail .home-go {
-  color: #284564;
+  color: var(--sir-accent);
   background: transparent;
   border-color: transparent;
   padding-inline: 0;
@@ -429,3 +426,1182 @@ body
     }
   }
 }
+
+
+#app .risk-edition {margin:0 0 26px;container-type:inline-size}
+#app .risk-edition .reading-brief-head {display:block;margin:0 0 8px;padding:clamp(28px,5cqi,48px) clamp(22px,5.5cqi,52px);border:0;border-radius:8px;background:#fff;box-shadow:0 0 8px -1px rgb(31 38 60 / 20%)}
+#app .risk-edition .brief-title-line {display:flex;align-items:baseline;justify-content:space-between;gap:12px}
+#root #app .risk-edition h1.risk-headline {margin:12px 0 20px;font-size:clamp(27px,4cqi,44px);line-height:1.18;color:#d9233c;letter-spacing:-.045em;word-break:keep-all}
+.risk-pair,.weather-pairs {margin:0;display:grid;gap:0}
+.risk-pair {grid-template-columns:1fr 1fr}
+.risk-pair>div+div {border-left:1px solid #dedee7;padding-left:20px}
+.risk-pair dt,.weather-pairs dt {font-size:13px;font-weight:650;color:#56596a}
+.risk-pair dd {margin:4px 0 0;font-size:clamp(17px,2.3cqi,23px);line-height:1.4;font-weight:650;color:#252a3d}
+#app .weather-priority {margin-top:clamp(36px,5vw,56px);border-radius:8px;padding:18px clamp(16px,2.6cqi,32px) 24px;background:#39385f;color:#fff}
+#root #app .weather-priority h2 {margin:0 0 12px;font-size:16px;line-height:1.4;letter-spacing:-.02em}
+#root #app .weather-priority h2 {color:#fff}
+.weather-priority small {font-size:12px;margin-left:6px;color:#d6d5e8}
+.weather-pairs dt {display:flex;gap:8px;align-items:center;color:white}
+.weather-pairs svg {flex:none;color:#dddced}
+.weather-pairs {grid-template-columns:repeat(3,1fr);gap:16px}
+.weather-pairs dd {margin:8px 0 0;color:#eeedf9;font-size:14px;line-height:1.5;word-break:keep-all}
+@container(max-width:540px){
+  .weather-pairs {grid-template-columns:1fr;gap:8px}
+  .weather-pairs>div {display:grid;grid-template-columns:1fr;gap:2px}
+  .weather-pairs dd {margin:0}
+  .risk-pair>div+div {padding-left:12px}
+}
+
+@media (prefers-reduced-motion:no-preference) {
+  .risk-edition .weather-priority,.risk-edition .weather-pairs>div {transition:opacity .55s ease,translate .55s ease}
+  .risk-edition [data-waiting] {opacity:0;translate:0 4px}
+}
+
+@media (prefers-reduced-motion:no-preference) {#app .source-cells i.received {transition:opacity .75s ease,background-color .65s ease}}
+#root #app .source-cells .received.matched {background:#B54073}
+#root #app .digest-source-footer button,#root #app .digest-source-footer button:hover {padding-inline:0;border:0;background:transparent;box-shadow:none;color:var(--sir-accent)}
+#root #app .digest-source-footer button:hover {text-decoration:underline;text-underline-offset:3px}
+
+/* Align the digest to the same content edges at every playback stage. */
+#app .collection-abstract:has(.digest-distribution) {column-gap:24px;row-gap:16px}
+#app .collection-abstract .digest-agent {margin:0;padding-bottom:12px;border-bottom:1px solid var(--sir-line)}
+#app .digest-agent>div {margin-right:auto}
+#app .digest-agent .digest-progress {margin-left:0}
+#root #app {--home-link-navy:#254a84}
+#root #app button.detail-return {color:var(--home-link-navy)}
+#root #app .mail-rail .home-go {font-weight:700}
+#root #app .workspace-home .stats-rail {padding:24px 20px}
+#app .workspace-home .stats-rail h3 {border-top:1px solid var(--sir-line);padding-top:16px}
+#app .workspace-home .rank-collection {padding-top:clamp(32px,3.5vw,48px)}
+#root #app .rank-list .collection-abstract:has(.digest-agent) {padding-top:clamp(24px,3vw,36px);margin-bottom:clamp(28px,3vw,44px)}
+#app .collection-abstract + .kind-digest {border-top:1px solid var(--sir-line)}
+#app .rank-list > .kind-digest:last-child {border-bottom:0}
+
+@media (min-width:951px) {
+  #root .shell:not(.logged-out) .side:has(.side-profile) {
+    grid-template-columns:minmax(170px,.85fr) minmax(0,3.7fr) minmax(200px,1fr);
+    column-gap:clamp(16px,2vw,36px);
+  }
+  #root .shell:not(.logged-out) .side .side-profile {justify-self:end}
+}
+#root .shell:not(.logged-out) .side .side-profile-link {
+  width:auto;padding:6px 13px;border:0;border-radius:10px;background:#fbfcfd;
+}
+
+#root #app .workspace-home :is(.collection-nav button,.mail-rail .home-go,.stats-rail .home-go,.digest-source-footer button),
+#root #app .workspace-home :is(.collection-nav button,.mail-rail .home-go,.stats-rail .home-go,.digest-source-footer button):hover {color:var(--home-link-navy)}
+
+#app .digest-copy p {margin:0}
+#app .digest-copy p+p {margin-top:10px}
+#app .collection-abstract .digest-distribution {justify-items:start;border-color:var(--sir-line)}
+#app .digest-distribution .digest-wheel {justify-self:center}
+#app .digest-distribution ul {max-width:none}
+#app .collection-abstract .digest-source-footer {margin:0;padding-top:6px;border-color:var(--sir-line)}
+@media(max-width:650px) {
+  #app .collection-abstract .digest-distribution {margin:0;padding-top:14px;justify-content:stretch;grid-template-columns:80px minmax(0,1fr)}
+}
+.trace-figure .scene-sources {display:grid;grid-template-columns:1fr 1fr;text-align:center;gap:8px;margin-bottom:8px}
+.trace-figure .scene-sources {color:#25344b;font-size:14px;font-weight:600;line-height:1.5}
+#app .signal-story {display:grid;grid-template-columns:minmax(0,1fr);gap:clamp(22px,3cqi,30px);align-items:start}
+#root #app .signal-story h1 {margin:0;color:var(--sir-ink);font-size:clamp(32px,5.3cqi,52px);line-height:1.22;letter-spacing:-.05em;word-break:keep-all}
+#app .signal-story h1 em {color:var(--sir-risk);font-style:normal}
+#app .signal-story .brief-title-line {grid-column:1;grid-row:1;margin:0}
+#app .signal-story h1,#app .signal-context {grid-column:1}
+#app .condition-map {grid-column:1;grid-row:3;min-width:0;color:var(--sir-ink);margin-block:6px;padding-block:clamp(24px,3.5cqi,36px);border-block:1px solid var(--sir-line)}
+#app .condition-map header {display:flex;align-items:baseline;justify-content:space-between;gap:6px;font-size:clamp(18px,2.4cqi,22px);line-height:1.5}
+#app .condition-map small,#app .condition-map p {color:var(--sir-muted);font-size:14px}
+#app .condition-map p {margin:10px 0 16px}
+#app .condition-map table {width:100%;table-layout:fixed;border-collapse:collapse;margin-top:clamp(18px,3cqi,28px);text-align:left;line-height:1.5;word-break:keep-all}
+#app .condition-map th,#app .condition-map td {padding:clamp(12px,2cqi,18px) clamp(6px,2cqi,20px);vertical-align:middle;text-align:left;border-bottom:1px solid var(--sir-line)}
+#app .condition-map tr>:first-child {width:20%;padding-left:0}
+#app .condition-map th[scope=row],#app .condition-map thead small {font-size:13px;color:var(--sir-muted)}
+#app .condition-map thead small,#app .condition-map time {display:block;font-weight:400}
+#app .condition-map time {font-size:12px;margin-top:4px}
+#app .scene-heading {display:flex;align-items:baseline;gap:6px;white-space:nowrap}
+#app .condition-map .scene-heading small {font-size:12px;line-height:1}
+#app .pair-reason strong {margin-inline-end:8px;color:var(--sir-ink)}
+#app .condition-map .scene-difference > * {background:#f5f5fb;color:var(--sir-ink);font-weight:700}
+
+
+#app .condition-map thead th {vertical-align:top}
+#app .condition-map thead th:not(:first-child) {font-size:18px}
+#app .condition-map tfoot :is(th,td) {padding-block:6px;border-bottom:0}
+#root #app .condition-map tfoot a.origin-link {min-height:36px;padding:0;border:0;border-radius:0;background:transparent;box-shadow:none;color:var(--home-link-navy,#254a84);font-size:14px;font-weight:500;text-decoration:underline;text-underline-offset:3px}
+#app .signal-context {border-inline-start:2px solid var(--sir-risk);padding-inline-start:14px}
+#root #app .signal-context h2 {margin:0 0 6px;color:var(--sir-risk);font-size:14px}
+#app .signal-context p {margin:0;color:var(--sir-ink);line-height:1.65;font-size:16px;word-break:keep-all}
+
+
+
+
+.selected-sources{display:flex;align-items:center;gap:14px;margin-bottom:5px}.selected-sources [data-case-key]{font-weight:650}.selected-sources .case-token{display:inline-block;font-style:normal}
+
+#app .detail-return {display:block;margin:28px 0 8px auto;padding:10px 0;min-height:44px;border:0;border-radius:0;box-shadow:none;background:transparent;color:#363d56;font:inherit;font-weight:600;cursor:pointer}
+#app .detail-return-sticky {position:sticky;bottom:max(14px,env(safe-area-inset-bottom));z-index:5}
+#app .news-return {position:static;margin-top:6px}
+#root #app .synced-news {display:flex;flex-direction:column;max-height:calc(100dvh - 185px);box-sizing:border-box}
+#root #app .synced-news .news-workspace-body {min-height:0;overflow:auto;overscroll-behavior:contain}
+@media (min-width:821px) {#root #app .synced-news .news-workspace-body {height:clamp(180px,calc(100dvh - 265px),795px)}}
+#app .detail-return:hover {background:transparent;text-decoration:underline;text-underline-offset:3px}
+#app .detail-return:focus-visible {outline:2px solid #444e88;outline-offset:2px}
+
+.workspace-footer {display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px 24px;width:calc(100% - 40px);max-width:1540px;box-sizing:border-box;margin:36px auto 0;padding:16px 0 22px;border-top:1px solid #dce0e7;color:#505568;font-size:13px}
+.workspace-footer nav {display:flex;flex-wrap:wrap;gap:18px}
+.workspace-footer a {display:inline-flex;align-items:center;min-height:44px;color:inherit;text-decoration:none}
+.workspace-footer a:hover {text-decoration:underline}
+.workspace-footer a:focus-visible {outline:2px solid #444e88;outline-offset:3px}
+
+#root #app :is(.digest-progress,.analysis-dateline,.news-category,.digest-agent small,.digest-distribution figcaption){color:var(--sir-muted)}
+#root #app :is(.report-source-only button,.news-detail-action,.collection-nav button,.home-go,.origin-link,.detail-return){color:var(--sir-accent)}
+#root #app :is(.news-source-filter,.source-filters,.break-tabs) button[aria-pressed="true"],#root #app button[data-report-date][aria-pressed="true"],#root #app .mail-tab[aria-selected="true"]{color:var(--sir-accent)}
+#root #app .stats-rail .mini-types i{background:var(--sir-track)}
+#root #app .stats-rail .mini-types li em{background:var(--sir-data)}
+
+/* Spacing between related rows, panels and independent reading sections. */
+#app {
+  --workspace-row-gap: 12px;
+  --workspace-panel-gap: clamp(20px, 2vw, 28px);
+  --workspace-section-gap: clamp(28px, 3vw, 40px);
+}
+#root #app .report-reader {gap:var(--workspace-section-gap)}
+#root #app .report-edition-tools {display:grid;gap:var(--workspace-panel-gap);align-content:start;justify-items:stretch}
+#app .report-edition-tools > button {justify-self:start;margin:0}
+#app .report-paper .report-analysis-items {gap:var(--workspace-panel-gap)}
+#root #app .official-stats .stat-season dl {gap:var(--workspace-panel-gap)}
+#app .my-account dl div {padding-block:var(--workspace-row-gap)}
+#app .my-columns {padding-top:var(--workspace-panel-gap)}
+#app .my-title {margin-bottom:var(--workspace-panel-gap)}
+#root #app:has(.inbox-list) .mail-tabs {padding-inline:0;margin-bottom:var(--workspace-panel-gap)}
+@media(max-width:820px) {
+  #root #app .synced-news {display:flex;flex-direction:column;height:calc(100dvh - 185px);min-height:0;overflow:hidden}
+  #root #app .synced-news .news-workspace-body {flex:0 1 auto;height:auto;max-height:max(180px,calc(100dvh - 355px));min-height:0;overflow:auto}
+  #root #app .synced-news .news-workspace-bar {flex:none;row-gap:var(--workspace-row-gap)}
+  #root #app .synced-news .news-source-filter {display:flex;flex-wrap:wrap;column-gap:14px;row-gap:0;max-width:100%}
+  #root #app .report-reader {row-gap:var(--workspace-panel-gap)}
+}
+@media(max-width:600px) {
+  #root .shell:has(.workspace-home) .workspace-home {margin-inline:20px}
+  #app .signal-context {padding-inline-start:10px}
+  #app .signal-context p {line-height:1.75}
+  #root #app .official-stats .stat-season dl {row-gap:16px}
+}
+
+/* 홈: 소식 모음을 맨 위로 올린 뒤의 간격과 펼쳐진 원문 목록 정리 */
+#root #app .workspace-home .model-home > .rank-collection:first-child {
+  margin-top: 0;
+  border-top: 0;
+  padding-top: 0;
+}
+#root #app .workspace-home .model-home > .rank-collection + .unified-analysis {
+  margin-top: 40px;
+  padding-top: 32px;
+  border-top: 1px solid var(--sir-line);
+}
+#root #app .kind-digest details[open] {
+  margin-top: 6px;
+}
+#root #app .kind-digest details[open] > summary {
+  min-height: 36px;
+}
+#root #app .kind-digest .share-source-row {
+  border-top: 1px solid var(--sir-line);
+  padding: 2px 4px;
+}
+#root #app .kind-digest .share-source-row .origin-link {
+  min-height: 0;
+  padding: 9px 0;
+  width: 100%;
+  background: transparent;
+  color: var(--sir-ink);
+  font-size: 15px;
+}
+
+/* 홈: 수집 소식 날짜 제목, 접어 둔 위험 브리핑 */
+#root #app .collection-date {
+  margin: 32px 0 4px;
+  font-size: 20px;
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+#root #app .collection-date small {
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--sir-muted);
+}
+#root #app .risk-brief {
+  margin-top: 32px;
+  border-top: 1px solid var(--sir-line);
+  border-bottom: 1px solid var(--sir-line);
+}
+#root #app .risk-brief > summary {
+  padding: 18px 4px;
+  font-size: 16px;
+  font-weight: 700;
+  cursor: pointer;
+}
+#root #app .risk-brief > summary small {
+  margin-left: 8px;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--sir-muted);
+}
+#root #app .risk-brief[open] > summary {
+  border-bottom: 1px solid var(--sir-line);
+  margin-bottom: 24px;
+}
+
+/* 홈 AI 전체 요약: 큰 도넛을 왼쪽에, 요약을 오른쪽에 */
+#root #app .collection-abstract:has(.digest-distribution) {
+  grid-template-columns: minmax(200px, 260px) minmax(0, 1fr);
+  column-gap: 32px;
+  align-items: center;
+}
+#root #app .collection-abstract > .digest-agent {
+  grid-column: 1 / -1;
+  grid-row: 1;
+}
+#root #app .collection-abstract .digest-distribution {
+  grid-column: 1;
+  grid-row: 2;
+  padding: 8px 28px 8px 0;
+  border-left: 0;
+  border-right: 1px solid var(--sir-line);
+  justify-items: center;
+  gap: 16px;
+}
+#root #app .collection-abstract .digest-copy {
+  grid-column: 2;
+  grid-row: 2;
+}
+#root #app .collection-abstract .digest-source-footer {
+  grid-column: 1 / -1;
+  grid-row: 3;
+}
+#root #app .digest-distribution figcaption {
+  font-size: 14px;
+}
+#root #app .digest-wheel {
+  width: 176px;
+  box-shadow: 0 6px 18px rgb(48 33 109 / 18%);
+}
+#root #app .digest-wheel b {
+  width: 66%;
+  font-size: 40px;
+  font-weight: 700;
+}
+#root #app .digest-wheel small {
+  font-size: 14px;
+  font-weight: 500;
+  margin-left: 3px;
+}
+#root #app .digest-distribution ul {
+  max-width: 210px;
+  gap: 8px;
+}
+#root #app .digest-distribution li {
+  font-size: 14px;
+  gap: 8px;
+}
+#root #app .digest-distribution li i {
+  width: 11px;
+  height: 11px;
+  border-radius: 3px;
+}
+#root #app .digest-distribution li strong {
+  font-size: 15px;
+}
+@media (max-width: 760px) {
+  #root #app .collection-abstract:has(.digest-distribution) {
+    grid-template-columns: 1fr;
+  }
+  #root #app .collection-abstract .digest-distribution,
+  #root #app .collection-abstract .digest-copy {
+    grid-column: 1;
+  }
+  #root #app .collection-abstract .digest-distribution {
+    grid-row: auto;
+    padding: 4px 0 16px;
+    border-right: 0;
+    border-bottom: 1px solid var(--sir-line);
+  }
+}
+
+/* 홈 AI 전체 요약을 낮고 촘촘하게 */
+#root #app .rank-list .collection-abstract:has(.digest-agent) {
+  padding: 18px 22px 12px;
+  margin-bottom: 8px;
+}
+#root #app .collection-abstract:has(.digest-distribution) {
+  grid-template-columns: minmax(150px, 190px) minmax(0, 1fr);
+  column-gap: 26px;
+  row-gap: 12px;
+  align-items: start;
+}
+#root #app .collection-abstract .digest-distribution {
+  padding: 0 24px 0 0;
+  gap: 10px;
+}
+#root #app .digest-distribution figcaption {
+  display: none;
+}
+#root #app .digest-wheel {
+  width: 128px;
+}
+#root #app .digest-wheel b {
+  font-size: 30px;
+}
+#root #app .digest-wheel small {
+  font-size: 12px;
+}
+#root #app .digest-distribution ul {
+  max-width: 170px;
+  gap: 4px;
+}
+#root #app .digest-distribution li {
+  font-size: 13px;
+}
+#root #app .digest-distribution li strong {
+  font-size: 13px;
+}
+#root #app .collection-abstract .digest-source-footer {
+  padding-top: 0;
+}
+
+/* 수집 소식 목록을 촘촘하게: 종류별 설명 문단은 숨기고 제목 목록만 */
+#root #app .collection-date {
+  margin-top: 26px;
+}
+#root #app .kind-digest {
+  padding: 14px 0 6px;
+}
+#root #app .kind-digest .digest-headline + p {
+  display: none;
+}
+#root #app .kind-digest p.digest-headline {
+  margin: 8px 0 0;
+}
+#root #app .kind-digest details[open] > summary {
+  min-height: 30px;
+  font-size: 13px;
+}
+#root #app .kind-digest .share-source-row {
+  padding: 0 4px;
+}
+#root #app .kind-digest .share-source-row .origin-link {
+  padding: 6px 0;
+  font-size: 14px;
+}
+
+/* 홈 왼쪽: 받은메일함은 원래 모양, 달력은 같은 폭의 별도 박스 */
+#root #app .home-left-rail {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+}
+@media (min-width: 951px) {
+  #root #app .home-left-rail {
+    position: sticky;
+    top: 76px;
+  }
+  #root #app .home-left-rail > aside {
+    position: static;
+    max-height: none;
+  }
+}
+#root #app .home-left-rail > aside {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 16px;
+  border: 1px solid var(--sir-line);
+  border-radius: 8px;
+  background: #fff;
+}
+
+/* 아이폰 달력처럼: 큰 월 제목, 작은 요일, 발행일은 숫자 아래 점 */
+#root #app .home-calendar h2 {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  margin: 0 0 10px;
+  font-size: 22px;
+  font-weight: 700;
+  color: var(--sir-accent);
+}
+#root #app .home-calendar h2 small {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--sir-muted);
+}
+#root #app .home-calendar-grid {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  row-gap: 2px;
+  text-align: center;
+  font-size: 13px;
+}
+#root #app .home-calendar-grid > * {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 30px;
+  padding: 0;
+  margin: 0;
+  position: relative;
+}
+#root #app .home-calendar-grid > span:nth-child(-n + 7) {
+  height: 22px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--sir-muted);
+}
+#root #app .home-calendar-grid > button {
+  width: 28px;
+  height: 28px;
+  margin: 1px auto;
+  font: inherit;
+  font-weight: 700;
+  color: var(--sir-ink);
+  background: transparent;
+  border: 0;
+  border-radius: 50%;
+  cursor: pointer;
+}
+#root #app .home-calendar-grid > button::after {
+  content: "";
+  position: absolute;
+  bottom: 1px;
+  left: 50%;
+  width: 4px;
+  height: 4px;
+  margin-left: -2px;
+  border-radius: 50%;
+  background: var(--sir-accent);
+}
+#root #app .home-calendar-grid > button:hover {
+  background: var(--sir-tint);
+}
+#root #app .home-calendar-grid > button[aria-pressed="true"] {
+  color: #fff;
+  background: var(--sir-accent);
+}
+#root #app .home-calendar-grid > button[aria-pressed="true"]::after {
+  background: #fff;
+}
+
+/* AI 전체 요약: 도넛 크게, 범례는 요약 문장 아래 */
+#root #app .collection-abstract:has(.digest-distribution) {
+  grid-template-columns: minmax(190px, 220px) minmax(0, 1fr);
+  align-items: center;
+}
+#root #app .collection-abstract .digest-distribution {
+  padding: 0 24px 0 0;
+}
+#root #app .digest-wheel {
+  width: 186px;
+}
+#root #app .digest-wheel b {
+  width: 64%;
+  font-size: 42px;
+}
+#root #app .digest-wheel small {
+  font-size: 14px;
+}
+#root #app .digest-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 22px;
+  list-style: none;
+  margin: 16px 0 0;
+  padding: 14px 0 0;
+  border-top: 1px solid var(--sir-line);
+}
+#root #app .digest-legend li {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 14px;
+  color: var(--sir-ink);
+}
+#root #app .digest-legend li i {
+  width: 11px;
+  height: 11px;
+  border-radius: 3px;
+}
+#root #app .digest-legend li strong {
+  font-size: 14px;
+}
+
+/* 홈: 수집 소식 제목 줄과 전체 보기 버튼 */
+#root #app .collection-date-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 28px 0 6px;
+}
+#root #app .collection-date-row .collection-date {
+  margin: 0;
+}
+#root #app .collection-all {
+  font: inherit;
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--sir-accent);
+  background: #fff;
+  border: 1px solid var(--sir-accent);
+  border-radius: 999px;
+  padding: 7px 18px;
+  cursor: pointer;
+}
+#root #app .collection-all:hover {
+  background: var(--sir-tint);
+}
+
+/* 홈 달력: 반투명 유리 느낌. 흰 배경에서도 보이도록 옅은 색 + 블러 + 테두리 */
+#root #app .home-left-rail > aside.home-calendar-rail {
+  padding: 18px 18px 14px;
+  border: 1px solid rgb(255 255 255 / 75%);
+  border-radius: 22px;
+  background: rgb(243 244 247 / 72%);
+  box-shadow:
+    0 1px 2px rgb(40 50 90 / 16%),
+    0 4px 8px rgb(40 50 90 / 14%),
+    0 12px 22px rgb(40 50 90 / 12%),
+    inset 0 1px 0 rgb(255 255 255 / 80%);
+  backdrop-filter: blur(18px) saturate(160%);
+  -webkit-backdrop-filter: blur(18px) saturate(160%);
+  color: var(--sir-ink);
+}
+#root #app .home-calendar-rail .home-calendar h2 {
+  color: var(--sir-ink);
+  font-size: 17px;
+  margin-bottom: 8px;
+}
+#root #app .home-calendar-rail .home-calendar h2 small {
+  color: var(--sir-muted);
+}
+#root #app .home-calendar-rail .home-calendar-grid > * {
+  color: var(--sir-ink);
+  font-weight: 650;
+}
+#root #app .home-calendar-rail .home-calendar-grid > span:nth-child(-n + 7) {
+  color: var(--sir-muted);
+  font-weight: 700;
+}
+#root #app .home-calendar-rail .home-calendar-grid > :nth-child(7n + 1),
+#root #app .home-calendar-rail .home-calendar-grid > :nth-child(7n) {
+  color: rgb(37 42 61 / 45%);
+}
+#root #app .home-calendar-rail .home-calendar-grid > button {
+  color: var(--sir-ink);
+  font-weight: 800;
+}
+#root #app .home-calendar-rail .home-calendar-grid > button::after {
+  background: var(--sir-accent);
+}
+#root #app .home-calendar-rail .home-calendar-grid > button:hover {
+  background: rgb(255 255 255 / 70%);
+}
+#root #app .home-calendar-rail .home-calendar-grid > button[aria-pressed="true"] {
+  color: #fff;
+  background: var(--sir-accent);
+  box-shadow: 0 3px 10px rgb(54 23 206 / 30%);
+}
+#root #app .home-calendar-rail .home-calendar-grid > button[aria-pressed="true"]::after {
+  background: #fff;
+}
+
+/* 11월 수집 현황(전체 누적 한 개) + 종류별 가로 막대 */
+#root #app .month-overview {
+  margin: 4px 0 18px;
+  padding: 14px 16px 10px;
+  border: 1px solid var(--sir-line);
+  border-radius: 8px;
+  background: #fff;
+}
+#root #app .month-overview header {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  margin-bottom: 8px;
+  font-size: 14px;
+  color: var(--sir-muted);
+}
+#root #app .month-overview header strong { color: var(--sir-ink); font-size: 15px; }
+#root #app .month-overview header b { color: var(--sir-accent); }
+#root #app .month-overview-bars {
+  display: flex;
+  align-items: flex-end;
+  gap: 4px;
+  height: 56px;
+}
+#root #app .month-overview-bars > span {
+  flex: 1;
+  border-radius: 3px 3px 0 0;
+  background: var(--sir-accent);
+  opacity: 0.3;
+}
+#root #app .month-overview-bars > span.today { opacity: 1; }
+#root #app .month-overview-axis {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 4px;
+  font-size: 12px;
+  color: var(--sir-muted);
+}
+#root #app .kind-digest h4.kind-head {
+  display: grid;
+  grid-template-columns: 84px minmax(0, 1fr);
+  align-items: start;
+  gap: 14px;
+}
+#root #app .kind-head > span:first-child { font-weight: 700; color: var(--sir-ink); }
+#root #app .kind-stat { display: grid; gap: 6px; min-width: 0; }
+#root #app .kind-track {
+  display: block;
+  height: 10px;
+  border-radius: 999px;
+  background: #eceef3;
+  overflow: hidden;
+}
+#root #app .kind-track > span {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: var(--source-color, var(--sir-accent));
+}
+#root #app .month-total {
+  font-size: 13px;
+  font-weight: 400;
+  color: var(--sir-muted);
+}
+#root #app .month-total em { font-style: normal; font-weight: 700; color: var(--sir-accent); }
+#root #app .month-total strong { width: auto; text-align: left; font-weight: 700; color: var(--sir-ink); }
+#root #app .report-paper:has(> .detail-return-top) { position: relative; }
+#root #app .report-paper > .detail-return.detail-return-top {
+  position: absolute;
+  top: -40px;
+  right: 0;
+  margin: 0;
+  padding: 0;
+  min-height: 0;
+  text-align: right;
+}
+
+/* 완성 시안 반영: 접기 목록, 도넛 라벨, 가벼운 현황 박스 */
+#root #app .digest-wheel { position: relative; }
+#root #app .digest-wheel .wheel-label {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: calc(50% + 26px);
+  text-align: center;
+  font-size: 12px;
+  color: var(--sir-muted);
+}
+#root #app .collection-abstract .digest-copy p {
+  font-size: 16px;
+  line-height: 1.7;
+  color: var(--sir-ink);
+}
+#root #app .month-overview { padding: 10px 14px 8px; }
+#root #app .month-overview-bars { height: 32px; }
+#root #app .kind-track { height: 6px; }
+#root #app .kind-items { margin-top: 4px; }
+#root #app .kind-items .share-source-row { border-top: 1px solid #eef0f4; }
+#root #app .more-items > summary {
+  list-style: none;
+  cursor: pointer;
+  padding: 8px 4px;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--sir-accent);
+}
+#root #app .more-items > summary::-webkit-details-marker { display: none; }
+#root #app .more-items > summary::before { content: "▸ "; }
+#root #app .more-items[open] > summary::before { content: "▾ "; }
+#root #app .more-items[open] > summary { font-size: 0; padding: 0; height: 0; }
+#root #app .stats-basis {
+  display: inline-block;
+  margin: 2px 0 8px;
+  padding: 2px 7px;
+  border-radius: 4px;
+  background: var(--sir-tint);
+  color: var(--sir-deep);
+  font-size: 11px;
+}
+
+/* AI 위험 브리핑 생성 카드 */
+#root #app .ai-brief {
+  margin-top: 16px;
+  padding: 20px 24px;
+  border: 1px solid var(--sir-line);
+  border-radius: 8px;
+  background: #fff;
+}
+#root #app .ai-brief-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 20px;
+}
+#root #app .ai-brief-head h3 { margin: 0; font-size: 18px; color: var(--sir-ink); }
+#root #app .ai-brief-head p { margin: 4px 0 0; font-size: 13px; color: var(--sir-muted); }
+#root #app .ai-badge {
+  display: inline-block;
+  margin-left: 8px;
+  padding: 2px 7px;
+  border-radius: 4px;
+  background: var(--sir-tint);
+  color: var(--sir-deep);
+  font-size: 11px;
+  font-weight: 400;
+  vertical-align: middle;
+}
+#root #app .ai-actions { display: flex; gap: 8px; }
+#root #app .ai-generate,
+#root #app .ai-ghost {
+  border-radius: 999px;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 700;
+  white-space: nowrap;
+  cursor: pointer;
+}
+#root #app .ai-generate { padding: 10px 20px; border: 1px solid var(--sir-accent); background: var(--sir-accent); color: #fff; }
+#root #app .ai-ghost { padding: 9px 16px; border: 1px solid var(--sir-accent); background: #fff; color: var(--sir-accent); font-size: 13px; }
+#root #app .ai-steps { list-style: none; margin: 16px 0 4px; padding: 0; display: grid; gap: 10px; font-size: 14px; }
+#root #app .ai-steps li { display: flex; align-items: center; gap: 10px; color: #a0a4b4; }
+#root #app .ai-steps i {
+  width: 18px; height: 18px; border-radius: 50%; display: grid; place-items: center;
+  font-style: normal; font-size: 11px; background: #e6e8ef; color: #fff;
+}
+#root #app .ai-steps li[data-state="done"] { color: var(--sir-ink); }
+#root #app .ai-steps li[data-state="done"] i { background: var(--sir-accent); }
+#root #app .ai-steps li[data-state="now"] { color: var(--sir-ink); font-weight: 700; }
+#root #app .ai-steps li[data-state="now"] i { background: #fff; border: 2px solid var(--sir-accent); color: var(--sir-accent); }
+#root #app .ai-progress { height: 6px; margin-top: 14px; border-radius: 9px; background: #eceef3; overflow: hidden; }
+#root #app .ai-progress i { display: block; height: 100%; background: linear-gradient(90deg, #3617ce, #4aa66f); transition: width 0.8s ease; }
+#root #app .ai-brief-body { margin-top: 16px; }
+#root #app .ai-brief-body[hidden] { display: none; }
+
+/* 도넛: 은은한 그림자 */
+#root #app .digest-wheel {
+  box-shadow: none;
+}
+#root #app .digest-wheel::before {
+  filter: drop-shadow(0 8px 8px rgb(40 50 90 / 30%));
+}
+#root #app .digest-wheel b { box-shadow: inset 0 2px 6px rgb(40 50 90 / 14%); }
+
+/* 종류 순서 변경 + 추가 정보 링크 */
+#root #app .kind-digest h4.kind-head { grid-template-columns: 124px minmax(0, 1fr); }
+
+/* 정리: 종류 제목 색 점, 헤드라인 굵기, 간격·선, 시작선, 받은메일함 한 줄 */
+#root #app .kind-digest h4.kind-head > .kind-name {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 17px;
+  font-weight: 700;
+  color: var(--sir-ink);
+}
+#root #app .kind-name i { width: 10px; height: 10px; border-radius: 50%; flex: none; }
+#root #app .kind-digest p.digest-headline { font-weight: 400; font-size: 15px; }
+#root #app .rank-list > .kind-digest + .kind-digest { border-top: 0; }
+#root #app .kind-digest .share-source-row { padding: 2px 0; }
+#root #app .kind-items .more-items { margin: 0; padding: 0; border-bottom: 0; }
+#root #app .kind-items .more-items > summary { padding: 4px 0 8px; min-height: 0; }
+#root #app .kind-items .more-items[open] > summary { padding: 0; }
+#root #app .workspace-home .mail-rail:has(.mail-compact) { padding: 0; }
+#root #app .mail-compact {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  width: 100%;
+  padding: 13px 16px;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  font: inherit;
+  font-size: 13px;
+  color: var(--sir-muted);
+  cursor: pointer;
+}
+#root #app .mail-compact > span:first-child { font-size: 15px; font-weight: 700; color: var(--sir-ink); }
+#root #app .mail-compact:hover > span:last-child { color: var(--sir-accent); }
+
+/* 달력: 연·월 선택 */
+#root #app .home-calendar h2 {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+#root #app .calendar-select {
+  appearance: none;
+  -webkit-appearance: none;
+  border: 0;
+  border-radius: 6px;
+  background: transparent url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%235c6072' stroke-width='1.5'/%3E%3C/svg%3E") no-repeat right 4px center;
+  padding: 2px 18px 2px 4px;
+  font: inherit;
+  font-size: 18px;
+  font-weight: 700;
+  color: var(--sir-ink);
+  cursor: pointer;
+}
+#root #app .calendar-select.calendar-year { font-size: 14px; font-weight: 400; color: var(--sir-muted); }
+#root #app .calendar-select:hover { background-color: rgb(37 42 61 / 6%); }
+#root #app .calendar-select:focus-visible { outline: 2px solid var(--sir-accent); outline-offset: 1px; }
+
+/* 카드 그림자·간격 */
+#root #app .rank-list .collection-abstract:has(.digest-agent) {
+  margin-bottom: 20px;
+  box-shadow:
+    0 1px 2px rgb(40 50 90 / 12%),
+    0 4px 8px rgb(40 50 90 / 10%),
+    0 12px 22px rgb(40 50 90 / 8%);
+}
+#root #app .month-overview { margin-top: 0; }
+
+/* 화면 들어올 때 그래프 애니메이션(첫 입장 연출은 없앰). 움직임 줄이기 설정이면 꺼짐 */
+@media (prefers-reduced-motion: no-preference) {
+  @keyframes bar-rise { from { transform: scaleY(0); } }
+  @keyframes bar-run { from { transform: scaleX(0); } }
+  #root #app .month-overview-bars > span {
+    transform-origin: bottom;
+    animation: bar-rise 0.7s cubic-bezier(0.2, 0.7, 0.2, 1) backwards;
+    animation-delay: calc(var(--i, 0) * 24ms + 150ms);
+  }
+  #root #app .kind-track > span {
+    transform-origin: left;
+    animation: bar-run 0.9s cubic-bezier(0.2, 0.7, 0.2, 1) 0.35s backwards;
+  }
+  #root #app .digest-wheel::before {
+    mask-image: conic-gradient(#000 0deg var(--digest-angle), transparent var(--digest-angle) 360deg);
+    animation: draw-digest 1.55s cubic-bezier(0.36, 0.02, 0.2, 1) backwards;
+  }
+  #root #app .digest-legend li {
+    animation: digest-key-in 0.58s ease-out 0.35s backwards;
+  }
+  #root #app .digest-legend li:nth-child(2) { animation-delay: 0.59s; }
+  #root #app .digest-legend li:nth-child(3) { animation-delay: 0.83s; }
+  #root #app .digest-legend li:nth-child(4) { animation-delay: 1.07s; }
+  #root #app .stats-rail .yoy-row i b {
+    transform-origin: left;
+    animation: bar-run 0.9s cubic-bezier(0.2, 0.7, 0.2, 1) 0.4s backwards;
+  }
+}
+
+/* ===== 11/26 피드백: 사이드 재배치(왼쪽: 메일·통계·수집 현황 / 오른쪽: 달력), 달력도 다른 박스와 같은 모양 ===== */
+@media (min-width: 951px) {
+  #root #app .workspace-home .home-left-rail > :is(.mail-rail, .stats-rail, .month-rail) {
+    position: static;
+    max-height: none;
+  }
+}
+#root #app .workspace-home .home-left-rail > .stats-rail { padding: 16px; }
+#root #app .home-left-rail > .month-rail { margin: 0; padding: 14px 16px 10px; }
+#root #app .home-left-rail > aside.home-calendar-rail {
+  padding: 16px;
+  border: 1px solid var(--sir-line);
+  border-radius: 8px;
+  background: #fff;
+  box-shadow: none;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+/* 수집 소식 줄: 제목 + 오른쪽 끝 같은 ↗ (원문이 없으면 흐리게) */
+#root #app .kind-digest .share-source-row .origin-link {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+#root #app .kind-digest .share-source-row .row-title { flex: 1; min-width: 0; }
+#root #app .kind-digest .share-source-row .source-arrow {
+  flex: none;
+  margin: 0;
+  width: 20px;
+  text-align: center;
+  color: var(--sir-muted);
+}
+#root #app .kind-digest .share-source-row .origin-link:is(:hover, :focus-visible) .source-arrow {
+  color: var(--sir-accent);
+}
+#root #app .kind-digest .share-source-row .origin-link.is-static { cursor: default; }
+#root #app .kind-digest .share-source-row .origin-link.is-static .source-arrow { opacity: 0.35; }
+
+/* 수집 소식 가독성: 줄 간격·글자 키움 */
+#root #app .kind-digest .share-source-row { padding: 0; }
+#root #app .kind-digest .share-source-row .origin-link {
+  padding: 10px 0;
+  font-size: 15px;
+  line-height: 1.5;
+}
+#root #app .kind-digest p.digest-headline { margin: 10px 0 4px; font-size: 15.5px; line-height: 1.55; }
+#root #app .kind-digest p:not(.digest-headline) { line-height: 1.65; }
+#root #app .kind-items { margin-top: 10px; }
+#root #app .kind-digest + .kind-digest { margin-top: 12px; }
+
+/* 이동 버튼 통일: 전체 아카이빙만 테두리(알약), 나머지는 같은 글자 모양의 → 링크 */
+#root #app .workspace-home .stats-rail .home-go,
+#root #app .mail-compact > span:last-child {
+  font: inherit;
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--sir-accent);
+  background: none;
+  border: 0;
+  padding: 0;
+  box-shadow: none;
+  text-decoration: none;
+}
+#root #app .workspace-home .stats-rail .home-go { cursor: pointer; margin-top: 8px; }
+#root #app .workspace-home .stats-rail .home-go:hover,
+#root #app .mail-compact:hover > span:last-child { text-decoration: underline; text-underline-offset: 3px; }
+
+/* AI 전체 요약 (직접 조절한 값): 범례는 카드 맨 아래 가로 전체, 도넛은 오른쪽으로 */
+#root #app .rank-list .collection-abstract:has(.digest-agent) {
+  padding-top: 16px;
+  padding-bottom: 32px;
+  margin-bottom: clamp(40px, 4vw, 56px);
+  row-gap: 47px;
+  column-gap: 42px;
+  grid-template-columns: minmax(222px, 280px) minmax(0, 1fr);
+  align-items: center;
+}
+#root #app .collection-abstract .digest-agent { padding-bottom: 14px; }
+#root #app .collection-abstract .digest-copy { align-self: center; line-height: 1.4; }
+#root #app .collection-abstract .digest-distribution { padding-left: 28px; }
+#root #app .digest-wheel { width: 222px; }
+#root #app .collection-abstract > .digest-legend {
+  grid-column: 1 / -1;
+  grid-row: 3;
+  margin: -12px 0 0;
+  padding: 16px 0 0;
+}
+
+/* 달력 + 11월 수집 현황을 한 카드로 묶고, AI 전체 요약과 같은 그림자 */
+#root #app .home-left-rail > aside.home-calendar-rail {
+  box-shadow:
+    0 1px 2px rgb(40 50 90 / 12%),
+    0 4px 8px rgb(40 50 90 / 10%),
+    0 12px 22px rgb(40 50 90 / 8%);
+}
+#root #app .home-calendar-rail .month-rail {
+  margin: 16px 0 0;
+  padding: 14px 0 0;
+  border: 0;
+  border-top: 1px solid var(--sir-line);
+  border-radius: 0;
+  background: transparent;
+}
+
+/* 달력 카드 그림자: 검정 대신 아주 옅은 톤, 퍼짐 작게 */
+#root #app .home-left-rail > aside.home-calendar-rail {
+  box-shadow:
+    0 1px 3px rgb(120 130 170 / 14%),
+    0 3px 8px rgb(120 130 170 / 10%);
+}
+
+/* 달력 = 수집 현황 히트맵: 동그라미 칸, 하루 수집 건수를 5단계 색으로(달력 칸과 범례가 같은 변수 사용) */
+#root #app {
+  --heat-0: #f0f0fa;
+  --heat-1: #d9d8f2;
+  --heat-2: #b3b1e6;
+  --heat-3: #7f7bd4;
+  --heat-4: #3617ce;
+}
+#root #app .home-calendar-rail .home-calendar-grid > .heat {
+  width: 30px;
+  height: 30px;
+  margin: 1px auto;
+  border-radius: 50%;
+  border: 0;
+  font-weight: 600;
+  color: var(--sir-ink);
+  background: var(--heat-0);
+}
+#root #app .home-calendar-rail .home-calendar-grid > .heat[data-level="1"] { background: var(--heat-1); }
+#root #app .home-calendar-rail .home-calendar-grid > .heat[data-level="2"] { background: var(--heat-2); }
+#root #app .home-calendar-rail .home-calendar-grid > .heat[data-level="3"] { background: var(--heat-3); color: #fff; }
+#root #app .home-calendar-rail .home-calendar-grid > .heat[data-level="4"] { background: var(--heat-4); color: #fff; }
+#root #app .home-calendar-rail .home-calendar-grid > button.heat::after { display: none; }
+#root #app .home-calendar-rail .home-calendar-grid > button.heat { cursor: pointer; }
+#root #app .home-calendar-rail .home-calendar-grid > button.heat:hover { box-shadow: 0 0 0 2px rgb(54 23 206 / 35%); }
+#root #app .home-calendar-rail .home-calendar-grid > button.heat[aria-pressed="true"] {
+  box-shadow: 0 0 0 2px #fff, 0 0 0 4px var(--sir-accent);
+  font-weight: 800;
+}
+#root #app .home-calendar-rail .home-calendar-grid > span.heat:not([data-level="3"]):not([data-level="4"]) { color: var(--sir-ink); }
+
+/* 범례 + 누적 */
+#root #app .home-calendar-rail .month-rail { margin-top: 10px; padding-top: 0; border-top: 0; }
+#root #app .heat-legend {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 8px;
+  font-size: 12px;
+  color: var(--sir-muted);
+}
+#root #app .heat-steps { display: flex; gap: 4px; }
+#root #app .heat-steps u { width: 14px; height: 14px; border-radius: 4px; background: var(--heat-0); }
+#root #app .heat-steps u[data-level="1"] { background: var(--heat-1); }
+#root #app .heat-steps u[data-level="2"] { background: var(--heat-2); }
+#root #app .heat-steps u[data-level="3"] { background: var(--heat-3); }
+#root #app .heat-steps u[data-level="4"] { background: var(--heat-4); }
+#root #app .heat-total {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  margin: 12px 0 0;
+  padding-top: 10px;
+  border-top: 1px solid var(--sir-line);
+  font-size: 14px;
+  color: var(--sir-muted);
+}
+#root #app .heat-total strong { color: var(--sir-ink); font-size: 15px; }
+#root #app .heat-total b { color: var(--sir-accent); font-size: 16px; }
+
+/* AI 전체 요약: 도넛과 글 사이 세로선 제거 */
+#root #app .collection-abstract .digest-distribution {
+  border-right: 0;
+  border-left: 0;
+}
+
+/* AI 전체 요약: 범례를 더 아래로 */
+#root #app .collection-abstract > .digest-legend {
+  margin-top: 8px;
+}
+
+/* AI 전체 요약 (직접 맞춘 값): 도넛 왼쪽 여백 = 글 오른쪽 여백(45px) */
+#root #app .rank-list .collection-abstract:has(.digest-agent) {
+  padding-top: 16px;
+  padding-bottom: 23px;
+  row-gap: 46px;
+  column-gap: 62px;
+  grid-template-columns: auto minmax(0, 1fr);
+}
+#root #app .collection-abstract .digest-agent { padding-bottom: 16px; }
+#root #app .collection-abstract .digest-distribution { padding: 8px 0 8px 45px; justify-items: start; }
+#root #app .collection-abstract .digest-copy { padding-right: 45px; line-height: 1.4; }
+#root #app .collection-abstract > .digest-legend {
+  margin-top: -9px;
+  padding-top: 21px;
+}
+
+/* ===== AI 전체 요약: Claude 같은 대화형 카드(얇은 링 + 말하듯 쓴 요약 + 칩), 제목은 그라데이션 ===== */
+#root #app .ai-summary {
+  margin: 12px 0 clamp(40px, 4vw, 56px);
+  padding: 20px 28px 22px;
+  border: 1px solid #efe8df;
+  border-radius: 12px;
+  background: #fffdfb;
+  box-shadow: 0 1px 3px rgb(120 130 170 / 14%), 0 3px 8px rgb(120 130 170 / 10%);
+}
+#root #app .ai-summary-head {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  margin-bottom: 14px;
+}
+#root #app .ai-summary-title {
+  margin: 0;
+  font-size: 17px;
+  font-weight: 700;
+  background: linear-gradient(120deg, #3617ce, #4aa66f 90%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+#root #app .ai-summary-meta { font-size: 13px; color: var(--sir-muted); }
+#root #app .ai-summary-body { display: flex; align-items: center; gap: 36px; }
+#root #app .ai-summary .digest-distribution {
+  flex: none;
+  padding: 0;
+  border: 0;
+  margin: 0;
+}
+#root #app .ai-summary .digest-wheel { width: 118px; box-shadow: none; }
+#root #app .ai-summary .digest-wheel::before { filter: none; }
+#root #app .ai-summary .digest-wheel b {
+  width: 80%;
+  background: #fffdfb;
+  box-shadow: none;
+  font-size: 28px;
+}
+#root #app .ai-summary .digest-wheel small { font-size: 12px; color: var(--sir-muted); }
+#root #app .ai-summary .wheel-label { display: none; }
+#root #app .ai-summary-text { flex: 1; min-width: 0; font-size: 15px; line-height: 1.8; color: var(--sir-ink); }
+#root #app .ai-summary-text p { margin: 0 0 8px; }
+#root #app .ai-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  list-style: none;
+  margin: 12px 0 0;
+  padding: 0;
+}
+#root #app .ai-chips li {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 12px;
+  border: 1px solid var(--sir-line);
+  border-radius: 999px;
+  background: #fff;
+  font-size: 12.5px;
+  line-height: 1.6;
+  color: #454a5e;
+}
+#root #app .ai-chips li i { width: 9px; height: 9px; border-radius: 50%; }
+@media (max-width: 700px) {
+  #root #app .ai-summary-body { flex-direction: column; align-items: flex-start; }
+}
+
+/* 종류별 수집 소식 그래프: 이름 · 건수 한 줄, 아래에 종류색 막대 */
+#root #app .kind-digest h4.kind-head {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-areas: "name total" "track track";
+  align-items: baseline;
+  gap: 6px 16px;
+}
+#root #app .kind-digest h4.kind-head > .kind-name { grid-area: name; font-size: 15px; }
+#root #app .kind-digest h4.kind-head > .kind-name i { display: none; }
+#root #app .kind-digest .kind-stat { display: contents; }
+#root #app .kind-digest .month-total {
+  grid-area: total;
+  font-size: 13px;
+  color: var(--sir-muted);
+}
+#root #app .kind-digest .month-total em,
+#root #app .kind-digest .month-total strong {
+  color: color-mix(in srgb, var(--source-color) 82%, #000);
+  font-weight: 700;
+}
+#root #app .kind-digest .kind-track {
+  grid-area: track;
+  height: 8px;
+  border-radius: 5px;
+  background: #f0f1f5;
+}
+#root #app .kind-digest .kind-track > span {
+  border-radius: 5px;
+  background: var(--source-color);
+}
+
+/* AI 전체 요약: 연노랑 배경 제거, 테두리는 Gemini 같은 그라데이션 */
+#root #app .ai-summary {
+  border: 1px solid transparent;
+  background:
+    linear-gradient(#fff, #fff) padding-box,
+    linear-gradient(120deg, #3617ce, #4aa66f 60%, #e9b24a) border-box;
+}
+#root #app .ai-summary .digest-wheel b { background: #fff; }

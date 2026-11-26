@@ -1,12 +1,9 @@
 import { apiClient } from "./api/client";
 import News from "./pages/News";
 import Report from "./pages/Report";
-import {
-  defaultTeam,
-  pageCompose,
-  pageManage,
-  receivedInformation,
-} from "./features/mail.js";
+import DispatchStatus from "./pages/DispatchStatus";
+import ReportInbox from "./pages/ReportInbox";
+import { defaultTeam } from "./features/mail.js";
 import { statisticsPage, initStatistics } from "./features/statistics.js";
 import Profile, { Avatar } from "./pages/Profile";
 import {
@@ -53,9 +50,8 @@ const renderPage = {
   news: () => <News />,
   report: () => <Report />,
   profile: () => <Profile />,
-  inbox: () => featureNodes(receivedInformation()),
-  compose: () => featureNodes(pageCompose()),
-  manage: () => featureNodes(pageManage()),
+  inbox: () => [<ReportInbox key="inbox" />],
+  dispatch: () => [<DispatchStatus key="dispatch" />],
   stats: () => featureNodes(statisticsPage()),
 };
 
@@ -326,6 +322,7 @@ function App({ revision }) {
             )}
           </Fragment>
         </div>
+        {user && <footer className="workspace-footer"><strong>SIRENS</strong><nav aria-label="서비스 정책"><a href="#terms">이용약관</a><a href="#privacy">개인정보처리방침</a></nav></footer>}
       </main>
       {user && <PosterViewer />}
     </div>
@@ -344,7 +341,7 @@ function update() {
     state.role = "planner";
     if (
       !Object.hasOwn(renderPage, state.page) ||
-      (!canSend() && ["compose", "manage"].includes(state.page))
+      (!canSend() && state.page === "dispatch")
     )
       state.page = "home";
   }

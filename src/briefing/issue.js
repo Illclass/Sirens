@@ -1,5 +1,5 @@
 // Editorial content for the November 18 sample issue. Article IDs refer to the shared catalog.
-export const issueDate = "2026-11-18";
+export const issueDate = "2026-11-26";
 export const collectionDigest = {
   고용노동부: [
     "한파에는 작업시간 조정, 취약현장에는 불시점검",
@@ -19,10 +19,10 @@ export const collectionDigest = {
   ],
 };
 export const sourceColors = {
-  뉴스: "#3D1BBE",
-  법령: "#772D98",
-  사이렌: "#B54073",
-  고용노동부: "#DA4B5D",
+  뉴스: "#3617ce",
+  법령: "#4AA66F",
+  사이렌: "#4a9be0",
+  고용노동부: "#E9B24A",
 };
 export const cases = [
   { id: 53, city: "양주" },
