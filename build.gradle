@@ -56,7 +56,11 @@ dependencies {
     runtimeOnly 'software.amazon.awssdk:sts'
     implementation 'org.springframework.boot:spring-boot-starter-mail'
 
-    // 7. 테스트
+    // 7. 스케줄 작업 락 (파드 2개 중 하나만 배치 실행, 락은 Redis 에 저장)
+    implementation 'net.javacrumbs.shedlock:shedlock-spring:5.16.0'
+    implementation 'net.javacrumbs.shedlock:shedlock-provider-redis-spring:5.16.0'
+
+    // 8. 테스트
     testImplementation 'org.springframework.boot:spring-boot-starter-test'
     testImplementation 'org.springframework.security:spring-security-test'
     testRuntimeOnly 'com.h2database:h2'

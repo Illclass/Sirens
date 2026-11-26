@@ -103,3 +103,16 @@ management:
     distribution:
       percentiles-histogram:
         http.server.requests: true
+
+# 정기 리포트 메일 배치 (값이 확정되면 여기만 바꾸면 됨)
+mail-batch:
+  enabled: ${MAIL_BATCH_ENABLED:false} # true 일 때만 배치가 돎 (로컬 기본은 꺼짐 → 실수로 메일 안 나감)
+  zone: Asia/Seoul # "오늘" 기준 시간대
+  report-cron: "${MAIL_BATCH_REPORT_CRON:0 20 8 * * *}" # 배치 A 실행 시각 (초 분 시 일 월 요일) → 매일 08:20 (임시)
+  send-interval-ms: 60000 # 배치 B 확인 간격 (1분)
+  pdf-wait-minutes: 60 # PDF 최대 대기 (명세: 1시간)
+  batch-size: 50 # 배치 B 가 한 번에 가져올 메일 수
+  max-attempts: 3 # 최대 발송 시도 횟수
+  retry-delays-minutes: [5, 15, 60] # 1번 실패 → 5분 뒤, 2번 → 15분 뒤, 3번 이상 → 60분 뒤
+  sending-timeout-minutes: 15 # SENDING 으로 이만큼 멈춰 있으면 "중단됨" 으로 보고 복구
+  report-link-base-url: ${MAIL_BATCH_REPORT_LINK:http://localhost:5173/reports} # "정보 리포트에서 보기" 주소 (임시)
