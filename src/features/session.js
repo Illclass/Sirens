@@ -504,8 +504,7 @@ export function loginDemoByEmail(address) {
 
 const mailViews = [
   ["inbox", "받은 소식"],
-  ["compose", "자료 보내기"],
-  ["manage", "발송 이력"],
+  ["dispatch", "발송 현황"],
 ];
 function startBlankShare() {
   for (const draft of state.mailQueue)

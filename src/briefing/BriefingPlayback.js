@@ -3,8 +3,10 @@ import { state } from "../features/session";
 // Reset on reload. A return visit in this document opens the finished briefing.
 const playedBriefings = new Set();
 export class BriefingPlayback {
-  constructor(root) {
+  // greetingOnly: 인사 연출만 보여주고, 끝나면 완성된 화면을 바로 보여준다(소식이 하나씩 나타나는 연출 생략)
+  constructor(root, { greetingOnly = false } = {}) {
     this.root = root;
+    this.greetingOnly = greetingOnly;
     this.stage = this.root.querySelector(".arrival-stage");
     this.entry = this.root.querySelector(".delivery-entry");
     this.status = this.root.querySelector(".delivery-status");
@@ -55,14 +57,8 @@ export class BriefingPlayback {
     }
     const copy = this.entry.querySelector(".arrival-copy");
 
-    const date = new Intl.DateTimeFormat("ko-KR", {
-      timeZone: "Asia/Seoul",
-      month: "long",
-      day: "numeric",
-    }).format(new Date());
     const greeting = "안녕하세요, " + this.entry.dataset.name + "님!";
-    const reportMessage =
-      "오늘은 " + date + "입니다. 새 리포트를 가져오겠습니다.";
+    const reportMessage = "오늘도 안전한 하루 되세요. 새 소식을 전해드릴게요.";
     for (const message of [greeting, reportMessage]) {
       const measure = document.createElement("p");
       measure.className = "arrival-copy caption-measure";
@@ -129,7 +125,8 @@ export class BriefingPlayback {
       brand.removeAttribute("style");
       this.stage.close();
       this.entry.hidden = true;
-      this.receive();
+      if (this.greetingOnly) this.finish();
+      else this.receive();
     }, 1050);
   }
   dispose() {
@@ -210,27 +207,19 @@ export class BriefingPlayback {
     });
     this.paper.hidden = false;
     const gather = this.paper.querySelector(".gather");
-    const items = [...gather.querySelectorAll("li")];
+    const items = [...gather.querySelectorAll(":scope > ul > li[data-article-id]")];
     const summary = gather.querySelector(".gather-summary");
     const meter = gather.querySelector(".source-meter");
     const lanes = new Map();
     const cells = new Map();
-    const titles = gather.querySelector("ul");
+    const titles = gather.querySelector(":scope > ul");
     meter.hidden = false;
     titles.hidden = true;
-    const finalLabel = summary.textContent;
-    const reason = gather.querySelector(".delivery-reason");
-    const rows = [...reason.querySelectorAll("tbody tr")];
-    const notes = [...reason.querySelectorAll(":scope > p,:scope > small")];
-    const headers = [...reason.querySelectorAll("[data-case-key]")];
-    reason.hidden = true;
-    [...rows, ...notes].forEach((el) => (el.hidden = true));
-    this.restores.push(() => {
-      meter.hidden = true;
-      reason.hidden = false;
-      summary.textContent = finalLabel;
-      [...rows, ...notes].forEach((el) => (el.hidden = false));
-    });
+    const edition = gather.querySelector(".risk-edition");
+    edition.hidden = true;
+    this.restores.push(() => { edition.hidden = false; });
+    summary.hidden = false;
+    this.restores.push(() => { summary.hidden = meter.hidden = true; });
     items.forEach((el) => (el.hidden = true));
     this.status.querySelector("[role=status]").textContent =
       "수집한 소식을 모으고 있습니다";
@@ -255,13 +244,7 @@ export class BriefingPlayback {
       cell.className = "received";
       cell.title = el.querySelector("span").textContent;
       cell.dataset.articleId = el.dataset.articleId;
-      const header = headers.find(
-        (h) => h.dataset.caseKey === el.dataset.articleId,
-      );
-      if (header) {
-        cell.dataset.city = header.textContent;
-        cell.classList.add("case-token");
-      }
+      if (el.dataset.chosen === "true") cell.classList.add("case-token");
       lane.children[1].append(cell);
       cell.animate(
         [
@@ -290,62 +273,59 @@ export class BriefingPlayback {
       meter.querySelector(".incoming-title").textContent =
         "추락 직전 동작이 기록된 두 사례를 선택했습니다";
       this.wait(() => {
-        // Move the original source elements; measure both layouts before painting.
-        const moves = headers
-          .filter((header) => cells.has(header.dataset.caseKey))
-          .map((header) => {
-            const token = cells.get(header.dataset.caseKey);
-            return { header, token, from: token.getBoundingClientRect() };
-          });
-        meter.hidden = true;
-        reason.hidden = false;
-        summary.textContent = finalLabel;
-        moves.forEach(({ header, token }) => {
-          header.setAttribute("aria-label", token.dataset.city);
-          const label = document.createElement("span");
-          label.textContent = token.dataset.city;
-          token.append(label);
-          header.replaceChildren(token);
-          label.animate([{ opacity: 0 }, { opacity: 1 }], {
-            delay: 920,
-            duration: 220,
-            fill: "backwards",
-          });
-        });
-        moves.forEach(({ token, from }) => {
-          const to = token.getBoundingClientRect();
-          token.animate(
-            [
-              {
-                transform:
-                  "translate(" +
-                  (from.left - to.left) +
-                  "px," +
-                  (from.top - to.top) +
-                  "px)",
-              },
-              { transform: "translate(0,0)" },
-            ],
-            { duration: 950, easing: "cubic-bezier(.22,.8,.25,1)" },
-          );
-        });
-        const addRow = (index) => {
-          if (index === rows.length) {
-            notes.forEach((el) => (el.hidden = false));
-            this.wait(() => this.write(), 1400);
-            return;
-          }
-          rows[index].hidden = false;
-          this.follow(rows[index].getBoundingClientRect());
-          rows[index].animate([{ opacity: 0 }, { opacity: 1 }], {
-            duration: 450,
-          });
-          this.wait(() => addRow(index + 1), 1150);
-        };
-        this.wait(() => addRow(0), 1100);
-      }, 1350);
+        const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+        if (!reduced) {
+          for (const part of [summary, meter]) part.animate([{opacity:1},{opacity:0}], {duration:600, easing:"ease-in-out", fill:"forwards"});
+        }
+        this.wait(() => {
+          edition.hidden = false;
+          if (!reduced) edition.animate([{opacity:0, transform:"translateY(6px)"},{opacity:1, transform:"none"}], {duration:950, easing:"ease-out"});
+          this.writeRiskSignal(gather, () => this.write());
+        }, reduced ? 0 : 600);
+      }, 1850);
     };
     collect(0);
+  }
+
+  writeRiskSignal(gather, onComplete) {
+    const header = gather.querySelector(".reading-brief-head");
+    const summary = gather.querySelector(".gather-summary");
+    const meter = gather.querySelector(".source-meter");
+    const walker = document.createTreeWalker(header.querySelector(".signal-context p"), NodeFilter.SHOW_TEXT);
+    const segments = [];
+    while (walker.nextNode()) {
+      const node = walker.currentNode;
+      if (node.data.trim()) segments.push([node, node.data]);
+    }
+    summary.hidden = meter.hidden = true;
+    segments.forEach(([node]) => {node.data = ""});
+    if (!matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      const chart = header.querySelector(".condition-map");
+      chart.animate([{opacity:0},{opacity:1}], {duration:850,delay:150,fill:"backwards"});
+      chart.querySelectorAll("meter").forEach(bar => {
+        bar.animate([{clipPath:"inset(0 100% 0 0)"},{clipPath:"inset(0 0 0 0)"}], {duration:850,delay:250,fill:"backwards",easing:"ease-out"});
+      });
+    }
+    this.restores.push(() => {
+      segments.forEach(([node, text]) => {node.data = text});
+      summary.hidden = true;
+      meter.hidden = true;
+    });
+    let index = 0, length = 0;
+    const type = () => {
+      if (index === segments.length) {
+        summary.hidden = meter.hidden = true;
+        onComplete();
+        return;
+      }
+      const [node, text] = segments[index];
+      length += 2;
+      node.data = text.slice(0, length);
+      if (length >= text.length) { index++; length = 0; }
+      this.wait(type, 36);
+    };
+    this.status.querySelector("[role=status]").textContent = "오늘의 위험 신호를 전합니다";
+    this.wait(type, 1050);
   }
   follow(rect) {
     if (
@@ -378,6 +358,19 @@ export class BriefingPlayback {
         el.matches(".trace-figure,.case-path,.collection-nav,.delivery-reason")
       )
         el.classList.add("brief-arrives");
+      if (el.matches(".weather-priority")) {
+        this.follow(el.getBoundingClientRect());
+        const rows = [...el.querySelectorAll(".weather-pairs > div")];
+        const interval = 700;
+        const duration = 480;
+        const animations = rows.map((row, index) => row.animate(
+          [{opacity:0}, {opacity:1}],
+          {id:"weather-item", delay:index * interval, duration, easing:"ease-out", fill:"backwards"}
+        ));
+        this.restores.push(() => animations.forEach(animation => animation.cancel()));
+        this.wait(() => reveal(i + 1), Math.max(0, rows.length - 1) * interval + duration + 500);
+        return;
+      }
       const digest = el.matches(".collection-abstract,.kind-digest");
       if (!el.matches("h2,.analysis-lead,.reading-notes") && !digest) {
         this.follow(

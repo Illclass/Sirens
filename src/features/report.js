@@ -1,6 +1,6 @@
 import { shortRoleNames } from "./subscriptions.js";
 import { state } from "./session.js";
-let activeReportDay = 18;
+let activeReportDay = 26;
 const areaName = () =>
   shortRoleNames[state.demoUser.person] || state.demoUser.person;
 const editorialPhotos = {

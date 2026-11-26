@@ -17,6 +17,14 @@ export function MailSummary({ profile = false }) {
   const unread = messages.filter(
     (message) => !prefs.read.includes(String(message.id ?? "sample")),
   );
+  if (!profile && !unread.length) {
+    return (
+      <button className="mail-compact" data-content-go="inbox">
+        <span>받은메일함</span>
+        <span>안 읽음 0 →</span>
+      </button>
+    );
+  }
   return (
     <>
       {profile ? (
