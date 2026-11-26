@@ -145,6 +145,13 @@ function mountDetailReturn(view) {
     main.focus({preventScroll:true});
     window.scrollTo({top:previous.y,behavior:"instant"});
   };
+  const topPaper = view === "inbox" && app.querySelector(".report-paper");
+  if (topPaper) {
+    button.classList.add("detail-return-top");
+    button.classList.remove("detail-return-sticky");
+    topPaper.prepend(button);
+    return;
+  }
   app.append(button);
   const edge = app.querySelector(".report-paper, .news-workspace-body, .share-sheet, .inbox-list, .official-stats") || app.querySelector(".mail-tabs") || app;
   const align = () => {
@@ -165,7 +172,7 @@ function render() {
       ? widgetPositions()
       : null;
   returnAlignment?.disconnect();
-  el("app")?.querySelector(":scope > .detail-return")?.remove();
+  el("app")?.querySelector(".detail-return")?.remove();
   if (!state.demoUser || state.page === "home") detailTrail.length = 0;
   else if (!returningToDetail && renderedView !== state.page && renderedView !== "login") {
     detailTrail.push({page:renderedView || "home", y:window.scrollY});

@@ -1,12 +1,9 @@
 import { apiClient } from "./api/client";
 import News from "./pages/News";
 import Report from "./pages/Report";
-import {
-  defaultTeam,
-  pageCompose,
-  pageManage,
-  receivedInformation,
-} from "./features/mail.js";
+import DispatchStatus from "./pages/DispatchStatus";
+import ReportInbox from "./pages/ReportInbox";
+import { defaultTeam } from "./features/mail.js";
 import { statisticsPage, initStatistics } from "./features/statistics.js";
 import Profile, { Avatar } from "./pages/Profile";
 import {
@@ -53,9 +50,8 @@ const renderPage = {
   news: () => <News />,
   report: () => <Report />,
   profile: () => <Profile />,
-  inbox: () => featureNodes(receivedInformation()),
-  compose: () => featureNodes(pageCompose()),
-  manage: () => featureNodes(pageManage()),
+  inbox: () => [<ReportInbox key="inbox" />],
+  dispatch: () => [<DispatchStatus key="dispatch" />],
   stats: () => featureNodes(statisticsPage()),
 };
 
@@ -345,7 +341,7 @@ function update() {
     state.role = "planner";
     if (
       !Object.hasOwn(renderPage, state.page) ||
-      (!canSend() && ["compose", "manage"].includes(state.page))
+      (!canSend() && state.page === "dispatch")
     )
       state.page = "home";
   }

@@ -3,8 +3,10 @@ import { state } from "../features/session";
 // Reset on reload. A return visit in this document opens the finished briefing.
 const playedBriefings = new Set();
 export class BriefingPlayback {
-  constructor(root) {
+  // greetingOnly: 인사 연출만 보여주고, 끝나면 완성된 화면을 바로 보여준다(소식이 하나씩 나타나는 연출 생략)
+  constructor(root, { greetingOnly = false } = {}) {
     this.root = root;
+    this.greetingOnly = greetingOnly;
     this.stage = this.root.querySelector(".arrival-stage");
     this.entry = this.root.querySelector(".delivery-entry");
     this.status = this.root.querySelector(".delivery-status");
@@ -55,14 +57,8 @@ export class BriefingPlayback {
     }
     const copy = this.entry.querySelector(".arrival-copy");
 
-    const date = new Intl.DateTimeFormat("ko-KR", {
-      timeZone: "Asia/Seoul",
-      month: "long",
-      day: "numeric",
-    }).format(new Date());
     const greeting = "안녕하세요, " + this.entry.dataset.name + "님!";
-    const reportMessage =
-      "오늘은 " + date + "입니다. 새 리포트를 가져오겠습니다.";
+    const reportMessage = "오늘도 안전한 하루 되세요. 새 소식을 전해드릴게요.";
     for (const message of [greeting, reportMessage]) {
       const measure = document.createElement("p");
       measure.className = "arrival-copy caption-measure";
@@ -129,7 +125,8 @@ export class BriefingPlayback {
       brand.removeAttribute("style");
       this.stage.close();
       this.entry.hidden = true;
-      this.receive();
+      if (this.greetingOnly) this.finish();
+      else this.receive();
     }, 1050);
   }
   dispose() {
