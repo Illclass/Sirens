@@ -4,11 +4,13 @@ import os
 
 import psycopg
 from dotenv import load_dotenv
+from openai import OpenAIError
 
 from app.collectors.news.client import NEWS_API_URL
 from app.collectors.news.web import WEB_NEWS_FEED, WEB_SEARCH_URL
 from app.news.pipeline import VERIFIED_RELATIONS, search_and_verify_news
 from app.news.siren import article_identity, legacy_article_urls
+from app.news.summary import summarize_article
 from app.paths import ENV_FILE
 
 
@@ -196,6 +198,7 @@ def process_pending_news(*, siren_id=None, retry_now=False):
         "external_searched": 0,
         "skipped": 0,
         "limited": 0,
+        "article_summaries": 0,
         "errors": [],
     }
 
@@ -223,7 +226,7 @@ def process_pending_news(*, siren_id=None, retry_now=False):
             (retry_now, siren_id, siren_id),
         ).fetchall()
 
-        for (siren_id,) in pending:
+        for (job_siren_id,) in pending:
             try:
                 with connection.transaction():
                     row = connection.execute(
@@ -236,7 +239,7 @@ def process_pending_news(*, siren_id=None, retry_now=False):
                         WHERE job.siren_id = %s AND (%s OR job.finished_at IS NULL)
                         FOR UPDATE OF job SKIP LOCKED
                         """,
-                        (siren_id, retry_now),
+                        (job_siren_id, retry_now),
                     ).fetchone()
 
                     if row is None:
@@ -276,7 +279,7 @@ def process_pending_news(*, siren_id=None, retry_now=False):
                             finished_at = clock_timestamp()
                         WHERE siren_id = %s
                         """,
-                        (attempts, outcome, max(0, attempts - 1), siren_id),
+                        (attempts, outcome, max(0, attempts - 1), job_siren_id),
                     )
 
                 summary["linked"] += linked
@@ -290,12 +293,66 @@ def process_pending_news(*, siren_id=None, retry_now=False):
                 }
                 summary["skipped"] += outcome == "insufficient_details"
                 summary["limited"] += result["limited"]
-                summary["errors"].extend({"siren_id": str(siren_id), **error} for error in result["errors"])
+                summary["errors"].extend({"siren_id": str(job_siren_id), **error} for error in result["errors"])
 
             except psycopg.Error as error:
-                summary["errors"].append({"siren_id": str(siren_id), "error": type(error).__name__})
+                summary["errors"].append({"siren_id": str(job_siren_id), "error": type(error).__name__})
+
+        # 기사 연결을 먼저 확정하고 요약은 별도로 저장합니다. 실패한 요약은 다음 배치에서 다시 시도합니다.
+        try:
+            summarized, failures = fill_missing_article_summaries(connection, siren_id=siren_id)
+            summary["article_summaries"] = summarized
+            summary["errors"].extend(failures)
+        except psycopg.Error as error:
+            summary["errors"].append({"stage": "article_summary", "error": type(error).__name__})
 
     if summary["errors"]:
         summary["status"] = "partial"
 
     return summary
+
+
+def fill_missing_article_summaries(connection, *, siren_id=None):
+    """검증 후 연결된 기사에 저장된 본문으로 화면용 요약을 채웁니다."""
+    articles = connection.execute(
+        """
+        SELECT d.document_id, d.title, d.body_text
+        FROM public.source_document d JOIN public.source_feed f USING (feed_id)
+        WHERE f.code = ANY(%s) AND d.document_kind = 'NEWS_ARTICLE'
+          AND nullif(btrim(d.body_text), '') IS NOT NULL
+          AND nullif(btrim(d.summary), '') IS NULL
+          AND EXISTS (
+              SELECT 1
+              FROM public.content_document cd
+              JOIN public.content_relation r ON r.related_content_id = cd.content_id
+              JOIN public.sirens s ON s.content_id = r.source_content_id
+              WHERE cd.document_id = d.document_id AND cd.item_key = 'article'
+                AND r.relation_type = 'REPRESENTATIVE_NEWS'
+                AND (%s::uuid IS NULL OR s.id = %s::uuid)
+          )
+        ORDER BY d.document_id
+        """,
+        (list(NEWS_FEEDS), siren_id, siren_id),
+    ).fetchall()
+    updated = 0
+    errors = []
+
+    for document_id, title, body in articles:
+        try:
+            text = summarize_article(title, body)
+
+            if not text:
+                continue
+
+            updated += connection.execute(
+                """
+                UPDATE public.source_document SET summary = %s, updated_at = now()
+                WHERE document_id = %s AND title = %s AND body_text = %s
+                  AND nullif(btrim(summary), '') IS NULL
+                """,
+                (text, document_id, title, body),
+            ).rowcount
+        except (OpenAIError, psycopg.Error, ValueError) as error:
+            errors.append({"stage": "article_summary", "document_id": document_id, "error": type(error).__name__})
+
+    return updated, errors

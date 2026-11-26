@@ -1,9 +1,11 @@
+import json
 import unittest
 from datetime import date
 from unittest.mock import MagicMock, call, patch
 
-from app.db.news.siren_search import link_articles, process_pending_news
+from app.db.news.siren_search import fill_missing_article_summaries, link_articles, process_pending_news
 from app.news.pipeline import search_and_verify_news
+from app.news.summary import ArticleSummary, summarize_article
 
 
 ACCIDENT = {
@@ -15,7 +17,45 @@ WEB_ARTICLE = {"url": "https://example.test/web", "title": "외부 후보", "fee
 EMPTY_SEARCH = {"status": "searched", "articles": [], "queries": []}
 
 
+class ArticleSummaryTests(unittest.TestCase):
+    def test_safety_roundup_uses_the_workplace_accident_section(self):
+        client = MagicMock()
+        model = client.chat.completions.parse
+        model.return_value.choices[0].message.parsed = ArticleSummary(summary="사업장 사고 두 건이 발생했다.")
+        body = (
+            " - (화재) 주택 화재\n - (사업장사고) 2건\n"
+            " ① 공장 추락 사고\n ② 공사장 끼임 사고\n ■ 소방 안전 활동"
+        )
+
+        summary = summarize_article("11월 11일 오늘의 안전 상황", body, client=client)
+        payload = json.loads(model.call_args.kwargs["messages"][1]["content"])
+
+        self.assertEqual(summary, "사업장 사고 두 건이 발생했다.")
+        self.assertEqual(
+            payload["article_body"], "- (사업장사고) 2건\n ① 공장 추락 사고\n ② 공사장 끼임 사고",
+        )
+
+
 class NewsPersistenceTests(unittest.TestCase):
+    @patch("app.db.news.siren_search.summarize_article")
+    def test_missing_article_summaries_use_stored_body_and_retry_failures(self, summarize):
+        connection = MagicMock()
+        lookup, update = MagicMock(), MagicMock()
+        lookup.fetchall.return_value = [(1, "확인된 기사", "저장된 본문"), (2, "두 번째 기사", "재시도할 본문")]
+        update.rowcount = 1
+        connection.execute.side_effect = [lookup, update]
+        summarize.side_effect = ["저장된 본문의 요약", ValueError("잘못된 응답")]
+
+        count, errors = fill_missing_article_summaries(connection)
+
+        self.assertEqual(count, 1)
+        self.assertEqual(errors, [{"stage": "article_summary", "document_id": 2, "error": "ValueError"}])
+        self.assertEqual(summarize.call_args_list, [call("확인된 기사", "저장된 본문"), call("두 번째 기사", "재시도할 본문")])
+        select, write = connection.execute.call_args_list
+        self.assertIn("'REPRESENTATIVE_NEWS'", select.args[0])
+        self.assertIn("nullif(btrim(summary), '') IS NULL", write.args[0])
+        self.assertEqual(write.args[1], ("저장된 본문의 요약", 1, "확인된 기사", "저장된 본문"))
+
     def test_unverified_articles_do_not_touch_news_tables(self):
         connection = MagicMock()
 
@@ -153,7 +193,8 @@ class NewsRetryTests(unittest.TestCase):
     @patch("app.db.news.siren_search.psycopg.connect")
     @patch("app.db.news.siren_search.stored_news", return_value=[])
     @patch("app.db.news.siren_search.link_articles", return_value=0)
-    def test_normal_batch_processes_existing_pending_jobs_and_clears_schedule(self, link, stored, connect):
+    @patch("app.db.news.siren_search.fill_missing_article_summaries", return_value=(1, []))
+    def test_normal_batch_processes_existing_pending_jobs_and_clears_schedule(self, summaries, link, stored, connect):
         connection = connect.return_value.__enter__.return_value
         schema, columns, jobs, job, update = (MagicMock() for _ in range(5))
         schema.fetchone.return_value = ("siren_news_search",)
@@ -168,6 +209,8 @@ class NewsRetryTests(unittest.TestCase):
         self.assertEqual(result["naver_attempts"], 3)
         self.assertEqual(result["external_searched"], 1)
         self.assertEqual(result["review_exhausted"], 1)
+        self.assertEqual(result["article_summaries"], 1)
+        summaries.assert_called_once_with(connection, siren_id=None)
         _, _, list_jobs, lock_job, finish = connection.execute.call_args_list
         self.assertNotIn("next_attempt_at", list_jobs.args[0])
         self.assertNotIn("next_attempt_at", lock_job.args[0])
