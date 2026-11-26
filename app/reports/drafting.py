@@ -11,7 +11,8 @@ from pydantic import BaseModel, Field, model_validator
 from app.reports.evidence import load_routing
 
 
-DEFAULT_MODEL = "gpt-4.1-mini"
+# 분야별 필드 비교(2026-11)에서 M2·M5·M6 모두 더 구체적이어서 기본값으로 씁니다. --model로 바꿀 수 있습니다.
+DEFAULT_MODEL = "gpt-6-luna"
 BATCH_SIZE = 10
 # 추론 모델은 temperature 기본값(1)만 받고, 출력 한도 안에 추론 토큰이 함께 들어갑니다.
 REASONING_MODEL_PREFIXES = ("gpt-5", "gpt-6", "o1", "o3", "o4")
