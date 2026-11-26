@@ -139,6 +139,12 @@ html, body { margin: 0; background: #fff; }
   .report-sheet .report-meta { grid-template-columns: 1fr; gap: 8px; }
 }
 
+/* 확인·조치의 분야별 필드 */
+.report-sheet .report-details { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 3px 10px; margin: 0; }
+.report-sheet .report-details dt { font-weight: 600; color: #333; font-family: var(--document-gothic); font-size: 13px; }
+.report-sheet .report-details dd { margin: 0; }
+@media (max-width: 405px) { .report-sheet .report-details { grid-template-columns: 1fr; } }
+
 /*
  * 인쇄·PDF: A4 세로. 브라우저 인쇄와 PDF 변환 엔진이 같은 규칙을 쓰도록 인쇄 규칙은 이 블록에만 둡니다.
  * 화면용 clamp()·max() 여백은 여기서 고정값으로 덮어씁니다.

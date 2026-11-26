@@ -3,6 +3,7 @@ import unittest
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
+from openai import LengthFinishReasonError
 from pydantic import ValidationError
 
 from app.reports.drafting import GeneratedBatch, ReportDraftError, generate_daily_reports
@@ -34,7 +35,7 @@ REMINDER = {
 ENTRY = {
     "item_id": 1, "decision": "include",
     "title": "이동식 사다리 추락 사고", "facts": SOURCE["description"],
-    "action": "현장 관리자에게 아래 항목을 작업 전에 전달한다.",
+    "details": ["이동식 사다리 작업자", "최상부 발판에서 작업하지 않는다.", "작업 전 발판 위치를 묻는다."],
     "fact_sources": [2], "action_sources": [3],
     "priority": "before_work", "priority_line": "작업 전 최상부 발판 사용 제한을 전달한다.",
 }
@@ -84,6 +85,9 @@ class DailyReportDraftTests(unittest.TestCase):
         self.assertEqual(entry["priority"], "none")
         markup = render_daily_report(bundle, domain)
         self.assertIn("자동 요약 실패(원문 발췌)", markup)
+
+        for line in entry["prevention_checks"]:
+            self.assertIn(line, markup)
         self.assertNotIn("AI 제안", markup)
         return bundle
 
@@ -131,7 +135,7 @@ class DailyReportDraftTests(unittest.TestCase):
         self.assertIn("https://example.test/deadline", markup)
         self.assertIn('href="#deadline-1"', markup)
         self.assertIn("11. 26.", markup)
-        self.assertIn(SOURCE["prevention_measures"][0], markup)
+        self.assertNotIn(SOURCE["prevention_measures"][0], markup)
 
     def test_m6_uses_the_representative_article_as_a_separate_fact_source(self):
         payload = evidence_payload()
@@ -241,7 +245,7 @@ class DailyReportDraftTests(unittest.TestCase):
         self.assertRegex(bundle["draft_failures"][0]["error"], r"facts가 200자를 넘었습니다\(현재 \d+자\)")
 
     def test_empty_review_candidate_is_omitted_instead_of_failing(self):
-        empty = {**ENTRY, "decision": "review", "title": "", "facts": "", "action": "",
+        empty = {**ENTRY, "decision": "review", "title": "", "facts": "", "details": [],
                  "fact_sources": [], "action_sources": [], "priority": "none", "priority_line": ""}
 
         bundle = generate_daily_reports(evidence_payload(section="review"), client=model_client(empty))
@@ -328,7 +332,7 @@ class DailyReportDraftTests(unittest.TestCase):
 
     def test_allocated_reference_uses_evidence_when_the_model_omits_it(self):
         omitted = {
-            **ENTRY, "decision": "omit", "title": "", "facts": "", "action": "",
+            **ENTRY, "decision": "omit", "title": "", "facts": "", "details": [],
             "fact_sources": [], "action_sources": [], "priority": "none", "priority_line": "",
         }
         client = model_client(omitted)
@@ -359,6 +363,22 @@ class DailyReportDraftTests(unittest.TestCase):
         self.assertNotIn("default_action", request)
         self.assertEqual(bundle["reports"]["M2"]["primary"][0]["action"], "기본 조치 문장")
 
+    def test_details_must_fill_every_field_in_order(self):
+        for details in (["전달 대상만"], ["작업자", "", "질문"]):
+            with self.subTest(details=details):
+                self.assert_draft_rejected(
+                    evidence_payload(), model_client({**ENTRY, "details": details}), r"details는 .*3개\(전달 대상, 핵심 메시지, 교육 포인트\)",
+                )
+
+    def test_repeated_field_labels_are_removed(self):
+        entry = {**ENTRY, "details": ["전달 대상 — 사다리 작업자", "핵심 메시지: 최상부 발판에서 작업하지 않는다.", "교육 포인트 · 발판 위치를 묻는다."]}
+
+        bundle = generate_daily_reports(evidence_payload(), client=model_client(entry))
+
+        details = bundle["reports"]["M6"]["primary"][0]["details"]
+        self.assertEqual([detail["text"] for detail in details],
+                         ["사다리 작업자", "최상부 발판에서 작업하지 않는다.", "발판 위치를 묻는다."])
+
     def test_section_label_is_removed_from_generated_titles(self):
         for title in ("사다리 추락 사고(참조)", "사다리 추락 사고 [주 담당]", "사다리 추락 사고 (검토 후보)"):
             with self.subTest(title=title):
@@ -371,7 +391,7 @@ class DailyReportDraftTests(unittest.TestCase):
         payload["evidence"]["document:2"] = {**payload["evidence"][INCIDENT], "title": "다른 개정안 행정예고"}
         payload["reports"]["M2"]["primary"].append({"evidence_id": "document:2"})
         same = {**ENTRY, "facts": "작업발판 기준을 정비함.", "fact_sources": [4], "action_sources": [4],
-                "priority": "none", "priority_line": "", "action": "개정 대상과 시행일을 확인한다."}
+                "priority": "none", "priority_line": "", "details": ["개정 대상과 시행일을 확인한다."] * 3}
 
         def batch(*entries):
             result = GeneratedBatch.model_validate({"entries": list(entries)})
@@ -380,15 +400,17 @@ class DailyReportDraftTests(unittest.TestCase):
         client = MagicMock()
         client.chat.completions.parse.side_effect = [
             batch(same, {**same, "item_id": 2}),
-            batch({**same, "action": "작업발판 폭 기준을 점검표와 대조한다."},
-                  {**same, "item_id": 2, "action": "안전난간 기준을 점검표와 대조한다."}),
+            batch({**same, "details": ["작업발판 폭 기준", "점검표 영향", "점검표 수정"]},
+                  {**same, "item_id": 2, "details": ["안전난간 기준", "점검표 영향", "점검표 수정"]}),
         ]
         bundle = generate_daily_reports(payload, client=client)
 
         retry = client.chat.completions.parse.call_args_list[1].kwargs["messages"][0]["content"]
         self.assertIn("같은 분야의 다른 항목과 같습니다", retry)
-        self.assertEqual([item["action"] for item in bundle["reports"]["M2"]["primary"]],
-                         ["작업발판 폭 기준을 점검표와 대조한다.", "안전난간 기준을 점검표와 대조한다."])
+        self.assertEqual([item["details"][0]["text"] for item in bundle["reports"]["M2"]["primary"]],
+                         ["작업발판 폭 기준", "안전난간 기준"])
+        self.assertEqual([detail["label"] for detail in bundle["reports"]["M2"]["primary"][0]["details"]],
+                         ["확인", "검토", "업무 적용"])
 
         client = MagicMock()
         client.chat.completions.parse.side_effect = [batch(same, {**same, "item_id": 2}), batch(same, {**same, "item_id": 2})]
@@ -399,7 +421,7 @@ class DailyReportDraftTests(unittest.TestCase):
 
     def test_omitted_primary_item_is_recorded_and_reference_is_not(self):
         omitted = {
-            **ENTRY, "decision": "omit", "title": "", "facts": "", "action": "",
+            **ENTRY, "decision": "omit", "title": "", "facts": "", "details": [],
             "fact_sources": [], "action_sources": [], "priority": "none", "priority_line": "",
         }
         client = model_client(omitted)
@@ -449,7 +471,7 @@ class DailyReportDraftTests(unittest.TestCase):
         }
         client = model_client({
             **ENTRY, "facts": "", "fact_sources": [], "action_sources": [3],
-            "action": "사내에 유사 설비가 있으면 안전보건 담당자가 이행점검표와 대조한다.",
+            "details": ["지적된 설비별 방호·접지·난간 상태", "사내 유사 설비 점검표", "안전보건 담당자가 이행점검표와 대조한다."],
         })
 
         bundle = generate_daily_reports(payload, client=client)
@@ -488,31 +510,71 @@ class DailyReportDraftTests(unittest.TestCase):
         payload = evidence_payload()
         payload["reports"]["M5"] = payload["reports"].pop("M6")
         entry = {
-            **ENTRY, "action": "관리감독자가 작업 전 사다리 사용 발판을 확인한다. 제한 발판을 써야 하면 작업 방법을 바꿔 재확인한다.",
+            **ENTRY, "details": ["사다리 사용 발판 위험", "제한 발판을 쓰지 않는 작업 방법", "관리감독자가 작업 전 확인한다."],
         }
 
         bundle = generate_daily_reports(payload, client=model_client(entry))
 
         item = bundle["reports"]["M5"]["primary"][0]
-        self.assertEqual(item["action"], entry["action"])
+        self.assertEqual([detail["text"] for detail in item["details"]], entry["details"])
+        self.assertEqual([detail["label"] for detail in item["details"]], ["위험성평가 재검토", "감소대책", "확인 담당·시점"])
         self.assertEqual(item["prevention_checks"], SOURCE["prevention_measures"])
-        self.assertEqual(bundle["reports"]["M5"]["priorities"][0]["text"], SOURCE["prevention_measures"][0])
+        self.assertEqual(bundle["reports"]["M5"]["priorities"][0]["text"], ENTRY["priority_line"])
 
-    def test_m5_rejects_turning_an_elevated_platform_condition_into_an_instruction(self):
+    def test_each_domain_keeps_its_own_action_and_gets_the_official_measures(self):
         payload = evidence_payload()
-        payload["reports"]["M5"] = payload["reports"].pop("M6")
-        payload["evidence"][INCIDENT]["prevention_measures"] = [
-            "붐대를 상승시킨 상태에서 작업대 밖으로 벗어나지 않도록 하여야 합니다.",
-        ]
-        entry = {**ENTRY, "action": "관리감독자가 작업 전 붐대 상승 상태 유지 여부를 확인한다."}
+        payload["reports"]["M5"] = {**payload["reports"]["M6"]}
+        m6 = {**ENTRY, "details": ["사다리 작업자", "최상부 발판 금지", "Safety Moment 질문"], "action_sources": [2]}
+        m5 = {**m6, "item_id": 2, "details": ["최상부 발판 위험 재검토", "발판 사용 제한", "관리감독자 확인"]}
+        client = MagicMock()
+        client.chat.completions.parse.return_value = SimpleNamespace(choices=[SimpleNamespace(
+            message=SimpleNamespace(parsed=GeneratedBatch.model_validate({"entries": [m6, m5]})))])
 
-        self.assert_draft_rejected(payload, model_client(entry), "원문에 없는 조치", domain="M5")
+        bundle = generate_daily_reports(payload, client=client)
+
+        for domain, entry in (("M6", m6), ("M5", m5)):
+            details = bundle["reports"][domain]["primary"][0]["details"]
+            self.assertEqual([detail["text"] for detail in details], entry["details"])
+        self.assertEqual(bundle["reports"]["M6"]["primary"][0]["details"][0]["label"], "전달 대상")
+        markup = render_daily_report(bundle, "M6")
+        self.assertIn("<dt>전달 대상</dt><dd>사다리 작업자</dd>", markup)
+        for domain in ("M5", "M6"):
+            self.assertEqual(bundle["reports"][domain]["primary"][0]["prevention_checks"], SOURCE["prevention_measures"])
+        request = json.loads(client.chat.completions.parse.call_args.kwargs["messages"][1]["content"])
+        perspectives = {item["domain"]: item["perspective"] for item in request["items"]}
+        self.assertIn("교육", perspectives["M6"])
+        self.assertIn("위험성평가", perspectives["M5"])
 
     def test_unknown_model_item_cannot_be_assigned_to_another_source(self):
         client = model_client({**ENTRY, "item_id": 2})
 
-        with self.assertRaisesRegex(ReportDraftError, "근거 ID"):
-            generate_daily_reports(evidence_payload(), client=client)
+        self.assert_draft_rejected(evidence_payload(), client, "근거 ID")
+        self.assertEqual(client.chat.completions.parse.call_count, 2)
+
+    def test_reasoning_model_gets_no_temperature_and_a_larger_output_limit(self):
+        for model, temperature, limit in (("gpt-4.1-mini", 0, 16000), ("gpt-6-luna", None, 32000)):
+            with self.subTest(model=model):
+                client = model_client(ENTRY)
+                generate_daily_reports(evidence_payload(), client=client, model=model)
+                options = client.chat.completions.parse.call_args.kwargs
+
+                self.assertEqual(options.get("temperature"), temperature)
+                self.assertEqual(options["max_completion_tokens"], limit)
+
+    def test_output_limit_error_retries_the_batch_then_falls_back(self):
+        truncated = LengthFinishReasonError(completion=SimpleNamespace(usage=None))
+        ok = model_client(ENTRY).chat.completions.parse.return_value
+
+        client = MagicMock()
+        client.chat.completions.parse.side_effect = [truncated, ok]
+        bundle = generate_daily_reports(evidence_payload(), client=client, model="gpt-6-luna")
+        self.assertEqual(bundle["draft_failures"], [])
+        retry = client.chat.completions.parse.call_args_list[1].kwargs["messages"][0]["content"]
+        self.assertIn("출력 한도", retry)
+
+        client = MagicMock()
+        client.chat.completions.parse.side_effect = [truncated, truncated]
+        self.assert_draft_rejected(evidence_payload(), client, "출력 한도")
 
     def test_older_post_is_rejected_as_a_new_item(self):
         payload = evidence_payload()

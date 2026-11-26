@@ -181,6 +181,18 @@ def _evidence_siren_id(key):
     return key.removeprefix("siren:") if key.startswith("siren:") else None
 
 
+def _action_body(item):
+    """확인·조치를 분야별 필드(예: 전달 대상, 핵심 메시지)로 나눠 보여줍니다. 필드가 없는 예전 항목은 문장 그대로 씁니다."""
+
+    details = item.get("details")
+
+    if not details:
+        return escape(item["action"])
+
+    rows = "".join(f"<dt>{escape(detail['label'])}</dt><dd>{escape(detail['text'])}</dd>" for detail in details)
+    return f'<dl class="report-details">{rows}</dl>'
+
+
 def _entry(item, record, domain, anchor, group, *, title_url=None):
     title = _link(title_url, item["title"]) if title_url else escape(item["title"])
     label = f'<span class="review-label">· {GROUP_LABELS[group]}</span>'
@@ -205,7 +217,10 @@ def _entry(item, record, domain, anchor, group, *, title_url=None):
     if len(facts) > 1:
         fact_body = '<ul class="report-findings">' + "".join(f"<li>{escape(line)}</li>" for line in facts if line.strip()) + "</ul>"
 
-    points = "".join(f"<li>{escape(line)}</li>" for line in item["prevention_checks"])
+    # 모델이 분야별 관점으로 조치를 쓴 항목에는 공식 예방대책 목록을 다시 붙이지 않습니다(분야·모델마다 같은 목록이 반복됨).
+    # 원문은 근거의 KOSHA 링크와 reports.json의 prevention_checks에 남고, 원문 발췌로 대체한 항목에서만 목록을 보여줍니다.
+    shown = item["prevention_checks"] if not item.get("generated", True) else []
+    points = "".join(f"<li>{escape(line)}</li>" for line in shown)
     checks = f'<ul class="report-checks">{points}</ul>' if points else ""
     return f"""
     <article id="{anchor}" class="report-item" aria-labelledby="{anchor}-title">
@@ -213,7 +228,7 @@ def _entry(item, record, domain, anchor, group, *, title_url=None):
       {detail}
       <dl class="report-entry-data">
         <dt>핵심 내용</dt><dd>{fact_body}</dd>
-        <dt>확인·조치{ai_tag}</dt><dd>{escape(item["action"])}{checks}</dd>
+        <dt>확인·조치{ai_tag}</dt><dd>{_action_body(item)}{checks}</dd>
       </dl>
       <div class="report-source"><h4>근거</h4><ul>{_citations(item, record, domain)}</ul></div>
       {_related_laws(record)}
