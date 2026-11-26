@@ -5,9 +5,10 @@ import json
 import mimetypes
 from pathlib import Path
 
+from app.collectors.html import body_from_snapshot
 from app.collectors.moel.archives import restore_attachment
 from app.collectors.moel.client import is_valid_file
-from app.collectors.moel.press import URL
+from app.collectors.moel.press import BODY_SELECTOR, URL
 from app.collectors.moel.storage import upload_original
 from app.db.moel.press import save_moel_document
 from app.db.moel.source import EMBEDDING_DIMENSIONS, EMBEDDING_MODELS, get_connection, validate_attachment
@@ -160,6 +161,10 @@ def load_article(path, connection=None):
     if not isinstance(document_id, str) or not document_id.isdigit():
         raise ValueError("게시물 ID가 올바르지 않습니다.")
 
+    body = body_from_snapshot(
+        path.with_suffix(".html"), BODY_SELECTOR, raw.get("body_text"), legacy_separator=" ",
+    )
+
     # 모든 PDF를 검증한 뒤 게시물 단위로 저장하여 일부 첨부만 적재되는 것을 방지
     attachments = [prepare_attachment(raw, a) for a in raw["attachments"]]
     originals = []
@@ -174,8 +179,8 @@ def load_article(path, connection=None):
             )
             originals.append((source, attachment["storage_key"], attachment["sha256"]))
 
-    article = {**raw, "raw_payload": raw, "payload_hash": hashlib.sha256(path.read_bytes()).hexdigest(),
-               "preview": (raw.get("body_text") or "")[:200]}
+    article = {**raw, "body_text": body, "raw_payload": raw, "payload_hash": hashlib.sha256(path.read_bytes()).hexdigest(),
+               "preview": (body or "")[:200]}
 
     if connection is None:
         with get_connection() as active:

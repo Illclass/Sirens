@@ -2,6 +2,7 @@
 import hashlib
 from datetime import date
 
+from app.collectors.moel.law_board import stored_post_body
 from app.collectors.moel.revision import BOARD_URL, DEFAULT_ROOT
 from app.documents.chunkers.revision import chunk_document
 from scripts.moel.law_common.cli import batch_main
@@ -25,7 +26,7 @@ def load_article(root, path, connection, *, settings=None, client=None, storage_
         "external_id": post["post_id"], "source_url": post["source_url"], "title": post["title"],
         "source_category": post.get("law_type"),
         "document_kind": "law_revision", "published_date": date.fromisoformat(post["registered_at"].replace(".", "-")),
-        "body_text": post.get("body"), "raw_payload": post, "payload_hash": hashlib.sha256(payload).hexdigest(),
+        "body_text": stored_post_body(root, post), "raw_payload": post, "payload_hash": hashlib.sha256(payload).hexdigest(),
         "metadata": {key: post[key] for key in ("law_type", "department", "contact_name", "contact_phone")
                      if post.get(key) is not None},
     }

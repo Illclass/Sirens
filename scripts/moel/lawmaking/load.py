@@ -4,7 +4,7 @@ import json
 from datetime import date
 from pathlib import Path
 
-from app.collectors.moel.law_board import attachment_path, read_file, verify_attachment
+from app.collectors.moel.law_board import attachment_path, read_file, stored_post_body, verify_attachment
 from app.collectors.moel.lawmaking import BOARD_URL, DEFAULT_ROOT
 from app.db.moel.lawmaking import upsert_legal_notice
 from app.documents.chunkers.lawmaking import chunk_document
@@ -85,12 +85,13 @@ def load_article(root, path, connection, *, settings=None, client=None, storage_
 
         return chunk_document(structured, notice, item)
 
-    documents = notice_documents(root, post, notice)
+    body = stored_post_body(root, post)
+    documents = notice_documents(root, {**post, "body": body}, notice)
     article = {
         "external_id": post_id, "source_url": post["source_url"], "title": post["title"],
         "source_category": post["notice_kind"],
         "document_kind": "law_notice", "published_date": date.fromisoformat(post["registered_at"].replace(".", "-")),
-        "body_text": post.get("body"), "raw_payload": post, "payload_hash": hashlib.sha256(payload).hexdigest(),
+        "body_text": body, "raw_payload": post, "payload_hash": hashlib.sha256(payload).hexdigest(),
         "metadata": {
             **{key: post[key] for key in ("department", "contact_name", "contact_phone") if post.get(key) is not None},
             **{key: notice.get(key) for key in ("notice_kind", "notice_number", "opinion_deadline",

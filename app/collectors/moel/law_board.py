@@ -9,6 +9,8 @@ from urllib.parse import parse_qs, urljoin, urlsplit
 from bs4 import BeautifulSoup
 from olefile import OleFileIO
 
+from app.collectors.html import body_from_snapshot, body_text
+
 from .archives import archived_attachment, restore_attachment
 from .client import CollectionError, MoelClient, ORIGIN
 from .state import locked, read_state, write_json
@@ -20,6 +22,18 @@ class AttachmentIntegrityError(ValueError):
 
 def numeric_id(value):
     return isinstance(value, str) and re.fullmatch(r"[0-9]+", value) is not None
+
+
+def stored_post_body(root, post):
+    post_id = post["post_id"]
+
+    if not numeric_id(post_id):
+        raise ValueError("게시물 ID가 올바르지 않습니다.")
+
+    return body_from_snapshot(
+        Path(root) / "raw" / f"{post_id}.html", ".board_view_wrap .b_content",
+        post.get("body"), legacy_separator="\n",
+    )
 
 
 def read_file(path):
@@ -174,13 +188,10 @@ def parse_detail(html, post):
 
     content = view.select_one('.b_content')
 
-    for tag in content.select('script, style'):
-        tag.decompose()
-
     record = {**post, 'title': fields['제목'], 'law_type': fields.get('유형'),
               'department': fields.get('담당부서'), 'contact_name': fields.get('담당자'),
               'contact_phone': fields.get('전화번호'), 'registered_at': fields['등록일'],
-              'body': content.get_text('\n', strip=True), 'attachments': attachments,
+              'body': body_text(content), 'attachments': attachments,
               'collected_at': datetime.now(timezone.utc).isoformat()}
 
     if soup.select_one('.board_btns .blist'):

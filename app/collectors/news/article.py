@@ -7,7 +7,9 @@ from http.client import HTTPException, HTTPSConnection
 from time import monotonic
 from urllib.parse import urljoin, urlsplit
 
-from bs4 import BeautifulSoup, Comment, NavigableString, Tag
+from bs4 import BeautifulSoup
+
+from app.collectors.html import body_text
 
 
 MAX_BYTES = 2_500_000
@@ -21,7 +23,6 @@ BODY_SELECTORS = (
     "article .break-words.content", ".glores-A-news-view-cont",
     "article",
 )
-BLOCK_TAGS = {"br", "div", "h1", "h2", "h3", "li", "p", "section"}
 
 
 class PublicHTTPSConnection(HTTPSConnection):
@@ -124,15 +125,7 @@ def parse_article(html):
     for selector in BODY_SELECTORS:
         for node in soup.select(selector):
             # 언론사에 따라 기사 문장이 문단이나 별도 태그가 없는 텍스트로 들어갑니다.
-            parts = []
-
-            for child in node.descendants:
-                if isinstance(child, Tag) and child.name in BLOCK_TAGS:
-                    parts.append("\n")
-                elif isinstance(child, NavigableString) and not isinstance(child, Comment) and child.strip():
-                    parts.append(str(child).strip())
-
-            body = " ".join(parts)
+            body = body_text(node)
 
             if len(body.strip()) >= 40:
                 return published, body[:24000]
