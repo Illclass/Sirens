@@ -14,12 +14,11 @@ from app.reports.pages import estimate_pages
 STYLE_PATH = Path(__file__).with_name("report.css")
 SIREN_ID_FIELD = "{siren_id}"
 SIREN_URL_ENV = "REPORT_SIREN_URL_TEMPLATE"
-# 리포트 섹션(출처 기준). 현장 사고는 사고일·시각 최신순, 뉴스·유사 사고는 현장 사고에 연결된 자료입니다.
+# 리포트 섹션(출처 기준). 현장 사고는 사고일·시각 최신순이고, 관련 보도·과거 유사 사고는 각 사고 항목 안에 붙입니다.
 SECTIONS = {
     "incident": "현장 사고",
     "law": "법령·제도 변경",
     "policy": "정책·감독 결과",
-    "news": "뉴스·유사 사고",
 }
 SECTION_FEEDS = {
     "KOSHA_SIRENS": "incident", "MOEL_ACCIDENT_INVESTIGATION": "incident",
@@ -200,6 +199,11 @@ def _evidence_siren_id(key):
     return key.removeprefix("siren:") if key.startswith("siren:") else None
 
 
+# 담당자·시점을 정해 일을 배정하는 필드는 리포트에 싣지 않습니다(routing.json v14부터 생성하지 않음).
+# 그 전에 만든 reports.json을 다시 그려도 빠지도록 렌더링에서도 거릅니다.
+ASSIGNMENT_LABELS = {"할 일", "확인 담당·시점"}
+
+
 def _action_rows(item, ai_tag, checks):
     """확인·조치 행입니다.
 
@@ -207,10 +211,13 @@ def _action_rows(item, ai_tag, checks):
     핵심 내용과 같은 열에서 글이 시작되게 합니다. 필드가 없는 예전 항목과 원문 대체 항목은 문장 하나로 씁니다.
     """
 
-    details = item.get("details")
+    if not item.get("details"):
+        return f'<dt>확인·조치{ai_tag}</dt><dd>{escape(item["action"])}{checks}</dd>'
+
+    details = [detail for detail in item["details"] if detail["label"] not in ASSIGNMENT_LABELS]
 
     if not details:
-        return f'<dt>확인·조치{ai_tag}</dt><dd>{escape(item["action"])}{checks}</dd>'
+        return ""
 
     rows = "".join(f"<dt>{escape(detail['label'])}</dt><dd>{escape(detail['text'])}</dd>" for detail in details)
     return f'<dt class="report-group">확인·조치{ai_tag}</dt>{rows}'
@@ -248,11 +255,14 @@ def _requirement(text):
 # 심층 분석 분량. 문장은 자르지 않고 보여줄 항목 수만 줄입니다. None은 전부입니다.
 ANALYSIS_DETAIL = {
     "full": {"causes": None, "rules": None, "rule_text": "full", "similar": 3, "stats": None,
-             "changes": None, "before": True, "effective": None, "obligations": None},
+             "changes": None, "before": True, "effective": None, "obligations": None,
+             "background": None, "applies_to": None, "penalties": None, "related_rules": None, "issues": None},
     "standard": {"causes": 2, "rules": 4, "rule_text": "requirement", "similar": 2, "stats": 1,
-                 "changes": 5, "before": False, "effective": 2, "obligations": 4},
+                 "changes": 5, "before": False, "effective": 2, "obligations": 4,
+                 "background": 1, "applies_to": 1, "penalties": 2, "related_rules": 2, "issues": 2},
     "brief": {"causes": 1, "rules": 4, "rule_text": "name", "similar": 1, "stats": 1,
-              "changes": 3, "before": False, "effective": 2, "obligations": 3},
+              "changes": 3, "before": False, "effective": 2, "obligations": 3,
+              "background": 1, "applies_to": 1, "penalties": 1, "related_rules": 0, "issues": 1},
 }
 
 
@@ -293,16 +303,28 @@ def _analysis_rows(analysis, domain, ai_tag, detail="standard"):
         title = "개정 영향"
 
         def change(item):
+            meaning = f"<br>실무 의미: {escape(item['meaning'])}" if item.get("meaning") else ""
+
             if spec["before"] and item["before"]:
-                return f"{escape(item['what'])}<br>현행: {escape(item['before'])}<br>개정: {escape(item['after'])}"
+                return (f"{escape(item['what'])}<br>현행: {escape(item['before'])}<br>개정: {escape(item['after'])}"
+                        + meaning)
 
-            return f"{escape(item['what'])}: {escape(item['after'])}"
+            return f"{escape(item['what'])}: {escape(item['after'])}" + meaning
 
-        # 분야별 영향과 할 일은 리포트 초안의 '업무 영향·할 일'과 겹치므로 여기서는 개정 사실만 보여줍니다.
+        def texts(key):
+            # 예전 분석 결과에는 개정 이유·적용 대상·제재·관련 규정·쟁점이 없으므로 빈 목록으로 봅니다.
+            return [escape(item["text"]) for item in take(result.get(key, []), key)]
+
+        # 분야별 영향은 확인·조치의 '업무 영향'으로 보여주므로 여기서는 개정 자체의 분석만 둡니다.
         rows = [
+            ("개정 이유", texts("background")),
+            ("적용 대상", texts("applies_to")),
             ("바뀐 내용", [change(item) for item in take(result["changes"], "changes")]),
-            ("시행·기한", [escape(item["text"]) for item in take(result["effective"], "effective")]),
             ("새 의무", [f"[{escape(item['category'])}] {escape(item['text'])}" for item in take(result["obligations"], "obligations")]),
+            ("위반 시 제재", texts("penalties")),
+            ("함께 볼 규정", texts("related_rules")),
+            ("시행·기한", [escape(item["text"]) for item in take(result["effective"], "effective")]),
+            ("검토 쟁점", texts("issues")),
         ]
 
     # 확인하지 못한 점(gaps)과 비교 근거, 재발 방지는 화면에 싣지 않고 reports.json의 analyses에 남깁니다.
@@ -311,7 +333,8 @@ def _analysis_rows(analysis, domain, ai_tag, detail="standard"):
     return f'<dt class="report-group">{title}{ai_tag}</dt>{body}' if body else ""
 
 
-def _entry(item, record, domain, anchor, group, *, title_url=None, analysis=None, analysis_detail="standard", compact=False):
+def _entry(item, record, domain, anchor, group, *, title_url=None, analysis=None, analysis_detail="standard", compact=False,
+           siren_template=None):
     title = _link(title_url, item["title"]) if title_url else escape(item["title"])
     # 참조는 섹션 부제목('현장 사고 · 참조')에 표시하므로 항목 제목 옆에는 붙이지 않습니다.
     label = "" if group == "references" else f'<span class="review-label">· {GROUP_LABELS[group]}</span>'
@@ -329,12 +352,9 @@ def _entry(item, record, domain, anchor, group, *, title_url=None, analysis=None
         if analysis and analysis["kind"] == "law" else []
 
     if own_impacts:
-        # 법령 에이전트가 신구조문으로 판단한 이 분야 영향이 있으면 '업무 영향·할 일'을 그 내용으로 씁니다.
+        # 법령 에이전트가 신구조문으로 판단한 이 분야 영향이 있으면 '업무 영향'을 그 내용으로 씁니다.
         # 초안 모델 문장은 문서 요약만 보고 쓴 것이라 화면에서는 대체하고 reports.json에는 그대로 남깁니다.
-        item = {**item, "details": [
-            {"label": "업무 영향", "text": " ".join(impact["impact"] for impact in own_impacts)},
-            {"label": "할 일", "text": " ".join(impact["action"] for impact in own_impacts)},
-        ]}
+        item = {**item, "details": [{"label": "업무 영향", "text": " ".join(impact["impact"] for impact in own_impacts)}]}
         ai_tag = ' <span class="report-ai-tag">AI 조사</span>'
     dates = []
 
@@ -356,6 +376,8 @@ def _entry(item, record, domain, anchor, group, *, title_url=None, analysis=None
     shown = item["prevention_checks"] if not item.get("generated", True) else []
     points = "".join(f"<li>{escape(line)}</li>" for line in shown)
     checks = f'<ul class="report-checks">{points}</ul>' if points else ""
+    # 관련 보도와 과거 유사 사고는 별도 섹션 대신 그 사고 항목의 근거 아래에 붙입니다.
+    citations = _citations(item, record, domain, analysis)
     return f"""
     <article id="{anchor}" class="report-item" aria-labelledby="{anchor}-title">
       <h3 id="{anchor}-title">○ {title} {label}</h3>
@@ -364,49 +386,36 @@ def _entry(item, record, domain, anchor, group, *, title_url=None, analysis=None
         <dt>핵심 내용</dt><dd>{fact_body}</dd>
         {"" if compact else _action_rows(item, ai_tag, checks)}
         {_analysis_rows(analysis, domain, ' <span class="report-ai-tag">AI 조사</span>', analysis_detail)}
-        <dt>근거</dt><dd class="report-source"><ul class="report-news-list">{_citations(item, record, domain, analysis)}</ul></dd>
+        <dt>근거</dt><dd class="report-source"><ul class="report-news-list">{citations}</ul></dd>
+        {"" if compact else _news_rows(record, siren_template, citations)}
         {"" if compact else _related_laws(record)}
       </dl>
     </article>"""
 
 
-def _news_groups(incidents, siren_template):
-    """현장 사고 섹션의 각 사고에 연결된 보도와 과거 유사 사고를 사고별로 묶습니다.
+def _news_rows(record, siren_template, listed=""):
+    """현장 사고 항목 안에 붙이는 '관련 보도'(검증 기사 링크)와 '과거 유사 사고' 행입니다.
 
-    입력: incidents[(사고 카드로 가는 href, 사고 제목, 근거 레코드)], siren_template
-    출력: HTML 문자열. 보도와 유사 사고가 모두 없는 사고는 생략합니다.
+    입력: record(사이렌 근거), siren_template, listed(이미 근거 행에 넣은 HTML. 같은 기사는 다시 넣지 않음)
+    출력: <dt>/<dd> 행 HTML. 보도와 유사 사고가 모두 없으면 빈 문자열입니다.
     """
 
-    groups = []
-
-    for href, title, record in incidents:
-        news = [
-            "<li>" + _link(article["source_url"], article["title"])
-            + (' <span class="report-date">· 대표 기사</span>' if article["relation_type"] == "REPRESENTATIVE_NEWS" else "")
-            + "</li>"
-            for article in record.get("related_news", ())
-        ]
-        similar = [
-            "<li>" + _link(
-                _siren_url(siren_template, accident["siren_id"], accident["source_url"]),
-                f'{_day(accident["accident_date"], year=True)} {accident["summary"]}',
-            ) + "</li>"
-            for accident in record.get("similar_accidents", ())
-        ]
-
-        if not news and not similar:
-            continue
-
-        # 사고 항목의 '핵심 내용'처럼 왼쪽 열에 구분, 오른쪽 본문 열에 목록을 두어 글 시작 위치를 맞춥니다.
-        rows = "".join(f'<dt>{label}</dt><dd><ul class="report-news-list">{"".join(links)}</ul></dd>'
-                       for label, links in (("관련 보도", news), ("과거 유사 사고", similar)) if links)
-        groups.append(f"""
-    <div class="report-item report-news-group">
-      <h3>○ {escape(title)}</h3>
-      <dl class="report-entry-data">{rows}</dl>
-    </div>""")
-
-    return "".join(groups)
+    news = [
+        "<li>" + _link(article["source_url"], article["title"])
+        + (' <span class="report-date">· 대표 기사</span>' if article["relation_type"] == "REPRESENTATIVE_NEWS" else "")
+        + "</li>"
+        for article in record.get("related_news", ())
+        if escape(article["source_url"], quote=True) not in listed
+    ]
+    similar = [
+        "<li>" + _link(
+            _siren_url(siren_template, accident["siren_id"], accident["source_url"]),
+            f'{_day(accident["accident_date"], year=True)} {accident["summary"]}',
+        ) + "</li>"
+        for accident in record.get("similar_accidents", ())
+    ]
+    return "".join(f'<dt>{label}</dt><dd class="report-source"><ul class="report-news-list">{"".join(links)}</ul></dd>'
+                   for label, links in (("관련 보도", news), ("과거 유사 사고", similar)) if links)
 
 
 def _deadline_rows(entries, report, evidence, as_of):
@@ -471,7 +480,7 @@ def _domain_layout(report, evidence, as_of):
 
     entries = [(group, item) for group in GROUP_LABELS for item in report[group]]
     deadline_rows, deadlines = _deadline_rows([item for _, item in entries], report, evidence, as_of)
-    grouped = {code: [] for code in SECTIONS if code != "news"}
+    grouped = {code: [] for code in SECTIONS}
 
     for group, item in entries:
         record = evidence[item["evidence_id"]]
@@ -552,7 +561,7 @@ DETAIL_STEPS = ("brief", "standard", "full")
 
 
 def render_daily_report(bundle, domain, *, siren_url=None, max_pages=MAX_PAGES):
-    """담당 분야 리포트를 공문서 양식으로 그립니다. '먼저 확인' 아래에 출처 기준 4개 섹션(현장 사고·법령·정책·뉴스)을 둡니다.
+    """담당 분야 리포트를 공문서 양식으로 그립니다. '먼저 확인' 아래에 출처 기준 3개 섹션(현장 사고·법령·정책)을 둡니다.
 
     입력: bundle(reports.json 형식), domain(M1~M7), siren_url(프론트엔드 사이렌 상세 URL 규칙, 선택),
           max_pages(A4 최대 쪽수)
@@ -603,7 +612,7 @@ def _render_domain(bundle, domain, siren_url, details, compact_others):
     period = bundle["period"]
     layout = _domain_layout(report, evidence, period["as_of"])
     entries, anchors, deadlines = layout["entries"], layout["anchors"], layout["deadlines"]
-    bodies, references, incidents = {}, {}, []
+    bodies, references = {}, {}
 
     for code, bucket in layout["buckets"].items():
         cards, reference_cards = [], []
@@ -614,18 +623,16 @@ def _render_domain(bundle, domain, siren_url, details, compact_others):
             if record["feed"] == "KOSHA_SIRENS":
                 # KOSHA 원본은 근거란에 이미 연결되므로 제목은 프론트엔드 상세 화면에만 연결합니다.
                 title_url = _siren_url(siren_template, _evidence_siren_id(item["evidence_id"]), None)
-                incidents.append((f"#{anchor}", item["title"], record))
 
             card = _entry(item, record, domain, anchor, group, title_url=title_url,
                           analysis=bundle.get("analyses", {}).get(item["evidence_id"]),
                           analysis_detail=details.get(item["evidence_id"]),
-                          compact=compact_others and group != "primary")
+                          compact=compact_others and group != "primary", siren_template=siren_template)
             (reference_cards if group == "references" else cards).append(card)
 
         bodies[code] = "".join(cards)
         references[code] = "".join(reference_cards)
 
-    bodies["news"] = _news_groups(incidents, siren_template)
     priority_lines = []
 
     for item in report["priorities"]:
@@ -701,16 +708,17 @@ def _brief(code, key, entry, siren_template):
         meta.append(_link(record["source_url"], "원문"))
 
     links = " · ".join(_domain_link(domain, anchor, group) for domain, group, anchor in entry["links"])
+    news = _news_rows(record, siren_template)
     return f"""
     <article class="report-item report-brief" id="all-{code}-{entry['index']}">
       <h3>○ {title}</h3>
       <p class="report-date">{" · ".join(meta)}</p>
-      <p class="report-domain-links">분야 리포트 · {links}</p>
+      <p class="report-domain-links">분야 리포트 · {links}</p>{f'<dl class="report-entry-data">{news}</dl>' if news else ""}
     </article>"""
 
 
 def render_index(bundle, *, siren_url=None):
-    """전사 일일 종합 리포트를 분야별 리포트와 같은 공문서 양식·출처 기준 4개 섹션으로 그립니다.
+    """전사 일일 종합 리포트를 분야별 리포트와 같은 공문서 양식·출처 기준 3개 섹션으로 그립니다.
 
     입력: bundle(reports.json 형식), siren_url(프론트엔드 사이렌 상세 URL 규칙, 선택)
     출력: HTML 문자열. 여러 분야에 배정된 소식은 한 번만 표시하고 'M6 주 담당' 같은 링크로 각 분야 리포트의 항목에 연결합니다.
@@ -722,7 +730,7 @@ def render_index(bundle, *, siren_url=None):
     period = bundle["period"]
     group_rank = {group: index for index, group in enumerate(GROUP_LABELS)}
     reason_rank = {"before_work": 0, "due_soon": 1, "operational_change": 2}
-    combined = {code: {} for code in SECTIONS if code != "news"}
+    combined = {code: {} for code in SECTIONS}
     deadline_links, priorities, rows = {}, {}, []
 
     for domain, report in bundle["reports"].items():
@@ -759,7 +767,7 @@ def render_index(bundle, *, siren_url=None):
 
             priority["links"].append((domain, anchor))
 
-    bodies, incidents = {}, []
+    bodies = {}
 
     for code, entries in combined.items():
         ordered = _newest_first(entries.items(), lambda pair: pair[1]["record"], lambda pair: pair[0], code)
@@ -768,9 +776,6 @@ def render_index(bundle, *, siren_url=None):
         for index, (key, entry) in enumerate(ordered, 1):
             entry["index"] = index
             cards.append(_brief(code, key, entry, siren_template))
-
-            if entry["record"]["feed"] == "KOSHA_SIRENS":
-                incidents.append((f"#all-{code}-{index}", entry["title"], entry["record"]))
 
         bodies[code] = "".join(cards)
 
@@ -783,7 +788,6 @@ def render_index(bundle, *, siren_url=None):
         title = _link(record["source_url"], record["title"] or "의견 제출 안내")
         deadline_rows.append(_deadline_row(None, record, days, title, links))
 
-    bodies["news"] = _news_groups(incidents, siren_template)
     priority_lines = []
 
     for key, item in sorted(priorities.items(), key=lambda pair: reason_rank.get(pair[1]["reason"], len(reason_rank))):

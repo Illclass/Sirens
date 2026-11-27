@@ -1,4 +1,5 @@
 import json
+import re
 import tempfile
 import unittest
 from pathlib import Path
@@ -215,8 +216,26 @@ class LawImpactInReportTests(unittest.TestCase):
         markup = render_daily_report(self.law_bundle(), "M6")
 
         self.assertIn('확인·조치 <span class="report-ai-tag">AI 조사</span>', markup)
-        self.assertIn("<dt>업무 영향</dt><dd>공유 자료 변경</dd><dt>할 일</dt><dd>교안 수정</dd>", markup)
+        # 담당자에게 일을 배정하는 '할 일'은 싣지 않고 업무 영향만 씁니다.
+        self.assertIn("<dt>업무 영향</dt><dd>공유 자료 변경</dd>", markup)
+        self.assertNotIn("<dt>할 일</dt>", markup)
         self.assertNotIn("<dt>전달 대상</dt>", markup)
+
+    def test_law_analysis_shows_reason_scope_meaning_penalty_and_issues(self):
+        bundle = self.law_bundle()
+        result = bundle["analyses"][INCIDENT]["result"]
+        result["changes"][0]["meaning"] = "일정 교육을 이수하면 정기교육 시간이 면제되어 교육 부담이 줄어든다."
+        result.update(background=[{"text": "중복 교육 부담을 줄이려는 개정이다.", "evidence_ids": ["doc:1105"]}],
+                      applies_to=[{"text": "방사선·항만 교육 이수 근로자", "evidence_ids": ["doc:1105"]}],
+                      penalties=[{"text": "교육 미실시 시 과태료", "evidence_ids": ["doc:1105"]}],
+                      issues=[{"text": "면제 인정 범위가 고시로 정해질 예정이다.", "evidence_ids": ["doc:1105"]}])
+
+        markup = render_daily_report(bundle, "M6")
+        block = markup.split('class="report-group">개정 영향', 1)[1].split("<dt>근거</dt>", 1)[0]
+
+        labels = re.findall(r"<dt>([^<]+)</dt>", block)
+        self.assertEqual(labels, ["개정 이유", "적용 대상", "바뀐 내용", "새 의무", "위반 시 제재", "시행·기한", "검토 쟁점"])
+        self.assertIn("<br>실무 의미: 일정 교육을 이수하면", block)
 
     def test_draft_rows_stay_when_the_agent_found_no_impact_for_the_domain(self):
         bundle = self.law_bundle()
@@ -243,7 +262,7 @@ class LawImpactInReportTests(unittest.TestCase):
         self.assertEqual((reference["priority"], reference["ai_impact"]["task"]), ("none", "중대재해 대응 매뉴얼"))
         markup = render_daily_report(bundle, "M5")
         self.assertIn("· AI 판단", markup)
-        self.assertIn("<dt>업무 영향</dt><dd>신고 대상 확대</dd><dt>할 일</dt><dd>매뉴얼 점검</dd>", markup)
+        self.assertIn("<dt>업무 영향</dt><dd>신고 대상 확대</dd>", markup)
 
 
 class AnalysisPriorityTests(unittest.TestCase):
