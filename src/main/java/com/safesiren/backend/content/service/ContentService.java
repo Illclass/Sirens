@@ -6,13 +6,11 @@ import com.safesiren.backend.content.entity.ContentType;
 import com.safesiren.backend.content.repository.ContentRepository;
 import com.safesiren.backend.global.common.PageResponse;
 import java.util.EnumMap;
-import java.util.List;
 import java.util.Map;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
-import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -32,17 +30,16 @@ public class ContentService {
     // @param size 1~100
 
     public ContentListResponse getContents(ContentType type, String keyword, int page, int size) {
-        // 1. 전체 탭이면 4종 전부, 아니면 고른 종류 하나
-        List<ContentType> types = (type == null) ? List.of(ContentType.values()) : List.of(type);
+        // 1. 탭: 전체면 null, 아니면 'NEWS' 같은 글자 (native 쿼리라 enum 대신 문자열로 넘김)
+        String typeName = (type == null) ? null : type.name();
 
         // 2. 검색어 → LIKE 패턴
         String pattern = toLikePattern(keyword);
 
-        // 3·4. 명세 page(1부터) → Spring(0부터), 게시일 최신순 + 같은 날짜면 번호 큰 순
-        Pageable pageable = PageRequest.of(page - 1, size,
-                Sort.by(Sort.Order.desc("contentDate"), Sort.Order.desc("id")));
+        // 3·4. 명세 page(1부터) → Spring(0부터), 정렬(게시일 최신순 + 번호 큰 순)은 쿼리에 고정
+        Pageable pageable = PageRequest.of(page - 1, size);
 
-        Page<ContentListItem> result = contentRepository.search(types, pattern, pageable)
+        Page<ContentListItem> result = contentRepository.search(typeName, pattern, pageable)
                 .map(ContentListItem::from);
 
         // 5. 탭별 건수: 4종 모두 0으로 시작 → DB 결과로 덮어쓰기
@@ -51,8 +48,7 @@ public class ContentService {
             countByType.put(t, 0L);
         }
         contentRepository.countByType(pattern)
-                .forEach(c -> countByType.put(c.type(), c.count()));
-
+                .forEach(row -> countByType.put(ContentType.valueOf(row.getType()), row.getCount()));
         return new ContentListResponse(PageResponse.of(result), countByType);
     }
 
