@@ -1,11 +1,14 @@
 import unittest
 from datetime import date, datetime
 from types import SimpleNamespace
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, patch
+
+from openai import APIConnectionError, LengthFinishReasonError
 
 from app.news.discovery import (
     AccidentNews, DiscoveryResult, extract_accident, possible_duplicate, same_siren_accident, similar_kind,
 )
+from app.db.news.standalone import collect_standalone_news
 from app.news.siren import SEOUL
 
 
@@ -71,3 +74,30 @@ class AccidentDiscoveryTests(unittest.TestCase):
         article = {**ARTICLE, "body_text": body}
 
         self.assertEqual(extract(event(evidence=body), article).accident_date, DAY)
+
+
+@patch.dict("os.environ", {"DATABASE_URL": "postgresql://example.test/db"})
+@patch("app.db.news.standalone.load_dotenv")
+@patch("app.db.news.standalone.OpenAI")
+@patch("app.db.news.standalone.psycopg.connect")
+class StandaloneCollectionTests(unittest.TestCase):
+    def collect(self, failures):
+        articles = iter([{**ARTICLE, "url": "https://example.test/a"}, {**ARTICLE, "url": "https://example.test/b"}])
+
+        with patch("app.db.news.standalone.read_candidates", return_value=articles), \
+                patch("app.db.news.standalone.extract_accident", side_effect=failures):
+            return collect_standalone_news([], since=date(2026, 11, 20), until=date(2026, 11, 25), max_candidates=5, limit=3)
+
+    def test_one_filtered_article_does_not_stop_the_remaining_candidates(self, *mocks):
+        result = self.collect([LengthFinishReasonError(completion=MagicMock()), None])
+
+        self.assertEqual(result["checked_bodies"], 2)
+        self.assertEqual(result["skipped"], [{"stage": "article_facts", "url": "https://example.test/a",
+                                              "error": "LengthFinishReasonError"}])
+        self.assertEqual(result["errors"], [])
+
+    def test_api_failure_still_stops_the_batch(self, *mocks):
+        result = self.collect([APIConnectionError(request=MagicMock()), None])
+
+        self.assertEqual(result["checked_bodies"], 1)
+        self.assertEqual(result["errors"], [{"stage": "article_facts", "error": "APIConnectionError"}])

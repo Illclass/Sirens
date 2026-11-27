@@ -37,8 +37,12 @@ def main(argv=None):
 
     args = parser.parse_args(argv)
 
-    if args.output.exists():
+    # 모델 호출이 끝난 뒤 저장에서 실패하면 비용과 시간이 버려지므로 실행 전에 경로를 확인합니다.
+    if args.output.exists() or args.output.is_symlink():
         parser.error(f"이미 있는 파일입니다: {args.output}")
+
+    if not args.output.parent.is_dir():
+        parser.error(f"저장할 폴더가 없습니다: {args.output.parent}")
 
     load_dotenv(ENV_FILE)
     database_url = os.getenv("DATABASE_URL")
@@ -50,6 +54,8 @@ def main(argv=None):
         with psycopg.connect(database_url, connect_timeout=5, autocommit=True) as connection:
             # 에이전트는 DB를 읽기만 합니다. 세션 전체를 읽기 전용으로 둬 실수로도 쓰지 않게 합니다.
             connection.execute("SET SESSION CHARACTERISTICS AS TRANSACTION READ ONLY")
+            # 벡터·본문 검색이 느려져도 한 조회가 실행 전체를 붙잡지 않게 합니다.
+            connection.execute("SET statement_timeout = '30s'")
 
             if args.agent == "incident":
                 result = investigate_incident(connection, str(args.siren_id), model=args.model)

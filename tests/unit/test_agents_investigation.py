@@ -15,7 +15,9 @@ from app.agents.incident import (
     CaseComparison, Finding, IncidentBriefing, RuleFinding, _rule_check, investigate_incident, load_siren,
     similar_accidents_tool, statistics_tool,
 )
-from app.agents.law_impact import DomainImpact, LawImpactAnalysis, _impact_check, analyze_law_change, load_law_document
+from app.agents.law_impact import (
+    DomainImpact, LawImpactAnalysis, _impact_check, analyze_law_change, load_law_document, subject_document_tool,
+)
 from app.agents.loop import Plan
 from app.agents.tools import ToolBox, ToolContext, ToolRequest
 from app.agents.writing import check_item, write_with_evidence
@@ -56,6 +58,20 @@ class WritingTests(unittest.TestCase):
         self.assertIn("없는 근거", check_item(Finding(text="사망", evidence_ids=["siren:9"]), trace))
         self.assertIn("1~4개", check_item(Finding(text="사망", evidence_ids=[]), trace))
         self.assertIn("3", check_item(Finding(text="3명이 사망했다.", evidence_ids=["siren:1"]), trace))
+
+    def test_numbers_are_compared_as_tokens_across_date_and_comma_styles(self):
+        trace = trace_of(evidence("siren:1", "siren", "2026-11-05 1명 사망, 비용 1000원", score=0.8142,
+                                  document_id=1105, effective_date="20260302"))
+
+        for text in ("2026.11.05 1명 사망", "2026년 11월 5일", "1,000원", "2026. 3. 2. 시행"):
+            with self.subTest(text=text):
+                self.assertIsNone(check_item(Finding(text=text, evidence_ids=["siren:1"]), trace))
+
+        # 근거 숫자의 일부(2026의 6)나 검색 지표(점수 0.8142, 문서 ID 1105)와 겹쳐도 근거에 없는 수치는 통과하지 않습니다.
+        for text, number in (("6명 사망", "6"), ("8명 부상", "8"), ("15명 사망", "15"), ("0.8 증가", "0.8")):
+            with self.subTest(text=text):
+                self.assertEqual(check_item(Finding(text=text, evidence_ids=["siren:1"]), trace),
+                                 f"인용한 근거에 없는 수치입니다: {number}")
 
     def test_domain_codes_are_not_checked_as_numbers(self):
         trace = trace_of(evidence("doc:1", "law_document", "교육내용을 강화한다."))
@@ -125,6 +141,15 @@ class IncidentAgentTests(unittest.TestCase):
 
         self.assertEqual(read.call_args.args[1][0]["siren_id"], UUID(SIREN_ID))
         self.assertEqual(found[0].evidence_id, "siren:b")
+
+    def test_similar_accidents_fall_back_to_the_accident_date_without_a_publish_date(self):
+        subject = {"siren_id": SIREN_ID, "description": "", "region": "", "cause_object": None,
+                   "accident_type": "질식", "published_date": None, "accident_date": "2026-11-05"}
+
+        with patch("app.agents.incident.read_similar_accidents", return_value={}) as read:
+            similar_accidents_tool().run(None, ToolContext(connection=MagicMock(), extra={"subject": subject}))
+
+        self.assertEqual(read.call_args.args[2], "2026-11-05")
 
     def test_statistics_lines_keep_period_and_kind(self):
         connection = MagicMock()
@@ -202,6 +227,30 @@ class LawImpactAgentTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "개정 문서가 아닙니다"):
             load_law_document(self.law_connection(feed="MOEL_PRESS"), 1105)
 
+    def test_subject_chunks_keep_the_document_link(self):
+        connection = MagicMock()
+        connection.execute.return_value = result(fetchall=[(31, "부칙 제1조 이 규칙은 공포한 날부터 시행한다.", 4)])
+        subject = {"title": "시행규칙 개정", "source_url": "https://example.test/1105"}
+        tool = subject_document_tool()
+
+        found = tool.run(tool.arguments(keyword="부칙"),
+                         ToolContext(connection=connection, extra={"subject": subject, "subject_document_id": 1105}))
+
+        self.assertEqual((found[0].evidence_id, found[0].source_url), ("chunk:31", "https://example.test/1105"))
+
+    def test_created_model_client_is_closed_after_the_run(self):
+        client = MagicMock()
+        client.__enter__.return_value = client
+        client.chat.completions.parse.side_effect = [
+            parsed(Plan(assessment="충분", finish=True, requests=[])),
+            parsed(LawImpactAnalysis(changes=[], effective=[], obligations=[], domain_impacts=[], gaps=[])),
+        ]
+
+        with patch("app.agents.law_impact.make_client", return_value=client):
+            analyze_law_change(self.law_connection(), 1105, routing=ROUTING, law_search=lambda query, top_k: [])
+
+        client.__exit__.assert_called_once()
+
     def test_domain_impacts_use_known_domains_and_tasks(self):
         check = _impact_check(ROUTING["domains"])
         trace = trace_of(evidence("doc:1", "law_document"), evidence("law:1", "law_article"))
@@ -241,6 +290,14 @@ class AgentCommandTests(unittest.TestCase):
                 run_agent(["law", "--document-id", "1", "--output", str(existing)])
 
             self.assertEqual(existing.read_text(encoding="utf-8"), "{}")
+
+    def test_missing_output_folder_fails_before_running_the_agent(self):
+        with tempfile.TemporaryDirectory() as folder, patch("sys.stderr"), \
+                patch("scripts.agents.run.analyze_law_change") as analyze:
+            with self.assertRaises(SystemExit):
+                run_agent(["law", "--document-id", "1", "--output", str(Path(folder) / "없음" / "result.json")])
+
+        analyze.assert_not_called()
 
 
 if __name__ == "__main__":

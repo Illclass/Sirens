@@ -4,6 +4,8 @@
 보고서, 과거 유사 사고, 재해유형 통계, 연결된 기사, 고시·보도자료). 근거가 모이면 사고 브리핑을 쓰고,
 항목마다 인용 근거와 수치를 검사합니다. DB는 읽기만 합니다.
 """
+from contextlib import nullcontext
+from datetime import date
 from typing import Literal
 from uuid import UUID
 
@@ -135,8 +137,11 @@ def similar_accidents_tool():
         seed = {"siren_id": key, "description": subject["description"], "region": subject["region"],
                 "cause_object": subject["cause_object"], "accident_type": subject["accident_type"]}
 
+        # 게시일이 비어 있으면 'published_date < NULL'로 항상 0건이 되므로 사고일, 그것도 없으면 오늘을 기준으로 삼습니다.
+        before = subject["published_date"] or subject["accident_date"] or date.today().isoformat()
+
         with context.connection.cursor(row_factory=dict_row) as cur:
-            similar = read_similar_accidents(cur, [seed], subject["published_date"])
+            similar = read_similar_accidents(cur, [seed], before)
 
         return [Evidence(evidence_id=f"siren:{item['siren_id']}", kind="similar_siren",
                          title=f"과거 유사 사고(사이렌) {item['accident_date']}", text=item["summary"],
@@ -155,8 +160,8 @@ def investigation_cases_tool():
             SELECT ac.content_id, t.name, ac.accident_date, ac.industry_name, ac.accident_summary, ac.causes,
                    ac.prevention_measures, d.source_url,
                    (SELECT count(*) FROM unnest(%s::text[]) AS k(word)
-                    WHERE concat_ws(' ', ac.accident_summary, ac.causes, ac.work_activity, ac.equipment)
-                          LIKE '%%' || k.word || '%%') AS hits
+                    WHERE strpos(concat_ws(' ', ac.accident_summary, ac.causes, ac.work_activity, ac.equipment),
+                                 k.word) > 0) AS hits
             FROM public.accident_cases ac
             LEFT JOIN public.accident_types t ON t.id = ac.accident_type_id
             LEFT JOIN LATERAL (
@@ -273,15 +278,16 @@ def investigate_incident(connection, siren_id, *, client=None, model=DEFAULT_MOD
     """
 
     subject, seed = load_siren(connection, siren_id)
-    client = client or make_client(model)
     context = ToolContext(connection=connection, extra={"subject": subject})
 
-    def writer(state):
-        return write_with_evidence(client, model, WRITE_GOAL, state, IncidentBriefing, extra_check=_rule_check)
+    # 받은 클라이언트는 호출한 쪽이 닫고, 여기서 만든 클라이언트는 실행이 끝나면 닫습니다.
+    with nullcontext(client) if client else make_client(model) as active:
+        def writer(state):
+            return write_with_evidence(active, model, WRITE_GOAL, state, IncidentBriefing, extra_check=_rule_check)
 
-    state = run_research(subject, planner=llm_planner(client, model, PLAN_GOAL), writer=writer,
-                         toolbox=incident_toolbox(law_search=law_search, embed=embed), context=context,
-                         limits=limits, seed=seed)
+        state = run_research(subject, planner=llm_planner(active, model, PLAN_GOAL), writer=writer,
+                             toolbox=incident_toolbox(law_search=law_search, embed=embed), context=context,
+                             limits=limits, seed=seed)
     briefing, dropped = state["result"]
     return {
         "agent": "incident_investigation", "model": model, "subject": subject,

@@ -7,6 +7,7 @@ DB에는 법령의 이전 버전이 없어 조문을 직접 비교하지 않습�
 개정이유·주요내용, 신구조문대비표 청크를 근거로 쓰고, 결과에 어떤 근거로 비교했는지(comparison_basis)를 남깁니다.
 DB는 읽기만 합니다.
 """
+from contextlib import nullcontext
 from typing import Literal
 
 from pydantic import BaseModel, Field
@@ -159,7 +160,8 @@ def load_law_document(connection, document_id):
     tables = connection.execute(
         """
         SELECT chunk_id, chunk_text, page_start FROM public.document_chunks
-        WHERE document_id = %s AND is_current AND (chunk_text LIKE ANY(%s) OR (chunk_text LIKE '%%현%%행%%' AND chunk_text LIKE '%%개%%정%%안%%'))
+        WHERE document_id = %s AND is_current
+          AND (chunk_text LIKE ANY(%s) OR (chunk_text ~ '현\s*행' AND chunk_text ~ '개\s*정\s*안'))
         ORDER BY chunk_index LIMIT 3
         """,
         (document_id, [f"%{word}%" for word in COMPARISON_TABLE]),
@@ -189,9 +191,10 @@ def subject_document_tool():
             """,
             (context.extra["subject_document_id"], arguments.keyword),
         ).fetchall()
-        title = context.extra["subject"]["title"]
+        subject = context.extra["subject"]
         return [Evidence(evidence_id=f"chunk:{chunk_id}", kind="subject_chunk",
-                         title=f"{title} · 본문·첨부" + (f" p.{page}" if page else ""), text=clip(text, 2000))
+                         title=f"{subject['title']} · 본문·첨부" + (f" p.{page}" if page else ""), text=clip(text, 2000),
+                         source_url=subject["source_url"])
                 for chunk_id, text, page in rows]
 
     return Tool("read_subject_document", "대상 개정 문서의 본문·첨부(신구조문대비표, 부칙 등)에서 단어가 들어간 대목을 읽는다.",
@@ -237,15 +240,17 @@ def analyze_law_change(connection, document_id, *, client=None, model=DEFAULT_MO
     config = routing or load_routing()
     domains = {code: {"name": spec["name"], "tasks": spec["tasks"]} for code, spec in config["domains"].items()}
     subject = {**subject, "company_domains": domains}
-    client = client or make_client(model)
     context = ToolContext(connection=connection, extra={"subject": subject, "subject_document_id": document_id})
 
-    def writer(state):
-        return write_with_evidence(client, model, WRITE_GOAL, state, LawImpactAnalysis, extra_check=_impact_check(domains))
+    # 받은 클라이언트는 호출한 쪽이 닫고, 여기서 만든 클라이언트는 실행이 끝나면 닫습니다.
+    with nullcontext(client) if client else make_client(model) as active:
+        def writer(state):
+            return write_with_evidence(active, model, WRITE_GOAL, state, LawImpactAnalysis,
+                                       extra_check=_impact_check(domains))
 
-    state = run_research(subject, planner=llm_planner(client, model, PLAN_GOAL), writer=writer,
-                         toolbox=law_impact_toolbox(law_search=law_search, embed=embed), context=context,
-                         limits=limits, seed=seed)
+        state = run_research(subject, planner=llm_planner(active, model, PLAN_GOAL), writer=writer,
+                             toolbox=law_impact_toolbox(law_search=law_search, embed=embed), context=context,
+                             limits=limits, seed=seed)
     analysis, dropped = state["result"]
     return {
         "agent": "law_impact", "model": model, "subject": {key: value for key, value in subject.items() if key != "company_domains"},

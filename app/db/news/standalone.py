@@ -5,7 +5,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 import psycopg
 from dotenv import load_dotenv
-from openai import OpenAI, OpenAIError
+from openai import ContentFilterFinishReasonError, LengthFinishReasonError, OpenAI, OpenAIError
 from psycopg.types.json import Jsonb
 
 from app.collectors.news.article import read_article
@@ -166,7 +166,7 @@ def collect_standalone_news(articles, *, since, until, max_candidates, limit):
     if not database_url:
         raise ValueError("DATABASE_URL이 설정되지 않았습니다.")
 
-    result = {"checked_bodies": 0, "confirmed": 0, "duplicates_or_sirens": 0, "saved": [], "errors": []}
+    result = {"checked_bodies": 0, "confirmed": 0, "duplicates_or_sirens": 0, "saved": [], "skipped": [], "errors": []}
     selected = []
 
     with psycopg.connect(database_url, connect_timeout=5, autocommit=True) as connection, \
@@ -176,6 +176,10 @@ def collect_standalone_news(articles, *, since, until, max_candidates, limit):
 
             try:
                 event = extract_accident(article, client=client, since=since, until=until)
+            except (ContentFilterFinishReasonError, LengthFinishReasonError) as error:
+                # 사망사고 기사 한 건이 콘텐츠 필터·출력 한도에 걸린 것이므로 그 기사만 건너뛰고 다음 후보를 봅니다.
+                result["skipped"].append({"stage": "article_facts", "url": article["url"], "error": type(error).__name__})
+                continue
             except OpenAIError as error:
                 result["errors"].append({"stage": "article_facts", "error": type(error).__name__})
                 break

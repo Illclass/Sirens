@@ -468,7 +468,9 @@ def collect_evidence(connection, config, domains, start, end, as_of, *, daily=Fa
         related_laws = [{**articles[key], "basis": basis} for key, basis in mentions.items() if key in articles]
         evidence[evidence_id] = {
             **source, "selection": selection, "rule_matches": matches, "suggested_routes": codes,
-            "body_excerpt": _excerpt(body, keywords, focus=findings, limit=1200 if findings else 560) if body else None,
+            # 독립 기사의 근거 대목은 저장 단계에서 650자 이내로 검증되므로 끝(피해·경위)이 잘리지 않게 그대로 둡니다.
+            "body_excerpt": _excerpt(body, keywords, focus=findings,
+                                     limit=1200 if findings else 650 if source["feed"] in NEWS_FEEDS else 560) if body else None,
             "chunks": attachments, "related_news": related_news,
             "related_laws": related_laws[:law_policy["max_items"]],
             "similar_accidents": similar.get(source.get("siren_id"), []),

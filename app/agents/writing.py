@@ -21,13 +21,11 @@ WRITER_RULES = """너는 산업안전 조사 결과를 작성한다. subject와 
 작성 목표:
 """
 NUMBER = re.compile(r"\d+(?:[.,]\d+)*")
+# 검색 순위·내부 식별자는 원문 사실이 아니므로 수치 대조 대상에서 뺍니다(예: 유사도 0.8142가 '8'을 통과시키지 않게).
+INTERNAL_METADATA = {"score", "similarity", "document_id", "keyword_hits", "has_before_after"}
 # 코드·분류 값(담당 분야 M4, 업무명, 의무 분류)은 원문 사실이 아니므로 수치 검사에서 뺍니다.
 LABEL_FIELDS = {"domain", "task", "category"}
 MAX_EVIDENCE_TEXT = 1200
-
-
-def _compact(text):
-    return "".join((text or "").split())
 
 
 def _item_lists(result):
@@ -45,6 +43,38 @@ def _item_text(item):
                     if key != "evidence_ids" and key not in LABEL_FIELDS and isinstance(value, str))
 
 
+def _number_tokens(text):
+    """수치를 비교용 토큰으로 바꿉니다. 쉼표 자릿수는 붙이고('1,000'→'1000'), 앞자리 0은 뺍니다('05'→'5')."""
+
+    return {token.replace(",", "").lstrip("0") or "0" for token in NUMBER.findall(text or "")}
+
+
+def source_numbers(text):
+    """근거의 수치 토큰. '2026-11-05'와 '2026.11.05'를 같게 보도록 점으로 이은 수는 각 자리도 넣고,
+    법령 시행일처럼 붙여 쓴 '20260302'는 연·월·일로 나눠 넣습니다."""
+
+    tokens = _number_tokens(text)
+    parts = {part.lstrip("0") or "0" for token in tokens for part in token.split(".")}
+    dates = {piece.lstrip("0") or "0" for token in tokens if len(token) == 8 and token[:2] in ("19", "20")
+             for piece in (token[:4], token[4:6], token[6:])}
+    return tokens | parts | dates
+
+
+def unsupported_numbers(text, cited):
+    """text의 수치 중 근거 토큰 cited로 확인되지 않는 것. 점으로 이은 수(날짜 등)는 모든 자리가 있으면 통과합니다."""
+
+    missing = []
+
+    for raw in NUMBER.findall(text or ""):
+        token = raw.replace(",", "").lstrip("0") or "0"
+        parts = [part.lstrip("0") or "0" for part in token.split(".")]
+
+        if token not in cited and not (len(parts) > 1 and all(part in cited for part in parts)):
+            missing.append(raw)
+
+    return list(dict.fromkeys(missing))
+
+
 def check_item(item, trace):
     """항목 하나의 공통 검사. 문제가 없으면 None, 있으면 사유 문자열."""
 
@@ -58,14 +88,18 @@ def check_item(item, trace):
     if missing:
         return f"조사 기록에 없는 근거입니다: {', '.join(missing)}"
 
-    cited = _compact(" ".join(
-        f"{trace.evidence[key].title} {trace.evidence[key].text} {' '.join(map(str, trace.evidence[key].metadata.values()))}"
-        for key in ids
-    ))
-    unsupported = [number for number in NUMBER.findall(_item_text(item)) if _compact(number) not in cited]
+    cited = set()
+
+    for key in ids:
+        source = trace.evidence[key]
+        facts = " ".join(str(value) for name, value in source.metadata.items()
+                         if name not in INTERNAL_METADATA and value is not None)
+        cited |= source_numbers(f"{source.title} {source.text} {facts}")
+
+    unsupported = unsupported_numbers(_item_text(item), cited)
 
     if unsupported:
-        return f"인용한 근거에 없는 수치입니다: {', '.join(dict.fromkeys(unsupported))}"
+        return f"인용한 근거에 없는 수치입니다: {', '.join(unsupported)}"
 
     return None
 
