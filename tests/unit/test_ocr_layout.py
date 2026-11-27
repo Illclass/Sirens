@@ -38,6 +38,19 @@ class OCRLayoutTests(unittest.TestCase):
             {"view": "wide", "scale": 2, "crop_box": [100, 440, 900, 505], "text": other or text, "confidence": 0.97},
         ]}
 
+    def test_includes_last_line_above_the_illustration(self):
+        raw = card()
+        raw["images"][0]["fields"].extend([
+            field("균형을", 500, 576),
+            field("잃고 개구부로 떨어짐", 500, 628),
+            field("삽화 속 텍스트", 500, 665),
+        ])
+
+        body = prepare_document(raw, 992, 1403)["prepared"]["sections"]["body"]
+
+        self.assertTrue(body.endswith("잃고 개구부로 떨어짐"))
+        self.assertNotIn("삽화 속 텍스트", body)
+
     def test_date_crop_recovers_actual_prefix_and_keeps_prose(self):
         raw = card(body="'26년1 10월 21일(수) 10:01경 장소와 사고 내용", release="배포일시: 2026년 10월 22일 17:00")
         raw["date_recovery"] = [self.crop_readings("'26년 10월 21일(수) 10:01경")]

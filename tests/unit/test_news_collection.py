@@ -58,6 +58,8 @@ class NewsCollectionTests(unittest.TestCase):
         self.assertEqual(articles, [{"title": "보도 제목", "url": citation.url, "feed": "WEB_NEWS"}])
         self.assertFalse(create.call_args.kwargs["store"])
         self.assertEqual(create.call_args.kwargs["max_tool_calls"], 1)
+        self.assertEqual(create.call_args.kwargs["model"], "gpt-6-luna")
+        self.assertEqual(create.call_args.kwargs["reasoning"], {"effort": "none"})
 
     @patch.dict("os.environ", {"NAVER_CLIENT_ID": "test", "NAVER_CLIENT_SECRET": "test"})
     @patch("app.collectors.news.client.requests.get")

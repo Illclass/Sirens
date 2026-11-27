@@ -32,6 +32,9 @@ class ArticleSummaryTests(unittest.TestCase):
 
         summary = summarize_article("11월 11일 오늘의 안전 상황", body, client=client)
         payload = json.loads(model.call_args.kwargs["messages"][1]["content"])
+        self.assertEqual(model.call_args.kwargs["model"], "gpt-6-luna")
+        self.assertEqual(model.call_args.kwargs["reasoning_effort"], "none")
+        self.assertNotIn("temperature", model.call_args.kwargs)
 
         self.assertEqual(summary, "사업장 사고 두 건이 발생했다.")
         self.assertEqual(

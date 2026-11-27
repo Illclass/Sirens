@@ -8,6 +8,7 @@ from pydantic import BaseModel
 
 from app.news.siren import MECHANISMS, compact
 from app.news.verification import EVENT_DATE, FATAL_OUTCOMES, event_day
+from app.openai_models import COLLECTION_MODEL, collection_chat_options
 
 
 PROMPT = """기사 원문에서 주제로 보도한 최근 단일 산업재해 한 건을 추출한다.
@@ -127,13 +128,13 @@ def location_in_evidence(event, text):
                for alias in provinces)
 
 
-def extract_accident(article, *, client, since, until):
+def extract_accident(article, *, client, since, until, model=COLLECTION_MODEL):
     """모델이 고른 사고일·지역·피해를 원문 대목과 대조합니다."""
     published = article["published_at"].date()
     body = article["body_text"]
     response = client.chat.completions.parse(
-        model="gpt-4.1-mini",
-        temperature=0,
+        model=model,
+        **collection_chat_options(model),
         max_completion_tokens=750,
         store=False,
         response_format=DiscoveryResult,

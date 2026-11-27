@@ -134,7 +134,7 @@ def main(*, max_images: int | None = None, max_attempts: int = 3,
             for warning in raw.get("prepared", {}).get("warnings", []):
                 print(f"  참고: {warning['message']}")
 
-            # 4. GPT-4o-mini 구조화
+            # 4. GPT-6 Luna로 OCR 텍스트 구조화
             stage = "structure"
             result = structure_ocr(raw, accident_types=accident_types)
             match_accident_type(result.재해유형, accident_types)
