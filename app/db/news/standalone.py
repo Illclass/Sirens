@@ -2,6 +2,7 @@
 import os
 import re
 from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime
 
 import psycopg
 from dotenv import load_dotenv
@@ -182,9 +183,10 @@ def read_candidates(articles, *, limit, connection=None):
                 continue
 
             published = article["published_at"].astimezone(SEOUL)
+            original = page[0].date() if isinstance(page[0], datetime) else page[0]
             body = page[1].replace("\x00", "").strip()
 
-            if len(body) >= 40 and SERIOUS.search(body) and (page[0] is None or page[0] == published.date()):
+            if len(body) >= 40 and SERIOUS.search(body) and (original is None or original == published.date()):
                 yield {**article, "published_at": published, "body_text": body}
 
 

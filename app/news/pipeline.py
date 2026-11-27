@@ -29,12 +29,12 @@ def search_and_verify_news(accident, previous):
                 new_articles.append(article)
 
         if new_articles:
-            ranks, inaccessible, bodies = verify_articles(accident, new_articles)
+            ranks, inaccessible, sources = verify_articles(accident, new_articles)
             verified.update(ranks)
             unreadable.update(inaccessible)
 
-            for url, body in bodies.items():
-                articles_by_url[url] = {**articles_by_url[url], "body_text": body}
+            for url, source in sources.items():
+                articles_by_url[url] = {**articles_by_url[url], **source}
 
     existing = [
         {"url": url, "title": title, "feed": feed}

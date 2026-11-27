@@ -7,6 +7,7 @@ from tempfile import TemporaryDirectory
 from urllib.parse import quote, urlsplit
 
 from app.reports.evidence import NEWS_FEEDS
+from app.reports.pages import estimate_pages
 
 
 STYLE_PATH = Path(__file__).with_name("report.css")
@@ -70,7 +71,7 @@ def _deadline(record):
     return f'<time datetime="{escape(day, quote=True)}">{escape(_day(day))}</time>'
 
 
-def _citations(item, record, domain):
+def _citations(item, record, domain, analysis=None):
     is_siren = record["feed"] == "KOSHA_SIRENS"
     label = "KOSHA 중대재해 사이렌 · 사고 개요 및 예방대책" if is_siren else "고용노동부 원문"
 
@@ -118,6 +119,17 @@ def _citations(item, record, domain):
         if article and article["source_url"] != source_url and article["source_url"] not in attachments:
             article_label = "대표 기사 본문 인용" if "representative_news" in cited_sources else "관련 보도"
             citations.append(f"{article_label} · " + _link(article["source_url"], article["title"]))
+
+    # 심층 분석·개정 영향이 인용한 문서(재해조사보고서, 검증 기사, 고시 등)도 같은 근거 목록에 둡니다.
+    # 리포트 원문·첨부와 주소가 같으면 다시 넣지 않고, 주소가 없는 근거(조문 등)는 분석 본문에 이름이 나옵니다.
+    listed = {source_url, *attachments}
+
+    for source in (analysis or {}).get("sources", {}).values():
+        url = source.get("source_url")
+
+        if url and url not in listed:
+            listed.add(url)
+            citations.append(_link(url, _source_name(source["title"])))
 
     return "".join(f"<li>{citation}</li>" for citation in citations)
 
@@ -203,7 +215,102 @@ def _action_rows(item, ai_tag, checks):
     return f'<dt class="report-group">확인·조치{ai_tag}</dt>{rows}'
 
 
-def _entry(item, record, domain, anchor, group, *, title_url=None):
+def _list(lines):
+    lines = [line for line in lines if line]
+
+    if not lines:
+        return ""
+
+    if len(lines) == 1:
+        return lines[0]
+
+    return '<ul class="report-findings">' + "".join(f"<li>{line}</li>" for line in lines) + "</ul>"
+
+
+def _source_name(title):
+    """근거 제목에서 문서 이름만 남깁니다. 예: '시행규칙 개정 · 신구조문대비표 p.3' → '시행규칙 개정', '검증 기사 · 제목' → '제목'."""
+
+    title = title.split(" p.")[0]
+
+    if title.startswith("검증 기사 · "):
+        return title.removeprefix("검증 기사 · ")
+
+    return title.rsplit(" · ", 1)[0]
+
+
+def _requirement(text):
+    """조문 요구사항에서 검증용 '조문 원문' 인용을 뺀 설명 부분입니다(원문은 분석 근거 링크와 reports.json에 남음)."""
+
+    return " ".join(text.split("조문 원문")[0].split()).rstrip(" .:") + "."
+
+
+# 심층 분석 분량. 문장은 자르지 않고 보여줄 항목 수만 줄입니다. None은 전부입니다.
+ANALYSIS_DETAIL = {
+    "full": {"causes": None, "rules": None, "rule_text": "full", "similar": 3, "stats": None,
+             "changes": None, "before": True, "effective": None, "obligations": None},
+    "standard": {"causes": 2, "rules": 4, "rule_text": "requirement", "similar": 2, "stats": 1,
+                 "changes": 5, "before": False, "effective": 2, "obligations": 4},
+    "brief": {"causes": 1, "rules": 4, "rule_text": "name", "similar": 1, "stats": 1,
+              "changes": 3, "before": False, "effective": 2, "obligations": 3},
+}
+
+
+def _analysis_rows(analysis, domain, ai_tag, detail="standard"):
+    """조사 에이전트의 심층 분석(사고) 또는 개정 영향(법령) 행입니다.
+
+    detail(full·standard·brief)에 따라 보여줄 항목 수만 달라지고, 각 항목의 문장은 그대로 씁니다.
+    분석이 인용한 문서 링크는 항목의 '근거' 행에 합칩니다.
+    """
+
+    if not analysis or detail is None:
+        return ""
+
+    spec = ANALYSIS_DETAIL[detail]
+    result = analysis["result"]
+
+    def take(items, key):
+        return items if spec[key] is None else items[:spec[key]]
+
+    if analysis["kind"] == "incident":
+        title = "심층 분석"
+
+        def rule(item):
+            if spec["rule_text"] == "name":
+                return escape(item["rule"])
+
+            text = f"{escape(item['rule'])} — {escape(_requirement(item['requirement']))}"
+            return text + (f"<br>이 사고와의 연결: {escape(item['relevance'])}" if spec["rule_text"] == "full" else "")
+
+        rows = [
+            ("원인 추정", [escape(item["text"]) for item in take(result["suspected_causes"], "causes")]),
+            ("적용 기준", [rule(item) for item in take(result["applicable_rules"], "rules")]),
+            ("유사 사례", [f"{escape(item['case'])}<br>공통점: {escape(item['common'])}<br>차이점: {escape(item['different'])}"
+                          for item in take(result["similar_cases"], "similar")]),
+            ("관련 통계", [escape(item["text"]) for item in take(result["statistics"], "stats")]),
+        ]
+    else:
+        title = "개정 영향"
+
+        def change(item):
+            if spec["before"] and item["before"]:
+                return f"{escape(item['what'])}<br>현행: {escape(item['before'])}<br>개정: {escape(item['after'])}"
+
+            return f"{escape(item['what'])}: {escape(item['after'])}"
+
+        # 분야별 영향과 할 일은 리포트 초안의 '업무 영향·할 일'과 겹치므로 여기서는 개정 사실만 보여줍니다.
+        rows = [
+            ("바뀐 내용", [change(item) for item in take(result["changes"], "changes")]),
+            ("시행·기한", [escape(item["text"]) for item in take(result["effective"], "effective")]),
+            ("새 의무", [f"[{escape(item['category'])}] {escape(item['text'])}" for item in take(result["obligations"], "obligations")]),
+        ]
+
+    # 확인하지 못한 점(gaps)과 비교 근거, 재발 방지는 화면에 싣지 않고 reports.json의 analyses에 남깁니다.
+    # 재발 방지는 리포트 초안의 감소대책·할 일과, 인용 문서는 '근거' 행과 겹치기 때문입니다.
+    body = "".join(f"<dt>{label}</dt><dd>{_list(lines)}</dd>" for label, lines in rows if any(lines))
+    return f'<dt class="report-group">{title}{ai_tag}</dt>{body}' if body else ""
+
+
+def _entry(item, record, domain, anchor, group, *, title_url=None, analysis=None, analysis_detail="standard", compact=False):
     title = _link(title_url, item["title"]) if title_url else escape(item["title"])
     # 참조는 섹션 부제목('현장 사고 · 참조')에 표시하므로 항목 제목 옆에는 붙이지 않습니다.
     label = "" if group == "references" else f'<span class="review-label">· {GROUP_LABELS[group]}</span>'
@@ -211,13 +318,9 @@ def _entry(item, record, domain, anchor, group, *, title_url=None):
     if item.get("draft_failed"):
         label += ' <span class="review-label">· 자동 요약 실패(원문 발췌)</span>'
 
-    impact = item.get("ai_impact")
-    impact_row = ""
-
-    if impact:
-        # 배정 규칙이 아니라 AI 업무 영향 판단으로 들어온 참조임을 표시하고 판단 이유를 남깁니다.
+    if item.get("ai_impact"):
+        # 배정 규칙이 아니라 AI 업무 영향 판단으로 들어온 참조임을 표시합니다. 판단 이유는 reports.json에 남습니다.
         label += ' <span class="review-label">· AI 판단</span>'
-        impact_row = f'<dt>배정 이유</dt><dd>{escape(impact["task"])} — {escape(impact["reason"])}</dd>'
 
     # 모델이 쓰지 않은 원문 기반 항목(generated=False)에는 'AI 제안'을 붙이지 않습니다.
     ai_tag = ' <span class="report-ai-tag">AI 제안</span>' if item.get("generated", True) else ""
@@ -246,10 +349,11 @@ def _entry(item, record, domain, anchor, group, *, title_url=None):
       <h3 id="{anchor}-title">○ {title} {label}</h3>
       {detail}
       <dl class="report-entry-data">
-        <dt>핵심 내용</dt><dd>{fact_body}</dd>{impact_row}
-        {_action_rows(item, ai_tag, checks)}
-        <dt>근거</dt><dd class="report-source"><ul class="report-news-list">{_citations(item, record, domain)}</ul></dd>
-        {_related_laws(record)}
+        <dt>핵심 내용</dt><dd>{fact_body}</dd>
+        {"" if compact else _action_rows(item, ai_tag, checks)}
+        {_analysis_rows(analysis, domain, ' <span class="report-ai-tag">AI 조사</span>', analysis_detail)}
+        <dt>근거</dt><dd class="report-source"><ul class="report-news-list">{_citations(item, record, domain, analysis)}</ul></dd>
+        {"" if compact else _related_laws(record)}
       </dl>
     </article>"""
 
@@ -429,13 +533,57 @@ def _section(code, body, references=""):
   </section>"""
 
 
-def render_daily_report(bundle, domain, *, siren_url=None):
+MAX_PAGES = 5
+# 쪽수 추정 오차(최대 0.27쪽)를 감안해 MAX_PAGES에서 이만큼 뺀 값 이하로 추정되면 MAX_PAGES 안에 든다고 봅니다.
+PAGE_MARGIN = 0.35
+DETAIL_STEPS = ("brief", "standard", "full")
+
+
+def render_daily_report(bundle, domain, *, siren_url=None, max_pages=MAX_PAGES):
     """담당 분야 리포트를 공문서 양식으로 그립니다. '먼저 확인' 아래에 출처 기준 4개 섹션(현장 사고·법령·정책·뉴스)을 둡니다.
 
-    입력: bundle(reports.json 형식), domain(M1~M7), siren_url(프론트엔드 사이렌 상세 URL 규칙, 선택)
+    입력: bundle(reports.json 형식), domain(M1~M7), siren_url(프론트엔드 사이렌 상세 URL 규칙, 선택),
+          max_pages(A4 최대 쪽수)
     출력: HTML 문자열. 항목이 없는 섹션은 '소식 없음'으로 표시합니다.
+
+    심층 분석 분량은 A4 쪽수 추정으로 정합니다. 분석이 있는 항목을 주 담당부터 리포트 순서로 한 단계씩
+    (없음→brief→standard→full) 올리고, max_pages 안에 들 때만 그 단계를 유지합니다. 문장은 자르지 않습니다.
+    분석 없이도 넘치면 참조·검토 후보 항목을 핵심 내용·근거만 남겨 줄입니다. 항목별 단계와 추정 쪽수는
+    article의 data-analysis-detail·data-estimated-pages에 남깁니다.
     """
 
+    budget = max_pages - PAGE_MARGIN
+    report = bundle["reports"][domain]
+    analyses = bundle.get("analyses", {})
+    order = [item["evidence_id"] for group in GROUP_LABELS for item in report[group] if item["evidence_id"] in analyses]
+    details = dict.fromkeys(order)
+    compact = False
+    markup = _render_domain(bundle, domain, siren_url, details, compact)
+    pages = estimate_pages(markup)
+
+    if pages > budget:
+        compact = True
+        markup = _render_domain(bundle, domain, siren_url, details, compact)
+        pages = estimate_pages(markup)
+    else:
+        for step in DETAIL_STEPS:
+            for key in order:
+                previous, details[key] = details[key], step
+                candidate = _render_domain(bundle, domain, siren_url, details, compact)
+                candidate_pages = estimate_pages(candidate)
+
+                if candidate_pages <= budget:
+                    markup, pages = candidate, candidate_pages
+                else:
+                    details[key] = previous
+
+    chosen = ",".join(f"{key}={details[key] or 'none'}" for key in order) + (";compact" if compact else "")
+    return markup.replace('<article class="report-sheet"',
+                          f'<article class="report-sheet" data-analysis-detail="{escape(chosen, quote=True)}" '
+                          f'data-estimated-pages="{pages:.1f}"', 1)
+
+
+def _render_domain(bundle, domain, siren_url, details, compact_others):
     siren_template = check_siren_url_template(siren_url)
     report = bundle["reports"][domain]
     evidence = bundle["evidence"]
@@ -455,7 +603,10 @@ def render_daily_report(bundle, domain, *, siren_url=None):
                 title_url = _siren_url(siren_template, _evidence_siren_id(item["evidence_id"]), None)
                 incidents.append((f"#{anchor}", item["title"], record))
 
-            card = _entry(item, record, domain, anchor, group, title_url=title_url)
+            card = _entry(item, record, domain, anchor, group, title_url=title_url,
+                          analysis=bundle.get("analyses", {}).get(item["evidence_id"]),
+                          analysis_detail=details.get(item["evidence_id"]),
+                          compact=compact_others and group != "primary")
             (reference_cards if group == "references" else cards).append(card)
 
         bodies[code] = "".join(cards)
