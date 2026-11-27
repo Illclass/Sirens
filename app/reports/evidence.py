@@ -6,6 +6,7 @@ from pathlib import Path
 
 from psycopg.rows import dict_row
 
+from app.news.article_kinds import is_roundup
 from app.news.discovery import SAME_ACCIDENT_DAYS, AccidentNews, same_siren_accident
 from app.news.pipeline import VERIFIED_RELATIONS
 from app.news.siren import accident_clues
@@ -124,7 +125,8 @@ def _read_standalone_sources(cur, start, end):
         """,
         (list(NEWS_FEEDS), start, end, sorted(VERIFIED_RELATIONS), end),
     )
-    rows = cur.fetchall()
+    # 여러 사고를 모은 종합 기사는 한 사고의 근거가 아니므로 이미 저장돼 있어도 싣지 않습니다.
+    rows = [row for row in cur.fetchall() if not is_roundup(row["title"])]
 
     if not rows:
         return rows
@@ -149,6 +151,50 @@ def _read_standalone_sources(cur, start, end):
             kept.append(row)
 
     return kept
+
+
+def _matched_standalone_news(cur, sirens):
+    """리포트의 사이렌과 같은 사고로 판정되는 독립 기사를 사이렌별 관련 보도로 돌려줍니다(DB는 읽기만 함).
+
+    독립 기사는 보통 사이렌보다 먼저 보도되므로 게시일이 아니라 사고일(±1일)로 찾고, 사고일·시군구·비슷한
+    재해유형(same_siren_accident)이 맞는 기사를 붙입니다. 이미 그 사이렌에 연결된 기사와 종합 기사는 제외합니다.
+    출력: {사이렌 content_id: [{"relation_type", "document_id", "title", "source_url", "feed"}]}
+    """
+
+    days = [siren["accident_date"] for siren in sirens if siren["accident_date"]]
+
+    if not days:
+        return {}
+
+    cur.execute(
+        """
+        SELECT f.code AS feed, d.document_id, d.title, d.source_url, cd.content_id,
+               d.metadata->'accident_news' AS accident_news
+        FROM public.source_document d
+        JOIN public.source_feed f USING (feed_id)
+        JOIN public.content_document cd ON cd.document_id = d.document_id AND cd.item_key = 'article'
+        WHERE f.code = ANY(%s) AND d.document_kind = 'NEWS_ARTICLE' AND d.metadata ? 'accident_news'
+          AND (d.metadata->'accident_news'->>'accident_date')::date BETWEEN %s::date - %s AND %s::date + %s
+        ORDER BY d.published_date, d.document_id
+        """,
+        (list(NEWS_FEEDS), min(days), SAME_ACCIDENT_DAYS, max(days), SAME_ACCIDENT_DAYS),
+    )
+    matched = defaultdict(list)
+
+    for row in cur.fetchall():
+        if is_roundup(row["title"]):
+            continue
+
+        event = AccidentNews.model_validate(row["accident_news"])
+
+        for siren in sirens:
+            if same_siren_accident(event, siren["accident_date"], siren["region"], siren["accident_type"]):
+                matched[siren["content_id"]].append({
+                    "relation_type": "RELATED_NEWS", "document_id": row["document_id"], "title": row["title"],
+                    "source_url": row["source_url"], "feed": row["feed"],
+                })
+
+    return matched
 
 
 def _read_support(cur, official, sirens, *, include_news_body):
@@ -190,6 +236,10 @@ def _read_support(cur, official, sirens, *, include_news_body):
     for article in cur.fetchall():
         body = article.pop("body_text")
         content_id = article.pop("source_content_id")
+
+        if is_roundup(article["title"]):
+            # 예전에 검증돼 연결된 종합 기사(예: '오늘의 안전 상황')는 관련 보도로 보여주지 않습니다.
+            continue
 
         if body and body.strip():
             excerpt = _news_excerpt(sirens_by_content[content_id], body)
@@ -435,6 +485,11 @@ def collect_evidence(connection, config, domains, start, end, as_of, *, daily=Fa
         cur.execute("SET LOCAL statement_timeout = '15s'")
         official, sirens = _read_sources(cur, start, end, as_of, deadline_offsets)
         chunks, news = _read_support(cur, official, sirens, include_news_body="M6" in domains)
+
+        # 사이렌과 같은 사고로 판정된 독립 기사는 따로 싣지 않는 대신 그 사이렌의 관련 보도로 붙입니다.
+        for content_id, articles in _matched_standalone_news(cur, sirens).items():
+            linked = {article["source_url"] for article in news[content_id]}
+            news[content_id].extend(article for article in articles if article["source_url"] not in linked)
         sources = official + sirens
         references = [
             law_mentions(source, [chunk for chunk in chunks[source["document_id"]]

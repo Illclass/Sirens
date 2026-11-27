@@ -10,7 +10,9 @@ from app.news.discovery import (
     AccidentNews, DiscoveryResult, extract_accident, possible_duplicate, same_siren_accident, similar_kind,
 )
 from app.db.news.standalone import collect_standalone_news
+from app.news.article_kinds import choose_representative, is_roundup
 from app.news.siren import SEOUL
+from app.news.verification import verify_articles
 
 
 DAY = date(2026, 11, 24)
@@ -26,10 +28,10 @@ def event(**changes):
     })
 
 
-def extract(candidate, article=ARTICLE):
+def extract(candidate, article=ARTICLE, scope="single_accident"):
     client = MagicMock()
     client.chat.completions.parse.return_value = SimpleNamespace(choices=[
-        SimpleNamespace(message=SimpleNamespace(parsed=DiscoveryResult(accident=candidate))),
+        SimpleNamespace(message=SimpleNamespace(parsed=DiscoveryResult(article_scope=scope, accident=candidate))),
     ])
     return extract_accident(article, client=client, since=date(2026, 11, 20), until=date(2026, 11, 25))
 
@@ -42,6 +44,11 @@ class AccidentDiscoveryTests(unittest.TestCase):
                         {"province": "서울"}, {"municipality": "작업"}, {"kind": "끼임"}, {"severity": "중상"}):
             with self.subTest(changes=changes):
                 self.assertIsNone(extract(event(**changes)))
+
+    def test_only_single_accident_articles_are_accepted(self):
+        for scope in ("roundup", "follow_up", "other"):
+            with self.subTest(scope=scope):
+                self.assertIsNone(extract(event(), scope=scope))
 
     def test_duplicate_publisher_reports_are_combined_unless_places_are_explicitly_distinct(self):
         self.assertTrue(possible_duplicate(event(), event(locality=None)))
@@ -124,3 +131,33 @@ class StandaloneCollectionTests(unittest.TestCase):
         self.assertEqual(extract.call_args.args[0]["url"], other)
         self.assertIn(saved_id, connection.execute.call_args.args[1][1])
         self.assertEqual(result["checked_bodies"], 1)
+
+
+class ArticleKindTests(unittest.TestCase):
+    def test_roundups_are_told_apart_from_single_accident_reports(self):
+        for title in ("11월 12일 오늘의 안전 상황", "9월 23일 오늘의 안전 상황", "광양·순천·진도서 잇단 인명 사고…2명 사망·1명 심정지"):
+            with self.subTest(title=title):
+                self.assertTrue(is_roundup(title))
+
+        # 한 사고를 다룬 기사는 '(종합)' 갱신 표시나 '잇단'·경영 표현이 있어도 종합 기사가 아닙니다.
+        for title in ("울산서 옥외 탱크저장소 내부 청소작업자 2명 심정지 이송(종합)", "한솔제지 잇단 사망사고",
+                      "[특징주] 한솔제지, 또 근로자 사망사고로 주가하락에 투자자 원성도", "광주·전남 공장서 끼임 사고"):
+            with self.subTest(title=title):
+                self.assertFalse(is_roundup(title))
+
+    def test_roundups_are_not_verified_against_a_siren(self):
+        with patch("app.news.verification.read_article") as read:
+            ranks, unreadable, sources = verify_articles({"accident_date": DAY}, [
+                {"url": "https://news.test/roundup", "title": "11월 12일 오늘의 안전 상황"}])
+
+        read.assert_not_called()
+        self.assertEqual((ranks, unreadable, sources), ({}, set(), {}))
+
+    def test_accident_reports_are_preferred_over_stock_articles_as_representative(self):
+        verified = {"https://a.test/stock": (3, 1), "https://b.test/report": (2, 1)}
+        titles = {"https://a.test/stock": "[특징주] 한솔제지, 또 근로자 사망사고로 주가하락",
+                  "https://b.test/report": "장항공장서 종이롤에 끼여 협력사 직원 숨져"}
+
+        self.assertEqual(choose_representative(verified, titles), "https://b.test/report")
+        self.assertEqual(choose_representative({"https://a.test/stock": (3, 1)}, titles), "https://a.test/stock")
+        self.assertIsNone(choose_representative({}, titles))

@@ -4,6 +4,7 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timedelta
 
 from app.collectors.news.article import read_article
+from app.news.article_kinds import is_roundup
 from app.news.siren import MECHANISMS, accident_clues, compact, expected_mechanisms
 
 
@@ -189,6 +190,9 @@ def match_article(accident, published, body):
 
 def verify_articles(accident, articles):
     """검증 점수, 읽지 못한 주소, 검증 통과 기사의 본문과 원문 발행일을 돌려줍니다."""
+
+    # 여러 사고를 모은 종합 기사는 이 사고의 근거로 쓰지 않으므로 본문을 읽지 않고 뺍니다.
+    articles = [article for article in articles if not is_roundup(article.get("title"))]
 
     if not articles:
         return {}, set(), {}

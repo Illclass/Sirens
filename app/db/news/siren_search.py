@@ -7,6 +7,7 @@ from openai import OpenAI, OpenAIError
 
 from app.db.news.articles import NEWS_FEEDS, lock_articles, store_article
 from app.db.news.standalone import find_standalone_article
+from app.news.article_kinds import choose_representative
 from app.news.pipeline import VERIFIED_RELATIONS, search_and_verify_news
 from app.news.siren import article_identity
 from app.news.summary import summarize_article
@@ -42,7 +43,8 @@ def link_articles(connection, content_id, articles, *, verified=None, representa
         return 0
 
     if representative not in candidates:
-        representative = max(sorted(candidates), key=verified.get)
+        representative = choose_representative({url: verified[url] for url in candidates},
+                                               {url: article.get("title") for url, article in candidates.items()})
 
     # 두 검색 출처에서 같은 기사를 동시에 찾을 수 있습니다.
     lock_articles(connection)
@@ -176,7 +178,9 @@ def process_pending_news(*, siren_id=None, retry_now=False):
                     }
                     articles = result["articles"]
                     verified = result["verified"]
-                    representative = max(sorted(verified), key=verified.get, default=None)
+                    # 사고 경위를 다룬 기사를 경영·주가 기사보다 먼저 대표 기사로 고릅니다.
+                    representative = choose_representative(
+                        verified, {article["url"]: article.get("title") for article in articles})
 
                     if not has_representative:
                         lock_articles(connection)

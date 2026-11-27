@@ -10,6 +10,7 @@ from openai import ContentFilterFinishReasonError, LengthFinishReasonError, Open
 from psycopg.types.json import Jsonb
 
 from app.collectors.news.article import read_article
+from app.news.article_kinds import is_roundup
 from app.db.news.articles import NEWS_FEEDS, article_external_ids, lock_articles, store_article
 from app.news.discovery import (
     SAME_ACCIDENT_DAYS, AccidentNews, extract_accident, place_matches, possible_duplicate, same_siren_accident,
@@ -157,7 +158,8 @@ def read_candidates(articles, *, limit, connection=None):
     for article in sorted(articles, key=lambda row: row["published_at"], reverse=True):
         snippet = f"{article['title']} {article.get('description') or ''}"
 
-        if not SERIOUS.search(snippet) or not WORKPLACE.search(snippet):
+        # 여러 사고를 모은 종합 기사는 한 사고의 독립 기사로 저장하지 않으므로 본문을 읽기 전에 뺍니다.
+        if not SERIOUS.search(snippet) or not WORKPLACE.search(snippet) or is_roundup(article["title"]):
             continue
 
         try:
