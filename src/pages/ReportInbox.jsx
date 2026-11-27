@@ -1,9 +1,8 @@
 import { useEffect, useState } from "react";
-import { activeReportDay } from "../features/report";
+import { activeReportDay, publishedReportDay } from "../features/report";
 import { canSend, state } from "../features/session.js";
 import { inboxReportItems, isReportRead, markReportRead, reportDays as days } from "../features/inboxReports.js";
 import { downloadPdf } from "../features/actions.js";
-import { publishedReportDay } from "../features/report";
 import { ReportAnalysis, ReportDigest } from "./Report";
 
 // 받은 소식: 날짜별로 쌓이는 리포트. 샘플 데이터(reports.js)를 사용합니다.
