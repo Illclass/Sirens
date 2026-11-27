@@ -10,7 +10,10 @@ from psycopg.types.json import Jsonb
 
 from app.collectors.news.article import read_article
 from app.db.news.articles import lock_articles, store_article
-from app.news.discovery import AccidentNews, extract_accident, place_matches, possible_duplicate
+from app.news.discovery import (
+    SAME_ACCIDENT_DAYS, AccidentNews, extract_accident, place_matches, possible_duplicate, same_siren_accident,
+    similar_kind,
+)
 from app.news.siren import SEOUL, accident_clues, accident_kind, article_identity, compact, original_url
 from app.news.summary import summarize_article
 from app.news.verification import match_article
@@ -26,15 +29,15 @@ def find_standalone_article(connection, accident):
     if not accident["accident_date"]:
         return None
 
-    day = accident["accident_date"].isoformat()
     rows = connection.execute(
         """
         SELECT cd.content_id, d.published_date, d.body_text, d.metadata->'accident_news'
         FROM public.source_document d
         JOIN public.content_document cd ON cd.document_id = d.document_id AND cd.item_key = 'article'
-        WHERE d.document_kind = 'NEWS_ARTICLE' AND d.metadata->'accident_news'->>'accident_date' = %s
+        WHERE d.document_kind = 'NEWS_ARTICLE'
+          AND (d.metadata->'accident_news'->>'accident_date')::date BETWEEN %s::date - %s AND %s::date + %s
         """,
-        (day,),
+        (accident["accident_date"], SAME_ACCIDENT_DAYS, accident["accident_date"], SAME_ACCIDENT_DAYS),
     ).fetchall()
     matching = set()
     _, objects, _, _ = accident_clues(accident)
@@ -49,7 +52,9 @@ def find_standalone_article(connection, accident):
         exact_place = event.locality and event.locality in official_place
         same_work = any(word in compact(event.evidence) for word in objects)
 
-        if match_article(accident, published, body) or (event.kind == accident_kind(accident) and exact_place and same_work):
+        # 기사를 사이렌의 대표 기사로 연결하므로 원문 대조나 읍면동·작업 단서 일치까지 요구합니다(유형은 비슷하면 허용).
+        if (match_article(accident, published, body)
+                or (similar_kind(event.kind, accident_kind(accident)) and exact_place and same_work)):
             matching.add(news_id)
 
     return next(iter(matching)) if len(matching) == 1 else None
@@ -61,33 +66,34 @@ def already_known(connection, event, article):
         """
         SELECT metadata->'accident_news' FROM public.source_document
         WHERE document_kind = 'NEWS_ARTICLE'
-          AND metadata->'accident_news'->>'accident_date' = %s
+          AND (metadata->'accident_news'->>'accident_date')::date BETWEEN %s::date - %s AND %s::date + %s
           AND metadata->'accident_news'->>'province' = %s
         """,
-        (day.isoformat(), event.province),
+        (day, SAME_ACCIDENT_DAYS, day, SAME_ACCIDENT_DAYS, event.province),
     ).fetchall()
 
     if any(possible_duplicate(event, AccidentNews.model_validate(facts)) for (facts,) in known_news):
         return True
 
-    # 공식 사고와 같은 날·지역·유형인데 원문 근거가 부족한 후보도 독립 기사로 추가하지 않습니다.
+    # 공식 사고와 같은 날(±1일)·지역·비슷한 유형인 후보는 독립 기사로 추가하지 않습니다.
+    # 언론과 KOSHA의 유형 표현이 달라도(끼임↔부딪힘 등) 같은 사고로 보고, 유형이 다르면 원문 대조로 확인합니다.
     sirens = connection.execute(
         """
-        SELECT s.accident_time, s.region, s.cause_object, s.description, t.name
+        SELECT s.accident_date, s.accident_time, s.region, s.cause_object, s.description, t.name
         FROM public.sirens s
         LEFT JOIN public.accident_types t ON t.id = s.accident_type_id
-        WHERE s.accident_date = %s
+        WHERE s.accident_date BETWEEN %s::date - %s AND %s::date + %s
         """,
-        (day,),
+        (day, SAME_ACCIDENT_DAYS, day, SAME_ACCIDENT_DAYS),
     ).fetchall()
 
-    for clock, region, cause, description, kind in sirens:
-        if not place_matches(event, region):
+    for siren_day, clock, region, cause, description, kind in sirens:
+        if not place_matches(event, region or ""):
             continue
 
-        accident = {"accident_date": day, "accident_time": clock, "region": region, "cause_object": cause,
+        accident = {"accident_date": siren_day, "accident_time": clock, "region": region, "cause_object": cause,
                     "description": description, "accident_type": kind}
-        if (event.kind == accident_kind(accident)
+        if (same_siren_accident(event, siren_day, region, kind)
                 or match_article(accident, article["published_at"].date(), article["body_text"])):
             return True
 

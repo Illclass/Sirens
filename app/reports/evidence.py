@@ -6,6 +6,7 @@ from pathlib import Path
 
 from psycopg.rows import dict_row
 
+from app.news.discovery import SAME_ACCIDENT_DAYS, AccidentNews, same_siren_accident
 from app.news.pipeline import VERIFIED_RELATIONS
 from app.news.siren import accident_clues
 from app.reports.law_references import law_mentions, read_articles
@@ -106,7 +107,8 @@ def _read_standalone_sources(cur, start, end):
         SELECT f.code AS feed, d.document_id, d.external_id, d.title, d.document_kind,
                d.source_url, d.published_date, d.fetched_at, d.processing_status, cd.content_id,
                (d.metadata->'accident_news'->>'accident_date')::date AS accident_date,
-               d.metadata->'accident_news'->>'evidence' AS body_text
+               d.metadata->'accident_news'->>'evidence' AS body_text,
+               d.metadata->'accident_news' AS accident_news
         FROM public.source_document d
         JOIN public.source_feed f USING (feed_id)
         JOIN public.content_document cd ON cd.document_id = d.document_id AND cd.item_key = 'article'
@@ -122,7 +124,31 @@ def _read_standalone_sources(cur, start, end):
         """,
         (list(NEWS_FEEDS), start, end, sorted(VERIFIED_RELATIONS), end),
     )
-    return cur.fetchall()
+    rows = cur.fetchall()
+
+    if not rows:
+        return rows
+
+    # 사이렌에 연결되지 않았어도 같은 사고의 사이렌이 이미 공개됐으면 기사를 따로 싣지 않습니다(같은 사고 중복 방지).
+    days = [row["accident_date"] for row in rows]
+    cur.execute(
+        """
+        SELECT s.accident_date, s.region, t.name AS kind
+        FROM public.sirens s LEFT JOIN public.accident_types t ON t.id = s.accident_type_id
+        WHERE s.published_date <= %s AND s.accident_date BETWEEN %s::date - %s AND %s::date + %s
+        """,
+        (end, min(days), SAME_ACCIDENT_DAYS, max(days), SAME_ACCIDENT_DAYS),
+    )
+    sirens = cur.fetchall()
+    kept = []
+
+    for row in rows:
+        event = AccidentNews.model_validate(row.pop("accident_news"))
+
+        if not any(same_siren_accident(event, siren["accident_date"], siren["region"], siren["kind"]) for siren in sirens):
+            kept.append(row)
+
+    return kept
 
 
 def _read_support(cur, official, sirens, *, include_news_body):

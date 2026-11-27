@@ -30,6 +30,16 @@ PROVINCES = {
 }
 ACCIDENT_TYPES = {**MECHANISMS, "중독": r"중독", "화재": r"화재|불이[나났]"}
 WORK = re.compile(r"작업|노동자|근로자|공사현장|현장직|직원|종업원|하역|일하[던다]")
+# 언론과 KOSHA는 같은 사고를 다른 재해유형으로 부르는 일이 잦습니다(예: 지게차 자재 사고를 끼임↔부딪힘,
+# 구조물 사고를 맞음↔무너짐↔깔림). 같은 사고 판정에서는 같은 묶음의 유형을 서로 같은 것으로 봅니다.
+KIND_GROUPS = (
+    {"끼임", "부딪힘", "깔림·뒤집힘", "맞음", "무너짐"},
+    {"질식", "중독", "중독·질식"},
+    {"화재", "폭발·파열", "화재·폭발"},
+    {"빠짐·익사", "익사"},
+)
+# 기사에서 뽑은 사고일과 공식 사고일은 보도 시각·자정 전후 사고 때문에 하루 어긋날 수 있습니다.
+SAME_ACCIDENT_DAYS = 1
 DAY_WITHOUT_CLOCK = re.compile(r"(?<!\d)(?P<last_month>지난달)\s+(?P<bare>3[01]|[12]\d|0?[1-9])\s*일\b"
                                r"|(?<![\d월])지난\s+(?P<previous_day>3[01]|[12]\d|0?[1-9])\s*일\b")
 
@@ -58,12 +68,31 @@ def place_matches(event, region):
     return city in compact(region) and any(alias in compact(region) for alias in PROVINCES.get(event.province, ()))
 
 
+def similar_kind(first, second):
+    """두 재해유형이 같거나 같은 사고를 달리 부르는 묶음(KIND_GROUPS)에 함께 속하는지 확인합니다."""
+    first, second = ((kind or "").split("(")[0].strip() for kind in (first, second))
+    return first == second or any(first in group and second in group for group in KIND_GROUPS)
+
+
+def near_day(first, second):
+    return first is not None and second is not None and abs((first - second).days) <= SAME_ACCIDENT_DAYS
+
+
+def same_siren_accident(event, accident_date, region, kind):
+    """기사 사고가 이미 공개된 사이렌 사고와 같은 사고로 보이는지 확인합니다.
+
+    사고일 ±1일, 같은 광역·시군구, 비슷한 재해유형이면 같은 사고로 봅니다. 같은 날 같은 시군구에서
+    비슷한 유형의 중대재해가 따로 날 가능성보다 같은 사고를 두 번 싣는 위험이 커서 넓게 판정합니다.
+    """
+    return near_day(event.accident_date, accident_date) and place_matches(event, region or "") and similar_kind(event.kind, kind)
+
+
 def possible_duplicate(first, second):
-    """날짜·시군구·경위가 겹치는 기사에서 서로 다른 사고 장소인지 확인합니다."""
+    """날짜(±1일)·시군구·경위가 겹치는 기사에서 서로 다른 사고 장소인지 확인합니다."""
     same_kind = (first.kind == second.kind
                  or re.search(ACCIDENT_TYPES[second.kind], compact(first.evidence))
                  or re.search(ACCIDENT_TYPES[first.kind], compact(second.evidence)))
-    return (first.accident_date == second.accident_date and first.province == second.province
+    return (near_day(first.accident_date, second.accident_date) and first.province == second.province
             and municipality_name(first.municipality) == municipality_name(second.municipality)
             and bool(same_kind)
             and not (first.locality and second.locality and first.locality != second.locality))

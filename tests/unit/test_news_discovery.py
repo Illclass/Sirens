@@ -3,7 +3,9 @@ from datetime import date, datetime
 from types import SimpleNamespace
 from unittest.mock import MagicMock
 
-from app.news.discovery import AccidentNews, DiscoveryResult, extract_accident, possible_duplicate
+from app.news.discovery import (
+    AccidentNews, DiscoveryResult, extract_accident, possible_duplicate, same_siren_accident, similar_kind,
+)
 from app.news.siren import SEOUL
 
 
@@ -40,7 +42,25 @@ class AccidentDiscoveryTests(unittest.TestCase):
     def test_duplicate_publisher_reports_are_combined_unless_places_are_explicitly_distinct(self):
         self.assertTrue(possible_duplicate(event(), event(locality=None)))
         self.assertFalse(possible_duplicate(event(), event(locality="백암면")))
-        self.assertFalse(possible_duplicate(event(), event(accident_date=date(2026, 11, 25))))
+        # 언론사마다 사고일을 하루 다르게 적는 일이 있어 ±1일은 같은 사고로 묶고, 이틀 이상은 다른 사고로 봅니다.
+        self.assertTrue(possible_duplicate(event(), event(accident_date=date(2026, 11, 25))))
+        self.assertFalse(possible_duplicate(event(), event(accident_date=date(2026, 11, 26))))
+
+    def test_publisher_and_kosha_accident_types_are_compared_by_group(self):
+        self.assertTrue(similar_kind("끼임", "부딪힘"))
+        self.assertTrue(similar_kind("맞음", "무너짐"))
+        self.assertTrue(similar_kind("질식", "중독·질식"))
+        self.assertFalse(similar_kind("떨어짐", "끼임"))
+        self.assertFalse(similar_kind("감전", "화재"))
+
+    def test_news_matching_a_published_siren_is_the_same_accident(self):
+        news = event(kind="끼임")
+
+        self.assertTrue(same_siren_accident(news, date(2026, 11, 25), "경기 용인시", "부딪힘"))
+        self.assertFalse(same_siren_accident(news, date(2026, 11, 26), "경기 용인시", "부딪힘"))
+        self.assertFalse(same_siren_accident(news, DAY, "경기 평택시", "부딪힘"))
+        self.assertFalse(same_siren_accident(news, DAY, "경기 용인시", "떨어짐"))
+        self.assertFalse(same_siren_accident(news, DAY, None, "끼임"))
 
     def test_duplicate_identity_normalizes_an_omitted_municipality_suffix(self):
         self.assertEqual(extract(event(municipality="용인")).municipality, "용인")

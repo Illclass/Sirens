@@ -1,7 +1,10 @@
 import unittest
 from datetime import date, time
+from unittest.mock import MagicMock
 
-from app.reports.evidence import _assign, _match_routes, _news_excerpt, _selection, _support_for, load_routing
+from app.reports.evidence import (
+    _assign, _match_routes, _news_excerpt, _read_standalone_sources, _selection, _support_for, load_routing,
+)
 
 
 class ReportEvidenceTests(unittest.TestCase):
@@ -88,6 +91,24 @@ class ReportEvidenceTests(unittest.TestCase):
         self.assertEqual([item["code"] for item in reports["M5"]["primary"]], ["NEWS-SI"])
         self.assertEqual(reports["M6"]["primary"], [])
         self.assertEqual([item["code"] for item in reports["M6"]["references"]], ["NEWS-SI"])
+
+    def test_standalone_news_is_dropped_when_the_same_accident_has_a_published_siren(self):
+        def news(title, municipality, kind):
+            facts = {"accident_date": "2026-11-11", "province": "충남", "municipality": municipality, "kind": kind,
+                     "severity": "사망", "evidence": "공장에서 근로자가 숨졌다.", "locality": None}
+            return {"feed": "NAVER_NEWS", "title": title, "accident_date": date(2026, 11, 11), "accident_news": facts}
+
+        cur = MagicMock()
+        cur.fetchall.side_effect = [
+            [news("한솔제지 또 사망사고", "서천군", "끼임"), news("논산 공장 사망", "논산시", "끼임")],
+            [{"accident_date": date(2026, 11, 11), "region": "충남 서천군", "kind": "부딪힘"}],
+        ]
+
+        rows = _read_standalone_sources(cur, date(2026, 11, 12), date(2026, 11, 12))
+
+        self.assertEqual([row["title"] for row in rows], ["논산 공장 사망"])
+        self.assertNotIn("accident_news", rows[0])
+        self.assertEqual(cur.execute.call_args.args[1][0], date(2026, 11, 12))
 
     def test_standalone_accident_news_goes_to_m6_and_m5(self):
         source = {"feed": "NAVER_NEWS", "title": "물류창고 작업자가 지게차에 치여 숨져"}
