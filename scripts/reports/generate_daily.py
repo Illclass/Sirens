@@ -10,7 +10,7 @@ from openai import OpenAIError
 from pydantic import ValidationError
 
 from app.paths import ENV_FILE
-from app.reports.analyses import attach_analyses
+from app.reports.analyses import add_impact_references, attach_analyses
 from app.reports.drafting import DEFAULT_MODEL, generate_daily_reports
 from app.reports.render import SIREN_URL_ENV, check_siren_url_template, write_report_files
 
@@ -39,6 +39,10 @@ def main(argv=None):
         if analyses is not None:
             for skipped in attach_analyses(bundle, analyses):
                 print(f"경고: {skipped['evidence_id']} 분석을 붙이지 않았습니다. ({skipped['reason']})", file=sys.stderr)
+
+            for added in add_impact_references(bundle):
+                print(f"참고: {added['evidence_id']} 개정을 {added['domain']} 참조로 추가했습니다. "
+                      f"(법령 에이전트 판단: {added['task']})", file=sys.stderr)
         write_report_files(args.output_dir, bundle, siren_url=siren_url)
 
         if bundle["impact_error"]:

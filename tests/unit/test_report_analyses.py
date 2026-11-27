@@ -6,7 +6,7 @@ from unittest.mock import MagicMock, patch
 
 from app.agents.daily import analysis_targets, run_daily_analyses
 from app.reports.allocation import analysis_order, casualties
-from app.reports.analyses import attach_analyses
+from app.reports.analyses import add_impact_references, attach_analyses
 from app.reports.drafting import generate_daily_reports
 from app.reports.evidence import load_routing
 from app.reports.pages import estimate_pages
@@ -150,9 +150,10 @@ class RenderTests(unittest.TestCase):
 
         self.assertIn('class="report-group">개정 영향', markup)
         self.assertIn("<dt>바뀐 내용</dt>", markup)
-        # 분야 영향·할 일은 리포트 초안의 업무 영향·할 일과 겹치므로, 비교 근거·확인 못한 점과 함께 싣지 않습니다.
-        for hidden in ("공유 자료 변경", "<dt>비교 근거</dt>", "<dt>이 분야 영향</dt>", "<dt>확인 못한 점</dt>"):
+        # 분야 영향은 별도 행 대신 확인·조치의 업무 영향·할 일로 나오고, 비교 근거·확인 못한 점은 싣지 않습니다.
+        for hidden in ("<dt>비교 근거</dt>", "<dt>이 분야 영향</dt>", "<dt>확인 못한 점</dt>"):
             self.assertNotIn(hidden, markup)
+        self.assertEqual(markup.count("공유 자료 변경"), 1)
 
     def test_page_budget_reduces_detail_by_whole_items(self):
         bundle, _ = bundle_with({INCIDENT: incident_output()})
@@ -200,6 +201,49 @@ class RenderTests(unittest.TestCase):
         bundle, _ = bundle_with({})
 
         self.assertNotIn("AI 조사", render_daily_report(bundle, "M6"))
+
+
+class LawImpactInReportTests(unittest.TestCase):
+    def law_bundle(self):
+        bundle, _ = bundle_with({})
+        bundle["analyses"] = {INCIDENT: {"kind": "law", "result": law_output()["analysis"], "sources": {}}}
+        bundle["reports"]["M5"] = {"name": "위험성평가·중대재해 대응", "primary": [], "references": [], "review": [],
+                                   "deadline_reminders": [], "priorities": []}
+        return bundle
+
+    def test_law_agent_impact_replaces_the_draft_action_rows(self):
+        markup = render_daily_report(self.law_bundle(), "M6")
+
+        self.assertIn('확인·조치 <span class="report-ai-tag">AI 조사</span>', markup)
+        self.assertIn("<dt>업무 영향</dt><dd>공유 자료 변경</dd><dt>할 일</dt><dd>교안 수정</dd>", markup)
+        self.assertNotIn("<dt>전달 대상</dt>", markup)
+
+    def test_draft_rows_stay_when_the_agent_found_no_impact_for_the_domain(self):
+        bundle = self.law_bundle()
+        bundle["analyses"][INCIDENT]["result"]["domain_impacts"] = [
+            impact for impact in bundle["analyses"][INCIDENT]["result"]["domain_impacts"] if impact["domain"] != "M6"]
+
+        markup = render_daily_report(bundle, "M6")
+
+        self.assertIn("<dt>전달 대상</dt>", markup)
+        self.assertIn('확인·조치 <span class="report-ai-tag">AI 제안</span>', markup)
+
+    def test_domains_the_agent_found_affected_get_the_change_as_a_reference(self):
+        bundle = self.law_bundle()
+        bundle["analyses"][INCIDENT]["result"]["domain_impacts"].append(
+            {"domain": "M5", "task": "중대재해 대응 매뉴얼", "impact": "신고 대상 확대", "action": "매뉴얼 점검",
+             "evidence_ids": ["doc:1105"]})
+
+        added = add_impact_references(bundle)
+
+        # M4는 이 리포트에 없는 분야이고 M6는 이미 받은 분야라 M5만 추가됩니다.
+        self.assertEqual(added, [{"domain": "M5", "evidence_id": INCIDENT, "task": "중대재해 대응 매뉴얼"}])
+        self.assertEqual(add_impact_references(bundle), [])
+        reference = bundle["reports"]["M5"]["references"][0]
+        self.assertEqual((reference["priority"], reference["ai_impact"]["task"]), ("none", "중대재해 대응 매뉴얼"))
+        markup = render_daily_report(bundle, "M5")
+        self.assertIn("· AI 판단", markup)
+        self.assertIn("<dt>업무 영향</dt><dd>신고 대상 확대</dd><dt>할 일</dt><dd>매뉴얼 점검</dd>", markup)
 
 
 class AnalysisPriorityTests(unittest.TestCase):

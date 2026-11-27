@@ -325,6 +325,17 @@ def _entry(item, record, domain, anchor, group, *, title_url=None, analysis=None
 
     # 모델이 쓰지 않은 원문 기반 항목(generated=False)에는 'AI 제안'을 붙이지 않습니다.
     ai_tag = ' <span class="report-ai-tag">AI 제안</span>' if item.get("generated", True) else ""
+    own_impacts = [impact for impact in analysis["result"].get("domain_impacts", []) if impact["domain"] == domain] \
+        if analysis and analysis["kind"] == "law" else []
+
+    if own_impacts:
+        # 법령 에이전트가 신구조문으로 판단한 이 분야 영향이 있으면 '업무 영향·할 일'을 그 내용으로 씁니다.
+        # 초안 모델 문장은 문서 요약만 보고 쓴 것이라 화면에서는 대체하고 reports.json에는 그대로 남깁니다.
+        item = {**item, "details": [
+            {"label": "업무 영향", "text": " ".join(impact["impact"] for impact in own_impacts)},
+            {"label": "할 일", "text": " ".join(impact["action"] for impact in own_impacts)},
+        ]}
+        ai_tag = ' <span class="report-ai-tag">AI 조사</span>'
     dates = []
 
     if record.get("accident_date"):
