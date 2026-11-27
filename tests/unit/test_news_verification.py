@@ -1,9 +1,9 @@
 import json
 import unittest
-from datetime import date, time
+from datetime import date, datetime, time
 from unittest.mock import patch
 
-from app.collectors.news.article import PublicHTTPSConnection, parse_article
+from app.collectors.news.article import SEOUL, PublicHTTPSConnection, parse_article
 from app.news.verification import match_article, verify_articles
 
 
@@ -68,14 +68,26 @@ class NewsVerificationTests(unittest.TestCase):
             f"<aside>{ROUNDUP}</aside></article>"
         ).encode()
         published, body = parse_article(html)
-        self.assertIsNotNone(match_article(YEONGAM, published, body))
-        self.assertIsNone(match_article(GEOJE, published, body))
+        self.assertIsNotNone(match_article(YEONGAM, published.date(), body))
+        self.assertIsNone(match_article(GEOJE, published.date(), body))
 
     def test_publisher_json_ld_provides_body_and_publication_date(self):
         data = {"@graph": [{"@type": "NewsArticle", "datePublished": "2026-11-14T11:55:00+09:00",
                             "articleBody": ROUNDUP}]}
         html = ('<script type="application/ld+json">' + json.dumps(data) + '</script>').encode()
-        self.assertEqual(parse_article(html), (date(2026, 11, 14), ROUNDUP))
+        self.assertEqual(parse_article(html), (datetime(2026, 11, 14, 11, 55, tzinfo=SEOUL), ROUNDUP))
+
+    def test_publication_time_uses_seoul_day_and_ignores_update_time(self):
+        html = (b'<time datetime="2026-11-15T11:00:00+09:00">updated</time>'
+                b'<meta property="article:published_time" content="2026-11-13T18:00:00Z">')
+
+        self.assertEqual(parse_article(html)[0], datetime(2026, 11, 14, 3, tzinfo=SEOUL))
+        self.assertIsNone(parse_article(b'<time datetime="2026-11-15">updated</time>')[0])
+
+    def test_publisher_registration_label_provides_publication_time(self):
+        html = '<ul class="info-text"><li>수정 2026-10-23 10:00</li><li>등록 2026-10-22 03:57:03</li></ul>'
+
+        self.assertEqual(parse_article(html.encode())[0], datetime(2026, 10, 22, 3, 57, 3, tzinfo=SEOUL))
 
     def test_different_mechanism_wording_needs_two_distinct_matching_details(self):
         accident = dict(YEONGAM, accident_date=date(2026, 10, 14), accident_time=time(9, 38),
@@ -128,13 +140,15 @@ class NewsVerificationTests(unittest.TestCase):
     @patch("app.news.verification.read_article")
     def test_unreadable_article_never_counts_as_verified(self, read):
         read.side_effect = [None, (date(2026, 11, 14), ""), (date(2026, 11, 14), ROUNDUP)]
-        verified, unreadable, bodies = verify_articles(YEONGAM, [
+        verified, unreadable, sources = verify_articles(YEONGAM, [
             {"url": "https://example.test/unreachable"}, {"url": "https://example.test/no-body"},
             {"url": "https://example.test/matching"},
         ])
         self.assertEqual(set(verified), {"https://example.test/matching"})
         self.assertEqual(unreadable, {"https://example.test/unreachable", "https://example.test/no-body"})
-        self.assertEqual(bodies, {"https://example.test/matching": ROUNDUP.strip()})
+        self.assertEqual(sources, {"https://example.test/matching": {
+            "body_text": ROUNDUP.strip(), "original_publication": date(2026, 11, 14),
+        }})
 
     def test_public_article_body_blocks_are_read_without_image_metadata(self):
         body = "작업자가 철판 인양 작업 중 떨어진 철판에 깔렸다. 노동 당국은 사고 경위를 조사하고 있다."

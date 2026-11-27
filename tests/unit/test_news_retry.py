@@ -1,10 +1,11 @@
 import json
 import unittest
-from datetime import date
+from datetime import date, datetime, time
 from unittest.mock import MagicMock, call, patch
 
 from app.db.news.siren_search import fill_missing_article_summaries, link_articles, process_pending_news
 from app.news.pipeline import search_and_verify_news
+from app.news.siren import SEOUL
 from app.news.summary import ArticleSummary, summarize_article
 
 
@@ -15,6 +16,8 @@ ACCIDENT = {
 NAVER_ARTICLE = {"url": "https://example.test/naver", "title": "네이버 후보"}
 WEB_ARTICLE = {"url": "https://example.test/web", "title": "외부 후보", "feed": "WEB_NEWS"}
 EMPTY_SEARCH = {"status": "searched", "articles": [], "queries": []}
+PUBLICATION = datetime(2026, 11, 23, 10, 30, tzinfo=SEOUL)
+VERIFIED_SOURCE = {"body_text": "검증된 기사 원문", "original_publication": PUBLICATION}
 
 
 class ArticleSummaryTests(unittest.TestCase):
@@ -29,6 +32,9 @@ class ArticleSummaryTests(unittest.TestCase):
 
         summary = summarize_article("11월 11일 오늘의 안전 상황", body, client=client)
         payload = json.loads(model.call_args.kwargs["messages"][1]["content"])
+        self.assertEqual(model.call_args.kwargs["model"], "gpt-6-luna")
+        self.assertEqual(model.call_args.kwargs["reasoning_effort"], "none")
+        self.assertNotIn("temperature", model.call_args.kwargs)
 
         self.assertEqual(summary, "사업장 사고 두 건이 발생했다.")
         self.assertEqual(
@@ -87,7 +93,7 @@ class NewsPersistenceTests(unittest.TestCase):
     def test_only_verified_article_is_written_and_can_promote_a_legacy_candidate(self, _stored):
         connection = MagicMock()
         lock, document, update, content, insert, promote = (MagicMock() for _ in range(6))
-        document.fetchone.return_value = (2,)
+        document.fetchone.return_value = (2, None)
         content.fetchone.return_value = (3,)
         insert.rowcount = 0  # 이 사고와 기사의 연결이 이미 검증 후보로 남아 있습니다.
         connection.execute.side_effect = [lock, document, update, content, insert, promote]
@@ -101,7 +107,7 @@ class NewsPersistenceTests(unittest.TestCase):
         _, lookup, update_body, _, insert_relation, promote_candidate = connection.execute.call_args_list
         self.assertEqual(lookup.args[1][-1], url)
         self.assertIn("nullif(btrim(body_text), '') IS NULL", update_body.args[0])
-        self.assertEqual(update_body.args[1], (article["body_text"], 2))
+        self.assertEqual(update_body.args[1], (article["body_text"], None, None, 2, article["body_text"], None))
         self.assertIn("'REPRESENTATIVE_NEWS'", insert_relation.args[0])
         self.assertEqual(insert_relation.args[1], (1, 3))
         self.assertIn("'RELATED_NEWS_CANDIDATE'", promote_candidate.args[0])
@@ -120,14 +126,17 @@ class NewsPersistenceTests(unittest.TestCase):
         connection.execute.side_effect = [
             lock, lookup, feed, document, link, new_content, MagicMock(), MagicMock(), relation, finish,
         ]
-        article = {**WEB_ARTICLE, "body_text": "선택된 기사의 본문"}
+        article = {**WEB_ARTICLE, **VERIFIED_SOURCE, "published_at": datetime(2026, 11, 24, tzinfo=SEOUL)}
         other = {**NAVER_ARTICLE, "body_text": "선택되지 않은 기사의 본문"}
         verified = {other["url"]: (False,), article["url"]: (True,)}
 
         self.assertEqual(link_articles(connection, 1, [other, article], verified=verified), 1)
 
         calls = connection.execute.call_args_list
-        self.assertEqual(calls[3].args[1][-3:], (article["url"], article["title"], article["body_text"]))
+        self.assertEqual(calls[3].args[1][2:], (
+            article["url"], article["title"], article["body_text"], date(2026, 11, 23), time(10, 30),
+        ))
+        self.assertEqual(calls[5].args[1], (article["title"], PUBLICATION))
         self.assertEqual(calls[8].args[1], (1, 4))
         self.assertNotIn(other["body_text"], str(calls))
 
@@ -147,8 +156,8 @@ class NewsRetryTests(unittest.TestCase):
     def test_changes_queries_immediately_and_checks_external_source_once_after_third_miss(self):
         self.find.return_value = {**EMPTY_SEARCH, "articles": [NAVER_ARTICLE]}
         self.external.return_value = ([WEB_ARTICLE], None)
-        bodies = {WEB_ARTICLE["url"]: "검증된 기사 원문"}
-        self.verify.side_effect = [({}, set(), {}), ({WEB_ARTICLE["url"]: (True,)}, set(), bodies)]
+        sources = {WEB_ARTICLE["url"]: VERIFIED_SOURCE}
+        self.verify.side_effect = [({}, set(), {}), ({WEB_ARTICLE["url"]: (True,)}, set(), sources)]
         order = MagicMock()
         order.attach_mock(self.find, "naver")
         order.attach_mock(self.external, "web")
@@ -165,11 +174,11 @@ class NewsRetryTests(unittest.TestCase):
         self.assertEqual(result["outcome"], "verified")
         self.assertEqual(result["naver_attempts"], 3)
         self.assertEqual(result["verified"], {WEB_ARTICLE["url"]: (True,)})
-        self.assertEqual(result["articles"], [NAVER_ARTICLE, {**WEB_ARTICLE, "body_text": bodies[WEB_ARTICLE["url"]]}])
+        self.assertEqual(result["articles"], [NAVER_ARTICLE, {**WEB_ARTICLE, **VERIFIED_SOURCE}])
 
     def test_stops_as_soon_as_a_naver_candidate_is_verified(self):
         self.find.side_effect = [EMPTY_SEARCH, {**EMPTY_SEARCH, "articles": [NAVER_ARTICLE]}]
-        self.verify.return_value = ({NAVER_ARTICLE["url"]: (True,)}, set(), {NAVER_ARTICLE["url"]: "검증된 기사 원문"})
+        self.verify.return_value = ({NAVER_ARTICLE["url"]: (True,)}, set(), {NAVER_ARTICLE["url"]: VERIFIED_SOURCE})
 
         result = search_and_verify_news(ACCIDENT, [])
 
@@ -189,7 +198,7 @@ class NewsRetryTests(unittest.TestCase):
 
     def test_legacy_candidate_can_be_reverified_without_a_new_search_hit(self):
         previous = [(WEB_ARTICLE["url"], WEB_ARTICLE["title"], "RELATED_NEWS_CANDIDATE", WEB_ARTICLE["feed"])]
-        self.verify.return_value = ({WEB_ARTICLE["url"]: (True,)}, set(), {WEB_ARTICLE["url"]: "검증된 기사 원문"})
+        self.verify.return_value = ({WEB_ARTICLE["url"]: (True,)}, set(), {WEB_ARTICLE["url"]: VERIFIED_SOURCE})
 
         result = search_and_verify_news(ACCIDENT, previous)
 

@@ -1,5 +1,6 @@
 import json
 from openai import OpenAI
+from app.openai_models import COLLECTION_MODEL, collection_chat_options
 from app.paths import ENV_FILE
 from dotenv import load_dotenv
 
@@ -14,8 +15,8 @@ def generate_queries(question: str) -> list[str]:
     client = OpenAI()
 
     response = client.chat.completions.create(
-        model="gpt-4o-mini",
-        temperature=0,
+        model=COLLECTION_MODEL,
+        **collection_chat_options(COLLECTION_MODEL),
         response_format={"type": "json_object"},
         messages=[
             {

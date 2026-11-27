@@ -3,7 +3,8 @@ from datetime import date, time
 from unittest.mock import MagicMock
 
 from app.reports.evidence import (
-    _assign, _match_routes, _news_excerpt, _read_standalone_sources, _selection, _support_for, load_routing,
+    _assign, _match_routes, _matched_standalone_news, _news_excerpt, _read_standalone_sources, _selection,
+    _support_for, load_routing,
 )
 
 
@@ -109,6 +110,35 @@ class ReportEvidenceTests(unittest.TestCase):
         self.assertEqual([row["title"] for row in rows], ["논산 공장 사망"])
         self.assertNotIn("accident_news", rows[0])
         self.assertEqual(cur.execute.call_args.args[1][0], date(2026, 11, 12))
+
+    def test_roundup_articles_are_not_listed_as_standalone_accidents(self):
+        cur = MagicMock()
+        cur.fetchall.return_value = [{"feed": "NAVER_NEWS", "title": "11월 12일 오늘의 안전 상황",
+                                      "accident_date": date(2026, 11, 11), "accident_news": {}}]
+
+        self.assertEqual(_read_standalone_sources(cur, date(2026, 11, 12), date(2026, 11, 12)), [])
+        self.assertEqual(cur.execute.call_count, 1)
+
+    def test_standalone_news_of_the_same_accident_joins_the_siren_as_related_news(self):
+        facts = {"accident_date": "2026-11-11", "province": "충남", "municipality": "서천군", "kind": "끼임",
+                 "severity": "사망", "evidence": "장항공장에서 종이롤에 끼여 숨졌다.", "locality": None}
+        cur = MagicMock()
+        cur.fetchall.return_value = [
+            {"feed": "NAVER_NEWS", "document_id": 7, "title": "장항공장서 협력사 직원 종이롤에 끼여 숨져",
+             "source_url": "https://news.test/7", "content_id": 70, "accident_news": facts},
+            {"feed": "NAVER_NEWS", "document_id": 8, "title": "11월 12일 오늘의 안전 상황",
+             "source_url": "https://news.test/8", "content_id": 80, "accident_news": facts},
+            {"feed": "NAVER_NEWS", "document_id": 9, "title": "논산 공장 사망", "source_url": "https://news.test/9",
+             "content_id": 90, "accident_news": {**facts, "municipality": "논산시"}},
+        ]
+        sirens = [{"content_id": 1, "accident_date": date(2026, 11, 10), "region": "충남 서천군", "accident_type": "부딪힘"}]
+
+        matched = _matched_standalone_news(cur, sirens)
+
+        # 사고일 ±1일·같은 시군구·비슷한 유형(끼임↔부딪힘)인 단일 사고 기사만 붙고, 종합 기사와 다른 지역 기사는 빠집니다.
+        self.assertEqual(matched, {1: [{"relation_type": "RELATED_NEWS", "document_id": 7,
+                                        "title": "장항공장서 협력사 직원 종이롤에 끼여 숨져",
+                                        "source_url": "https://news.test/7", "feed": "NAVER_NEWS"}]})
 
     def test_standalone_accident_news_goes_to_m6_and_m5(self):
         source = {"feed": "NAVER_NEWS", "title": "물류창고 작업자가 지게차에 치여 숨져"}

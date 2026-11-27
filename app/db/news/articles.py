@@ -1,9 +1,10 @@
 """뉴스 원문과 콘텐츠를 같은 기사 주소 기준으로 저장합니다."""
 import hashlib
+from datetime import datetime, time
 
 from app.collectors.news.client import NEWS_API_URL
 from app.collectors.news.web import WEB_NEWS_FEED, WEB_SEARCH_URL
-from app.news.siren import article_identity, legacy_article_urls
+from app.news.siren import SEOUL, article_identity, legacy_article_urls
 
 
 NEWS_FEEDS = {
@@ -33,10 +34,18 @@ def store_article(connection, article, *, stored_url=None):
     external_id = external_ids[0]
     title = article["title"]
     body = article.get("body_text")
+    publication = article.get("original_publication")
+    published_date = publication.date() if isinstance(publication, datetime) else publication
+    published_time = publication.time() if isinstance(publication, datetime) else None
+    content_date = article.get("published_at")
+
+    if published_date is not None:
+        # 날짜만 공개한 기사는 원문 시각을 비워두고 목록 정렬에만 자정을 사용합니다.
+        content_date = datetime.combine(published_date, published_time or time.min, tzinfo=SEOUL)
 
     document = connection.execute(
         """
-        SELECT d.document_id
+        SELECT d.document_id, d.published_date
         FROM public.source_document d JOIN public.source_feed f USING (feed_id)
         WHERE f.code = ANY(%s) AND d.external_id = ANY(%s)
           AND d.document_kind = 'NEWS_ARTICLE'
@@ -45,16 +54,25 @@ def store_article(connection, article, *, stored_url=None):
         (list(NEWS_FEEDS), external_ids, stored_url),
     ).fetchone()
 
+    fill_publication = published_date is not None and document is not None and document[1] is None
+
     if document:
         document_id = document[0]
 
-        if body:
+        if body or fill_publication:
             connection.execute(
                 """
-                UPDATE public.source_document SET body_text = %s, updated_at = now()
-                WHERE document_id = %s AND nullif(btrim(body_text), '') IS NULL
+                UPDATE public.source_document
+                SET body_text = CASE WHEN nullif(btrim(body_text), '') IS NULL
+                                     THEN COALESCE(%s, body_text) ELSE body_text END,
+                    published_time = CASE WHEN published_date IS NULL THEN %s ELSE published_time END,
+                    published_date = COALESCE(published_date, %s),
+                    updated_at = now()
+                WHERE document_id = %s
+                  AND ((%s::text IS NOT NULL AND nullif(btrim(body_text), '') IS NULL)
+                       OR (%s::date IS NOT NULL AND published_date IS NULL))
                 """,
-                (body, document_id),
+                (body, published_time, published_date, document_id, body, published_date),
             )
     else:
         feed = article.get("feed", "NAVER_NEWS")
@@ -72,15 +90,19 @@ def store_article(connection, article, *, stored_url=None):
         document_id = connection.execute(
             """
             INSERT INTO public.source_document
-                (feed_id, external_id, source_url, title, body_text, document_kind, processing_status)
-            VALUES (%s, %s, %s, %s, %s, 'NEWS_ARTICLE', 'processed')
+                (feed_id, external_id, source_url, title, body_text, published_date, published_time,
+                 document_kind, processing_status)
+            VALUES (%s, %s, %s, %s, %s, %s, %s, 'NEWS_ARTICLE', 'processed')
             ON CONFLICT (feed_id, external_id) DO UPDATE SET
                 body_text = CASE WHEN nullif(btrim(source_document.body_text), '') IS NULL
                                  THEN EXCLUDED.body_text ELSE source_document.body_text END,
+                published_time = CASE WHEN source_document.published_date IS NULL
+                                      THEN EXCLUDED.published_time ELSE source_document.published_time END,
+                published_date = COALESCE(source_document.published_date, EXCLUDED.published_date),
                 updated_at = now()
             RETURNING document_id
             """,
-            (feed_id, external_id, url, title, body),
+            (feed_id, external_id, url, title, body, published_date, published_time),
         ).fetchone()[0]
 
     existing = connection.execute(
@@ -97,7 +119,7 @@ def store_article(connection, article, *, stored_url=None):
             INSERT INTO public.content (content_type, title, content_date)
             VALUES ('NEWS', %s, COALESCE(%s, now())) RETURNING content_id
             """,
-            (title[:500], article.get("published_at")),
+            (title[:500], content_date),
         ).fetchone()[0]
 
         connection.execute(
@@ -109,6 +131,12 @@ def store_article(connection, article, *, stored_url=None):
         )
     else:
         news_id = existing[0]
+
+        if fill_publication:
+            connection.execute(
+                "UPDATE public.content SET content_date = %s WHERE content_id = %s AND content_type = 'NEWS'",
+                (content_date, news_id),
+            )
 
     if feed_id is not None:
         connection.execute(

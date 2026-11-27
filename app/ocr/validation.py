@@ -12,12 +12,13 @@ from statistics import median
 from pydantic import BaseModel, Field
 
 from app.collectors.kosha.client import BOARD_URL
+from app.openai_models import COLLECTION_MODEL, collection_chat_options
 from app.paths import DATA_DIR
 
 
 # 1. OCR 영역 정리와 날짜·시각 검증
 
-VERSION = "kosha-portrait-v4-weekday-warning"
+VERSION = "kosha-portrait-v5-body-last-line"
 WEEKDAYS = "월화수목금토일"
 RELEASE = re.compile(r"배포일시\s*:\s*(\d{4})년\s*(\d{1,2})월\s*(\d{1,2})일\s*(\d{1,2}):(\d{2})")
 ACCIDENT = re.compile(
@@ -279,7 +280,8 @@ def prepare_document(raw: dict, width: int, height: int) -> dict:
             region = "industry"
         elif 305 <= y <= 345 and 560 <= x <= 790:
             region = "accident_type"
-        elif 430 <= y <= 610 and 90 <= x <= 920:
+        elif 430 <= y <= 645 and 90 <= x <= 920:
+            # 네 줄짜리 사고경위의 마지막 줄까지 포함하고, 삽화 영역은 제외합니다.
             region = "body"
         elif 1135 <= y <= 1305 and 245 <= x <= 920:
             region = "prevention"
@@ -370,7 +372,7 @@ def validated_document(raw: dict) -> dict:
 
 # 2. 지역·기인물의 본문 근거 검증
 
-FACTS_MODEL = "gpt-4o-mini"
+FACTS_MODEL = COLLECTION_MODEL
 FACTS_VERSION = "description-facts-v2"
 FACTS_PROMPT = """
 당신은 산업재해 사고 내용에서 지역과 기인물을 추출합니다.
@@ -534,7 +536,7 @@ def extract_facts_batch(descriptions, client, *, retry_missing=False):
 
     response = client.chat.completions.parse(
         model=FACTS_MODEL,
-        temperature=0,
+        **collection_chat_options(FACTS_MODEL),
         messages=[
             {"role": "system", "content": prompt},
             {"role": "user", "content": json.dumps(payload, ensure_ascii=False)},

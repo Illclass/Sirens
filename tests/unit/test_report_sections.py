@@ -11,10 +11,10 @@ def sections(markup):
     parts = {}
     rest = markup.split('id="incident-title"', 1)[1]
 
-    for current, following in (("incident", "law"), ("law", "policy"), ("policy", "news")):
+    for current, following in (("incident", "law"), ("law", "policy")):
         parts[current], rest = rest.split(f'id="{following}-title"', 1)
 
-    parts["news"] = rest
+    parts["policy"] = rest
     return parts
 
 
@@ -77,15 +77,18 @@ class SectionLayoutTests(unittest.TestCase):
 
         self.assertIn('href="https://app.example.test/sirens/example"', parts["incident"])
         self.assertIn('href="https://example.test/kosha"', parts["incident"])
-        # 뉴스 묶음의 사고 제목은 링크 없이 두고, 보도는 기사 링크 하나만 둡니다.
-        self.assertNotIn('href="#incident-1"', parts["news"])
-        self.assertIn("<h3>○ 이동식 사다리 추락 사고</h3>", parts["news"])
-        self.assertIn('href="https://example.test/news"', parts["news"])
-        self.assertIn('href="https://app.example.test/sirens/11111111-1111-1111-1111-111111111111"', parts["news"])
+        # 관련 보도와 과거 유사 사고는 별도 섹션 없이 그 사고 항목의 근거 아래에 붙습니다.
+        self.assertNotIn('id="news-title"', "".join(parts.values()))
+        entry = parts["incident"].split('<article id="incident-1"', 1)[1].split("</article>", 1)[0]
+        self.assertIn('<dt>관련 보도</dt><dd class="report-source"><ul class="report-news-list"><li><a href="https://example.test/news"',
+                      entry)
+        self.assertIn('<dt>과거 유사 사고</dt>', entry)
+        self.assertIn('href="https://app.example.test/sirens/11111111-1111-1111-1111-111111111111"', entry)
+        self.assertLess(entry.index("<dt>근거</dt>"), entry.index("<dt>관련 보도</dt>"))
 
         default = sections(render_daily_report(bundle, "M6"))
         self.assertNotIn("app.example.test", "".join(default.values()))
-        self.assertIn('href="https://example.test/old-kosha"', default["news"])
+        self.assertIn('href="https://example.test/old-kosha"', default["incident"])
 
     def test_standalone_accident_uses_the_incident_section_and_publisher_citation(self):
         payload = evidence_payload()

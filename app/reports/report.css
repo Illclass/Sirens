@@ -207,6 +207,30 @@ html, body { margin: 0; background: #fff; }
 .report-sheet .report-entry-data dd.report-laws .report-law-group + .report-law-group { margin-top: 8px; }
 .report-sheet .report-entry-data dd.report-laws ul { margin: 2px 0 0; padding-left: 1.2em; }
 
+/* 항목 안 묶음(확인·조치, 심층 분석) 구분: 왼쪽 구분명은 작고 옅게, 묶음 사이는 간격과 옅은 선으로 나눕니다. */
+.report-sheet .report-entry-data { row-gap: 20px; }
+.report-sheet .report-entry-data dt { font-size: 12px; color: #555; }
+.report-sheet .report-entry-data dt.report-group {
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid #e3e3e3;
+  color: #111;
+  font-size: 13.5px;
+}
+.report-sheet .report-entry-data dd .report-findings li + li { margin-top: 8px; }
+
+/* 심층 분석·개정 영향의 한 항목 안 줄: 머리(사례명·조문·조항) 한 줄, 그 아래 '공통점'·'현행' 같은 작은 표지와 내용.
+   내용이 길어 줄이 넘어가도 표지 아래로 파고들지 않고 내용 열에 맞춰 정렬합니다. 통계는 기간마다 한 줄입니다. */
+.report-sheet .report-entry-data dd p { margin: 0; }
+.report-sheet .report-entry-data dd p + p { margin-top: 4px; }
+.report-sheet .report-entry-data .report-line-head { font-weight: 600; }
+.report-sheet .report-entry-data .report-line-sub { display: flex; gap: 8px; }
+.report-sheet .report-entry-data .report-sub-label {
+  flex: 0 0 4.6em;
+  color: #555;
+  font: 600 11.5px/1.75 var(--document-gothic);
+}
+
 /*
  * 인쇄·PDF: A4 세로. 브라우저 인쇄와 PDF 변환 엔진이 같은 규칙을 쓰도록 인쇄 규칙은 이 블록에만 둡니다.
  * 화면용 clamp()·max() 여백은 여기서 고정값으로 덮어씁니다.
@@ -227,7 +251,19 @@ html, body { margin: 0; background: #fff; }
   .report-sheet table { font-size: 8.5pt; }
   .report-sheet :is(.report-entry-data, .report-source, .report-laws, .report-date, .report-domain-links) { font-size: 9pt; }
   .report-sheet section + section { margin-top: 18px; }
-  .report-sheet .report-item { break-inside: avoid; }
+  /* 심층 분석이 붙은 긴 항목을 통째로 다음 쪽에 넘기면 앞 쪽에 큰 빈칸이 생기므로, 항목은 쪽을 넘어 이어 쓰고
+     제목·구분 행과 그 내용, 목록 한 줄만 떨어지지 않게 묶습니다. */
+  .report-sheet .report-item { break-inside: auto; }
+  .report-sheet :is(h3, .report-date, .report-entry-data dt) { break-after: avoid; }
+  .report-sheet :is(.report-entry-data dd, .report-entry-data li) { break-inside: avoid; }
+  /* 크롬은 인쇄할 때 grid를 쪽 사이에서 나누지 않아 항목 전체가 다음 쪽으로 밀립니다. 인쇄에서는 같은 두 열을
+     float로 만들어 행 단위로 쪽을 넘깁니다. */
+  .report-sheet .report-entry-data { display: block; }
+  .report-sheet .report-entry-data::after { content: ""; display: block; clear: both; }
+  .report-sheet .report-entry-data dt { float: left; clear: left; width: var(--entry-label); }
+  .report-sheet .report-entry-data dd { margin: 0 0 15px calc(var(--entry-label) + var(--entry-gap)); }
+  .report-sheet .report-entry-data dt.report-group { float: none; width: auto; margin: 12px 0 9px; padding-top: 9px; }
+  .report-sheet .report-entry-data dd:is(.report-source, .report-laws) { margin: 0 0 15px calc(var(--entry-label) + var(--entry-gap)); }
   .report-sheet .report-priority { break-inside: avoid; }
   .report-sheet tr { break-inside: avoid; }
   .report-sheet thead { display: table-header-group; }

@@ -27,21 +27,30 @@ from app.reports.evidence import load_routing
 LAW_FEEDS = ("MOEL_REVISION", "MOEL_LAWMAKING", "MOEL_INSTRUCTION")
 SUBJECT_KINDS = {"law_document", "publication_item", "notice", "comparison_table", "subject_chunk"}
 COMPARISON_TABLE = ("신구조문", "신·구조문", "신ㆍ구조문")
-PLAN_GOAL = """이 개정 문서(subject)에 대해 다음을 근거로 정리할 수 있을 만큼 조사한다.
-1) 바뀐 조항과 바뀐 내용(현행→개정) 2) 시행일·경과규정(예고라면 의견 제출 기한) 3) 새로 생기거나 바뀌는 사업주 의무
-4) company_domains의 담당 분야별 영향과 할 일.
-대상 문서의 내용이 더 필요하면 read_subject_document로 해당 대목을 읽는다. 바뀐 의무의 현행 조문은 search_law_articles,
-관련 하위 고시·지침은 search_documents로 확인한다. 직제·정원처럼 산업안전보건 의무와 무관한 개정이면 더 조사하지 않고 끝낸다."""
-WRITE_GOAL = """개정 영향 분석을 쓴다.
-- changes: 바뀐 조항마다 what(조항·항목), before(현행), after(개정)를 쓴다. 근거에 현행·개정 문구가 없으면 before는 빈 문자열로 두고
-  after에 개정이유·주요내용의 설명을 쓴다. 대상 문서의 근거를 반드시 인용한다.
-- effective: 시행일·경과규정·적용 유예, 예고라면 의견 제출 기한. 근거에 없으면 빈 배열로 두고 gaps에 쓴다.
+PLAN_GOAL = """이 개정 문서(subject)를 담당자가 바로 판단에 쓸 수 있게 분석할 만큼 조사한다. 문구 비교에서 멈추지 않는다.
+1) 바뀐 조항과 바뀐 내용(현행→개정)과 그 실무 의미 2) 개정 이유·배경 3) 적용 대상(사업장 규모·업종·작업·설비·사람)
+4) 새로 생기거나 바뀌는 사업주 의무 5) 위반 시 벌칙·과태료 6) 함께 바뀌거나 확인할 상위법·하위 고시
+7) 시행일·경과규정(예고라면 의견 제출 기한) 8) 해석상 쟁점 9) company_domains의 담당 분야별 영향.
+- 대상 문서의 개정이유·주요내용·부칙·경과조치는 read_subject_document로 읽는다(예: "개정이유", "부칙", "경과조치").
+- 바뀐 조항의 현행 조문 전체와 그 의무를 위반했을 때의 벌칙·과태료 조문은 search_law_articles로 찾는다(예: "안전인증 면제 신청 위반 과태료").
+- 관련 하위 고시·지침과 정부 설명은 search_documents(instruction, press)로 확인한다.
+직제·정원처럼 산업안전보건 의무와 무관한 개정이면 더 조사하지 않고 끝낸다."""
+WRITE_GOAL = """개정 영향 분석을 쓴다. 문구를 옮겨 적는 데서 멈추지 말고, 담당자가 "그래서 무엇이 달라지나"를 알 수 있게 쓴다.
+- background: 개정 이유·배경 1~2개. 개정이유 문장을 그대로 옮기지 말고 어떤 문제(사고, 제도 공백, 현장 부담 등)를 풀려는지 쓴다.
+- applies_to: 적용 대상 1~2개. 어떤 사업장(규모·업종)·작업·설비·사람에게 해당하는지 근거에 있는 범위로 쓴다.
+- changes: 바뀐 조항마다 what(조항·항목), before(현행), after(개정), meaning(실무 의미)을 쓴다. 근거에 현행·개정 문구가 없으면
+  before는 빈 문자열로 두고 after에 개정이유·주요내용의 설명을 쓴다. meaning에는 기존과 비교해 의무가 생기는지·강화되는지·완화되는지,
+  대상이 넓어지는지·좁아지는지, 절차·서류가 어떻게 바뀌는지, 누가 영향을 받는지를 쓴다. 단순 문구 정비면 실질 변화가 없다고 밝힌다.
+  대상 문서의 근거를 반드시 인용한다.
 - obligations: 새로 생기거나 바뀌는 사업주 의무. category는 교육, 선임·배치, 점검·측정, 보호구, 설비·시설, 도급·수급인,
   보고·기록, 위험성평가, 비용·예산, 기타 중 하나다.
+- penalties: 이 의무를 어겼을 때의 벌칙·과태료. 벌칙 조문이나 대상 문서에 근거가 있을 때만 쓰고, 없으면 빈 배열로 둔다.
+- related_rules: 이 개정과 함께 확인해야 할 상위법·시행령·시행규칙·고시와 그 이유.
+- effective: 시행일·경과규정·적용 유예, 예고라면 의견 제출 기한. 근거에 없으면 빈 배열로 두고 gaps에 쓴다.
+- issues: 해석이 갈릴 수 있는 점, 확정 전 바뀔 수 있는 점, 예고안이면 의견 제출로 짚을 만한 점 1~3개.
 - domain_impacts: company_domains 중 업무가 실제로 달라지는 분야만 쓴다. domain은 코드(M1~M7), task는 그 분야 tasks 중 하나를
-  그대로 쓰고, impact에 무엇이 달라지는지, action에 담당자가 할 일을 쓴다. 영향이 없는 분야는 쓰지 않는다.
-  사내 현황 자료가 없어도 개정 내용이 그 분야 업무의 확인·변경 대상이면 쓴다. 이때 사내 해당 여부를 단정하지 말고
-  action에 해당 여부 확인과 반영할 일을 쓴다(예: 교육 교안에 개정 교육내용 반영 여부 확인, 대상 작업자 해당 여부 확인).
+  그대로 쓰고, impact에 그 분야 업무에서 무엇이 달라지는지 구체적으로, action에 확인할 점을 쓴다. 영향이 없는 분야는 쓰지 않는다.
+  사내 현황 자료가 없어도 개정 내용이 그 분야 업무의 확인·변경 대상이면 쓰되, 사내 해당 여부를 단정하지 않는다.
 - 산업안전보건 의무와 무관한 개정이면 obligations·domain_impacts를 빈 배열로 두고 gaps에 그 이유를 쓴다."""
 OBLIGATION_CATEGORIES = ("교육", "선임·배치", "점검·측정", "보호구", "설비·시설", "도급·수급인", "보고·기록", "위험성평가",
                          "비용·예산", "기타")
@@ -56,6 +65,7 @@ class Change(BaseModel):
     what: str
     before: str
     after: str
+    meaning: str
     evidence_ids: list[str]
 
 
@@ -74,9 +84,14 @@ class DomainImpact(BaseModel):
 
 
 class LawImpactAnalysis(BaseModel):
+    background: list[Finding]
+    applies_to: list[Finding]
     changes: list[Change]
-    effective: list[Finding]
     obligations: list[Obligation]
+    penalties: list[Finding]
+    related_rules: list[Finding]
+    effective: list[Finding]
+    issues: list[Finding]
     domain_impacts: list[DomainImpact]
     gaps: list[str]
 
@@ -208,6 +223,9 @@ def _impact_check(domains):
         if field == "changes" and not kinds & SUBJECT_KINDS:
             return "바뀐 내용은 대상 문서의 근거를 인용해야 합니다."
 
+        if field == "penalties" and not kinds & (SUBJECT_KINDS | {"law_article", "document_chunk:statute"}):
+            return "벌칙·과태료는 법령 조문이나 대상 문서의 근거를 인용해야 합니다."
+
         if field == "domain_impacts":
             if item.domain not in domains:
                 return f"알 수 없는 담당 분야입니다: {item.domain}"
@@ -228,7 +246,7 @@ def law_impact_toolbox(*, law_search=search_laws, embed=embed_texts):
 
 
 def analyze_law_change(connection, document_id, *, client=None, model=DEFAULT_MODEL,
-                       limits=Limits(max_steps=3, max_calls_per_step=4, max_calls=10),
+                       limits=Limits(max_steps=4, max_calls_per_step=4, max_calls=14),
                        law_search=search_laws, embed=embed_texts, routing=None):
     """개정 문서 한 건의 영향을 분석해 결과와 조사 기록을 돌려줍니다.
 

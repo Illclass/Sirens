@@ -12,7 +12,7 @@ import numpy as np
 from app.agents.document_tools import document_search_tool
 from app.agents.evidence import Evidence, Trace
 from app.agents.incident import (
-    CaseComparison, Finding, IncidentBriefing, RuleFinding, _rule_check, investigate_incident, load_siren,
+    CaseComparison, Finding, IncidentBriefing, RuleFinding, _rule_check, investigate_incident, linked_news_tool, load_siren,
     similar_accidents_tool, statistics_tool,
 )
 from app.agents.law_impact import (
@@ -34,6 +34,12 @@ ROUTING = {"domains": {"M4": {"name": "법정 선임·보건관리", "tasks": ["
                        "M6": {"name": "사고사례 공유", "tasks": ["Safety Moment"]}}}
 
 
+def empty_analysis(**fields):
+    return LawImpactAnalysis(**{"background": [], "applies_to": [], "changes": [], "obligations": [], "penalties": [],
+                                "related_rules": [], "effective": [], "issues": [], "domain_impacts": [], "gaps": [],
+                                **fields})
+
+
 def result(fetchone=None, fetchall=()):
     return SimpleNamespace(fetchone=lambda: fetchone, fetchall=lambda: list(fetchall))
 
@@ -48,6 +54,23 @@ def evidence(key, kind, text="본문", title="제목", **metadata):
 
 def trace_of(*items):
     return Trace(evidence={item.evidence_id: item for item in items})
+
+
+class LinkedNewsTests(unittest.TestCase):
+    def test_roundup_is_skipped_before_the_two_article_limit(self):
+        connection = MagicMock()
+        connection.execute.return_value = result(fetchall=[
+            (1, "11월 10일 오늘의 안전 상황", "https://example.test/1", "", "사고 종합", "REPRESENTATIVE_NEWS"),
+            (2, "(종합) 울산 저장탱크 작업 중 사고", "https://example.test/2", "", "사고 경위", "RELATED_NEWS"),
+            (3, "울산 저장탱크 작업자 사고", "https://example.test/3", "사고 요약", "", "RELATED_NEWS"),
+            (4, "울산 저장탱크 사고 후속 보도", "https://example.test/4", "", "사고 조사", "RELATED_NEWS"),
+        ])
+        tool = linked_news_tool()
+        context = ToolContext(connection=connection, extra={"subject": {"content_id": 77}})
+
+        rows = tool.run(tool.arguments(), context)
+
+        self.assertEqual([row.evidence_id for row in rows], ["news:2", "news:3"])
 
 
 class WritingTests(unittest.TestCase):
@@ -243,7 +266,7 @@ class LawImpactAgentTests(unittest.TestCase):
         client.__enter__.return_value = client
         client.chat.completions.parse.side_effect = [
             parsed(Plan(assessment="충분", finish=True, requests=[])),
-            parsed(LawImpactAnalysis(changes=[], effective=[], obligations=[], domain_impacts=[], gaps=[])),
+            parsed(empty_analysis()),
         ]
 
         with patch("app.agents.law_impact.make_client", return_value=client):
@@ -260,12 +283,14 @@ class LawImpactAgentTests(unittest.TestCase):
         self.assertIn("알 수 없는", check("domain_impacts", impact.model_copy(update={"domain": "M9"}), trace))
         self.assertIn("업무 목록", check("domain_impacts", impact.model_copy(update={"task": "Safety Moment"}), trace))
         self.assertIn("대상 문서", check("changes", SimpleNamespace(evidence_ids=["law:1"]), trace))
+        # 벌칙·과태료는 법령 조문이나 대상 문서로만 뒷받침할 수 있습니다(기사·보도자료만으로는 안 됨).
+        trace = trace_of(evidence("law:1", "law_article"), evidence("chunk:9", "document_chunk:press"))
+        self.assertIsNone(check("penalties", SimpleNamespace(evidence_ids=["law:1"]), trace))
+        self.assertIn("벌칙", check("penalties", SimpleNamespace(evidence_ids=["chunk:9"]), trace))
 
     def test_analysis_records_basis_and_hides_the_domain_catalog(self):
-        analysis = LawImpactAnalysis(
-            changes=[], effective=[], obligations=[],
-            domain_impacts=[DomainImpact(domain="M4", task="보건관리", impact="교육내용 강화", action="반영 확인",
-                                         evidence_ids=["publication:7"])], gaps=[])
+        analysis = empty_analysis(domain_impacts=[DomainImpact(domain="M4", task="보건관리", impact="교육내용 강화",
+                                                               action="반영 확인", evidence_ids=["publication:7"])])
         client = MagicMock()
         client.chat.completions.parse.side_effect = [parsed(Plan(assessment="충분", finish=True, requests=[])),
                                                      parsed(analysis)]

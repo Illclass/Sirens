@@ -1,9 +1,10 @@
 """원문에서 사이렌 사고와 일치하는 근거를 확인하고 대표 후보를 정렬합니다."""
 import re
 from concurrent.futures import ThreadPoolExecutor
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 
 from app.collectors.news.article import read_article
+from app.news.article_kinds import is_roundup
 from app.news.siren import MECHANISMS, accident_clues, compact, expected_mechanisms
 
 
@@ -188,12 +189,15 @@ def match_article(accident, published, body):
 
 
 def verify_articles(accident, articles):
-    """검증 점수, 읽지 못한 주소, 검증 통과 기사 본문을 돌려줍니다."""
+    """검증 점수, 읽지 못한 주소, 검증 통과 기사의 본문과 원문 발행일을 돌려줍니다."""
+
+    # 여러 사고를 모은 종합 기사는 이 사고의 근거로 쓰지 않으므로 본문을 읽지 않고 뺍니다.
+    articles = [article for article in articles if not is_roundup(article.get("title"))]
 
     if not articles:
         return {}, set(), {}
 
-    ranks, unreadable, bodies = {}, set(), {}
+    ranks, unreadable, sources = {}, set(), {}
 
     with ThreadPoolExecutor(max_workers=4) as pool:
         pages = pool.map(read_article, (article["url"] for article in articles))
@@ -206,10 +210,12 @@ def verify_articles(accident, articles):
                 unreadable.add(url)
                 continue
 
-            rank = match_article(accident, page[0], body)
+            publication = page[0]
+            published_day = publication.date() if isinstance(publication, datetime) else publication
+            rank = match_article(accident, published_day, body)
 
             if rank is not None:
                 ranks[url] = rank
-                bodies[url] = body
+                sources[url] = {"body_text": body, "original_publication": publication}
 
-    return ranks, unreadable, bodies
+    return ranks, unreadable, sources

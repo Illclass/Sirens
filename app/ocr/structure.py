@@ -4,6 +4,7 @@ import os
 from datetime import date, time
 from pathlib import Path
 
+from app.openai_models import COLLECTION_MODEL, collection_chat_options
 from app.paths import DATA_DIR, ENV_FILE
 from app.sirens.processing import RecordError
 from app.sirens.accident_types import match_accident_type
@@ -150,7 +151,7 @@ def extract_ocr_text(raw: dict) -> str:
 
 
 # 4. LLM 구조화
-def structure_ocr(raw: dict, *, accident_types: list[str] | None = None) -> SirenData:
+def structure_ocr(raw: dict, *, accident_types: list[str] | None = None, model=COLLECTION_MODEL) -> SirenData:
     ocr_text = extract_ocr_text(raw)
 
     if accident_types is None:
@@ -176,8 +177,8 @@ def structure_ocr(raw: dict, *, accident_types: list[str] | None = None) -> Sire
     client = OpenAI(api_key=os.environ["OPENAI_API_KEY"])
 
     response = client.chat.completions.parse(
-        model="gpt-4o-mini",
-        temperature=0,
+        model=model,
+        **collection_chat_options(model),
         messages=[
             {
                 "role": "system",

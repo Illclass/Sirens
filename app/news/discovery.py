@@ -8,6 +8,7 @@ from pydantic import BaseModel
 
 from app.news.siren import MECHANISMS, compact
 from app.news.verification import EVENT_DATE, FATAL_OUTCOMES, event_day
+from app.openai_models import COLLECTION_MODEL, collection_chat_options
 
 
 PROMPT = """기사 원문에서 주제로 보도한 최근 단일 산업재해 한 건을 추출한다.
@@ -20,7 +21,10 @@ municipality는 본문에 있는 시·군·구 한 개를 그대로 적는다. �
 도에 속한 시와 그 하위 구가 모두 나오면 시를 쓴다.
 locality는 사고 장소의 읍·면·동이 evidence에 명시되면 지명 한 개를 그대로 적고, 없으면 null을 쓴다.
 kind는 떨어짐, 끼임, 부딪힘, 깔림·뒤집힘, 맞음, 무너짐, 질식, 감전, 폭발·파열, 빠짐·익사, 중독, 화재 중 하나다.
-severity는 사망 또는 중상이다. 사고 경위나 피해를 확인하기 어려우면 null을 반환한다."""
+severity는 사망 또는 중상이다. 사고 경위나 피해를 확인하기 어려우면 null을 반환한다.
+article_scope는 기사가 다루는 범위다. 한 사고를 주제로 다루면 single_accident, 여러 사고나 지역 소식을 모았으면 roundup,
+재판·수사·경영·주가처럼 사고 이후 다른 주제가 중심이면 follow_up, 그 밖은 other다. 경영·주가 기사라도 본문이 한 사고의
+일시·장소·경위·피해를 직접 전하면 single_accident다. single_accident가 아니면 accident는 null이다."""
 PROVINCES = {
     "서울": ("서울",), "부산": ("부산",), "대구": ("대구",), "인천": ("인천",), "광주": ("광주",),
     "대전": ("대전",), "울산": ("울산",), "세종": ("세종",), "경기": ("경기",),
@@ -55,6 +59,8 @@ class AccidentNews(BaseModel):
 
 
 class DiscoveryResult(BaseModel):
+    # 기사 범위: 단일 사고를 다룬 기사만 사고 기사로 받습니다. 여러 사고를 모은 종합, 재판·수사·경영 후속 기사는 받지 않습니다.
+    article_scope: Literal["single_accident", "roundup", "follow_up", "other"]
     accident: AccidentNews | None
 
 
@@ -122,13 +128,13 @@ def location_in_evidence(event, text):
                for alias in provinces)
 
 
-def extract_accident(article, *, client, since, until):
+def extract_accident(article, *, client, since, until, model=COLLECTION_MODEL):
     """모델이 고른 사고일·지역·피해를 원문 대목과 대조합니다."""
     published = article["published_at"].date()
     body = article["body_text"]
     response = client.chat.completions.parse(
-        model="gpt-4.1-mini",
-        temperature=0,
+        model=model,
+        **collection_chat_options(model),
         max_completion_tokens=750,
         store=False,
         response_format=DiscoveryResult,
@@ -141,7 +147,7 @@ def extract_accident(article, *, client, since, until):
         ],
     )
     parsed = response.choices[0].message.parsed if response.choices else None
-    event = parsed.accident if parsed else None
+    event = parsed.accident if parsed and parsed.article_scope == "single_accident" else None
 
     if (event is None or not since <= event.accident_date <= min(until, published)
             or published - event.accident_date > timedelta(days=7)

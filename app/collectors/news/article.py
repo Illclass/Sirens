@@ -1,11 +1,13 @@
 """언론사 공개 원문에서 본문과 발행일을 메모리로 읽습니다."""
 import ipaddress
 import json
+import re
 import socket
-from datetime import date
+from datetime import date, datetime
 from http.client import HTTPException, HTTPSConnection
 from time import monotonic
 from urllib.parse import urljoin, urlsplit
+from zoneinfo import ZoneInfo
 
 from bs4 import BeautifulSoup
 
@@ -13,6 +15,8 @@ from app.collectors.html import body_text
 
 
 MAX_BYTES = 2_500_000
+SEOUL = ZoneInfo("Asia/Seoul")
+PUBLICATION_LABEL = re.compile(r"^(?:등록|기사승인)\s*:?\s*(\d{4}-\d{2}-\d{2}(?:\s+\d{2}:\d{2}(?::\d{2})?)?)\b")
 BODY_SELECTORS = (
     "#article-view-content-div", "[itemprop=articleBody]", "#articleBody",
     "#articleBodyContents", "#dic_area", "#article_body", "#textinput", ".article-body",
@@ -41,17 +45,33 @@ class PublicHTTPSConnection(HTTPSConnection):
             raise
 
 
+def parse_publication(stamp):
+    if not isinstance(stamp, str):
+        return None
+
+    stamp = stamp.strip()
+
+    try:
+        if len(stamp) == 10:
+            return date.fromisoformat(stamp)
+
+        published = datetime.fromisoformat(stamp)
+    except ValueError:
+        return None
+
+    return published.astimezone(SEOUL) if published.tzinfo else published.replace(tzinfo=SEOUL)
+
+
 def parse_article(html):
     soup = BeautifulSoup(html, "html.parser", from_encoding="utf-8")
     published = None
     for tag in soup.select('meta[property="article:published_time"], meta[itemprop="datePublished"], '
-                           'meta[name="datePublished"], meta[name="pubdate"], time[datetime]'):
-        stamp = tag.get("content") or tag.get("datetime") or ""
-        try:
-            published = date.fromisoformat(stamp[:10])
+                           'meta[name="datePublished"], meta[name="pubdate"], [itemprop="datePublished"][datetime], '
+                           '.article-date time[datetime]'):
+        published = parse_publication(tag.get("content") or tag.get("datetime"))
+
+        if published is not None:
             break
-        except ValueError:
-            continue
 
     structured_body = ""
     for tag in soup.select('script[type="application/ld+json"]'):
@@ -82,16 +102,26 @@ def parse_article(html):
 
                 stamp = article.get("datePublished")
 
-                if published is None and isinstance(stamp, str):
-                    try:
-                        published = date.fromisoformat(stamp[:10])
-                    except ValueError:
-                        pass
+                if not isinstance(published, datetime):
+                    declared = parse_publication(stamp)
+
+                    if published is None or (isinstance(declared, datetime) and declared.date() == published):
+                        published = declared
 
                 body = article.get("articleBody")
 
                 if isinstance(body, str) and len(body.strip()) >= 40:
                     structured_body = body
+
+    if published is None:
+        for node in soup.select("ul.info-text > li, .article-info li, .article_info li"):
+            match = PUBLICATION_LABEL.match(node.get_text(" ", strip=True))
+
+            if match:
+                published = parse_publication(match[1])
+
+                if published is not None:
+                    break
 
     if not structured_body:
         # 뉴스1은 공개 기사 문단을 페이지 데이터의 텍스트 블록으로 제공합니다.

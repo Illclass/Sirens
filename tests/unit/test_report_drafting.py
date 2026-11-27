@@ -41,10 +41,10 @@ ENTRY = {
 }
 
 
-# 법령·정책 문서와 M5·M6 외 분야 사고의 확인·조치 필드: 업무 영향, 할 일
-TWO_DETAILS = ["작업발판 기준이 사내 점검표 항목과 관련된다.", "안전보건 담당 · 점검표 대조 · 확정 시"]
-# M5 사고 필드: 위험성평가 재검토, 감소대책, 확인 담당·시점
-M5_DETAILS = ["사다리 최상부 발판 위험 재검토", "최상부 발판 사용 제한", "관리감독자 · 작업 전"]
+# 법령·정책 문서와 M5·M6 외 분야 사고의 확인·조치 필드: 업무 영향 (할 일 필드는 v14부터 없음)
+TWO_DETAILS = ["작업발판 기준이 사내 점검표 항목과 관련된다."]
+# M5 사고 필드: 위험성평가 재검토, 감소대책 (담당·시점 배정 필드는 v14부터 없음)
+M5_DETAILS = ["사다리 최상부 발판 위험 재검토", "최상부 발판 사용 제한"]
 
 
 def evidence_payload(*, section="primary", reminder=False):
@@ -180,10 +180,10 @@ class DailyReportDraftTests(unittest.TestCase):
         request = client.chat.completions.parse.call_args.kwargs["messages"][1]["content"]
         self.assertNotIn("다른 기사 발췌", request)
         markup = render_daily_report(bundle, "M6")
-        incident, news = markup.split('id="news-title"', 1)
-        self.assertIn('대표 기사 본문 인용 · <a href="https://example.test/news"', incident)
-        self.assertEqual(incident.count('href="https://example.test/news"'), 1)
-        self.assertEqual(news.count('href="https://example.test/news"'), 2)
+        # 관련 보도는 사고 항목 안에 붙고, 근거에 이미 인용한 대표 기사는 관련 보도에 다시 넣지 않습니다.
+        self.assertNotIn('id="news-title"', markup)
+        self.assertIn('대표 기사 본문 인용 · <a href="https://example.test/news"', markup)
+        self.assertEqual(markup.count('href="https://example.test/news"'), 1)
 
         payload["reports"]["M5"] = payload["reports"].pop("M6")
         client = model_client(ENTRY)
@@ -401,7 +401,7 @@ class DailyReportDraftTests(unittest.TestCase):
         payload["evidence"]["document:2"] = {**payload["evidence"][INCIDENT], "title": "다른 개정안 행정예고"}
         payload["reports"]["M2"]["primary"].append({"evidence_id": "document:2"})
         same = {**ENTRY, "facts": "작업발판 기준을 정비함.", "fact_sources": [4], "action_sources": [4],
-                "priority": "none", "priority_line": "", "details": ["개정 대상과 시행일을 확인한다."] * 2}
+                "priority": "none", "priority_line": "", "details": ["개정 대상과 시행일을 확인한다."]}
 
         def batch(*entries):
             result = GeneratedBatch.model_validate({"entries": list(entries)})
@@ -410,8 +410,8 @@ class DailyReportDraftTests(unittest.TestCase):
         client = MagicMock()
         client.chat.completions.parse.side_effect = [
             batch(same, {**same, "item_id": 2}),
-            batch({**same, "details": ["작업발판 폭 기준", "점검표 수정"]},
-                  {**same, "item_id": 2, "details": ["안전난간 기준", "점검표 수정"]}),
+            batch({**same, "details": ["작업발판 폭 기준"]},
+                  {**same, "item_id": 2, "details": ["안전난간 기준"]}),
         ]
         bundle = generate_daily_reports(payload, client=client)
 
@@ -420,7 +420,7 @@ class DailyReportDraftTests(unittest.TestCase):
         self.assertEqual([item["details"][0]["text"] for item in bundle["reports"]["M2"]["primary"]],
                          ["작업발판 폭 기준", "안전난간 기준"])
         self.assertEqual([detail["label"] for detail in bundle["reports"]["M2"]["primary"][0]["details"]],
-                         ["업무 영향", "할 일"])
+                         ["업무 영향"])
 
         client = MagicMock()
         client.chat.completions.parse.side_effect = [batch(same, {**same, "item_id": 2}), batch(same, {**same, "item_id": 2})]
@@ -481,7 +481,7 @@ class DailyReportDraftTests(unittest.TestCase):
         }
         client = model_client({
             **ENTRY, "facts": "", "fact_sources": [], "action_sources": [3],
-            "details": ["사내 유사 설비의 방호·접지·난간 점검 항목과 관련된다.", "안전보건 담당 · 이행점검표와 대조"],
+            "details": ["사내 유사 설비의 방호·접지·난간 점검 항목과 관련된다."],
         })
 
         bundle = generate_daily_reports(payload, client=client)
@@ -521,7 +521,7 @@ class DailyReportDraftTests(unittest.TestCase):
         payload["reports"]["M2"] = payload["reports"].pop("M6")
         detail = "점검 대상은 3개소다."
         payload["evidence"][INCIDENT]["prevention_measures"] = [detail]
-        entry = {**ENTRY, "details": [detail, "안전보건 담당이 점검표와 대조한다."]}
+        entry = {**ENTRY, "details": [detail]}
 
         bundle = generate_daily_reports(payload, client=model_client(entry))
 
@@ -544,14 +544,14 @@ class DailyReportDraftTests(unittest.TestCase):
         payload = evidence_payload()
         payload["reports"]["M5"] = payload["reports"].pop("M6")
         entry = {
-            **ENTRY, "details": ["사다리 사용 발판 위험", "제한 발판을 쓰지 않는 작업 방법", "관리감독자가 작업 전 확인한다."],
+            **ENTRY, "details": ["사다리 사용 발판 위험", "제한 발판을 쓰지 않는 작업 방법"],
         }
 
         bundle = generate_daily_reports(payload, client=model_client(entry))
 
         item = bundle["reports"]["M5"]["primary"][0]
         self.assertEqual([detail["text"] for detail in item["details"]], entry["details"])
-        self.assertEqual([detail["label"] for detail in item["details"]], ["위험성평가 재검토", "감소대책", "확인 담당·시점"])
+        self.assertEqual([detail["label"] for detail in item["details"]], ["위험성평가 재검토", "감소대책"])
         self.assertEqual(item["prevention_checks"], SOURCE["prevention_measures"])
         self.assertEqual(bundle["reports"]["M5"]["priorities"][0]["text"], ENTRY["priority_line"])
 
@@ -559,7 +559,7 @@ class DailyReportDraftTests(unittest.TestCase):
         payload = evidence_payload()
         payload["reports"]["M5"] = {**payload["reports"]["M6"]}
         m6 = {**ENTRY, "details": ["사다리 작업자", "최상부 발판 금지", "Safety Moment 질문", "홈페이지 게시"], "action_sources": [2]}
-        m5 = {**m6, "item_id": 2, "details": ["최상부 발판 위험 재검토", "발판 사용 제한", "관리감독자 확인"]}
+        m5 = {**m6, "item_id": 2, "details": ["최상부 발판 위험 재검토", "발판 사용 제한"]}
         client = MagicMock()
         client.chat.completions.parse.return_value = SimpleNamespace(choices=[SimpleNamespace(
             message=SimpleNamespace(parsed=GeneratedBatch.model_validate({"entries": [m6, m5]})))])
