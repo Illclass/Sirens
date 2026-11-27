@@ -1,22 +1,16 @@
-import { inboxSnapshot } from "../features/mail";
+import { unreadReports } from "../features/inboxReports";
 import { state } from "../features/session";
 import { render } from "../features/workspace";
 
+// 안 읽은 리포트를 누르면 받은 소식 화면에서 그 리포트를 열고, 열린 리포트는 읽음으로 바뀐다.
 function openMessage(id) {
+  state.inboxSelected = id;
   state.page = "inbox";
   render();
-  const row = Array.from(document.querySelectorAll("[data-mail-record]")).find(
-    (button) => button.dataset.mailRecord === id,
-  );
-  row?.click();
-  row?.focus();
 }
 
 export function MailSummary({ profile = false }) {
-  const { messages, prefs } = inboxSnapshot();
-  const unread = messages.filter(
-    (message) => !prefs.read.includes(String(message.id ?? "sample")),
-  );
+  const unread = unreadReports();
   if (!profile && !unread.length) {
     return (
       <button className="mail-compact" data-content-go="inbox">
@@ -41,26 +35,20 @@ export function MailSummary({ profile = false }) {
       )}
       {unread.length ? (
         <ul>
-          {unread.slice(0, 3).map((message) => {
-            const id = String(message.id ?? "sample");
-            return (
-              <li key={id}>
-                <button
-                  className="mail-preview"
-                  onClick={() => openMessage(id)}
-                >
-                  <strong>{message.subject}</strong>
-                  <span className="mail-meta">
-                    <span>
-                      {message.sender?.replace(/\s*<[^>]+>$/, "") ||
-                        "발신자 미상"}
-                    </span>
-                    <time>{compactArrival(message.time)}</time>
-                  </span>
-                </button>
-              </li>
-            );
-          })}
+          {unread.slice(0, 3).map((item) => (
+            <li key={item.id}>
+              <button
+                className="mail-preview"
+                onClick={() => openMessage(item.id)}
+              >
+                <strong>{item.title}</strong>
+                <span className="mail-meta">
+                  <span>{item.kind === "daily" ? "daily" : "내 담당"}</span>
+                  <time>11.{item.day}</time>
+                </span>
+              </button>
+            </li>
+          ))}
         </ul>
       ) : (
         <p className="mail-empty">안 읽은 메일이 없습니다.</p>
@@ -69,23 +57,5 @@ export function MailSummary({ profile = false }) {
         {profile ? "메일함 보기" : "메일함 전체 보기"} →
       </button>
     </>
-  );
-}
-
-function compactArrival(value) {
-  const raw = String(value || "").trim();
-  const local = raw.match(
-    /^(\d{4})[.\-]\s*(\d{1,2})[.\-]\s*(\d{1,2})\.?(?:\s+(?:(오전|오후)\s*)?(\d{1,2}):(\d{2})(?::\d{2})?)?$/,
-  );
-  if (!local) return raw;
-  const [, year, month, day, period, hour, minute] = local;
-  const hours = period
-    ? (Number(hour) % 12) + (period === "오후" ? 12 : 0)
-    : Number(hour);
-  return (
-    month.padStart(2, "0") +
-    "." +
-    day.padStart(2, "0") +
-    (hour ? " " + String(hours).padStart(2, "0") + ":" + minute : "")
   );
 }

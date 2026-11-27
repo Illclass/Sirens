@@ -5,6 +5,7 @@ import {
   newsDetail,
   articleUrl,
   newsCount,
+  newsTodayCount,
   kindLabel,
   currentNewsPage,
 } from "../features/news";
@@ -109,7 +110,7 @@ export default function News() {
             >
               {kind}{" "}
               <span className="collection-filter-count">
-                {newsCount(kind)}
+                {newsTodayCount(kind) ?? ""}
               </span>
             </button>
           ))}

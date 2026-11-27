@@ -17,6 +17,7 @@ export const isServerNews = () => !demoMode;
 const lists = new Map();
 const details = new Map();
 let counts = null;
+let todayCounts = null;
 let latestKey = null;
 let timer = null;
 let lastPages = 1;
@@ -24,6 +25,11 @@ let gen = 0;
 let cacheToken;
 let countsLoading = false;
 let countsTriedAt = 0;
+
+function localToday() {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
 
 function readToken() {
   try {
@@ -41,6 +47,7 @@ export function clearNewsCache() {
   lists.clear();
   details.clear();
   counts = null;
+  todayCounts = null;
   countsTriedAt = 0;
   latestKey = null;
   lastPages = 1;
@@ -121,6 +128,27 @@ export function getList(filter, search, page) {
   return entry;
 }
 
+const MAX_TODAY_PAGES = 5;
+async function countToday(first, g) {
+  const today = localToday();
+  const found = { NEWS: 0, LAW: 0, MOEL: 0, SIREN: 0 };
+  let data = first;
+  for (let page = 1; page <= MAX_TODAY_PAGES; page++) {
+    const items = data.items || [];
+    for (const item of items) {
+      if (String(item.contentDate || "").slice(0, 10) === today && item.contentType in found)
+        found[item.contentType]++;
+    }
+    const last = items[items.length - 1];
+    const reachedOlder = !last || String(last.contentDate || "").slice(0, 10) !== today;
+    if (reachedOlder || page >= (data.totalPages || 1)) break;
+    const res = await apiClient.get("/contents", { params: { page: page + 1, size: 100 } });
+    if (g !== gen) return;
+    data = res.data?.data || {};
+  }
+  if (g === gen) todayCounts = found;
+}
+
 export function getCounts() {
   syncToken();
   if (!counts && !countsLoading && Date.now() - countsTriedAt > RETRY_AFTER_MS) {
@@ -128,9 +156,13 @@ export function getCounts() {
     countsTriedAt = Date.now();
     const g = gen;
     apiClient
-      .get("/contents", { params: { page: 1, size: 1 } })
+      .get("/contents", { params: { page: 1, size: 100 } })
       .then((res) => {
-        if (g === gen) counts = res.data?.data?.countByType || null;
+        if (g !== gen) return;
+        const data = res.data?.data || {};
+        counts = data.countByType || null;
+        // 서버에 날짜 조건이 없어서, 최신순으로 오늘 날짜 소식만 종류별로 센다
+        return countToday(data, g);
       })
       .catch(() => {})
       .finally(() => {
@@ -139,6 +171,13 @@ export function getCounts() {
       });
   }
   return counts;
+}
+
+// 오늘 새로 수집된 소식 수(type: NEWS/LAW/MOEL/SIREN, 없으면 전체). 아직 모르면 null
+export function getTodayCount(type) {
+  getCounts();
+  if (!todayCounts) return null;
+  return type ? todayCounts[type] ?? 0 : Object.values(todayCounts).reduce((a, b) => a + b, 0);
 }
 
 export function lastKnownPages() {

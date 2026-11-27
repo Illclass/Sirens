@@ -8,6 +8,7 @@ import {
   getCounts,
   getDetail,
   getList,
+  getTodayCount,
   isServerNews,
   lastKnownPages,
 } from "./newsApi.js";
@@ -97,9 +98,13 @@ function serverDetail(n) {
     const body = d.bodyText
       ? `<section class="original-reading-column"><h3>기사 원문</h3>${paragraphs(d.bodyText)}<p class="small muted">${safe(d.licenseNote || "")}</p></section>`
       : "";
+    // 원문을 직접 보여 줄 수 없어서 요약 아래에 원문 링크를 둔다
+    const link = /^https?:\/\//i.test(d.sourceUrl || "")
+      ? `<p class="original-link-row"><a class="origin-link-bottom" href="${safe(d.sourceUrl)}" target="_blank" rel="noopener noreferrer">원문 링크 가기 ↗</a></p>`
+      : "";
     if (!summary && !d.bodyText)
-      return `<p class="small muted">요약 정보가 아직 없습니다.${d.sourceUrl ? " 원문 보기에서 내용을 확인해 주세요." : ""}</p>`;
-    return section("기사 요약", paragraphs(summary)) + body;
+      return `<p class="small muted">요약 정보가 아직 없습니다.${d.sourceUrl ? " 아래 원문 링크에서 내용을 확인해 주세요." : ""}</p>${link}`;
+    return section("기사 요약", paragraphs(summary)) + link + body;
   }
   if (n.type === "MOEL") {
     const body = d.bodyText || d.summary || n.body;
@@ -146,6 +151,15 @@ function newsCount(kind) {
   if (!c) return "";
   const type = { 뉴스: "NEWS", 법령: "LAW", 고용노동부: "MOEL", 사이렌: "SIREN" }[kind];
   return type ? (c[type] ?? 0) : Object.values(c).reduce((a, b) => a + b, 0);
+}
+// 오늘 새로 수집된 소식 수(데모는 샘플 중 가장 최근 날짜). 서버에서 아직 못 받았으면 null
+function newsTodayCount(kind = "전체") {
+  if (!isServerNews()) {
+    const latest = orderedArticles.map((a) => a.date).sort().pop();
+    return orderedArticles.filter((a) => a.date === latest && (kind === "전체" || a.kind === kind)).length;
+  }
+  const type = { 뉴스: "NEWS", 법령: "LAW", 고용노동부: "MOEL", 사이렌: "SIREN" }[kind];
+  return getTodayCount(type);
 }
 function newsDetail(n) {
   if (n.server) return serverDetail(n);
@@ -242,6 +256,7 @@ export {
   articleAnalysis,
   articleUrl,
   newsCount,
+  newsTodayCount,
   newsDetail,
   currentNewsPage,
   setCurrentNewsPage,

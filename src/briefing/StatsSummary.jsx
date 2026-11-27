@@ -1,5 +1,13 @@
 import { officialQuarters } from "../data/statistics";
 import { periodKey } from "../features/statistics";
+import { state } from "../features/session";
+import { render } from "../features/workspace";
+
+// 재해 통계 박스 어디를 눌러도 재해 통계 화면으로 이동한다.
+function goStats() {
+  state.page = "stats";
+  render();
+}
 
 export function StatsSummary() {
   const [year, quarter] = periodKey.split("-");
@@ -7,7 +15,19 @@ export function StatsSummary() {
   const [current, previous, deaths] = data.total;
   const delta = current - previous;
   return (
-    <aside className="stats-rail" aria-label="재해 통계 요약">
+    <aside
+      className="stats-rail stats-rail-link"
+      role="link"
+      tabIndex={0}
+      aria-label="재해 통계 요약 · 재해 통계 화면으로 이동"
+      onClick={goStats}
+      onKeyDown={(e) => {
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          goStats();
+        }
+      }}
+    >
       <h2>재해 통계</h2>
       <span className="stats-basis">
         {year}년 1~{Number(quarter) * 3}월 누적 공식 통계
@@ -28,9 +48,6 @@ export function StatsSummary() {
         <span>사망자</span>
         <b>{deaths}명</b>
       </p>
-      <button className="home-go" data-content-go="stats">
-        재해 통계 보기 <span>→</span>
-      </button>
     </aside>
   );
 }

@@ -1079,10 +1079,12 @@ body
 }
 #root #app .month-total em { font-style: normal; font-weight: 700; color: var(--sir-accent); }
 #root #app .month-total strong { width: auto; text-align: left; font-weight: 700; color: var(--sir-ink); }
-#root #app .report-paper:has(> .detail-return-top) { position: relative; }
+#root #app .report-paper:has(> .detail-return-top) { position: relative; margin-top: 44px; }
+/* 받은 소식 목록 박스도 리포트 박스와 같은 높이로 내린다 */
+#root #app .report-reader:has(> .report-paper > .detail-return-top) .report-edition-tools { margin-top: 44px; }
 #root #app .report-paper > .detail-return.detail-return-top {
   position: absolute;
-  top: -40px;
+  top: -34px;
   right: 0;
   margin: 0;
   padding: 0;
@@ -1170,8 +1172,37 @@ body
   white-space: nowrap;
   cursor: pointer;
 }
-#root #app .ai-generate { padding: 10px 20px; border: 1px solid var(--sir-accent); background: var(--sir-accent); color: #fff; }
-#root #app .ai-ghost { padding: 9px 16px; border: 1px solid var(--sir-accent); background: #fff; color: var(--sir-accent); font-size: 13px; }
+/* AI 버튼: 투명한 유리 느낌(반투명 배경 + 흐림). 뒤 배경이 비쳐 보이도록 아래 .ai-brief 배경과 함께 쓴다 */
+#root #app .ai-generate,
+#root #app .ai-ghost {
+  color: var(--sir-ink);
+  background: rgb(255 255 255 / 45%);
+  border: 1px solid rgb(255 255 255 / 90%);
+  box-shadow: inset 0 1px 0 #fff, 0 4px 18px rgb(37 42 61 / 14%), 0 0 0 1px rgb(37 42 61 / 12%);
+  -webkit-backdrop-filter: blur(14px) saturate(1.4);
+  backdrop-filter: blur(14px) saturate(1.4);
+}
+#root #app .ai-generate { padding: 10px 20px; }
+#root #app .ai-ghost { padding: 9px 16px; font-size: 13px; }
+#root #app .ai-generate:hover,
+#root #app .ai-ghost:hover { background: rgb(255 255 255 / 65%); }
+#root #app .ai-brief[data-phase="idle"] {
+  border: 1px solid transparent;
+  background:
+    linear-gradient(#fff, #fff) padding-box,
+    linear-gradient(120deg, #3617ce, #4aa66f 60%, #e9b24a) border-box;
+}
+
+/* 홈 재해 통계 박스: 박스 전체가 링크 */
+#root #app .stats-rail-link { cursor: pointer; }
+#root #app .stats-rail-link:hover { border-color: var(--sir-ink); }
+#root #app .stats-rail-link:focus-visible { outline: 2px solid var(--sir-accent); outline-offset: 2px; }
+
+/* 뉴스 요약: 단어 중간에서 줄이 바뀌지 않게 하고, 아래 원문 링크 */
+#root #app .news-summary .article-body { word-break: keep-all; overflow-wrap: break-word; max-width: 48rem; }
+#root #app .news-summary .original-link-row { margin: 18px 0 4px; }
+#root #app .news-summary .origin-link-bottom { font-size: 14px; font-weight: 700; color: var(--sir-accent); text-decoration: none; }
+#root #app .news-summary .origin-link-bottom:hover { text-decoration: underline; text-underline-offset: 3px; }
 #root #app .ai-steps { list-style: none; margin: 16px 0 4px; padding: 0; display: grid; gap: 10px; font-size: 14px; }
 #root #app .ai-steps li { display: flex; align-items: center; gap: 10px; color: #a0a4b4; }
 #root #app .ai-steps i {
@@ -1349,6 +1380,8 @@ body
 
 /* 이동 버튼 통일: 전체 아카이빙만 테두리(알약), 나머지는 같은 글자 모양의 → 링크 */
 #root #app .workspace-home .stats-rail .home-go,
+#root #app .workspace-home .mail-rail .home-go,
+#root #app .my-workspace .home-go,
 #root #app .mail-compact > span:last-child {
   font: inherit;
   font-size: 14px;
@@ -1360,8 +1393,10 @@ body
   box-shadow: none;
   text-decoration: none;
 }
-#root #app .workspace-home .stats-rail .home-go { cursor: pointer; margin-top: 8px; }
-#root #app .workspace-home .stats-rail .home-go:hover,
+#root #app .workspace-home :is(.stats-rail, .mail-rail) .home-go,
+#root #app .my-workspace .home-go { cursor: pointer; margin-top: 8px; text-align: left; }
+#root #app .workspace-home :is(.stats-rail, .mail-rail) .home-go:hover,
+#root #app .my-workspace .home-go:hover,
 #root #app .mail-compact:hover > span:last-child { text-decoration: underline; text-underline-offset: 3px; }
 
 /* AI 전체 요약 (직접 조절한 값): 범례는 카드 맨 아래 가로 전체, 도넛은 오른쪽으로 */
