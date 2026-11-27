@@ -1,6 +1,5 @@
 import { apiClient } from "../api/client";
 import { render } from "./workspace.js";
-import { toast } from "./session.js";
 
 const PAGE_SIZE = 10;
 const MAX_LISTS = 50;
@@ -17,6 +16,8 @@ export const isServerNews = () => !demoMode;
 const lists = new Map();
 const details = new Map();
 let counts = null;
+let todayCounts = null;
+let todayCountsDate = ""; // 집계한 날짜. 자정이 지나면 다시 센다
 let latestKey = null;
 let timer = null;
 let lastPages = 1;
@@ -24,6 +25,11 @@ let gen = 0;
 let cacheToken;
 let countsLoading = false;
 let countsTriedAt = 0;
+
+function localToday() {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
 
 function readToken() {
   try {
@@ -41,6 +47,8 @@ export function clearNewsCache() {
   lists.clear();
   details.clear();
   counts = null;
+  todayCounts = null;
+  todayCountsDate = "";
   countsTriedAt = 0;
   latestKey = null;
   lastPages = 1;
@@ -121,16 +129,47 @@ export function getList(filter, search, page) {
   return entry;
 }
 
+const MAX_TODAY_PAGES = 5;
+async function countToday(first, g) {
+  const today = localToday();
+  const found = { NEWS: 0, LAW: 0, MOEL: 0, SIREN: 0 };
+  let data = first;
+  for (let page = 1; page <= MAX_TODAY_PAGES; page++) {
+    const items = data.items || [];
+    for (const item of items) {
+      if (String(item.contentDate || "").slice(0, 10) === today && item.contentType in found)
+        found[item.contentType]++;
+    }
+    const last = items[items.length - 1];
+    // 최신순이라 마지막 항목이 오늘보다 이전 날짜가 되면 더 볼 필요가 없다(오늘보다 미래 날짜 항목은 계속 본다)
+    const lastDate = String(last?.contentDate || "").slice(0, 10);
+    const reachedOlder = !last || (lastDate && lastDate < today);
+    if (reachedOlder || page >= (data.totalPages || 1)) break;
+    const res = await apiClient.get("/contents", { params: { page: page + 1, size: 100 } });
+    if (g !== gen) return;
+    data = res.data?.data || {};
+  }
+  if (g === gen) {
+    todayCounts = found;
+    todayCountsDate = today;
+  }
+}
+
 export function getCounts() {
   syncToken();
-  if (!counts && !countsLoading && Date.now() - countsTriedAt > RETRY_AFTER_MS) {
+  // 탭 숫자(counts)가 목록 응답으로 먼저 채워져도 오늘 신규 집계(todayCounts)가 없으면 다시 시도한다
+  if ((!counts || !todayCounts || todayCountsDate !== localToday()) && !countsLoading && Date.now() - countsTriedAt > RETRY_AFTER_MS) {
     countsLoading = true;
     countsTriedAt = Date.now();
     const g = gen;
     apiClient
-      .get("/contents", { params: { page: 1, size: 1 } })
+      .get("/contents", { params: { page: 1, size: 100 } })
       .then((res) => {
-        if (g === gen) counts = res.data?.data?.countByType || null;
+        if (g !== gen) return;
+        const data = res.data?.data || {};
+        counts = data.countByType || null;
+        // 서버에 날짜 조건이 없어서, 최신순으로 오늘 날짜 소식만 종류별로 센다
+        return countToday(data, g);
       })
       .catch(() => {})
       .finally(() => {
@@ -139,6 +178,13 @@ export function getCounts() {
       });
   }
   return counts;
+}
+
+// 오늘 새로 수집된 소식 수(type: NEWS/LAW/MOEL/SIREN, 없으면 전체). 아직 모르면 null
+export function getTodayCount(type) {
+  getCounts();
+  if (!todayCounts || todayCountsDate !== localToday()) return null;
+  return type ? todayCounts[type] ?? 0 : Object.values(todayCounts).reduce((a, b) => a + b, 0);
 }
 
 export function lastKnownPages() {
@@ -177,46 +223,4 @@ export function getDetail(article) {
       if (g === gen) render();
     });
   return entry;
-}
-
-// 홈 목록의 소식을 누르면 원문 주소를 받아 새 탭으로 연다. 목록 응답에는 원문 주소가 없어 상세에서 가져온다.
-// 이미 받아 둔 상세가 있으면 탭을 먼저 열지 않고 바로 판단하고, 없으면 팝업 차단을 피하려고 탭을 먼저 연 뒤 주소를 넣는다.
-// 원문 주소가 없거나 요청이 실패하면 빈 탭을 닫고 안내를 보여 준다.
-export function openSourceUrl(article) {
-  syncToken();
-  const valid = (url) => typeof url === "string" && /^https?:\/\//i.test(url);
-  const none = () => toast("원문 링크가 없습니다.");
-  const key = article.type + ":" + article.id;
-  const hit = details.get(key);
-  if (hit?.status === "ok") {
-    const url = hit.data?.sourceUrl;
-    if (valid(url)) window.open(url, "_blank", "noopener,noreferrer");
-    else none();
-    return;
-  }
-  const win = window.open("", "_blank");
-  const g = gen;
-  const go = (url, failed = false) => {
-    if (g !== gen) {
-      if (win) win.close();
-      return; // 그 사이 로그인이 바뀌었다
-    }
-    if (valid(url)) {
-      if (win) {
-        win.opener = null;
-        win.location.href = url;
-      } else window.open(url, "_blank", "noopener,noreferrer");
-    } else {
-      if (win) win.close();
-      toast(failed ? "원문을 불러오지 못했습니다." : "원문 링크가 없습니다.");
-    }
-  };
-  apiClient
-    .get("/" + DETAIL_PATH[article.type] + "/" + article.id)
-    .then((res) => {
-      const data = res.data?.data || {};
-      if (g === gen) details.set(key, { status: "ok", data, at: Date.now() });
-      go(data.sourceUrl);
-    })
-    .catch(() => go("", true));
 }

@@ -15,7 +15,6 @@ export default function Profile() {
   const fields = [
     ["메일 주소", user.email],
     ["담당 분야", areaName()],
-    ["정기 소식 수신", user.mailing !== false ? "수신" : "미수신"],
   ];
   return (
     <article className="my-workspace">

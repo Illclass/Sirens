@@ -1,5 +1,5 @@
 import { Fragment } from "react";
-import { activeReportDay } from "../features/report";
+import { activeReportDay, publishedReportDay } from "../features/report";
 import { figmaContent } from "../data/reports";
 import { referenceSirens } from "../data/posters";
 import { figmaIcon, orderedArticles } from "../features/catalog";
@@ -26,7 +26,7 @@ function Calendar() {
               type="button"
               key={d}
               data-report-date={d}
-              aria-pressed={d === activeReportDay}
+              aria-pressed={d === publishedReportDay(activeReportDay)}
               aria-label={`11월 ${d}일 발행 리포트 보기`}
             >
               {d}
@@ -200,8 +200,8 @@ export default function Report() {
           </button>
         </div>
         <div className="report-paper">
-          <ReportDigest day={activeReportDay} />
-          <ReportAnalysis day={activeReportDay} />
+          <ReportDigest day={publishedReportDay(activeReportDay)} />
+          <ReportAnalysis day={publishedReportDay(activeReportDay)} />
         </div>
       </div>
     </>

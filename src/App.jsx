@@ -90,42 +90,61 @@ function Login() {
   }
 
   return (
-    <section className="demo-login synced-login">
-      <div className="login-brand">
-        <Wordmark light />
-        <span>안전보건 정보 워크스페이스</span>
+    <section className="demo-login synced-login login-split">
+      <div className="login-intro">
+        <Wordmark />
+        <p className="login-tagline">
+          안전·규제 정보를
+          <br />
+          담당자에게 정기적으로
+        </p>
+        <ul className="login-values">
+          <li>
+            <b>비즈니스 임팩트</b> · 시간 절감, 위험 조기 파악
+          </li>
+          <li>
+            <b>ESG 사회적 가치</b> · 생명 보호·부상 예방
+          </li>
+          <li>
+            <b>안전 거버넌스</b> · 담당자별 정기 점검
+          </li>
+        </ul>
       </div>
-      <h1>로그인</h1>
-      <form id="login-form" onSubmit={onSubmit}>
-        <label htmlFor="demo-email">이메일</label>
-        <input
-          className="input"
-          id="demo-email"
-          type="email"
-          value={email}
-          onChange={(e) => setEmail(e.target.value)}
-          autoComplete="username"
-          required
-        />
-        <label htmlFor="demo-password">비밀번호</label>
-        <input
-          className="input"
-          id="demo-password"
-          type="password"
-          value={password}
-          onChange={(e) => setPassword(e.target.value)}
-          autoComplete="current-password"
-          required
-        />
-        {error && (
-          <p role="alert" className="muted small">
-            {error}
-          </p>
-        )}
-        <button type="submit" className="button w100" disabled={busy}>
-          로그인
-        </button>
-      </form>
+      <div className="login-panel">
+        <div className="login-card">
+        <h1>login</h1>
+        <form id="login-form" onSubmit={onSubmit}>
+          <label htmlFor="demo-email">이메일</label>
+          <input
+            className="input"
+            id="demo-email"
+            type="email"
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
+            autoComplete="username"
+            required
+          />
+          <label htmlFor="demo-password">비밀번호</label>
+          <input
+            className="input"
+            id="demo-password"
+            type="password"
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+            autoComplete="current-password"
+            required
+          />
+          {error && (
+            <p role="alert" className="muted small">
+              {error}
+            </p>
+          )}
+          <button type="submit" className="button w100" disabled={busy}>
+            LOGIN
+          </button>
+        </form>
+        </div>
+      </div>
     </section>
   );
 }

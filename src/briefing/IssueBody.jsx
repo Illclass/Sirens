@@ -1,11 +1,26 @@
 import { useEffect, useState } from "react";
-import { state } from "../features/session";
+import { setMobileNewsDetail, state } from "../features/session";
 import { AgentMark } from "./AgentMark";
 import { Worksites } from "./Worksites";
 import { cases, sourceColors, issueDate } from "./issue";
 import { activeReportDay } from "../features/report";
-import { isServerNews, openSourceUrl } from "../features/newsApi";
-import { collectedFor, dateLabel, kindLabel, kindOrder, monthRetrying, monthStatus, monthTotal, sampleCollectedFor } from "./monthData";
+import { isServerNews } from "../features/newsApi";
+import { setCurrentNewsPage, setPinnedArticle, setShowArticleAnalysis } from "../features/news";
+import { render } from "../features/workspace";
+import { collectedFor, dateLabel, isToday, kindLabel, kindOrder, monthRetrying, monthStatus, monthTotal, sampleCollectedFor } from "./monthData";
+
+// 홈의 소식(뉴스·법령·고용노동부)을 누르면 아카이빙에서 그 소식을 연다.
+function openInArchive(article) {
+  setShowArticleAnalysis(false);
+  state.filter = article.kind;
+  state.search = "";
+  setCurrentNewsPage(1);
+  state.current = article.id;
+  setPinnedArticle(article);
+  setMobileNewsDetail(true);
+  state.page = "news";
+  render();
+}
 
 function SourceLink({ article, children }) {
   if (!article?.url) return children;
@@ -30,37 +45,16 @@ function Category({ group: { kind, count, articles, color }, scale, day }) {
       className="share-source-row"
       id={"origin-" + article.id}
     >
-      {kind === "사이렌" ? (
+      {(
         <button
           type="button"
           className="origin-link"
-          data-content-go="news"
-          data-analysis-kind="사이렌"
+          onClick={() => openInArchive(article)}
           style={{ border: 0, font: "inherit", textAlign: "left", cursor: "pointer" }}
         >
           <span className="row-title">{article.title}</span>
-          <span className="source-arrow" aria-hidden="true">↗</span>
+          <span className="source-arrow" aria-hidden="true">→</span>
         </button>
-      ) : article.server ? (
-        <button
-          type="button"
-          className="origin-link"
-          onClick={() => openSourceUrl(article)}
-          style={{ border: 0, font: "inherit", textAlign: "left", cursor: "pointer" }}
-        >
-          <span className="row-title">{article.title}</span>
-          <span className="source-arrow" aria-hidden="true">↗</span>
-        </button>
-      ) : article.url ? (
-        <SourceLink article={article}>
-          <span className="row-title">{article.title}</span>
-          <span className="source-arrow" aria-hidden="true">↗</span>
-        </SourceLink>
-      ) : (
-        <span className="origin-link is-static">
-          <span className="row-title">{article.title}</span>
-          <span className="source-arrow" aria-hidden="true">↗</span>
-        </span>
       )}
     </div>
   );
@@ -76,14 +70,14 @@ function Category({ group: { kind, count, articles, color }, scale, day }) {
             <span style={{ width: count ? (100 * total) / scale + "%" : 0 }} />
           </span>
           <span className="month-total">
-            {day === 26 ? "오늘" : `${day}일`} <em style={count ? undefined : { color: "#222" }}>{count}건</em> · 11월 누적 <strong>{total}건</strong>
+            {isToday(day) ? "오늘" : `${day}일`} <em style={count ? undefined : { color: "#222" }}>{count}건</em> · 11월 누적 <strong>{total}건</strong>
           </span>
         </span>
       </h4>
       <div className="kind-items">
         {!count && (
           <p className="empty-note" style={{ margin: 0, padding: "10px 0 14px", fontSize: 13, color: "#777" }}>
-            {day === 26 ? "오늘" : `${day}일`} 수집된 {kind === "뉴스" || kind === "고용노동부" ? kindLabel[kind] : kind + " 소식"}{kind === "뉴스" ? "가" : "이"} 없습니다.
+            {isToday(day) ? "오늘" : `${day}일`} 수집된 {kind === "뉴스" || kind === "고용노동부" ? kindLabel[kind] : kind + " 소식"}{kind === "뉴스" ? "가" : "이"} 없습니다.
           </p>
         )}
         {articles.slice(0, 3).map(renderRow)}
@@ -194,7 +188,7 @@ function RiskBriefing({ count, day, children }) {
           </h3>
           {phase === "idle" && (
             <p>
-              {day === 26 ? "오늘" : `11월 ${day}일`} 수집한 {count}건을 바탕으로 AI가 사고 사례 비교와 위험 요인을 정리해
+              {isToday(day) ? "오늘" : `11월 ${day}일`} 수집한 {count}건을 바탕으로 AI가 사고 사례 비교와 위험 요인을 정리해
               리포트로 만들어 줍니다.
             </p>
           )}
@@ -274,7 +268,7 @@ export function IssueBody() {
                     {collected.length}
                     <small>건</small>
                   </b>
-                  <span className="wheel-label">{day === 26 ? "오늘" : `${day}일`} 수집</span>
+                  <span className="wheel-label">{isToday(day) ? "오늘" : `${day}일`} 수집</span>
                 </div>
               </div>
               <div className="ai-summary-text">
@@ -334,8 +328,7 @@ export function IssueBody() {
               {monthRetrying() ? "소식을 불러오지 못했습니다. 잠시 뒤 다시 시도합니다." : "소식을 불러오지 못했습니다. 새로고침해 주세요."}
             </p>
           )}
-          {status === "ok" && !collected.length && <p className="empty-note">이 날 수집된 소식이 없습니다.</p>}
-          {(collected.length ? sectors : []).map((group) => (
+          {(status === "ok" || collected.length ? sectors : []).map((group) => (
             <Category
               key={group.kind}
               group={group}
