@@ -1,3 +1,4 @@
+-- 최초 설치와 기존 대기열에 재시도·조문 교체 상태를 추가하는 작업에 함께 사용합니다.
 BEGIN;
 
 ALTER TABLE public.content_law_article ADD COLUMN IF NOT EXISTS relation_basis text
@@ -11,6 +12,10 @@ CREATE TABLE IF NOT EXISTS public.siren_law_link_queue (
     reference_date date NOT NULL DEFAULT ((CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Seoul')::date),
     next_attempt_at timestamptz NOT NULL DEFAULT now()
 );
+
+ALTER TABLE public.siren_law_link_queue
+    ADD COLUMN IF NOT EXISTS attempts smallint NOT NULL DEFAULT 0,
+    ADD COLUMN IF NOT EXISTS managed_article_ids uuid[] NOT NULL DEFAULT '{}';
 
 CREATE INDEX IF NOT EXISTS idx_siren_law_link_pending
     ON public.siren_law_link_queue (next_attempt_at, siren_id);

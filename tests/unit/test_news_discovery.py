@@ -1,3 +1,4 @@
+import hashlib
 import unittest
 from datetime import date, datetime
 from types import SimpleNamespace
@@ -101,3 +102,25 @@ class StandaloneCollectionTests(unittest.TestCase):
 
         self.assertEqual(result["checked_bodies"], 1)
         self.assertEqual(result["errors"], [{"stage": "article_facts", "error": "APIConnectionError"}])
+
+    def test_saved_news_is_excluded_before_crawling_and_does_not_use_the_candidate_limit(self, connect, *_):
+        url = "https://www.yna.co.kr/view/AKR20261025004200060"
+        legacy_url = "https://www.yna.co.kr/amp/view/AKR20261025004200060"
+        saved_id = hashlib.sha256(legacy_url.encode()).hexdigest()
+        other = "https://example.test/new-article"
+        base = {**ARTICLE, "title": "물류창고 작업자 지게차에 치여 사망"}
+        known = {**base, "url": url, "published_at": datetime(2026, 11, 25, 10, tzinfo=SEOUL)}
+        candidate = {**base, "url": other}
+        connection = connect.return_value.__enter__.return_value
+        connection.execute.return_value.fetchall.return_value = [(saved_id, legacy_url)]
+
+        with patch("app.db.news.standalone.read_article", return_value=(None, BODY)) as fetch, \
+                patch("app.db.news.standalone.extract_accident", return_value=None) as extract:
+            result = collect_standalone_news(
+                [known, candidate], since=DAY, until=known["published_at"].date(), max_candidates=1, limit=1,
+            )
+
+        fetch.assert_called_once_with(other)
+        self.assertEqual(extract.call_args.args[0]["url"], other)
+        self.assertIn(saved_id, connection.execute.call_args.args[1][1])
+        self.assertEqual(result["checked_bodies"], 1)

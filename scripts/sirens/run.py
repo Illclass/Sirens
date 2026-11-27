@@ -99,7 +99,7 @@ def run_pipeline(
     has_errors = bool(
         collection.errors or collection.failed or ocr["failed"] or ocr["held"]
         or database["failed"] or database["held"] or (images and images["failed"])
-        or law_links["status"] != "success" or news["status"] == "partial"
+        or law_links["status"] == "partial" or news["status"] == "partial"
         or standalone_news["status"] == "partial"
     )
 

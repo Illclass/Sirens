@@ -9,7 +9,7 @@ from openai import ContentFilterFinishReasonError, LengthFinishReasonError, Open
 from psycopg.types.json import Jsonb
 
 from app.collectors.news.article import read_article
-from app.db.news.articles import lock_articles, store_article
+from app.db.news.articles import NEWS_FEEDS, article_external_ids, lock_articles, store_article
 from app.news.discovery import (
     SAME_ACCIDENT_DAYS, AccidentNews, extract_accident, place_matches, possible_duplicate, same_siren_accident,
     similar_kind,
@@ -129,7 +129,28 @@ def store_standalone_article(connection, article, event, summary):
         return news_id if saved else None
 
 
-def read_candidates(articles, *, limit):
+def remove_saved_candidates(connection, articles):
+    """본문과 요약을 저장한 기사 주소는 본문 조회 전에 제외합니다."""
+    hashes = {identity: set(article_external_ids(row["url"])) for identity, row in articles.items()}
+    rows = connection.execute(
+        """
+        SELECT d.external_id, d.source_url
+        FROM public.source_document d JOIN public.source_feed f USING (feed_id)
+        JOIN public.content_document cd ON cd.document_id=d.document_id AND cd.item_key='article'
+        JOIN public.content c ON c.content_id=cd.content_id AND c.content_type='NEWS'
+        WHERE f.code = ANY(%s) AND d.document_kind='NEWS_ARTICLE' AND d.processing_status='processed'
+          AND NULLIF(btrim(d.body_text), '') IS NOT NULL AND NULLIF(btrim(d.summary), '') IS NOT NULL
+          AND (d.external_id = ANY(%s) OR d.source_url = ANY(%s))
+        """,
+        (list(NEWS_FEEDS), sorted(set().union(*hashes.values())), [row["url"] for row in articles.values()]),
+    ).fetchall()
+    saved_hashes = {key for key, _ in rows}
+    saved_urls = {url for _, url in rows}
+    return [row for identity, row in articles.items()
+            if row["url"] not in saved_urls and hashes[identity].isdisjoint(saved_hashes)]
+
+
+def read_candidates(articles, *, limit, connection=None):
     unique = {}
 
     for article in sorted(articles, key=lambda row: row["published_at"], reverse=True):
@@ -144,7 +165,15 @@ def read_candidates(articles, *, limit):
         except ValueError:
             continue
 
-    candidates = list(unique.values())[:limit]
+    if not unique:
+        return
+
+    candidates = remove_saved_candidates(connection, unique) if connection is not None else list(unique.values())
+    candidates = candidates[:limit]
+
+    if not candidates:
+        return
+
     with ThreadPoolExecutor(max_workers=5) as pool:
         pages = pool.map(read_article, (article["url"] for article in candidates))
 
@@ -171,7 +200,7 @@ def collect_standalone_news(articles, *, since, until, max_candidates, limit):
 
     with psycopg.connect(database_url, connect_timeout=5, autocommit=True) as connection, \
             OpenAI(timeout=25, max_retries=1) as client:
-        for article in read_candidates(articles, limit=max_candidates):
+        for article in read_candidates(articles, limit=max_candidates, connection=connection):
             result["checked_bodies"] += 1
 
             try:

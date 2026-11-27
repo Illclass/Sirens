@@ -17,17 +17,20 @@ def lock_articles(connection):
     connection.execute("SELECT pg_advisory_xact_lock(hashtextextended('sirens.news.articles', 0))")
 
 
+def article_external_ids(url, *, stored_url=None):
+    """현재 기사 식별자와 예전 URL 해시를 같은 순서로 돌려줍니다."""
+    identity = article_identity(url)
+    legacy_urls = sorted(legacy_article_urls(stored_url or url))
+    return [hashlib.sha256(value.encode()).hexdigest() for value in (identity, *legacy_urls)]
+
+
 def store_article(connection, article, *, stored_url=None):
     """기사 원문과 NEWS 콘텐츠를 찾아 재사용하거나 함께 생성합니다."""
     url = article["url"]
     stored_url = stored_url or url
     feed_id = None
-    identity = article_identity(url)
-    external_id = hashlib.sha256(identity.encode()).hexdigest()
-    prior_ids = [
-        hashlib.sha256(variant.encode()).hexdigest()
-        for variant in legacy_article_urls(stored_url)
-    ]
+    external_ids = article_external_ids(url, stored_url=stored_url)
+    external_id = external_ids[0]
     title = article["title"]
     body = article.get("body_text")
 
@@ -39,7 +42,7 @@ def store_article(connection, article, *, stored_url=None):
           AND d.document_kind = 'NEWS_ARTICLE'
         ORDER BY (d.source_url = %s) DESC, d.document_id LIMIT 1
         """,
-        (list(NEWS_FEEDS), [external_id, *prior_ids], stored_url),
+        (list(NEWS_FEEDS), external_ids, stored_url),
     ).fetchone()
 
     if document:
