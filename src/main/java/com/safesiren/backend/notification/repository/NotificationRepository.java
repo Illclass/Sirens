@@ -202,7 +202,9 @@ public interface NotificationRepository extends JpaRepository<Notification, Long
             where exists (
                 select 1 from Notification n
                 where n.reportId = r.id
-                  and n.notificationType = 'REPORT')
+                  and n.notificationType = 'REPORT'
+                  and n.emailStatus <> 'NONE'
+                  )
             """)
     LocalDate findLatestReportMailDate();
 
