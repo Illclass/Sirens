@@ -6,7 +6,8 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from urllib.parse import quote, urlsplit
 
-from app.reports.evidence import NEWS_FEEDS
+from app.reports.allocation import analysis_order
+from app.reports.evidence import NEWS_FEEDS, load_routing
 from app.reports.pages import estimate_pages
 
 
@@ -546,7 +547,7 @@ def render_daily_report(bundle, domain, *, siren_url=None, max_pages=MAX_PAGES):
           max_pages(A4 최대 쪽수)
     출력: HTML 문자열. 항목이 없는 섹션은 '소식 없음'으로 표시합니다.
 
-    심층 분석 분량은 A4 쪽수 추정으로 정합니다. 분석이 있는 항목을 주 담당부터 리포트 순서로 한 단계씩
+    심층 분석 분량은 A4 쪽수 추정으로 정합니다. 분석이 있는 항목을 analysis_priority 순서로 한 단계씩
     (없음→brief→standard→full) 올리고, max_pages 안에 들 때만 그 단계를 유지합니다. 문장은 자르지 않습니다.
     분석 없이도 넘치면 참조·검토 후보 항목을 핵심 내용·근거만 남겨 줄입니다. 항목별 단계와 추정 쪽수는
     article의 data-analysis-detail·data-estimated-pages에 남깁니다.
@@ -555,7 +556,8 @@ def render_daily_report(bundle, domain, *, siren_url=None, max_pages=MAX_PAGES):
     budget = max_pages - PAGE_MARGIN
     report = bundle["reports"][domain]
     analyses = bundle.get("analyses", {})
-    order = [item["evidence_id"] for group in GROUP_LABELS for item in report[group] if item["evidence_id"] in analyses]
+    # 분량을 먼저 받을 순서는 routing.json의 analysis_priority 기준('먼저 확인', 주 담당, 인명 피해, 새 의무, 기한 등)입니다.
+    order = analysis_order(report, bundle["evidence"], analyses, load_routing()["analysis_priority"], bundle["period"]["as_of"])
     details = dict.fromkeys(order)
     compact = False
     markup = _render_domain(bundle, domain, siren_url, details, compact)

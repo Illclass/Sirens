@@ -5,8 +5,10 @@ from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 from app.agents.daily import analysis_targets, run_daily_analyses
+from app.reports.allocation import analysis_order, casualties
 from app.reports.analyses import attach_analyses
 from app.reports.drafting import generate_daily_reports
+from app.reports.evidence import load_routing
 from app.reports.pages import estimate_pages
 from app.reports.render import PAGE_MARGIN, render_daily_report
 from scripts.reports.generate_daily import main as generate_daily
@@ -169,23 +171,22 @@ class RenderTests(unittest.TestCase):
         self.assertNotIn("전달 대상", smallest)
         self.assertIn("<dt>핵심 내용</dt>", smallest)
 
-    def test_earlier_primary_items_get_detail_first_within_the_budget(self):
+    def test_higher_priority_items_get_detail_first_within_the_budget(self):
         bundle, _ = bundle_with({INCIDENT: incident_output()})
         second = dict(bundle["reports"]["M6"]["references"][0], evidence_id="siren:second")
         bundle["reports"]["M6"]["primary"] = [second]
         bundle["evidence"]["siren:second"] = bundle["evidence"][INCIDENT]
         bundle["analyses"]["siren:second"] = bundle["analyses"][INCIDENT]
         full = render_daily_report(bundle, "M6", max_pages=50)
-        one_full = render_daily_report(bundle, "M6")
 
-        self.assertIn('data-analysis-detail="siren:second=full,', full)
-        # 두 항목 모두 full인 쪽수보다 조금 작은 예산: 뒤 항목 하나만 단계가 내려가야 맞습니다.
+        # '먼저 확인'에 오른 참조 항목이 그렇지 않은 주 담당 항목보다 앞섭니다(analysis_priority 첫 기준).
+        self.assertIn(f'data-analysis-detail="{INCIDENT}=full,siren:second=full"', full)
         budget = float(full.split('data-estimated-pages="', 1)[1].split('"', 1)[0]) + PAGE_MARGIN - 0.1
         tight = render_daily_report(bundle, "M6", max_pages=budget)
-        # 주 담당 항목이 먼저 자세한 단계를 받고, 넘치는 만큼 뒤 항목(참조)의 단계가 낮아집니다.
-        self.assertIn('data-analysis-detail="siren:second=full,', tight)
-        self.assertNotIn(f"{INCIDENT}=full", tight)
-        self.assertIn("siren:second=full", one_full)
+        # 예산이 모자라면 우선순위가 낮은 뒤 항목의 단계부터 낮아집니다.
+        self.assertIn(f'data-analysis-detail="{INCIDENT}=full,', tight)
+        self.assertNotIn("siren:second=full", tight)
+
 
     def test_page_estimate_grows_with_content(self):
         bundle, _ = bundle_with({})
@@ -200,6 +201,48 @@ class RenderTests(unittest.TestCase):
 
         self.assertNotIn("AI 조사", render_daily_report(bundle, "M6"))
 
+
+class AnalysisPriorityTests(unittest.TestCase):
+    POLICY = {"order": [{"code": code} for code in (
+        "first_check", "primary", "casualties", "new_obligations", "deadline", "recent_repeat", "recent")]}
+
+    def order(self, report, evidence):
+        analyses = {key: {"result": record.pop("result", {})} for key, record in evidence.items()}
+        return analysis_order(report, evidence, analyses, self.POLICY, "2026-11-18")
+
+    def test_criteria_are_applied_in_policy_order(self):
+        evidence = {
+            "siren:a": {"description": "작업자가 떨어져 사망.", "accident_date": "2026-11-13"},
+            "siren:b": {"description": "작업 중 쓰러져 사망(1명 사망, 2명 부상).", "accident_date": "2026-11-05"},
+            "siren:c": {"description": "클램프가 튕겼다.", "accident_date": "2026-11-14"},
+            "siren:d": {"description": "깔려 사망.", "accident_date": "2026-11-10",
+                        "similar_accidents": [{"accident_date": "2026-09-15"}]},
+            "document:1": {"opinion_end_date": "2026-11-20", "deadline_not_elapsed": True,
+                           "result": {"obligations": [{"text": "교육"}]}},
+            "document:2": {"opinion_end_date": "2026-12-07", "deadline_not_elapsed": True,
+                           "result": {"obligations": [{"text": "교육"}]}},
+        }
+        report = {"primary": [{"evidence_id": key} for key in ("siren:a", "siren:b", "siren:c", "siren:d")],
+                  "references": [{"evidence_id": "document:2"}, {"evidence_id": "document:1"}],
+                  "priorities": [{"evidence_id": "siren:c"}]}
+
+        # 먼저 확인(c) → 주 담당 중 인명 피해(b: 사망1·부상2) → 같은 피해면 최근 1년 유사 사고(d) → 최근(a)
+        # → 참조 중 기한이 가까운 예고(document:1)
+        self.assertEqual(self.order(report, evidence),
+                         ["siren:c", "siren:b", "siren:d", "siren:a", "document:1", "document:2"])
+
+    def test_casualties_count_people_from_the_official_description(self):
+        self.assertEqual(casualties({"description": "(1명 사망, 1명 부상)"}), 11)
+        self.assertEqual(casualties({"description": "떨어져 사망."}), 10)
+        self.assertEqual(casualties({"description": "작업자 2명 중상"}), 2)
+        self.assertEqual(casualties({}), 0)
+
+    def test_unknown_criteria_are_rejected(self):
+        with self.assertRaisesRegex(ValueError, "severity"):
+            analysis_order({}, {}, {}, {"order": [{"code": "severity"}]}, "2026-11-18")
+
+    def test_routing_policy_uses_only_known_criteria(self):
+        self.assertEqual(self.POLICY["order"], [{"code": rule["code"]} for rule in load_routing()["analysis_priority"]["order"]])
 
 class GenerateCommandTests(unittest.TestCase):
     @patch("scripts.reports.generate_daily.write_report_files")
