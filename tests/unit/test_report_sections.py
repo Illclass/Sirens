@@ -87,6 +87,19 @@ class SectionLayoutTests(unittest.TestCase):
         self.assertNotIn("app.example.test", "".join(default.values()))
         self.assertIn('href="https://example.test/old-kosha"', default["news"])
 
+    def test_standalone_accident_uses_the_incident_section_and_publisher_citation(self):
+        payload = evidence_payload()
+        record = payload["evidence"][INCIDENT]
+        record.update(feed="NAVER_NEWS", source_url="https://example.test/publisher", prevention_measures=[])
+        entry = {**ENTRY, "action_sources": [2], "priority": "none", "priority_line": ""}
+        bundle = generate_daily_reports(payload, client=model_client(entry))
+
+        part = sections(render_daily_report(bundle, "M6"))["incident"]
+
+        self.assertIn(entry["title"], part)
+        self.assertIn("언론사 원문", part)
+        self.assertIn('href="https://example.test/publisher"', part)
+
     def test_invalid_siren_url_template_is_rejected(self):
         self.assertIsNone(check_siren_url_template(""))
 

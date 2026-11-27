@@ -8,7 +8,7 @@ from typing import Literal
 from openai import ContentFilterFinishReasonError, LengthFinishReasonError, OpenAI
 from pydantic import BaseModel, Field, model_validator
 
-from app.reports.evidence import load_routing
+from app.reports.evidence import NEWS_FEEDS, load_routing
 from app.reports.impact import suggest_references
 
 
@@ -19,7 +19,7 @@ BATCH_SIZE = 10
 REASONING_MODEL_PREFIXES = ("gpt-5", "gpt-6", "o1", "o3", "o4")
 BODY_SECTIONS = ("primary", "references", "review")
 # 확인·조치를 사고 사례(case)와 법령·정책 문서(document)로 나눠 분야별 필드로 받습니다.
-CASE_FEEDS = {"KOSHA_SIRENS", "MOEL_ACCIDENT_INVESTIGATION"}
+CASE_FEEDS = {"KOSHA_SIRENS", "MOEL_ACCIDENT_INVESTIGATION", *NEWS_FEEDS}
 # 모델 초안 없이 원문 발췌로 대체한 사이렌 항목에만 쓰는 기본 조치입니다.
 SIREN_ACTIONS = {
     "M6": "현장 관리자에게 아래 항목을 전달하고, 해당 작업 전에 확인하도록 안내한다.",

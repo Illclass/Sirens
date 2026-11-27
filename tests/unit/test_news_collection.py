@@ -91,6 +91,24 @@ class NewsCollectionTests(unittest.TestCase):
         self.assertEqual(report["queries"][0]["http_status"], 429)
         self.assertEqual(report["queries"][1]["status"], "results_exhausted")
 
+    @patch("scripts.news.collect.collect_standalone_news", return_value={"saved": [], "errors": []})
+    @patch("scripts.news.collect.collect_query")
+    def test_cli_save_respects_the_historical_kst_window_and_caps(self, collect, save):
+        timezone = ZoneInfo("Asia/Seoul")
+        inside = {"published_at": datetime(2026, 11, 25, 23, 59, tzinfo=timezone)}
+        later = {"published_at": datetime(2026, 11, 26, tzinfo=timezone)}
+        collect.return_value = ({"status": "cutoff_reached"}, {"inside": inside, "later": later})
+
+        with redirect_stdout(io.StringIO()):
+            exit_code = main(["--save", "--through", "2026-11-25", "--days", "3",
+                              "--query", "작업자 끼임", "--max-candidates", "15", "--limit", "3"])
+
+        self.assertEqual(exit_code, 0)
+        self.assertEqual(collect.call_args.kwargs["since"], datetime(2026, 11, 23, tzinfo=timezone))
+        self.assertEqual(list(save.call_args.args[0]), [inside])
+        self.assertEqual(save.call_args.kwargs,
+                         {"since": date(2026, 11, 23), "until": date(2026, 11, 25), "max_candidates": 15, "limit": 3})
+
     @patch("app.collectors.news.collector.search_news", return_value=[])
     def test_cli_default_includes_queries_that_recovered_missing_accidents(self, search):
         with redirect_stdout(io.StringIO()):

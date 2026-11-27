@@ -6,6 +6,8 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from urllib.parse import quote, urlsplit
 
+from app.reports.evidence import NEWS_FEEDS
+
 
 STYLE_PATH = Path(__file__).with_name("report.css")
 SIREN_ID_FIELD = "{siren_id}"
@@ -20,6 +22,7 @@ SECTIONS = {
 SECTION_FEEDS = {
     "KOSHA_SIRENS": "incident", "MOEL_ACCIDENT_INVESTIGATION": "incident",
     "MOEL_REVISION": "law", "MOEL_LAWMAKING": "law", "MOEL_INSTRUCTION": "law",
+    **dict.fromkeys(NEWS_FEEDS, "incident"),
 }
 GROUP_LABELS = {"primary": "주 담당", "references": "참조", "review": "검토 후보"}
 
@@ -70,6 +73,9 @@ def _deadline(record):
 def _citations(item, record, domain):
     is_siren = record["feed"] == "KOSHA_SIRENS"
     label = "KOSHA 중대재해 사이렌 · 사고 개요 및 예방대책" if is_siren else "고용노동부 원문"
+
+    if record["feed"] in NEWS_FEEDS:
+        label = "언론사 원문"
 
     if record.get("notice_number"):
         label += f' · {record["notice_number"]}'

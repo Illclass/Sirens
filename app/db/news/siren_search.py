@@ -1,23 +1,16 @@
 """신규 사이렌의 뉴스 검색 대기열과 기사 연결을 저장합니다."""
-import hashlib
 import os
 
 import psycopg
 from dotenv import load_dotenv
 from openai import OpenAIError
 
-from app.collectors.news.client import NEWS_API_URL
-from app.collectors.news.web import WEB_NEWS_FEED, WEB_SEARCH_URL
+from app.db.news.articles import NEWS_FEEDS, lock_articles, store_article
+from app.db.news.standalone import find_standalone_article
 from app.news.pipeline import VERIFIED_RELATIONS, search_and_verify_news
-from app.news.siren import article_identity, legacy_article_urls
+from app.news.siren import article_identity
 from app.news.summary import summarize_article
 from app.paths import ENV_FILE
-
-
-NEWS_FEEDS = {
-    "NAVER_NEWS": ("NAVER", "네이버 뉴스 검색", NEWS_API_URL),
-    WEB_NEWS_FEED: ("OPENAI", "외부 웹 뉴스 검색", WEB_SEARCH_URL),
-}
 
 
 def stored_news(connection, content_id):
@@ -48,8 +41,7 @@ def link_articles(connection, content_id, articles, *, verified=None, representa
         representative = max(sorted(candidates), key=verified.get)
 
     # 두 검색 출처에서 같은 기사를 동시에 찾을 수 있습니다.
-    connection.execute("SELECT pg_advisory_xact_lock(hashtextextended('sirens.news.articles', 0))")
-    feed_id = None
+    lock_articles(connection)
     existing_links = stored_news(connection, content_id)
     existing_verified = {
         article_identity(url)
@@ -62,93 +54,12 @@ def link_articles(connection, content_id, articles, *, verified=None, representa
 
     stored_urls = {article_identity(url): url for url, _, _, _ in existing_links}
     article = candidates[representative]
-    url = article["url"]
-    identity = article_identity(url)
-    stored_url = stored_urls.get(identity, url)
-    external_id = hashlib.sha256(identity.encode()).hexdigest()
-    prior_ids = [
-        hashlib.sha256(variant.encode()).hexdigest()
-        for variant in legacy_article_urls(stored_url)
-    ]
-    title = article["title"]
-    body = article.get("body_text")
+    news_id, _ = store_article(connection, article, stored_url=stored_urls.get(article_identity(representative)))
+    return link_representative(connection, content_id, news_id)
 
-    document = connection.execute(
-        """
-        SELECT d.document_id
-        FROM public.source_document d JOIN public.source_feed f USING (feed_id)
-        WHERE f.code = ANY(%s) AND d.external_id = ANY(%s)
-          AND d.document_kind = 'NEWS_ARTICLE'
-        ORDER BY (d.source_url = %s) DESC, d.document_id LIMIT 1
-        """,
-        (list(NEWS_FEEDS), [external_id, *prior_ids], stored_url),
-    ).fetchone()
 
-    if document:
-        document_id = document[0]
-
-        if body:
-            connection.execute(
-                """
-                UPDATE public.source_document SET body_text = %s, updated_at = now()
-                WHERE document_id = %s AND nullif(btrim(body_text), '') IS NULL
-                """,
-                (body, document_id),
-            )
-    else:
-        feed = article.get("feed", "NAVER_NEWS")
-
-        feed_id = connection.execute(
-            """
-            INSERT INTO public.source_feed (code, organization, name, dataset_type, list_url)
-            VALUES (%s, %s, %s, 'NEWS', %s)
-            ON CONFLICT (code) DO UPDATE SET updated_at = now()
-            RETURNING feed_id
-            """,
-            (feed, *NEWS_FEEDS[feed]),
-        ).fetchone()[0]
-
-        document_id = connection.execute(
-            """
-            INSERT INTO public.source_document
-                (feed_id, external_id, source_url, title, body_text, document_kind, processing_status)
-            VALUES (%s, %s, %s, %s, %s, 'NEWS_ARTICLE', 'processed')
-            ON CONFLICT (feed_id, external_id) DO UPDATE SET
-                body_text = CASE WHEN nullif(btrim(source_document.body_text), '') IS NULL
-                                 THEN EXCLUDED.body_text ELSE source_document.body_text END,
-                updated_at = now()
-            RETURNING document_id
-            """,
-            (feed_id, external_id, url, title, body),
-        ).fetchone()[0]
-
-    existing = connection.execute(
-        """
-        SELECT content_id FROM public.content_document
-        WHERE document_id = %s AND item_key = 'article'
-        """,
-        (document_id,),
-    ).fetchone()
-
-    if existing is None:
-        news_id = connection.execute(
-            """
-            INSERT INTO public.content (content_type, title, content_date)
-            VALUES ('NEWS', %s, now()) RETURNING content_id
-            """,
-            (title[:500],),
-        ).fetchone()[0]
-
-        connection.execute(
-            """
-            INSERT INTO public.content_document (content_id, document_id, item_key)
-            VALUES (%s, %s, 'article')
-            """,
-            (news_id, document_id),
-        )
-    else:
-        news_id = existing[0]
-
+def link_representative(connection, content_id, news_id):
+    """이미 적재한 뉴스 콘텐츠를 사고의 대표 기사에 연결합니다."""
     linked = connection.execute(
         """
         INSERT INTO public.content_relation (source_content_id, related_content_id, relation_type)
@@ -166,12 +77,6 @@ def link_articles(connection, content_id, articles, *, verified=None, representa
         """,
         (content_id, news_id),
     )
-
-    if feed_id is not None:
-        connection.execute(
-            "UPDATE public.source_feed SET last_success_at = now() WHERE feed_id = %s",
-            (feed_id,),
-        )
 
     return linked
 
@@ -259,16 +164,28 @@ def process_pending_news(*, siren_id=None, retry_now=False):
                     if retry_now and any(kind in VERIFIED_RELATIONS for _, _, kind, _ in previous):
                         continue
 
-                    result = search_and_verify_news(accident, previous)
+                    has_representative = any(kind in VERIFIED_RELATIONS for _, _, kind, _ in previous)
+                    stored_id = None if has_representative else find_standalone_article(connection, accident)
+                    result = search_and_verify_news(accident, previous) if stored_id is None else {
+                        "articles": [], "verified": {}, "outcome": "verified", "naver_attempts": 0,
+                        "external_searched": False, "limited": False, "errors": [],
+                    }
                     articles = result["articles"]
                     verified = result["verified"]
                     representative = max(sorted(verified), key=verified.get, default=None)
 
-                    linked = link_articles(
-                        connection, content_id, articles, verified=verified, representative=representative,
-                    )
+                    if not has_representative:
+                        lock_articles(connection)
+                        stored_id = stored_id or find_standalone_article(connection, accident)
 
-                    outcome = result["outcome"]
+                    if stored_id is not None:
+                        linked = link_representative(connection, content_id, stored_id)
+                    else:
+                        linked = link_articles(
+                            connection, content_id, articles, verified=verified, representative=representative,
+                        )
+
+                    outcome = "verified" if stored_id is not None else result["outcome"]
                     attempts = result["naver_attempts"]
 
                     connection.execute(
@@ -283,7 +200,7 @@ def process_pending_news(*, siren_id=None, retry_now=False):
                     )
 
                 summary["linked"] += linked
-                summary["verified"] += len(verified)
+                summary["verified"] += 1 if stored_id is not None else len(verified)
                 summary["searched"] += attempts > 0
                 summary["naver_attempts"] += attempts
                 summary["external_searched"] += result["external_searched"]

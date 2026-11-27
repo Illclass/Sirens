@@ -89,6 +89,16 @@ class ReportEvidenceTests(unittest.TestCase):
         self.assertEqual(reports["M6"]["primary"], [])
         self.assertEqual([item["code"] for item in reports["M6"]["references"]], ["NEWS-SI"])
 
+    def test_standalone_accident_news_goes_to_m6_and_m5(self):
+        source = {"feed": "NAVER_NEWS", "title": "물류창고 작업자가 지게차에 치여 숨져"}
+        codes, matches = _match_routes(source, self.rules)
+        reports = {domain: {"primary": [], "references": [], "review": []} for domain in ("M5", "M6")}
+
+        _assign(reports, "document:4", self.rules, codes, matches)
+
+        self.assertEqual([item["code"] for item in reports["M6"]["primary"]], ["NEWS-AC"])
+        self.assertEqual([item["code"] for item in reports["M5"]["references"]], ["NEWS-AC"])
+
     def test_policy_and_accident_rules_add_related_work_owners_as_references(self):
         source = {"feed": "MOEL_PRESS", "title": "(참고) 대불산단 불시점검",
                   "body_text": "협력사 작업장에서 안전모와 안전대 미착용이 확인됐다."}

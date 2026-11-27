@@ -19,7 +19,8 @@ OFFICIAL_FEEDS = (
     "MOEL_PRESS", "MOEL_REVISION", "MOEL_LAWMAKING", "MOEL_INSTRUCTION",
     "MOEL_ACCIDENT_INVESTIGATION",
 )
-SOURCE_RULES = {SIREN_FEED: "NEWS-SI", "MOEL_ACCIDENT_INVESTIGATION": "NEWS-AC"}
+SOURCE_RULES = {SIREN_FEED: "NEWS-SI", "MOEL_ACCIDENT_INVESTIGATION": "NEWS-AC",
+                **dict.fromkeys(NEWS_FEEDS, "NEWS-AC")}
 FINDING_TERMS = ("주요 위반사항", "주요 지적사항", "산업안전 분야 감독 결과", "미수검", "미설치", "미접지", "미실시")
 NEWS_EVENT = re.compile(r"[①②③④⑤⑥⑦⑧⑨⑩]\s*(\d{1,2})\.(\d{1,2})\.\s*(\d{1,2}:\d{2})")
 
@@ -71,6 +72,7 @@ def _read_sources(cur, start, end, as_of, deadline_offsets):
          "deadline_offsets": deadline_offsets},
     )
     official = cur.fetchall()
+    official.extend(_read_standalone_sources(cur, start, end))
     cur.execute(
         """
         SELECT 'KOSHA_SIRENS' AS feed, s.id AS siren_id, s.content_id, s.title,
@@ -95,6 +97,32 @@ def _read_sources(cur, start, end, as_of, deadline_offsets):
         (start, end),
     )
     return official, cur.fetchall()
+
+
+def _read_standalone_sources(cur, start, end):
+    """언론 보도 이후 같은 사고의 사이렌이 공개되면 기사 근거를 사이렌 쪽에 붙입니다."""
+    cur.execute(
+        """
+        SELECT f.code AS feed, d.document_id, d.external_id, d.title, d.document_kind,
+               d.source_url, d.published_date, d.fetched_at, d.processing_status, cd.content_id,
+               (d.metadata->'accident_news'->>'accident_date')::date AS accident_date,
+               d.metadata->'accident_news'->>'evidence' AS body_text
+        FROM public.source_document d
+        JOIN public.source_feed f USING (feed_id)
+        JOIN public.content_document cd ON cd.document_id = d.document_id AND cd.item_key = 'article'
+        WHERE f.code = ANY(%s) AND d.document_kind = 'NEWS_ARTICLE'
+          AND d.processing_status = 'processed' AND d.metadata ? 'accident_news'
+          AND d.published_date BETWEEN %s AND %s
+          AND NOT EXISTS (
+              SELECT 1 FROM public.content_relation r JOIN public.sirens s ON s.content_id = r.source_content_id
+              WHERE r.related_content_id = cd.content_id AND r.relation_type = ANY(%s)
+                AND s.published_date <= %s
+          )
+        ORDER BY d.published_date DESC, d.document_id
+        """,
+        (list(NEWS_FEEDS), start, end, sorted(VERIFIED_RELATIONS), end),
+    )
+    return cur.fetchall()
 
 
 def _read_support(cur, official, sirens, *, include_news_body):

@@ -13,6 +13,11 @@ DEFAULT_QUERIES = (
     "공장 구조물 낙하 사망", "작업자 맞아 숨져", "공사장 굴삭기 사고",
     "작업자 치여 숨져", "작업자 질식 심정지",
 )
+DISCOVERY_QUERIES = (
+    *DEFAULT_QUERIES,
+    "근로자 작업 중 중상", "공사장 감전 사망",
+    "사업장 폭발 노동자 사망", "공장 화재 작업자 사망",
+)
 
 
 def collect_query(query, *, since, max_pages, sort="date"):

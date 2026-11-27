@@ -3,7 +3,7 @@ import json
 import os
 import tempfile
 import unittest
-from datetime import date
+from datetime import date, datetime, time
 from pathlib import Path
 from unittest.mock import patch
 from uuid import uuid4
@@ -16,6 +16,8 @@ from pgvector.psycopg import register_vector
 from psycopg.rows import dict_row
 
 from app.collectors.moel.storage import upload_original
+from app.db.news.siren_search import link_representative
+from app.db.news.standalone import find_standalone_article, store_standalone_article
 from app.db.sirens.evidence import EvidenceIndex
 from app.db.sirens.images import sync_image_key
 from app.db.sirens.insert import store_new_record
@@ -23,6 +25,9 @@ from app.db.sirens.links import LinkWriter
 from app.db.sirens.lookup import is_duplicate
 from app.db.sirens.transform import transform_siren
 from app.paths import ENV_FILE
+from app.news.discovery import AccidentNews
+from app.news.siren import SEOUL
+from app.reports.evidence import _read_standalone_sources
 from app.reports.similar_accidents import read_similar_accidents
 from app.storage.s3_client import S3BucketSettings
 from scripts.moel.press import load, run
@@ -78,7 +83,7 @@ class IsolatedCursor:
 class SourceStorageTests(unittest.TestCase):
     TABLES = ("content", "source_feed", "source_document", "document_attachment",
               "content_document", "content_attachment", "document_chunks", "sirens",
-              "accident_types", "content_accident_type")
+              "accident_types", "content_accident_type", "content_relation")
 
     def setUp(self):
         load_dotenv(ENV_FILE)
@@ -228,6 +233,52 @@ class SourceStorageTests(unittest.TestCase):
                 similar = read_similar_accidents(cur, [seed], date(2026, 11, 8))
 
         self.assertEqual([item["siren_id"] for item in similar[ids[0]]], [str(ids[1]), str(ids[2])])
+
+    def test_standalone_article_is_deduplicated_and_reused_by_a_later_siren(self):
+        evidence = "24일 오전 9시 10분 경기 용인시 모현읍 물류창고에서 작업자가 지게차에 치여 숨졌다."
+        day = date(2026, 11, 24)
+        facts = AccidentNews(accident_date=day, province="경기", municipality="용인시", locality="모현읍",
+                             kind="부딪힘", severity="사망", evidence=evidence)
+        article = {"title": "물류창고 하역 중 작업자 사망", "body_text": evidence,
+                   "url": "https://example.test/first-publisher", "published_at": datetime(2026, 11, 25, 9, tzinfo=SEOUL)}
+        summary = "경기 용인 물류창고에서 하역 중이던 작업자가 지게차에 치여 숨졌다."
+        news_id = store_standalone_article(self.connection, article, facts, summary)
+
+        self.assertIsNotNone(news_id)
+        self.assertIsNone(store_standalone_article(
+            self.connection, {**article, "url": "https://example.test/other-publisher"}, facts, summary,
+        ))
+        self.assertEqual(self.connection.execute("SELECT count(*) FROM content WHERE content_type='NEWS'").fetchone(), (1,))
+        self.assertEqual(self.connection.execute(
+            "SELECT body_text, summary, published_date FROM source_document WHERE document_kind='NEWS_ARTICLE'",
+        ).fetchone(), (evidence, summary, date(2026, 11, 25)))
+
+        siren = {"accident_date": day, "region": "경기 용인시", "accident_time": time(9, 10),
+                 "cause_object": "지게차", "description": "모현읍 물류창고에서 지게차에 치여 사망", "accident_type": "부딪힘"}
+        newer = find_standalone_article(self.connection, siren)
+
+        self.assertEqual(newer, news_id)
+        self.assertIsNone(find_standalone_article(self.connection, {**siren, "region": "경기 평택시"}))
+        with self.connection.transaction():
+            source_id = self.connection.execute(
+                "INSERT INTO content(content_type,title,content_date) VALUES ('SIREN','사이렌',now()) RETURNING content_id",
+            ).fetchone()[0]
+            self.connection.execute(
+                "INSERT INTO sirens(content_id, accident_date, published_date) VALUES (%s, %s, '2026-11-27')",
+                (source_id, day),
+            )
+            link_representative(self.connection, source_id, newer)
+        self.assertEqual(self.connection.execute(
+            "SELECT source_content_id, related_content_id, relation_type FROM content_relation",
+        ).fetchall(), [(source_id, news_id, "REPRESENTATIVE_NEWS")])
+
+        published = date(2026, 11, 25)
+        with self.connection.cursor(row_factory=dict_row) as cur:
+            earlier = _read_standalone_sources(cur, published, published)
+            later = _read_standalone_sources(cur, published, date(2026, 11, 27))
+
+        self.assertEqual([(row["content_id"], row["body_text"]) for row in earlier], [(news_id, evidence)])
+        self.assertEqual(later, [])
 
     def test_pdf_free_articles_rollback_retry_and_repeat(self):
         original = json.loads(next(path for _, path in load.article_paths() if path.is_file()).read_text())

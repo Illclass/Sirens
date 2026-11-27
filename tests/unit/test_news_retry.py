@@ -98,7 +98,7 @@ class NewsPersistenceTests(unittest.TestCase):
         new_content.fetchone.return_value = (4,)
         relation.rowcount = 1
         connection.execute.side_effect = [
-            lock, lookup, feed, document, link, new_content, MagicMock(), relation, finish, MagicMock(),
+            lock, lookup, feed, document, link, new_content, MagicMock(), MagicMock(), relation, finish,
         ]
         article = {**WEB_ARTICLE, "body_text": "선택된 기사의 본문"}
         other = {**NAVER_ARTICLE, "body_text": "선택되지 않은 기사의 본문"}
@@ -108,7 +108,7 @@ class NewsPersistenceTests(unittest.TestCase):
 
         calls = connection.execute.call_args_list
         self.assertEqual(calls[3].args[1][-3:], (article["url"], article["title"], article["body_text"]))
-        self.assertEqual(calls[7].args[1], (1, 4))
+        self.assertEqual(calls[8].args[1], (1, 4))
         self.assertNotIn(other["body_text"], str(calls))
 
 
@@ -194,7 +194,10 @@ class NewsRetryTests(unittest.TestCase):
     @patch("app.db.news.siren_search.stored_news", return_value=[])
     @patch("app.db.news.siren_search.link_articles", return_value=0)
     @patch("app.db.news.siren_search.fill_missing_article_summaries", return_value=(1, []))
-    def test_normal_batch_processes_existing_pending_jobs_and_clears_schedule(self, summaries, link, stored, connect):
+    @patch("app.db.news.siren_search.find_standalone_article", return_value=None)
+    @patch("app.db.news.siren_search.lock_articles")
+    def test_normal_batch_processes_existing_pending_jobs_and_clears_schedule(
+            self, lock, standalone, summaries, link, stored, connect):
         connection = connect.return_value.__enter__.return_value
         schema, columns, jobs, job, update = (MagicMock() for _ in range(5))
         schema.fetchone.return_value = ("siren_news_search",)
@@ -217,3 +220,26 @@ class NewsRetryTests(unittest.TestCase):
         self.assertIn("next_attempt_at = NULL", finish.args[0])
         self.assertIn("finished_at = clock_timestamp()", finish.args[0])
         self.assertEqual(finish.args[1], (3, "no_verified_articles", 2, "id"))
+        self.assertEqual(standalone.call_count, 2)
+
+    @patch.dict("os.environ", {"DATABASE_URL": "test"})
+    @patch("app.db.news.siren_search.psycopg.connect")
+    @patch("app.db.news.siren_search.stored_news", return_value=[])
+    @patch("app.db.news.siren_search.find_standalone_article", return_value=123)
+    @patch("app.db.news.siren_search.lock_articles")
+    @patch("app.db.news.siren_search.link_representative", return_value=1)
+    @patch("app.db.news.siren_search.fill_missing_article_summaries", return_value=(0, []))
+    def test_pending_siren_reuses_saved_news_without_search(self, summaries, link, lock, standalone, stored, connect):
+        connection = connect.return_value.__enter__.return_value
+        schema, columns, jobs, job, update = (MagicMock() for _ in range(5))
+        columns.fetchone.return_value = (2,)
+        jobs.fetchall.return_value = [("id",)]
+        job.fetchone.return_value = (1, *ACCIDENT.values())
+        connection.execute.side_effect = [schema, columns, jobs, job, update]
+
+        result = process_pending_news()
+
+        self.assertEqual((result["verified"], result["linked"], result["naver_attempts"]), (1, 1, 0))
+        link.assert_called_once_with(connection, 1, 123)
+        self.find.assert_not_called()
+        self.external.assert_not_called()

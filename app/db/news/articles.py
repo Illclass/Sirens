@@ -1,0 +1,116 @@
+"""뉴스 원문과 콘텐츠를 같은 기사 주소 기준으로 저장합니다."""
+import hashlib
+
+from app.collectors.news.client import NEWS_API_URL
+from app.collectors.news.web import WEB_NEWS_FEED, WEB_SEARCH_URL
+from app.news.siren import article_identity, legacy_article_urls
+
+
+NEWS_FEEDS = {
+    "NAVER_NEWS": ("NAVER", "네이버 뉴스 검색", NEWS_API_URL),
+    WEB_NEWS_FEED: ("OPENAI", "외부 웹 뉴스 검색", WEB_SEARCH_URL),
+}
+
+
+def lock_articles(connection):
+    """두 수집 경로의 기사 중복 검사와 쓰기를 직렬화합니다."""
+    connection.execute("SELECT pg_advisory_xact_lock(hashtextextended('sirens.news.articles', 0))")
+
+
+def store_article(connection, article, *, stored_url=None):
+    """기사 원문과 NEWS 콘텐츠를 찾아 재사용하거나 함께 생성합니다."""
+    url = article["url"]
+    stored_url = stored_url or url
+    feed_id = None
+    identity = article_identity(url)
+    external_id = hashlib.sha256(identity.encode()).hexdigest()
+    prior_ids = [
+        hashlib.sha256(variant.encode()).hexdigest()
+        for variant in legacy_article_urls(stored_url)
+    ]
+    title = article["title"]
+    body = article.get("body_text")
+
+    document = connection.execute(
+        """
+        SELECT d.document_id
+        FROM public.source_document d JOIN public.source_feed f USING (feed_id)
+        WHERE f.code = ANY(%s) AND d.external_id = ANY(%s)
+          AND d.document_kind = 'NEWS_ARTICLE'
+        ORDER BY (d.source_url = %s) DESC, d.document_id LIMIT 1
+        """,
+        (list(NEWS_FEEDS), [external_id, *prior_ids], stored_url),
+    ).fetchone()
+
+    if document:
+        document_id = document[0]
+
+        if body:
+            connection.execute(
+                """
+                UPDATE public.source_document SET body_text = %s, updated_at = now()
+                WHERE document_id = %s AND nullif(btrim(body_text), '') IS NULL
+                """,
+                (body, document_id),
+            )
+    else:
+        feed = article.get("feed", "NAVER_NEWS")
+
+        feed_id = connection.execute(
+            """
+            INSERT INTO public.source_feed (code, organization, name, dataset_type, list_url)
+            VALUES (%s, %s, %s, 'NEWS', %s)
+            ON CONFLICT (code) DO UPDATE SET updated_at = now()
+            RETURNING feed_id
+            """,
+            (feed, *NEWS_FEEDS[feed]),
+        ).fetchone()[0]
+
+        document_id = connection.execute(
+            """
+            INSERT INTO public.source_document
+                (feed_id, external_id, source_url, title, body_text, document_kind, processing_status)
+            VALUES (%s, %s, %s, %s, %s, 'NEWS_ARTICLE', 'processed')
+            ON CONFLICT (feed_id, external_id) DO UPDATE SET
+                body_text = CASE WHEN nullif(btrim(source_document.body_text), '') IS NULL
+                                 THEN EXCLUDED.body_text ELSE source_document.body_text END,
+                updated_at = now()
+            RETURNING document_id
+            """,
+            (feed_id, external_id, url, title, body),
+        ).fetchone()[0]
+
+    existing = connection.execute(
+        """
+        SELECT content_id FROM public.content_document
+        WHERE document_id = %s AND item_key = 'article'
+        """,
+        (document_id,),
+    ).fetchone()
+
+    if existing is None:
+        news_id = connection.execute(
+            """
+            INSERT INTO public.content (content_type, title, content_date)
+            VALUES ('NEWS', %s, COALESCE(%s, now())) RETURNING content_id
+            """,
+            (title[:500], article.get("published_at")),
+        ).fetchone()[0]
+
+        connection.execute(
+            """
+            INSERT INTO public.content_document (content_id, document_id, item_key)
+            VALUES (%s, %s, 'article')
+            """,
+            (news_id, document_id),
+        )
+    else:
+        news_id = existing[0]
+
+    if feed_id is not None:
+        connection.execute(
+            "UPDATE public.source_feed SET last_success_at = now() WHERE feed_id = %s",
+            (feed_id,),
+        )
+
+    return news_id, document_id

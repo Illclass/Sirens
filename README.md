@@ -28,6 +28,17 @@
 
 `cutoff_reached`는 기간 경계에 도달했음을, `results_exhausted`는 검색 결과가 끝났음을, `page_limit`은 기간 전체를 확인하기 전에 페이지 한도에 도달했음을 뜻합니다. 검색어별 실패는 `error`로 표시하며 다른 검색어의 집계도 출력합니다. 종료 코드 1은 조회 실패가 포함됐다는 뜻입니다.
 
+### 사이렌에 없는 중대 산업재해 기사 수집
+
+`--save`를 사용하면 사고일·지역·작업·피해가 공개 원문에 명시된 산업재해 사망·중상 기사 중 대표 기사 한 건을 본문 및 요약과 함께 `NEWS`로 적재합니다. 시군구와 사고일·유형이 같고 개별 사고임을 구별할 근거가 없는 기사는 함께 저장하지 않습니다. 같은 사고의 신규 사이렌이 적재되면 검색 전에 기존 기사의 원문을 대조해 `REPRESENTATIVE_NEWS`로 연결합니다. 기사 분류와 요약에 기존 `OPENAI_API_KEY`를 사용합니다.
+
+독립 기사는 기사 게시일 기준으로 리포트의 ‘현장 사고’에 포함됩니다. 사고사례(NEWS-AC)로 M6 주 담당, M5 참조에 배정합니다. 같은 기간에 해당 사고의 사이렌이 있으면 기사는 그 사이렌의 관련 보도로 표시합니다.
+
+```bash
+.venv/bin/python -m scripts.news.collect --save --days 3 --limit 10
+.venv/bin/python -m scripts.news.collect --save --through 2026-11-25 --days 11 --limit 3
+```
+
 ### 신규 사이렌의 관련 기사 검색
 
 네이버 API 데이터의 저장과 서비스 사용 범위를 확인한 뒤, 대상 PostgreSQL에 `app/db/news/siren_search.sql`을 한 번 적용합니다. 이후 신규 사이렌이 적재될 때 같은 트랜잭션으로 검색 대기열이 생성됩니다. 사이렌 배치는 DB 적재 후 사고일 00:00 KST부터 지역과 기인물·재해유형으로 최신순 검색하며, 페이지 한도에 도달하면 관련도순 첫 페이지도 확인합니다. [NAVER API HUB 검색 약관 개정 공지](https://www.ncloud.com/support/notice/all/2243)
