@@ -106,7 +106,7 @@ async function loadMonth(g) {
     if (g !== gen) return;
     failures += 1;
     cache = { status: "error", items: [], at: Date.now() };
-    if (failures < MAX_FAILURES) setTimeout(() => renderSoon(g), RETRY_AFTER_MS);
+    if (failures < MAX_FAILURES) setTimeout(() => renderSoon(g), RETRY_AFTER_MS + 50);
   }
   loading = false;
   renderSoon(g);
