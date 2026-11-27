@@ -11,7 +11,7 @@ from app.reports.analyses import add_impact_references, attach_analyses
 from app.reports.drafting import generate_daily_reports
 from app.reports.evidence import load_routing
 from app.reports.pages import estimate_pages
-from app.reports.render import PAGE_MARGIN, render_daily_report
+from app.reports.render import PAGE_MARGIN, _render_domain, _statistics_lines, render_daily_report
 from scripts.reports.generate_daily import main as generate_daily
 from tests.unit.test_report_drafting import ENTRY, INCIDENT, evidence_payload, model_client
 
@@ -115,10 +115,12 @@ class RenderTests(unittest.TestCase):
         self.assertIn('심층 분석 <span class="report-ai-tag">AI 조사</span>', markup)
         # 짧은 리포트는 가장 자세한 단계로 그려 조문 요구사항과 사고와의 연결까지 보여줍니다.
         self.assertIn(f'data-analysis-detail="{INCIDENT}=full"', markup)
-        self.assertIn("<dt>적용 기준</dt><dd>안전보건기준규칙 제619조의2 — 작업 전 산소 농도 측정.<br>이 사고와의 연결: 사다리 작업</dd>",
-                      markup)
+        self.assertIn('<dt>적용 기준</dt><dd><p class="report-line-head">안전보건기준규칙 제619조의2</p>'
+                      '<p class="report-line-sub"><span class="report-sub-label">요구</span><span>작업 전 산소 농도 측정.</span></p>'
+                      '<p class="report-line-sub"><span class="report-sub-label">이 사고</span><span>사다리 작업</span></p></dd>', markup)
         self.assertNotIn("…", markup)
-        self.assertIn("공통점: 내부 작업<br>차이점: 보수 작업", markup)
+        self.assertIn('<span class="report-sub-label">공통점</span><span>내부 작업</span></p>'
+                      '<p class="report-line-sub"><span class="report-sub-label">차이점</span><span>보수 작업</span>', markup)
         self.assertIn('<a href="https://example.test/c"', markup)
         self.assertNotIn("인용 안 된 근거", markup)
         self.assertNotIn("<dt>관련 통계</dt>", markup)
@@ -183,11 +185,12 @@ class RenderTests(unittest.TestCase):
 
         # '먼저 확인'에 오른 참조 항목이 그렇지 않은 주 담당 항목보다 앞섭니다(analysis_priority 첫 기준).
         self.assertIn(f'data-analysis-detail="{INCIDENT}=full,siren:second=full"', full)
-        budget = float(full.split('data-estimated-pages="', 1)[1].split('"', 1)[0]) + PAGE_MARGIN - 0.1
-        tight = render_daily_report(bundle, "M6", max_pages=budget)
-        # 예산이 모자라면 우선순위가 낮은 뒤 항목의 단계부터 낮아집니다.
-        self.assertIn(f'data-analysis-detail="{INCIDENT}=full,', tight)
-        self.assertNotIn("siren:second=full", tight)
+        # 분석을 한 항목에만 넣을 수 있는 예산이면 우선순위가 높은 항목이 받습니다.
+        one = estimate_pages(_render_domain(bundle, "M6", None, {INCIDENT: "brief", "siren:second": None}, False))
+        both = estimate_pages(_render_domain(bundle, "M6", None, {INCIDENT: "brief", "siren:second": "brief"}, False))
+        self.assertLess(one + 0.01, both)
+        tight = render_daily_report(bundle, "M6", max_pages=one + PAGE_MARGIN + 0.005)
+        self.assertIn(f'data-analysis-detail="{INCIDENT}=brief,siren:second=none"', tight)
 
 
     def test_page_estimate_grows_with_content(self):
@@ -235,7 +238,13 @@ class LawImpactInReportTests(unittest.TestCase):
 
         labels = re.findall(r"<dt>([^<]+)</dt>", block)
         self.assertEqual(labels, ["개정 이유", "적용 대상", "바뀐 내용", "새 의무", "위반 시 제재", "시행·기한", "검토 쟁점"])
-        self.assertIn("<br>실무 의미: 일정 교육을 이수하면", block)
+        self.assertIn('<span class="report-sub-label">실무 의미</span><span>일정 교육을 이수하면', block)
+
+    def test_statistics_are_split_one_period_per_line(self):
+        self.assertEqual(_statistics_lines("떨어짐 통계: 2026-01-01~2026-09-30 잠정 사고 82건, "
+                                           "2024-01-01~2024-12-31 확정 사고 162건. 이번 사고는 포함되지 않는다."),
+                         "<p>떨어짐 통계</p><p>2026-01-01~2026-09-30 잠정 사고 82건</p>"
+                         "<p>2024-01-01~2024-12-31 확정 사고 162건.</p><p>이번 사고는 포함되지 않는다.</p>")
 
     def test_draft_rows_stay_when_the_agent_found_no_impact_for_the_domain(self):
         bundle = self.law_bundle()

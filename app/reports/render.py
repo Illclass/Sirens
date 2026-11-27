@@ -1,5 +1,6 @@
 """검증된 보고서를 흰 배경 공문서 양식의 HTML로 만듭니다."""
 import json
+import re
 from datetime import date
 from html import escape
 from pathlib import Path
@@ -266,6 +267,29 @@ ANALYSIS_DETAIL = {
 }
 
 
+def _lines(head, *labeled):
+    """한 항목을 줄 단위로 씁니다. 첫 줄은 머리(사례명·조문·조항), 다음 줄부터 '공통점', '현행' 같은 작은 표지와 내용입니다.
+
+    입력: head(이미 escape한 HTML), labeled[(표지, escape한 내용)]. 내용이 빈 줄은 생략합니다.
+    """
+
+    lines = [f'<p class="report-line-head">{head}</p>'] if head else []
+    lines.extend(f'<p class="report-line-sub"><span class="report-sub-label">{label}</span><span>{text}</span></p>'
+                 for label, text in labeled if text)
+    return "".join(lines)
+
+
+PERIOD_START = re.compile(r"(?:[,，:：])\s*(?=(?:\d{4}[-.]\s?\d{1,2}[-.]\s?\d{1,2}|\d{4}년))")
+SENTENCE_END = re.compile(r"(?<=[가-힣]\.)\s+")
+
+
+def _statistics_lines(text):
+    """통계 문장을 기간마다 한 줄로 나눕니다. 예: '…13명, 2024-01-01~…' → 기간별 줄, 덧붙인 설명 문장은 따로 한 줄."""
+
+    lines = [part.strip() for sentence in SENTENCE_END.split(text) for part in PERIOD_START.split(sentence)]
+    return "".join(f"<p>{escape(line)}</p>" for line in lines if line)
+
+
 def _analysis_rows(analysis, domain, ai_tag, detail="standard"):
     """조사 에이전트의 심층 분석(사고) 또는 개정 영향(법령) 행입니다.
 
@@ -289,27 +313,23 @@ def _analysis_rows(analysis, domain, ai_tag, detail="standard"):
             if spec["rule_text"] == "name":
                 return escape(item["rule"])
 
-            text = f"{escape(item['rule'])} — {escape(_requirement(item['requirement']))}"
-            return text + (f"<br>이 사고와의 연결: {escape(item['relevance'])}" if spec["rule_text"] == "full" else "")
+            return _lines(escape(item["rule"]), ("요구", escape(_requirement(item["requirement"]))),
+                          ("이 사고", escape(item["relevance"]) if spec["rule_text"] == "full" else ""))
 
         rows = [
             ("원인 추정", [escape(item["text"]) for item in take(result["suspected_causes"], "causes")]),
             ("적용 기준", [rule(item) for item in take(result["applicable_rules"], "rules")]),
-            ("유사 사례", [f"{escape(item['case'])}<br>공통점: {escape(item['common'])}<br>차이점: {escape(item['different'])}"
+            ("유사 사례", [_lines(escape(item["case"]), ("공통점", escape(item["common"])), ("차이점", escape(item["different"])))
                           for item in take(result["similar_cases"], "similar")]),
-            ("관련 통계", [escape(item["text"]) for item in take(result["statistics"], "stats")]),
+            ("관련 통계", [_statistics_lines(item["text"]) for item in take(result["statistics"], "stats")]),
         ]
     else:
         title = "개정 영향"
 
         def change(item):
-            meaning = f"<br>실무 의미: {escape(item['meaning'])}" if item.get("meaning") else ""
-
-            if spec["before"] and item["before"]:
-                return (f"{escape(item['what'])}<br>현행: {escape(item['before'])}<br>개정: {escape(item['after'])}"
-                        + meaning)
-
-            return f"{escape(item['what'])}: {escape(item['after'])}" + meaning
+            before = escape(item["before"]) if spec["before"] and item["before"] else ""
+            return _lines(escape(item["what"]), ("현행", before), ("개정", escape(item["after"])),
+                          ("실무 의미", escape(item.get("meaning") or "")))
 
         def texts(key):
             # 예전 분석 결과에는 개정 이유·적용 대상·제재·관련 규정·쟁점이 없으므로 빈 목록으로 봅니다.

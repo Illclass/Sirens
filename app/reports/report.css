@@ -219,6 +219,18 @@ html, body { margin: 0; background: #fff; }
 }
 .report-sheet .report-entry-data dd .report-findings li + li { margin-top: 8px; }
 
+/* 심층 분석·개정 영향의 한 항목 안 줄: 머리(사례명·조문·조항) 한 줄, 그 아래 '공통점'·'현행' 같은 작은 표지와 내용.
+   내용이 길어 줄이 넘어가도 표지 아래로 파고들지 않고 내용 열에 맞춰 정렬합니다. 통계는 기간마다 한 줄입니다. */
+.report-sheet .report-entry-data dd p { margin: 0; }
+.report-sheet .report-entry-data dd p + p { margin-top: 4px; }
+.report-sheet .report-entry-data .report-line-head { font-weight: 600; }
+.report-sheet .report-entry-data .report-line-sub { display: flex; gap: 8px; }
+.report-sheet .report-entry-data .report-sub-label {
+  flex: 0 0 4.6em;
+  color: #555;
+  font: 600 11.5px/1.75 var(--document-gothic);
+}
+
 /*
  * 인쇄·PDF: A4 세로. 브라우저 인쇄와 PDF 변환 엔진이 같은 규칙을 쓰도록 인쇄 규칙은 이 블록에만 둡니다.
  * 화면용 clamp()·max() 여백은 여기서 고정값으로 덮어씁니다.
