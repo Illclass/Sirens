@@ -56,7 +56,7 @@ public class SecurityConfig {
                         // 로그인·토큰 재발급은 인증 전에도 호출 가능
                         .requestMatchers("/api/auth/login", "/api/auth/refresh").permitAll()
                         // 기획담당자 전용 API
-                        .requestMatchers("/api/teams", "/api/dispatches/**").hasRole("ADMIN")
+                        .requestMatchers("/api/teams", "/api/admin/**").hasRole("ADMIN")
                         // 나머지는 로그인 필수
                         .anyRequest().authenticated())
                 .exceptionHandling(e -> e

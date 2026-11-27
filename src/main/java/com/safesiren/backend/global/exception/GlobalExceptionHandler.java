@@ -10,6 +10,7 @@ import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.method.annotation.HandlerMethodValidationException;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 import org.springframework.web.servlet.resource.NoResourceFoundException;
+import org.springframework.web.bind.MissingServletRequestParameterException;
 
 /** 전역 예외 처리: 예외를 공통 에러 응답(ErrorResponse)으로 변환 */
 @Slf4j
@@ -74,5 +75,14 @@ public class GlobalExceptionHandler {
     public ResponseEntity<ErrorResponse> handleEtc(Exception e) {
         log.error("Unhandled exception", e);
         return ResponseEntity.internalServerError().body(ErrorResponse.of(ErrorCode.INTERNAL_SERVER_ERROR));
+    }
+
+    /** 필수 쿼리 값 누락 → 400 (예: /api/reports 에 month 없이 호출) */
+    @ExceptionHandler(MissingServletRequestParameterException.class)
+    public ResponseEntity<ErrorResponse> handleMissingParam(MissingServletRequestParameterException e) {
+        List<ErrorResponse.FieldError> fields = List.of(
+                new ErrorResponse.FieldError(e.getParameterName(), "필수 값입니다.")); // 어떤 값이 빠졌는지 알려 줌
+        log.warn("[COMMON_VALIDATION] {}", fields);
+        return ResponseEntity.badRequest().body(ErrorResponse.of(ErrorCode.COMMON_VALIDATION, fields));
     }
 }
