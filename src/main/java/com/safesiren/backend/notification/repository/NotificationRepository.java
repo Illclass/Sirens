@@ -229,6 +229,7 @@ public interface NotificationRepository extends JpaRepository<Notification, Long
             left join notification n
               on n.report_id = r.report_id
              and n.notification_type = 'REPORT'
+             and n.email_status <> 'NONE'
             where r.report_date = :reportDate
             group by r.report_id, r.report_type, r.domain_code, wd.name, r.title
             order by case when r.report_type = 'DAILY' then 0 else 1 end, r.domain_code

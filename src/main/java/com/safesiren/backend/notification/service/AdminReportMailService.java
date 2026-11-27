@@ -34,7 +34,7 @@ public class AdminReportMailService {
     private final NotificationRepository notificationRepository;
     private final ReportRepository reportRepository;
 
-    /** ADMIN-01: date 가 없으면 최신 발송일 (그런 날이 없으면 오늘 + 빈 목록) */
+    /** ADMIN-01: date 가 없으면 최신 발송일 (발송 이력이 없으면 오늘 날짜 기준으로 조회) */
     public ReportMailSummaryResponse getSummary(LocalDate date) {
         LocalDate target = date;
         if (target == null) {
