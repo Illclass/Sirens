@@ -5,7 +5,7 @@ import { Worksites } from "./Worksites";
 import { cases, sourceColors, issueDate } from "./issue";
 import { activeReportDay } from "../features/report";
 import { isServerNews } from "../features/newsApi";
-import { setCurrentNewsPage, setShowArticleAnalysis } from "../features/news";
+import { setCurrentNewsPage, setPinnedArticle, setShowArticleAnalysis } from "../features/news";
 import { render } from "../features/workspace";
 import { collectedFor, dateLabel, isToday, kindLabel, kindOrder, monthRetrying, monthStatus, monthTotal, sampleCollectedFor } from "./monthData";
 
@@ -16,6 +16,7 @@ function openInArchive(article) {
   state.search = "";
   setCurrentNewsPage(1);
   state.current = article.id;
+  setPinnedArticle(article);
   setMobileNewsDetail(true);
   state.page = "news";
   render();

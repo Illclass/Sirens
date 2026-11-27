@@ -109,8 +109,11 @@ export default function News() {
               aria-pressed={state.filter === kind}
             >
               {kind}{" "}
-              <span className="collection-filter-count">
-                {newsTodayCount(kind) ?? ""}
+              <span
+                className="collection-filter-count"
+                title="오늘 새로 수집된 소식"
+              >
+                {newsTodayCount(kind) == null ? "" : "+" + newsTodayCount(kind)}
               </span>
             </button>
           ))}

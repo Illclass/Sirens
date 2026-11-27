@@ -193,6 +193,17 @@ function newsDetail(n) {
   }
   return `<h3>${n.kind === "뉴스" ? "기사 본문" : "주요 내용"}</h3><p class="article-body">${safe(n.body)}</p>`;
 }
+// 홈에서 누른 소식이 현재 페이지 목록(최신 10건)에 없어도 그 소식을 그대로 열기 위해 기억해 둔다.
+// 다른 소식을 고르거나 검색·분류를 바꾸면 쓰지 않는다.
+let pinnedArticle = null;
+export function setPinnedArticle(article) {
+  pinnedArticle = article || null;
+}
+function pinnedFallback() {
+  const a = pinnedArticle;
+  if (!a || a.id !== state.current || state.search.trim()) return null;
+  return state.filter === "전체" || state.filter === a.kind ? a : null;
+}
 function getServerSelection() {
   let entry = getList(state.filter, state.search, currentNewsPage);
   if (entry.status === "ok" && currentNewsPage > entry.pages) {
@@ -200,7 +211,7 @@ function getServerSelection() {
     entry = getList(state.filter, state.search, currentNewsPage);
   }
   const rows = entry.status === "ok" ? entry.items : [];
-  const n = rows.find((item) => item.id === state.current) || rows[0];
+  const n = rows.find((item) => item.id === state.current) || pinnedFallback() || rows[0];
   if (n) state.current = n.id;
   return {
     rows,
@@ -231,7 +242,7 @@ function getNewsSelection() {
     (currentNewsPage - 1) * newsPageSize,
     currentNewsPage * newsPageSize,
   );
-  const n = rows.find((item) => item.id === state.current) || rows[0];
+  const n = rows.find((item) => item.id === state.current) || pinnedFallback() || rows[0];
   if (n) state.current = n.id;
   return {
     rows,

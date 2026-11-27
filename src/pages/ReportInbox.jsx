@@ -2,6 +2,8 @@ import { useEffect, useState } from "react";
 import { activeReportDay } from "../features/report";
 import { canSend, state } from "../features/session.js";
 import { inboxReportItems, isReportRead, markReportRead, reportDays as days } from "../features/inboxReports.js";
+import { downloadPdf } from "../features/actions.js";
+import { publishedReportDay } from "../features/report";
 import { ReportAnalysis, ReportDigest } from "./Report";
 
 // 받은 소식: 날짜별로 쌓이는 리포트. 샘플 데이터(reports.js)를 사용합니다.
@@ -44,6 +46,37 @@ export default function ReportInbox() {
             <header style={{ display: "flex", alignItems: "baseline", gap: 8, padding: "0 12px" }}>
               <h2 style={{ margin: 0, fontSize: 20 }}>받은 소식</h2>
               <span style={{ color: "#535f73", fontSize: 13 }}>{visible.length}건</span>
+              {selected && (
+                <button
+                  type="button"
+                  title="PDF 저장"
+                  aria-label="열려 있는 리포트를 PDF로 저장"
+                  onClick={() =>
+                    downloadPdf("정보 리포트", `SIRENS-report-2026-11-${publishedReportDay(selected.day)}`)
+                  }
+                  style={{
+                    marginLeft: "auto",
+                    alignSelf: "center",
+                    width: 32,
+                    height: 32,
+                    display: "inline-flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    padding: 0,
+                    cursor: "pointer",
+                    border: "1px solid var(--sir-line)",
+                    borderRadius: 6,
+                    background: "#fff",
+                    color: "var(--sir-ink)",
+                  }}
+                >
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                    <path d="M12 3v12" />
+                    <path d="m7 11 5 5 5-5" />
+                    <path d="M4 20h16" />
+                  </svg>
+                </button>
+              )}
             </header>
             <div role="group" aria-label="리포트 종류" style={{ display: admin ? "none" : "flex", gap: 6, flexWrap: "wrap", padding: "14px 12px 12px" }}>
               {chips.map(([id, name]) => (
