@@ -575,8 +575,8 @@ def _section(code, body, references=""):
 
 
 MAX_PAGES = 5
-# 쪽수 추정 오차(최대 0.27쪽)를 감안해 MAX_PAGES에서 이만큼 뺀 값 이하로 추정되면 MAX_PAGES 안에 든다고 봅니다.
-PAGE_MARGIN = 0.35
+# 쪽수 추정 오차(최대 0.33쪽)를 감안해 MAX_PAGES에서 이만큼 뺀 값 이하로 추정되면 MAX_PAGES 안에 든다고 봅니다.
+PAGE_MARGIN = 0.45
 DETAIL_STEPS = ("brief", "standard", "full")
 
 

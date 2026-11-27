@@ -208,7 +208,7 @@ html, body { margin: 0; background: #fff; }
 .report-sheet .report-entry-data dd.report-laws ul { margin: 2px 0 0; padding-left: 1.2em; }
 
 /* 항목 안 묶음(확인·조치, 심층 분석) 구분: 왼쪽 구분명은 작고 옅게, 묶음 사이는 간격과 옅은 선으로 나눕니다. */
-.report-sheet .report-entry-data { row-gap: 12px; }
+.report-sheet .report-entry-data { row-gap: 20px; }
 .report-sheet .report-entry-data dt { font-size: 12px; color: #555; }
 .report-sheet .report-entry-data dt.report-group {
   margin-top: 14px;
@@ -261,9 +261,9 @@ html, body { margin: 0; background: #fff; }
   .report-sheet .report-entry-data { display: block; }
   .report-sheet .report-entry-data::after { content: ""; display: block; clear: both; }
   .report-sheet .report-entry-data dt { float: left; clear: left; width: var(--entry-label); }
-  .report-sheet .report-entry-data dd { margin: 0 0 9px calc(var(--entry-label) + var(--entry-gap)); }
+  .report-sheet .report-entry-data dd { margin: 0 0 15px calc(var(--entry-label) + var(--entry-gap)); }
   .report-sheet .report-entry-data dt.report-group { float: none; width: auto; margin: 12px 0 9px; padding-top: 9px; }
-  .report-sheet .report-entry-data dd:is(.report-source, .report-laws) { margin: 0 0 7px calc(var(--entry-label) + var(--entry-gap)); }
+  .report-sheet .report-entry-data dd:is(.report-source, .report-laws) { margin: 0 0 15px calc(var(--entry-label) + var(--entry-gap)); }
   .report-sheet .report-priority { break-inside: avoid; }
   .report-sheet tr { break-inside: avoid; }
   .report-sheet thead { display: table-header-group; }
