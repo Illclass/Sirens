@@ -27,7 +27,7 @@ def upsert_publication(cur, content_id, article):
             promulgation_date = COALESCE(EXCLUDED.promulgation_date, legal_publication_items.promulgation_date),
             effective_date = COALESCE(EXCLUDED.effective_date, legal_publication_items.effective_date),
             amendment_type = COALESCE(EXCLUDED.amendment_type, legal_publication_items.amendment_type),
-            major_changes = COALESCE(legal_publication_items.major_changes, EXCLUDED.major_changes),
+            major_changes = COALESCE(NULLIF(btrim(EXCLUDED.major_changes), ''), legal_publication_items.major_changes),
             before_text = COALESCE(EXCLUDED.before_text, legal_publication_items.before_text),
             after_text = COALESCE(EXCLUDED.after_text, legal_publication_items.after_text)
         WHERE legal_publication_items.publication_kind = EXCLUDED.publication_kind

@@ -1,6 +1,7 @@
 import struct
 import tempfile
 import unittest
+from datetime import date
 from pathlib import Path
 
 import pymupdf
@@ -17,6 +18,7 @@ class RevisionPublicationTests(unittest.TestCase):
         post = {"title": "업무 시행규칙 일부개정령", "attachments": []}
         body = (
             "붙임과 같이 개정하였음을 알려드립니다.\n"
+            "공포번호: 고용노동부령 제405호\n공포일: 2023. 12. 29.\n[시행 2024. 1. 1.]\n"
             "〈개정이유 및 주요내용〉\n"
             "제출 서식에 등록일을 추가하고 접수 담당 기관을 변경함.\n"
             "참고 사항\n원문 링크 안내"
@@ -25,9 +27,30 @@ class RevisionPublicationTests(unittest.TestCase):
         details = publication_details(Path("."), post, body)
 
         self.assertEqual(details["major_changes"], "제출 서식에 등록일을 추가하고 접수 담당 기관을 변경함.")
+        self.assertEqual(details["publication_number"], "고용노동부령 제405호")
+        self.assertEqual(details["promulgation_date"], date(2023, 12, 29))
+        self.assertEqual(details["effective_date"], date(2024, 1, 1))
         self.assertIsNone(details["before_text"])
         self.assertIsNone(details["after_text"])
         self.assertIsNone(publication_details(Path("."), post, "붙임과 같이 개정되었습니다."))
+
+    def test_summary_fallback_does_not_use_a_cross_referenced_publication_number(self):
+        post = {"title": "업무 시행규칙 일부개정령", "attachments": []}
+        body = "〈개정이유 및 주요내용〉\n다른 규정(대통령령 제123호)에 따라 신고 절차를 정비함."
+
+        details = publication_details(Path("."), post, body)
+
+        self.assertIsNone(details["publication_number"])
+
+    def test_summary_fallback_reads_the_promulgation_date_from_the_version_heading(self):
+        post = {"title": "업무 시행규칙 일부개정령", "attachments": []}
+        body = ("[시행 2024. 1. 1.] [고용노동부령 제405호, 2023. 12. 29., 일부개정]\n"
+                "〈개정이유 및 주요내용〉\n제출 서식에 등록일을 추가하고 접수 담당 기관을 변경함.")
+
+        details = publication_details(Path("."), post, body)
+
+        self.assertEqual(details["promulgation_date"], date(2023, 12, 29))
+        self.assertEqual(details["effective_date"], date(2024, 1, 1))
 
     def test_version_excerpt_only_uses_annotations_for_the_promulgated_version(self):
         original = (

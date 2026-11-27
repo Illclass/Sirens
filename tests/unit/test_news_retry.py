@@ -38,23 +38,43 @@ class ArticleSummaryTests(unittest.TestCase):
 
 class NewsPersistenceTests(unittest.TestCase):
     @patch("app.db.news.siren_search.summarize_article")
-    def test_missing_article_summaries_use_stored_body_and_retry_failures(self, summarize):
+    @patch("app.db.news.siren_search.OpenAI")
+    def test_missing_article_summaries_reuse_the_client_and_retry_failures(self, openai, summarize):
         connection = MagicMock()
-        lookup, update = MagicMock(), MagicMock()
+        lock, lookup, update = MagicMock(), MagicMock(), MagicMock()
+        lock.fetchone.return_value = (True,)
+        client = openai.return_value.__enter__.return_value
         lookup.fetchall.return_value = [(1, "확인된 기사", "저장된 본문"), (2, "두 번째 기사", "재시도할 본문")]
         update.rowcount = 1
-        connection.execute.side_effect = [lookup, update]
+        connection.execute.side_effect = [lock, lookup, update, MagicMock(), MagicMock()]
         summarize.side_effect = ["저장된 본문의 요약", ValueError("잘못된 응답")]
 
         count, errors = fill_missing_article_summaries(connection)
 
         self.assertEqual(count, 1)
         self.assertEqual(errors, [{"stage": "article_summary", "document_id": 2, "error": "ValueError"}])
-        self.assertEqual(summarize.call_args_list, [call("확인된 기사", "저장된 본문"), call("두 번째 기사", "재시도할 본문")])
-        select, write = connection.execute.call_args_list
+        openai.assert_called_once()
+        self.assertEqual(summarize.call_args_list, [
+            call("확인된 기사", "저장된 본문", client=client), call("두 번째 기사", "재시도할 본문", client=client),
+        ])
+        acquire, select, write, error, release = connection.execute.call_args_list
+        self.assertIn("pg_try_advisory_lock", acquire.args[0])
         self.assertIn("'REPRESENTATIVE_NEWS'", select.args[0])
+        self.assertIn("LIMIT", select.args[0])
         self.assertIn("nullif(btrim(summary), '') IS NULL", write.args[0])
         self.assertEqual(write.args[1], ("저장된 본문의 요약", 1, "확인된 기사", "저장된 본문"))
+        self.assertIn("article_summary_failed_at", error.args[0])
+        self.assertIn("pg_advisory_unlock", release.args[0])
+
+    @patch("app.db.news.siren_search.OpenAI")
+    def test_overlapping_summary_batch_skips_model_calls(self, openai):
+        connection = MagicMock()
+        connection.execute.return_value.fetchone.return_value = (False,)
+
+        self.assertEqual(fill_missing_article_summaries(connection), (0, []))
+
+        connection.execute.assert_called_once()
+        openai.assert_not_called()
 
     def test_unverified_articles_do_not_touch_news_tables(self):
         connection = MagicMock()

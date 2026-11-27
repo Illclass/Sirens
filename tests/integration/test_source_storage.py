@@ -16,6 +16,8 @@ from pgvector.psycopg import register_vector
 from psycopg.rows import dict_row
 
 from app.collectors.moel.storage import upload_original
+from app.db.moel.press import save_moel_document
+from app.db.moel.revision import upsert_publication
 from app.db.news.siren_search import link_representative
 from app.db.news.standalone import find_standalone_article, store_standalone_article
 from app.db.sirens.evidence import EvidenceIndex
@@ -83,7 +85,7 @@ class IsolatedCursor:
 class SourceStorageTests(unittest.TestCase):
     TABLES = ("content", "source_feed", "source_document", "document_attachment",
               "content_document", "content_attachment", "document_chunks", "sirens",
-              "accident_types", "content_accident_type", "content_relation")
+              "accident_types", "content_accident_type", "content_relation", "legal_publication_items")
 
     def setUp(self):
         load_dotenv(ENV_FILE)
@@ -195,6 +197,40 @@ class SourceStorageTests(unittest.TestCase):
                 "(SELECT content_id FROM sirens WHERE id=%s)", (record["id"],),
             ).fetchone()
             self.assertEqual(row, (record["원본이미지"], "a" * 64))
+
+    def test_press_reload_uses_the_body_preserved_in_the_database_for_preview(self):
+        corrected = "안전·보건 점검 결과를 공개합니다."
+        article = {"external_id": "12345", "source_url": "https://example.test/press/12345", "title": "점검 결과",
+                   "published_date": date(2026, 11, 1), "body_text": corrected, "payload_hash": "a" * 64}
+        saved = save_moel_document(load.FEED, article, [], connection=self.connection)
+        broken = {**article, "body_text": corrected.replace("·", "？"), "preview": "안전？보건 점검 결과"}
+
+        repeated = save_moel_document(load.FEED, broken, [], connection=self.connection)
+
+        self.assertEqual(repeated, saved)
+        self.assertEqual(self.connection.execute(
+            "SELECT d.body_text, c.preview FROM source_document d JOIN content_document cd USING(document_id) "
+            "JOIN content c USING(content_id) WHERE d.document_id = %s", (saved["document_id"],),
+        ).fetchone(), (corrected, corrected))
+
+    def test_publication_reload_refreshes_nonempty_major_changes(self):
+        content_id = self.connection.execute(
+            "INSERT INTO content (content_type, title, content_date) VALUES ('LAW', '개정', now()) RETURNING content_id",
+        ).fetchone()[0]
+        fields = {
+            "target_name": "업무 시행규칙", "legal_type": "부령", "publication_number": "고용노동부령 제405호",
+            "promulgation_date": date(2023, 12, 29), "effective_date": date(2024, 1, 1),
+            "amendment_type": "일부개정", "before_text": None, "after_text": None,
+        }
+
+        with self.connection.cursor() as cur:
+            for changes in ("종전 요지", "신고 서식을 변경함.", None, " "):
+                upsert_publication(cur, content_id, {"publication_details": {**fields, "major_changes": changes}})
+
+        self.assertEqual(self.connection.execute(
+            "SELECT publication_number, promulgation_date, effective_date, major_changes, before_text, after_text "
+            "FROM legal_publication_items WHERE content_id = %s", (content_id,),
+        ).fetchone(), ("고용노동부령 제405호", date(2023, 12, 29), date(2024, 1, 1), "신고 서식을 변경함.", None, None))
 
     def test_similar_accident_sql_accepts_distinct_confined_types_only(self):
         fixtures = (

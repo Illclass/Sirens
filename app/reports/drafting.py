@@ -814,11 +814,8 @@ def generate_daily_reports(payload, *, client=None, model=DEFAULT_MODEL, impact=
         if (domain, key) in failures:
             # 한 항목의 실패로 리포트 전체를 멈추지 않고, 모델 문장 없이 원문 발췌로 대신합니다.
             entry = {**_reference_from_evidence(item, config["rules"]), "draft_failed": True}
-            reports[domain][item["section"]].append(entry)
-            retained.add(key)
-            continue
-
-        entry = generated[domain, key]
+        else:
+            entry = generated[domain, key]
 
         if entry is None and item.get("ai_impact"):
             # AI가 추가한 참조를 초안 모델이 무관하다고 보면 원문 발췌로 채우지 않고 뺍니다.

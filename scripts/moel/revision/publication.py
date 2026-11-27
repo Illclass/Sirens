@@ -15,15 +15,16 @@ from scripts.moel.revision.summary import major_changes
 
 AMENDMENT = re.compile(r"\s*(일부개정|전부개정|제정|폐지)(?:법률|령|안)?(?:\s*공포)?\s*$")
 PUBLICATION_NUMBER = re.compile(r"(고용노동부령|대통령령|법률)\s*제\s*(\d+)\s*호")
+PUBLICATION_HEADING = re.compile(
+    r"(?:^|\[|공포\s*번호\s*[:：]?)\s*(고용노동부령|대통령령|법률)\s*제\s*(\d+)\s*호",
+    re.MULTILINE,
+)
+DATE_COMPONENTS = r"(\d{4})[.년-]\s*(\d{1,2})[.월-]\s*(\d{1,2})"
+VERSION_PUBLICATION_DATE = re.compile(rf"\s*,\s*{DATE_COMPONENTS}[.일]?\s*(?=[,\]])")
 ANNEX_LABEL = re.compile(r"\[별표\d+(?:의\d+)?\]")
 
 
-def date_from_body(body, label):
-    match = re.search(
-        rf"(?:^|\[)\s*{label}(?:일(?:은)?)?\s*[:：]?\s*(\d{{4}})[.년-]\s*(\d{{1,2}})[.월-]\s*(\d{{1,2}})",
-        body, re.MULTILINE,
-    )
-
+def parse_date(match):
     if not match:
         return None
 
@@ -31,6 +32,14 @@ def date_from_body(body, label):
         return date(*(int(value) for value in match.groups()))
     except ValueError:
         return None
+
+
+def date_from_body(body, label):
+    match = re.search(
+        rf"(?:^|\[)\s*{label}(?:일(?:은)?)?\s*[:：\]]?\s*{DATE_COMPONENTS}",
+        body, re.MULTILINE,
+    )
+    return parse_date(match)
 
 
 def row_values(row):
@@ -255,7 +264,16 @@ def publication_details(root, post, body):
     body = body or ""
     title = post["title"].strip()
     amendment = AMENDMENT.search(title)
-    number = PUBLICATION_NUMBER.search(body) if pairs else None
+    number = PUBLICATION_HEADING.search(body)
+
+    if number is None and pairs:
+        number = PUBLICATION_NUMBER.search(body)
+
+    promulgated = date_from_body(body, "공포")
+
+    if promulgated is None and number and number[0].startswith("["):
+        promulgated = parse_date(VERSION_PUBLICATION_DATE.match(body, number.end()))
+
     target_name = title[:amendment.start()].strip(" 「」") if amendment else title
     before_text = after_text = summary = None
 
@@ -272,8 +290,8 @@ def publication_details(root, post, body):
         "target_name": target_name,
         "legal_type": post.get("law_type"),
         "publication_number": f"{number[1]} 제{number[2]}호" if number else None,
-        "promulgation_date": date_from_body(body, "공포") if pairs else None,
-        "effective_date": date_from_body(body, "시행") if pairs else None,
+        "promulgation_date": promulgated,
+        "effective_date": date_from_body(body, "시행"),
         "amendment_type": amendment[1] if amendment else None,
         "major_changes": summary,
         "before_text": before_text,

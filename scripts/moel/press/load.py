@@ -181,8 +181,12 @@ def load_article(path, connection=None):
             )
             originals.append((source, attachment["storage_key"], attachment["sha256"]))
 
-    article = {**raw, "body_text": body, "raw_payload": raw, "payload_hash": hashlib.sha256(path.read_bytes()).hexdigest(),
-               "preview": (body or "")[:200]}
+    article = {
+        **raw,
+        "body_text": body,
+        "raw_payload": raw,
+        "payload_hash": hashlib.sha256(path.read_bytes()).hexdigest(),
+    }
 
     if connection is None:
         with get_connection() as active:

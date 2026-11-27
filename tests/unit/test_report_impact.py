@@ -109,6 +109,25 @@ class ImpactInReportTests(unittest.TestCase):
         self.assertIn("· 주 담당", main)
         self.assertIn("· AI 판단", rest.split('id="law-title"', 1)[0])
 
+    def test_failed_ai_reference_draft_keeps_the_assignment_reason(self):
+        judgment = ImpactBatch(items=[ItemImpact(item_id=1, impacts=[impact(ids=(2,))])])
+        invalid = {**ENTRY, "item_id": 2, "details": ["필드 한 개만 있어 검증에 실패하는 초안"]}
+        client = MagicMock()
+        client.chat.completions.parse.side_effect = [
+            parsed(judgment),
+            parsed(GeneratedBatch.model_validate({"entries": [ENTRY, invalid]})),
+            parsed(GeneratedBatch.model_validate({"entries": [{**invalid, "item_id": 1}]})),
+        ]
+
+        bundle = generate_daily_reports(payload_with_m3(), client=client, impact=True)
+        reference = bundle["reports"]["M3"]["references"][0]
+        markup = render_daily_report(bundle, "M3")
+
+        self.assertTrue(reference["draft_failed"])
+        self.assertEqual(reference["ai_impact"]["task"], "도급·발주 구조")
+        self.assertIn("· AI 판단", markup)
+        self.assertIn("<dt>배정 이유</dt><dd>도급·발주 구조", markup)
+
     def test_judgment_failure_keeps_the_keyword_assignments(self):
         client = MagicMock()
         client.chat.completions.parse.side_effect = [

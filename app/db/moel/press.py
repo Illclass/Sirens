@@ -13,26 +13,29 @@ from app.db.moel.source import (
 
 def upsert_content(cur, document_id, article):
     cur.execute(
-        "SELECT content_id FROM content_document WHERE document_id = %s AND item_key = %s",
-        (document_id, article["external_id"]),
+        """
+        SELECT cd.content_id, left(d.body_text, 200)
+        FROM source_document d
+        LEFT JOIN content_document cd ON cd.document_id = d.document_id AND cd.item_key = %s
+        WHERE d.document_id = %s
+        """,
+        (article["external_id"], document_id),
     )
-    row = cur.fetchone()
+    content_id, preview = cur.fetchone()
 
-    preview = article.get("preview")
+    if preview is None and article.get("preview") is not None:
+        preview = article["preview"][:200]
 
-    if preview is not None:
-        preview = preview[:200]
-
-    if row:
+    if content_id is not None:
         cur.execute(
             """
             UPDATE content SET title = %s, content_date = %s,
                 preview = COALESCE(%s, preview) WHERE content_id = %s
             """,
-            (article["title"], get_content_date(article), preview, row[0]),
+            (article["title"], get_content_date(article), preview, content_id),
         )
 
-        return row[0]
+        return content_id
 
     cur.execute(
         """

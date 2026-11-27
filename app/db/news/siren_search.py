@@ -3,7 +3,7 @@ import os
 
 import psycopg
 from dotenv import load_dotenv
-from openai import OpenAIError
+from openai import OpenAI, OpenAIError
 
 from app.db.news.articles import NEWS_FEEDS, lock_articles, store_article
 from app.db.news.standalone import find_standalone_article
@@ -11,6 +11,10 @@ from app.news.pipeline import VERIFIED_RELATIONS, search_and_verify_news
 from app.news.siren import article_identity
 from app.news.summary import summarize_article
 from app.paths import ENV_FILE
+
+
+SUMMARY_BATCH_SIZE = 50
+SUMMARY_LOCK_KEY = "sirens.news.summaries"
 
 
 def stored_news(connection, content_id):
@@ -220,7 +224,7 @@ def process_pending_news(*, siren_id=None, retry_now=False):
             summarized, failures = fill_missing_article_summaries(connection, siren_id=siren_id)
             summary["article_summaries"] = summarized
             summary["errors"].extend(failures)
-        except psycopg.Error as error:
+        except (OpenAIError, psycopg.Error) as error:
             summary["errors"].append({"stage": "article_summary", "error": type(error).__name__})
 
     if summary["errors"]:
@@ -231,6 +235,21 @@ def process_pending_news(*, siren_id=None, retry_now=False):
 
 def fill_missing_article_summaries(connection, *, siren_id=None):
     """검증 후 연결된 기사에 저장된 본문으로 화면용 요약을 채웁니다."""
+    locked = connection.execute(
+        "SELECT pg_try_advisory_lock(hashtextextended(%s, 0))", (SUMMARY_LOCK_KEY,),
+    ).fetchone()[0]
+
+    if not locked:
+        return 0, []
+
+    # 기사별 저장을 바로 확정하고, 실행 중인 배치에서만 모델을 호출합니다.
+    try:
+        return summarize_pending_articles(connection, siren_id)
+    finally:
+        connection.execute("SELECT pg_advisory_unlock(hashtextextended(%s, 0))", (SUMMARY_LOCK_KEY,))
+
+
+def summarize_pending_articles(connection, siren_id):
     articles = connection.execute(
         """
         SELECT d.document_id, d.title, d.body_text
@@ -247,29 +266,47 @@ def fill_missing_article_summaries(connection, *, siren_id=None):
                 AND r.relation_type = 'REPRESENTATIVE_NEWS'
                 AND (%s::uuid IS NULL OR s.id = %s::uuid)
           )
-        ORDER BY d.document_id
+        ORDER BY d.metadata->>'article_summary_failed_at' NULLS FIRST, d.document_id
+        LIMIT %s
         """,
-        (list(NEWS_FEEDS), siren_id, siren_id),
+        (list(NEWS_FEEDS), siren_id, siren_id, SUMMARY_BATCH_SIZE),
     ).fetchall()
     updated = 0
     errors = []
 
-    for document_id, title, body in articles:
-        try:
-            text = summarize_article(title, body)
+    if not articles:
+        return updated, errors
 
-            if not text:
-                continue
+    with OpenAI(timeout=20, max_retries=1) as client:
+        for document_id, title, body in articles:
+            try:
+                text = summarize_article(title, body, client=client)
 
-            updated += connection.execute(
-                """
-                UPDATE public.source_document SET summary = %s, updated_at = now()
-                WHERE document_id = %s AND title = %s AND body_text = %s
-                  AND nullif(btrim(summary), '') IS NULL
-                """,
-                (text, document_id, title, body),
-            ).rowcount
-        except (OpenAIError, psycopg.Error, ValueError) as error:
-            errors.append({"stage": "article_summary", "document_id": document_id, "error": type(error).__name__})
+                if not text:
+                    raise ValueError("기사 요약이 비어 있습니다.")
+
+                updated += connection.execute(
+                    """
+                    UPDATE public.source_document
+                    SET summary = %s, metadata = metadata - 'article_summary_failed_at', updated_at = now()
+                    WHERE document_id = %s AND title = %s AND body_text = %s
+                      AND nullif(btrim(summary), '') IS NULL
+                    """,
+                    (text, document_id, title, body),
+                ).rowcount
+            except (OpenAIError, ValueError) as error:
+                errors.append({"stage": "article_summary", "document_id": document_id, "error": type(error).__name__})
+                # 반복 실패한 기사가 다음 배치의 새 기사 처리를 막지 않도록 순서를 뒤로 보냅니다.
+                connection.execute(
+                    """
+                    UPDATE public.source_document
+                    SET metadata = metadata || jsonb_build_object('article_summary_failed_at', now() AT TIME ZONE 'UTC')
+                    WHERE document_id = %s AND title = %s AND body_text = %s
+                      AND nullif(btrim(summary), '') IS NULL
+                    """,
+                    (document_id, title, body),
+                )
+            except psycopg.Error as error:
+                errors.append({"stage": "article_summary", "document_id": document_id, "error": type(error).__name__})
 
     return updated, errors
