@@ -1,4 +1,4 @@
-"""사이렌 수집·구조화·DB 적재와 신규 사고의 뉴스 검색을 실행"""
+"""사이렌을 적재하고 관련 법령과 사고 뉴스를 처리합니다."""
 import argparse
 import fcntl
 import json
@@ -12,8 +12,10 @@ from app.sirens.images import process_images
 from app.collectors.kosha.collector import collect_sirens
 from app.ocr.pipeline import main as run_ocr
 from app.db.sirens.insert import main as run_insert
+from app.db.sirens.law_links import process_pending_law_links
 from app.db.sirens.schema import check_database_schema
 from app.db.news.siren_search import process_pending_news
+from scripts.news.collect import collect_recent_news
 
 
 LOCK_PATH = DATA_DIR / "sirens/pipeline.lock"
@@ -82,14 +84,23 @@ def run_pipeline(
     database = run_insert(**insert_options)
 
     try:
+        law_links = process_pending_law_links()
+    except (psycopg.Error, ValueError) as error:
+        law_links = {"status": "partial", "errors": [{"error": type(error).__name__}]}
+
+    try:
         news = process_pending_news()
     except (psycopg.Error, ValueError) as error:
         news = {"status": "partial", "errors": [{"error": type(error).__name__}]}
 
+    # 사이렌을 먼저 적재하고 연결한 뒤, 사이렌에 없는 기사만 별도로 수집합니다.
+    standalone_news = collect_recent_news()
+
     has_errors = bool(
         collection.errors or collection.failed or ocr["failed"] or ocr["held"]
         or database["failed"] or database["held"] or (images and images["failed"])
-        or news["status"] == "partial"
+        or law_links["status"] != "success" or news["status"] == "partial"
+        or standalone_news["status"] == "partial"
     )
 
     summary = {
@@ -104,7 +115,9 @@ def run_pipeline(
         "ocr": ocr,
         "database": database,
         "images": images,
+        "law_links": law_links,
         "news": news,
+        "standalone_news": standalone_news,
     }
 
     if has_errors:

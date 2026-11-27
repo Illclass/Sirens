@@ -10,13 +10,29 @@ from types import SimpleNamespace
 import requests
 
 from app.collectors.news.client import search_news
-from app.collectors.news.collector import inspect_query
+from app.collectors.news.collector import DISCOVERY_QUERIES, inspect_query
 from app.collectors.news.web import search_web_news
 from app.news.siren import article_identity, find_siren_news, legacy_article_urls
-from scripts.news.collect import main
+from scripts.news.collect import collect_recent_news, main
 
 
 class NewsCollectionTests(unittest.TestCase):
+    @patch("scripts.news.collect.collect_query")
+    @patch("scripts.news.collect.collect_standalone_news", return_value={"saved": [], "errors": []})
+    @patch("scripts.news.collect.datetime", wraps=datetime)
+    def test_regular_collection_saves_independent_news_for_three_kst_days(self, clock, save, query):
+        timezone = ZoneInfo("Asia/Seoul")
+        clock.now.return_value = datetime(2026, 11, 27, 1, tzinfo=timezone)
+        query.return_value = ({"status": "results_exhausted"}, {})
+
+        result = collect_recent_news()
+
+        self.assertEqual([call.args[0] for call in query.call_args_list], list(DISCOVERY_QUERIES))
+        self.assertEqual(query.call_args.kwargs["since"], datetime(2026, 11, 25, tzinfo=timezone))
+        self.assertEqual(save.call_args.kwargs,
+                         {"since": date(2026, 11, 25), "until": date(2026, 11, 27), "max_candidates": 80, "limit": 10})
+        self.assertEqual(result["status"], "success")
+
     def test_known_publisher_amp_and_tracking_variants_share_article_identity(self):
         original = "https://www.yna.co.kr/view/AKR20261025004200060"
         amp = "https://www.yna.co.kr/amp/view/AKR20261025004200060?input=naver"

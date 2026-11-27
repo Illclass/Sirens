@@ -14,6 +14,51 @@ from app.db.news.standalone import collect_standalone_news
 SEOUL = ZoneInfo("Asia/Seoul")
 
 
+def collect_news(queries, *, since, through, save=False, max_pages=5, max_candidates=80, limit=10):
+    """같은 검색 경로에서 범위를 집계하고 필요할 때 원문을 적재합니다."""
+    results = []
+    unique_urls = set()
+    candidates = {}
+
+    for query in queries:
+        if save:
+            result, articles = collect_query(query, since=since, max_pages=max_pages)
+            candidates.update({url: article for url, article in articles.items()
+                               if article["published_at"].astimezone(SEOUL).date() <= through})
+            urls = articles
+        else:
+            result, urls = inspect_query(query, since=since, max_pages=max_pages)
+
+        results.append(result)
+        unique_urls.update(urls)
+
+    output = {
+        "since": since.isoformat(),
+        "unique_urls": len(candidates if save else unique_urls),
+        "queries": results,
+    }
+
+    if save:
+        try:
+            output["collection"] = collect_standalone_news(
+                candidates.values(), since=since.date(), until=through,
+                max_candidates=max_candidates, limit=limit,
+            )
+        except (OpenAIError, psycopg.Error, ValueError) as error:
+            output["collection"] = {"errors": [{"stage": "collection", "error": type(error).__name__}]}
+
+    has_errors = any(result["status"] == "error" for result in results)
+    output["status"] = "partial" if has_errors or output.get("collection", {}).get("errors") else "success"
+    return output
+
+
+def collect_recent_news():
+    """정기 배치에서 최근 3일간의 독립 중대재해 기사를 적재합니다."""
+    through = datetime.now(SEOUL).date()
+    since = datetime.combine(through - timedelta(days=2), time.min, SEOUL)
+    return collect_news(DISCOVERY_QUERIES, since=since, through=through, save=True)
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--query", action="append",
@@ -45,38 +90,12 @@ def main(argv=None):
     except OverflowError:
         parser.error("--days가 지원되는 날짜 범위를 벗어났습니다.")
 
-    results = []
-    unique_urls = set()
-    candidates = {}
-    for query in queries:
-        if args.save:
-            result, articles = collect_query(query, since=since, max_pages=args.max_pages)
-            candidates.update({url: article for url, article in articles.items()
-                               if article["published_at"].astimezone(SEOUL).date() <= through})
-            urls = articles
-        else:
-            result, urls = inspect_query(query, since=since, max_pages=args.max_pages)
-
-        results.append(result)
-        unique_urls.update(urls)
-
-    output = {
-        "since": since.isoformat(),
-        "unique_urls": len(candidates if args.save else unique_urls),
-        "queries": results,
-    }
-
-    if args.save:
-        try:
-            output["collection"] = collect_standalone_news(
-                candidates.values(), since=since.date(), until=through,
-                max_candidates=args.max_candidates, limit=args.limit,
-            )
-        except (OpenAIError, psycopg.Error, ValueError) as error:
-            output["collection"] = {"errors": [{"stage": "collection", "error": type(error).__name__}]}
-
+    output = collect_news(
+        queries, since=since, through=through, save=args.save, max_pages=args.max_pages,
+        max_candidates=args.max_candidates, limit=args.limit,
+    )
     print(json.dumps(output, ensure_ascii=False, indent=2))
-    return int(any(result["status"] == "error" for result in results) or bool(output.get("collection", {}).get("errors")))
+    return int(output["status"] == "partial")
 
 
 if __name__ == "__main__":

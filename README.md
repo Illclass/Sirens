@@ -34,6 +34,8 @@
 
 독립 기사는 기사 게시일 기준으로 리포트의 ‘현장 사고’에 포함됩니다. 사고사례(NEWS-AC)로 M6 주 담당, M5 참조에 배정합니다. 같은 기간에 해당 사고의 사이렌이 있으면 기사는 그 사이렌의 관련 보도로 표시합니다.
 
+기본 사이렌 정기 배치에서도 독립 뉴스 수집을 실행합니다. 사이렌 적재와 대표 기사 연결을 먼저 처리한 뒤, KST 기준 오늘과 직전 이틀의 후보를 확인해 최대 10건을 적재합니다.
+
 ```bash
 .venv/bin/python -m scripts.news.collect --save --days 3 --limit 10
 .venv/bin/python -m scripts.news.collect --save --through 2026-11-25 --days 11 --limit 3
@@ -57,6 +59,10 @@
 .venv/bin/python -m scripts.news.link_sirens
 .venv/bin/python -m scripts.news.link_sirens --retry-unverified <SIREN_ID>
 ```
+
+### 신규 사이렌의 관련 법령 연결
+
+배포 DB에 `app/db/sirens/law_links.sql`을 한 번 적용합니다. 신규 사이렌이 적재되면 같은 트랜잭션에서 조문 연결 대기열이 생성되고, 사이렌 배치가 적재를 마친 뒤 이를 처리합니다. 적재일(KST)에 시행 중인 법령을 확인해 원문 직접 인용(`source_citation`)을 먼저 선택하고, 작업 기준에 따른 예방 참고(`related_work`)를 포함해 최대 세 조문을 저장합니다. 시행본이나 청크가 아직 없는 조문은 다음 날 다시 확인합니다. 기존 연관 법령 API는 저장된 조문을 조회하며, 연결 근거 구분은 DB의 `content_law_article.relation_basis`에 남습니다.
 
 ## 맞춤 리포트 근거 조회
 
