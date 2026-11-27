@@ -53,6 +53,7 @@ PLANNER_RULES = """너는 산업안전 조사의 다음 행동을 정한다. sub
   reason에는 그 호출로 무엇을 확인하려는지 한 문장으로 쓴다.
 - calls에 있는 같은 도구·같은 인자의 호출을 반복하지 않는다. 오류가 난 호출은 인자를 고치거나 다른 도구를 쓴다.
 - 결과가 없던 검색은 표현을 바꾸거나 범위를 넓힌다. 근거가 없다고 사실을 추정하지 않는다.
+- 이미 근거를 모은 주제를 표현만 바꿔 다시 검색하지 않는다. 남은 호출은 아직 근거가 없는 항목에 쓴다.
 조사 목표:
 """
 
@@ -156,8 +157,13 @@ def build_research_graph(*, planner, writer, toolbox, context, limits=Limits()):
     return graph.compile()
 
 
-def run_research(subject, *, planner, writer, toolbox, context, limits=Limits()):
-    """조사를 끝까지 실행하고 최종 상태(subject, trace, assessments, stop_reason, result)를 돌려줍니다."""
+def run_research(subject, *, planner, writer, toolbox, context, limits=Limits(), seed=()):
+    """조사를 끝까지 실행하고 최종 상태(subject, trace, assessments, stop_reason, result)를 돌려줍니다.
 
+    seed: 조사 대상 자체의 원문(사고 설명, 개정 문서 본문 등) Evidence 목록. 도구 호출 없이 처음부터 기록에 넣어
+          계획이 이미 아는 내용을 다시 찾지 않고, 작성 단계도 대상 원문을 인용할 수 있게 합니다.
+    """
+
+    trace = Trace(evidence={item.evidence_id: item for item in seed})
     graph = build_research_graph(planner=planner, writer=writer, toolbox=toolbox, context=context, limits=limits)
-    return graph.invoke({"subject": subject}, {"recursion_limit": limits.max_steps * 2 + 4})
+    return graph.invoke({"subject": subject, "trace": trace}, {"recursion_limit": limits.max_steps * 2 + 4})
