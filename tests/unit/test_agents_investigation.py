@@ -36,7 +36,7 @@ ROUTING = {"domains": {"M4": {"name": "법정 선임·보건관리", "tasks": ["
 
 def empty_analysis(**fields):
     return LawImpactAnalysis(**{"background": [], "applies_to": [], "changes": [], "obligations": [], "penalties": [],
-                                "related_rules": [], "effective": [], "issues": [], "domain_impacts": [], "gaps": [],
+                                "related_rules": [], "history": [], "effective": [], "issues": [], "domain_impacts": [], "gaps": [],
                                 **fields})
 
 
@@ -96,6 +96,16 @@ class WritingTests(unittest.TestCase):
                 self.assertEqual(check_item(Finding(text=text, evidence_ids=["siren:1"]), trace),
                                  f"인용한 근거에 없는 수치입니다: {number}")
 
+    def test_limitation_sentences_are_kept_out_of_report_items(self):
+        trace = trace_of(evidence("siren:1", "siren", "1명 사망"))
+
+        for text in ("증가로 해석할 근거는 없다.", "측정 여부는 확인되지 않는다.", "두 집계를 합산해 해석하지 않아야 한다.",
+                     "제공된 자료만으로는 판단하기 어렵다."):
+            with self.subTest(text=text):
+                self.assertIn("gaps로 옮기고", check_item(Finding(text=text, evidence_ids=["siren:1"]), trace))
+
+        self.assertIsNone(check_item(Finding(text="작업 전 채광창 덮개 설치 여부를 점검한다.", evidence_ids=["siren:1"]), trace))
+
     def test_domain_codes_are_not_checked_as_numbers(self):
         trace = trace_of(evidence("doc:1", "law_document", "교육내용을 강화한다."))
         item = DomainImpact(domain="M4", task="이행점검", impact="교육내용 강화", action="반영 확인", evidence_ids=["doc:1"])
@@ -107,7 +117,7 @@ class WritingTests(unittest.TestCase):
         bad = IncidentBriefing(overview=[Finding(text="2명 사망", evidence_ids=["siren:1"]),
                                          Finding(text="1명 사망", evidence_ids=["siren:1"])],
                                suspected_causes=[], applicable_rules=[], similar_cases=[], statistics=[],
-                               prevention_points=[], gaps=[])
+                               prevention_points=[], trends=[], history=[], gaps=[])
         client = MagicMock()
         client.chat.completions.parse.side_effect = [parsed(bad), parsed(bad)]
 
@@ -206,7 +216,7 @@ class IncidentAgentTests(unittest.TestCase):
             overview=[Finding(text="1명 사망, 1명 부상", evidence_ids=[seed_id])], suspected_causes=[],
             applicable_rules=[RuleFinding(rule="산업안전보건기준에 관한 규칙 제619조의2", requirement="작업 전 측정",
                                           relevance="탱크 내부 작업", evidence_ids=[law_id])],
-            similar_cases=[], statistics=[], prevention_points=[], gaps=["측정 여부 미확인"])
+            similar_cases=[], statistics=[], prevention_points=[], trends=[], history=[], gaps=["측정 여부 미확인"])
         client = MagicMock()
         client.chat.completions.parse.side_effect = [
             parsed(Plan(assessment="기준 필요", finish=False, requests=[ToolRequest(

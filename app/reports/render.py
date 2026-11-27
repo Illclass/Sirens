@@ -256,13 +256,16 @@ def _requirement(text):
 ANALYSIS_DETAIL = {
     "full": {"causes": None, "rules": None, "rule_text": "full", "similar": 3, "stats": None,
              "changes": None, "before": True, "effective": None, "obligations": None,
-             "background": None, "applies_to": None, "penalties": None, "related_rules": None, "issues": None},
+             "background": None, "applies_to": None, "penalties": None, "related_rules": None, "issues": None,
+             "trends": None, "history": None},
     "standard": {"causes": 2, "rules": 4, "rule_text": "requirement", "similar": 2, "stats": 1,
                  "changes": 5, "before": False, "effective": 2, "obligations": 4,
-                 "background": 1, "applies_to": 1, "penalties": 2, "related_rules": 2, "issues": 2},
+                 "background": 1, "applies_to": 1, "penalties": 2, "related_rules": 2, "issues": 2,
+                 "trends": 2, "history": 2},
     "brief": {"causes": 1, "rules": 4, "rule_text": "name", "similar": 1, "stats": 1,
               "changes": 3, "before": False, "effective": 2, "obligations": 3,
-              "background": 1, "applies_to": 1, "penalties": 1, "related_rules": 0, "issues": 1},
+              "background": 1, "applies_to": 1, "penalties": 1, "related_rules": 0, "issues": 1,
+              "trends": 1, "history": 1},
 }
 
 
@@ -321,6 +324,9 @@ def _analysis_rows(analysis, domain, ai_tag, detail="standard"):
             ("유사 사례", [_lines(escape(item["case"]), ("공통점", escape(item["common"])), ("차이점", escape(item["different"])))
                           for item in take(result["similar_cases"], "similar")]),
             ("관련 통계", [_statistics_lines(item["text"]) for item in take(result["statistics"], "stats")]),
+            # 예전 분석 결과에는 최근 추세·과거 기록이 없으므로 빈 목록으로 봅니다.
+            ("최근 추세", [escape(item["text"]) for item in take(result.get("trends", []), "trends")]),
+            ("과거 기록", [escape(item["text"]) for item in take(result.get("history", []), "history")]),
         ]
     else:
         title = "개정 영향"
@@ -342,6 +348,7 @@ def _analysis_rows(analysis, domain, ai_tag, detail="standard"):
             ("새 의무", [f"[{escape(item['category'])}] {escape(item['text'])}" for item in take(result["obligations"], "obligations")]),
             ("위반 시 제재", texts("penalties")),
             ("함께 볼 규정", texts("related_rules")),
+            ("개정 이력", texts("history")),
             ("시행·기한", [escape(item["text"]) for item in take(result["effective"], "effective")]),
             ("검토 쟁점", texts("issues")),
         ]
@@ -549,6 +556,20 @@ def _deadline_table(rows):
   </section>"""
 
 
+def _flow_section(flow):
+    """'먼저 확인' 아래의 '최근 동향' 섹션: 오늘 소식을 과거 리포트·추세와 이은 인사이트 2~3줄. 없으면 섹션을 만들지 않습니다."""
+
+    if not flow or not flow.get("insights"):
+        return ""
+
+    items = "".join(f"<li>{escape(insight['text'])}</li>" for insight in flow["insights"])
+    return f"""
+  <section aria-labelledby="flow-title">
+    <h2 id="flow-title">최근 동향 <span class="report-ai-tag">AI 분석</span></h2>
+    <div class="report-item report-flow"><ul class="report-findings">{items}</ul></div>
+  </section>"""
+
+
 def _section(code, body, references=""):
     """출처 기준 섹션입니다. 참조 항목은 '현장 사고 · 참조'처럼 부제목을 따로 두어 주 담당 항목과 구분합니다.
 
@@ -696,7 +717,7 @@ def _render_domain(bundle, domain, siren_url, details, compact_others):
   <section aria-labelledby="priority-title">
     <h2 id="priority-title">먼저 확인</h2>
     <div class="report-item report-priority">{priority_body}</div>
-  </section>{sections}
+  </section>{_flow_section(bundle.get("insights", {}).get(domain))}{sections}
 </article>""")
 
 

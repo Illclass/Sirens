@@ -11,6 +11,7 @@
 - 다시 실행하면 완료된 결과를 재사용합니다. 전부 실패한 심층 분석은 다시 시도합니다.
 - 심층 분석이 실패해도 리포트를 만듭니다. 분석이 복구되면 저장된 초안에 붙여 HTML을 다시 만들고 PDF도 갱신 대상으로 둡니다.
 - 근거 수집이나 초안 생성이 실패하면 멈추고 1을 돌려줍니다.
+- --store를 주면 마지막에 리포트를 DB(report·report_content·content_domain)에 적재합니다. 같은 날짜가 있으면 건너뜁니다.
 - PDF는 크롬(크로미움)으로 인쇄합니다. REPORT_CHROME_PATH 또는 PATH에서 찾고, 없으면 PDF 단계만 건너뜁니다.
 - 스케줄과 서버 환경(크롬 설치, 비밀값)은 인프라에서 정합니다. 서버 수집 배치가 끝난 뒤 실행해야 전날 자료가 들어갑니다.
 """
@@ -26,12 +27,14 @@ import time
 from datetime import date, datetime, timezone
 from pathlib import Path
 
+import psycopg
 from dotenv import load_dotenv
 
 from app.paths import DATA_DIR, ENV_FILE
 from app.reports.analyses import add_impact_references, attach_analyses
 from app.reports.evidence import load_routing
 from app.reports.render import SIREN_URL_ENV, check_siren_url_template, write_report_files
+from app.reports.store import store_daily_report
 from scripts.reports import analyze_daily, collect_evidence, generate_daily
 
 
@@ -165,6 +168,7 @@ def main(argv=None):
     parser.add_argument("--workers", type=int, default=3, help="심층 분석 동시 실행 수")
     parser.add_argument("--no-analysis", action="store_true", help="심층 분석 없이 리포트를 만듭니다")
     parser.add_argument("--pdf", action="store_true", help="크롬으로 분야별 PDF를 만듭니다")
+    parser.add_argument("--store", action="store_true", help="리포트를 DB(report·report_content·content_domain)에 적재합니다")
     args = parser.parse_args(argv)
 
     if not args.no_analysis and args.workers < 1:
@@ -274,6 +278,23 @@ def run_day(args, folder):
             print(f"경고: PDF 생성 실패 ({error})", file=sys.stderr)
         else:
             run.step("pdf", "done", started, output=str(pdf), files=files)
+
+    # 5) DB 적재(선택). 다음 리포트의 에이전트가 과거 리포트로 읽습니다.
+    if not args.store:
+        run.step("store", "skipped", reason="--store 없음")
+    else:
+        started = time.monotonic()
+        load_dotenv(ENV_FILE)
+
+        try:
+            with psycopg.connect(os.environ["DATABASE_URL"], connect_timeout=5) as connection:
+                stored = store_daily_report(connection, folder)
+        except (KeyError, OSError, ValueError, psycopg.Error) as error:
+            run.step("store", "failed", started, error=f"{type(error).__name__}: {error}")
+            print(f"경고: 리포트 DB 적재 실패 ({type(error).__name__})", file=sys.stderr)
+            return 1
+
+        run.step("store", stored.pop("status"), started, **stored)
 
     run.record["finished_at"] = datetime.now(timezone.utc).isoformat(timespec="seconds")
     run.save()

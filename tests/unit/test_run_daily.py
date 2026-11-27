@@ -85,7 +85,8 @@ class RunDailyTests(unittest.TestCase):
         self.assertEqual(again.run(self.root), 0)
 
         self.assertEqual(again.calls, [])
-        self.assertEqual({step["status"] for name, step in self.record()["steps"].items() if name != "pdf"}, {"reused"})
+        self.assertEqual({step["status"] for name, step in self.record()["steps"].items() if name not in ("pdf", "store")},
+                         {"reused"})
         self.assertEqual(self.record()["runs"], 2)
 
     def test_failed_analysis_still_produces_the_report_without_it(self):
@@ -161,6 +162,20 @@ class RunDailyTests(unittest.TestCase):
 
         self.assertIn("크롬", self.record()["steps"]["pdf"]["reason"])
         self.assertEqual(self.record()["steps"]["analyses"]["status"], "skipped")
+
+    def test_store_runs_only_when_asked_and_records_its_result(self):
+        FakeSteps().run(self.root)
+        self.assertEqual(self.record()["steps"]["store"]["status"], "skipped")
+
+        stored = {"status": "stored", "report_id": 7, "paragraphs": 3, "contents": 2, "assignments": 2, "analyses": 1}
+        with patch.object(run_daily, "store_daily_report", return_value=dict(stored)) as store, \
+                patch.object(run_daily.psycopg, "connect"), patch.dict("os.environ", {"DATABASE_URL": "postgresql://x/y"}):
+            self.assertEqual(FakeSteps().run(self.root, "--store"), 0)
+
+        self.assertEqual(store.call_args.args[1], self.root / "2026-11-13")
+        self.assertEqual(self.record()["steps"]["store"], {"status": "stored", "seconds": self.record()["steps"]["store"]["seconds"],
+                                                            "report_id": 7, "paragraphs": 3, "contents": 2, "assignments": 2,
+                                                            "analyses": 1})
 
 
 if __name__ == "__main__":
