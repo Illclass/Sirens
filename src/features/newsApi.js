@@ -196,7 +196,7 @@ export function openSourceUrl(article) {
   }
   const win = window.open("", "_blank");
   const g = gen;
-  const go = (url) => {
+  const go = (url, failed = false) => {
     if (g !== gen) {
       if (win) win.close();
       return; // 그 사이 로그인이 바뀌었다
@@ -208,7 +208,7 @@ export function openSourceUrl(article) {
       } else window.open(url, "_blank", "noopener,noreferrer");
     } else {
       if (win) win.close();
-      none();
+      toast(failed ? "원문을 불러오지 못했습니다." : "원문 링크가 없습니다.");
     }
   };
   apiClient
@@ -218,5 +218,5 @@ export function openSourceUrl(article) {
       if (g === gen) details.set(key, { status: "ok", data, at: Date.now() });
       go(data.sourceUrl);
     })
-    .catch(() => go(""));
+    .catch(() => go("", true));
 }
