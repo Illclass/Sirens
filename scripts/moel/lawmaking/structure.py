@@ -27,10 +27,18 @@ DEADLINE = re.compile(
     r"(?:([0-9]{1,2})(?::([0-9]{2})|시(?:([0-9]{1,2})분)?))?까지"
 )
 DESCRIPTION_HEADINGS = {
-    "purpose": {"제정이유", "개정이유", "제개정이유", "폐지이유", "제정취지", "개정취지"},
+    "purpose": {"제정이유", "개정이유", "제개정이유", "폐지이유", "제정취지", "개정취지", "추진배경", "제안이유"},
     "major_changes": {"주요내용", "주요제정내용", "주요개정내용", "주요변경내용", "고시내용"},
 }
-DESCRIPTION_ENDS = NOTICE_HEADINGS | {"행정사항", "기타사항", "붙임", "부칙", "신구조문대비표"}
+COMBINED_HEADINGS = {
+    f"{reason}{joiner}{changes}"
+    for reason in DESCRIPTION_HEADINGS["purpose"]
+    for changes in DESCRIPTION_HEADINGS["major_changes"]
+    for joiner in ("및", "와", "과", "")
+}
+DESCRIPTION_ENDS = NOTICE_HEADINGS | {
+    "행정사항", "기타사항", "참고사항", "그밖의사항", "그밖의참고사항", "붙임", "부칙", "신구조문대비표",
+}
 SUBMISSION_SECTION = re.compile(
     r"^(?:(?:[0-9]+[.)]|[가-하][.)]|[※□◇◆○ㅇ◦•\xad-])\s*)*"
     r"(?:의견\s*(?:서\s*)?제출|제출\s*의견)(?:\s*(?:방법|안내|보내실\s*곳|접수처))?\s*(?:[:：]|$)"
@@ -102,19 +110,37 @@ def document_text(document):
 def notice_paragraphs(document, roles):
     paragraphs = list(document_text(document))
 
-    if "notice" in roles or (
-        any(NOTICE_NUMBER.search(compact(text)) for text, _ in paragraphs)
-        and any("공고합니다" in compact(text) for text, _ in paragraphs)
-    ):
+    if "notice" in roles or is_notice_text("\n".join(text for text, _ in paragraphs)):
         return paragraphs
 
     return []
 
 
+def is_notice_text(text):
+    body = compact(text)
+    return NOTICE_NUMBER.search(body) is not None and "공고합니다" in body
+
+
+def repeal_clause(documents):
+    """폐지안 전문에 쓰인 폐지 조항을 그대로 반환합니다."""
+
+    clauses = {}
+
+    for paragraphs in documents:
+        for line in "\n".join(paragraphs).splitlines():
+            text = line.strip()
+
+            if re.fullmatch(r".{1,160}(?:고시|고시\s*제[^)]*호[^)]*\))(?:」|｣)?\s*(?:은|는|을|를)\s*폐지한다\.", text):
+                clauses.setdefault(compact(text), text)
+
+    return next(iter(clauses.values())) if len(clauses) == 1 else None
+
+
 def notice_descriptions(documents):
-    """개정 이유와 주요 내용이 따로 표시된 절의 원문만 사용"""
+    """명시된 절을 우선하고, 합쳐진 절은 분리하지 않고 원문 그대로 사용."""
 
     candidates = {key: {} for key in DESCRIPTION_HEADINGS}
+    candidates["combined"] = {}
 
     for paragraphs in documents:
         field, lines = None, []
@@ -122,7 +148,8 @@ def notice_descriptions(documents):
         def save_section():
             if field and lines:
                 text = "\n".join(lines)
-                candidates[field].setdefault(compact(text), text)
+                normalized = compact(re.sub(r"[.。](?=\s*(?:\n|$))", "", text))
+                candidates[field].setdefault(normalized, text)
 
         for paragraph in paragraphs:
             for line in paragraph.splitlines():
@@ -131,6 +158,9 @@ def notice_descriptions(documents):
                 title = re.sub(r"^(?:[0-9]+[.)]|[가-하][.)]|[□◇◆])\s*", "", title)
                 label = re.sub(r"(?:[0-9]+[.)])$", "", re.sub(r"[·ㆍ․]", "", compact(title)))
                 next_field = next((key for key, headings in DESCRIPTION_HEADINGS.items() if label in headings), None)
+
+                if label in COMBINED_HEADINGS:
+                    next_field = "combined"
 
                 if next_field or label in DESCRIPTION_ENDS:
                     save_section()
@@ -141,8 +171,14 @@ def notice_descriptions(documents):
 
         save_section()
 
-    return {key: next(iter(sections.values())) if len(sections) == 1 else None
-            for key, sections in candidates.items()}
+    def select(sections):
+        if not sections:
+            return None
+
+        longest = max(sections, key=len)
+        return sections[longest] if all(key in longest for key in sections) else None
+
+    return {key: select(candidates[key] or candidates["combined"]) for key in DESCRIPTION_HEADINGS}
 
 
 def notice_submissions(documents):

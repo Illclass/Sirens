@@ -6,7 +6,7 @@ from functools import partial
 from pathlib import Path
 
 from app.collectors.moel.instruction import BOARD_URL, DEFAULT_ROOT
-from app.collectors.moel.law_board import AttachmentIntegrityError
+from app.collectors.moel.law_board import AttachmentIntegrityError, stored_post_body
 from app.collectors.moel.state import locked
 from app.documents.chunkers.instruction import chunk_document
 from scripts.moel.instruction.structure import PDF_VERSION
@@ -55,7 +55,7 @@ def load_article(root, path, connection, *, settings=None, client=None, storage_
         "external_id": post["post_id"], "source_url": post["source_url"], "title": post["title"],
         "source_category": post.get("law_type"), "document_kind": "law_instruction",
         "published_date": date.fromisoformat(post["registered_at"].replace(".", "-")),
-        "body_text": post.get("body"), "raw_payload": post, "payload_hash": payload_hash,
+        "body_text": stored_post_body(root, post), "raw_payload": post, "payload_hash": payload_hash,
         "metadata": metadata,
     }
     return load_document(

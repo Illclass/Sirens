@@ -2,10 +2,12 @@ from urllib.parse import urljoin, urlparse, parse_qs
 
 from bs4 import BeautifulSoup
 
+from app.collectors.html import body_text
 from app.collectors.moel.client import fetch_html
 
 
 URL = "https://www.moel.go.kr/news/enews/report/enewsList.do"
+BODY_SELECTOR = "div.b_content.news_content"
 INITIAL_PAGES = 10
 MIN_PAGES = 2
 
@@ -65,9 +67,7 @@ def collect_press_detail(detail_url: str, title=None, date=None):
 
     date = date.strip().replace(".", "-")
 
-    content = detail_soup.select_one(
-        "div.b_content.news_content"
-    )
+    content = detail_soup.select_one(BODY_SELECTOR)
 
     if not content:
         raise ValueError(f"본문 영역을 찾지 못했습니다: {detail_url}")
@@ -108,7 +108,7 @@ def collect_press_detail(detail_url: str, title=None, date=None):
         "title": title,
         "published_date": date,
         "source_url": detail_url,
-        "body_text": content.get_text(" ", strip=True),
+        "body_text": body_text(content),
         "attachments": attachments,
         "_html": detail_html,
     }
