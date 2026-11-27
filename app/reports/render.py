@@ -110,6 +110,7 @@ def _citations(item, record, domain, analysis=None):
     citations.extend(
         _link(url, " · ".join(["첨부 원문", *pages])) for url, pages in attachments.items()
     )
+    listed = {source_url, *attachments}
 
     if domain == "M6" and is_siren:
         article = next(
@@ -117,14 +118,12 @@ def _citations(item, record, domain, analysis=None):
             None,
         )
 
-        if article and article["source_url"] != source_url and article["source_url"] not in attachments:
+        if article and article["source_url"] not in listed:
             article_label = "대표 기사 본문 인용" if "representative_news" in cited_sources else "관련 보도"
             citations.append(f"{article_label} · " + _link(article["source_url"], article["title"]))
+            listed.add(article["source_url"])
 
     # 심층 분석·개정 영향이 인용한 문서(재해조사보고서, 검증 기사, 고시 등)도 같은 근거 목록에 둡니다.
-    # 리포트 원문·첨부와 주소가 같으면 다시 넣지 않고, 주소가 없는 근거(조문 등)는 분석 본문에 이름이 나옵니다.
-    listed = {source_url, *attachments}
-
     for source in (analysis or {}).get("sources", {}).values():
         url = source.get("source_url")
 
@@ -132,7 +131,7 @@ def _citations(item, record, domain, analysis=None):
             listed.add(url)
             citations.append(_link(url, _source_name(source["title"])))
 
-    return "".join(f"<li>{citation}</li>" for citation in citations)
+    return "".join(f"<li>{citation}</li>" for citation in citations), listed
 
 
 def _related_laws(record):
@@ -397,7 +396,7 @@ def _entry(item, record, domain, anchor, group, *, title_url=None, analysis=None
     points = "".join(f"<li>{escape(line)}</li>" for line in shown)
     checks = f'<ul class="report-checks">{points}</ul>' if points else ""
     # 관련 보도와 과거 유사 사고는 별도 섹션 대신 그 사고 항목의 근거 아래에 붙입니다.
-    citations = _citations(item, record, domain, analysis)
+    citations, cited_urls = _citations(item, record, domain, analysis)
     return f"""
     <article id="{anchor}" class="report-item" aria-labelledby="{anchor}-title">
       <h3 id="{anchor}-title">○ {title} {label}</h3>
@@ -407,26 +406,31 @@ def _entry(item, record, domain, anchor, group, *, title_url=None, analysis=None
         {"" if compact else _action_rows(item, ai_tag, checks)}
         {_analysis_rows(analysis, domain, ' <span class="report-ai-tag">AI 조사</span>', analysis_detail)}
         <dt>근거</dt><dd class="report-source"><ul class="report-news-list">{citations}</ul></dd>
-        {"" if compact else _news_rows(record, siren_template, citations)}
+        {"" if compact else _news_rows(record, siren_template, cited_urls)}
         {"" if compact else _related_laws(record)}
       </dl>
     </article>"""
 
 
-def _news_rows(record, siren_template, listed=""):
+def _news_rows(record, siren_template, listed=()):
     """현장 사고 항목 안에 붙이는 '관련 보도'(검증 기사 링크)와 '과거 유사 사고' 행입니다.
 
-    입력: record(사이렌 근거), siren_template, listed(이미 근거 행에 넣은 HTML. 같은 기사는 다시 넣지 않음)
+    입력: record(사이렌 근거), siren_template, listed(이미 근거 행에 넣은 URL)
     출력: <dt>/<dd> 행 HTML. 보도와 유사 사고가 모두 없으면 빈 문자열입니다.
     """
 
-    news = [
-        "<li>" + _link(article["source_url"], article["title"])
-        + (' <span class="report-date">· 대표 기사</span>' if article["relation_type"] == "REPRESENTATIVE_NEWS" else "")
-        + "</li>"
-        for article in record.get("related_news", ())
-        if escape(article["source_url"], quote=True) not in listed
-    ]
+    news, seen = [], set(listed)
+
+    for article in record.get("related_news", ()):
+        url = article["source_url"]
+
+        if url in seen:
+            continue
+
+        seen.add(url)
+        label = ' <span class="report-date">· 대표 기사</span>' if article["relation_type"] == "REPRESENTATIVE_NEWS" else ""
+        news.append(f'<li>{_link(url, article["title"])}{label}</li>')
+
     similar = [
         "<li>" + _link(
             _siren_url(siren_template, accident["siren_id"], accident["source_url"]),

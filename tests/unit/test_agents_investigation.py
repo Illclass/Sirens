@@ -12,7 +12,7 @@ import numpy as np
 from app.agents.document_tools import document_search_tool
 from app.agents.evidence import Evidence, Trace
 from app.agents.incident import (
-    CaseComparison, Finding, IncidentBriefing, RuleFinding, _rule_check, investigate_incident, load_siren,
+    CaseComparison, Finding, IncidentBriefing, RuleFinding, _rule_check, investigate_incident, linked_news_tool, load_siren,
     similar_accidents_tool, statistics_tool,
 )
 from app.agents.law_impact import (
@@ -54,6 +54,23 @@ def evidence(key, kind, text="본문", title="제목", **metadata):
 
 def trace_of(*items):
     return Trace(evidence={item.evidence_id: item for item in items})
+
+
+class LinkedNewsTests(unittest.TestCase):
+    def test_roundup_is_skipped_before_the_two_article_limit(self):
+        connection = MagicMock()
+        connection.execute.return_value = result(fetchall=[
+            (1, "11월 10일 오늘의 안전 상황", "https://example.test/1", "", "사고 종합", "REPRESENTATIVE_NEWS"),
+            (2, "(종합) 울산 저장탱크 작업 중 사고", "https://example.test/2", "", "사고 경위", "RELATED_NEWS"),
+            (3, "울산 저장탱크 작업자 사고", "https://example.test/3", "사고 요약", "", "RELATED_NEWS"),
+            (4, "울산 저장탱크 사고 후속 보도", "https://example.test/4", "", "사고 조사", "RELATED_NEWS"),
+        ])
+        tool = linked_news_tool()
+        context = ToolContext(connection=connection, extra={"subject": {"content_id": 77}})
+
+        rows = tool.run(tool.arguments(), context)
+
+        self.assertEqual([row.evidence_id for row in rows], ["news:2", "news:3"])
 
 
 class WritingTests(unittest.TestCase):

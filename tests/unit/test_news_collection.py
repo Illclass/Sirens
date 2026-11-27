@@ -13,10 +13,15 @@ from app.collectors.news.client import search_news
 from app.collectors.news.collector import DISCOVERY_QUERIES, inspect_query
 from app.collectors.news.web import search_web_news
 from app.news.siren import article_identity, find_siren_news, legacy_article_urls
+from app.openai_models import collection_chat_options
 from scripts.news.collect import collect_recent_news, main
 
 
 class NewsCollectionTests(unittest.TestCase):
+    def test_luna_snapshot_uses_luna_chat_options(self):
+        self.assertEqual(collection_chat_options("gpt-6-luna-2026-07-01"), {"reasoning_effort": "none"})
+        self.assertEqual(collection_chat_options("gpt-4.1-mini"), {"temperature": 0})
+
     @patch("scripts.news.collect.collect_query")
     @patch("scripts.news.collect.collect_standalone_news", return_value={"saved": [], "errors": []})
     @patch("scripts.news.collect.datetime", wraps=datetime)
@@ -59,6 +64,9 @@ class NewsCollectionTests(unittest.TestCase):
         self.assertFalse(create.call_args.kwargs["store"])
         self.assertEqual(create.call_args.kwargs["max_tool_calls"], 1)
         self.assertEqual(create.call_args.kwargs["model"], "gpt-6-luna")
+        self.assertEqual(create.call_args.kwargs["reasoning"], {"effort": "none"})
+
+        search_web_news({"region": "경기 용인시"}, model="gpt-6-luna-2026-07-01")
         self.assertEqual(create.call_args.kwargs["reasoning"], {"effort": "none"})
 
     @patch.dict("os.environ", {"NAVER_CLIENT_ID": "test", "NAVER_CLIENT_SECRET": "test"})

@@ -5,7 +5,7 @@ from urllib.parse import urlsplit
 from openai import OpenAI, OpenAIError
 
 from app.news.siren import original_url
-from app.openai_models import COLLECTION_MODEL
+from app.openai_models import COLLECTION_MODEL, is_collection_model
 
 
 WEB_NEWS_FEED = "WEB_NEWS"
@@ -22,7 +22,7 @@ def search_web_news(accident, *, model=COLLECTION_MODEL):
         for key in ("accident_date", "accident_time", "region", "cause_object", "accident_type", "description")
     )
 
-    options = {"reasoning": {"effort": "none"}} if model == COLLECTION_MODEL else {}
+    options = {"reasoning": {"effort": "none"}} if is_collection_model(model) else {}
 
     try:
         with OpenAI(timeout=30, max_retries=0) as client:

@@ -5,6 +5,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from scripts.reports import run_daily
+from tests.unit.test_report_analyses import INCIDENT, bundle_with, incident_output
 
 
 def argument(argv, name):
@@ -14,10 +15,13 @@ def argument(argv, name):
 class FakeSteps:
     """기존 명령 대신 결과 파일만 만들고 호출 인자를 기록합니다."""
 
-    def __init__(self, *, evidence_code=0, analysis_code=0, write_analysis=True, report_code=0):
+    def __init__(self, *, evidence_code=0, analysis_code=0, write_analysis=True, report_code=0,
+                 analysis_result=None, report_bundle=None):
         self.calls = []
         self.codes = (evidence_code, analysis_code, report_code)
         self.write_analysis = write_analysis
+        self.analysis_result = analysis_result
+        self.report_bundle = report_bundle
 
     def collect(self, argv):
         self.calls.append(("evidence", argv))
@@ -28,8 +32,8 @@ class FakeSteps:
     def analyze(self, argv):
         self.calls.append(("analyses", argv))
         if self.write_analysis:
-            Path(argument(argv, "--output")).write_text(json.dumps({"targets": ["a", "b"], "analyses": {"a": {}},
-                                                                    "errors": {"b": "실패"}}), encoding="utf-8")
+            result = self.analysis_result or {"targets": ["a", "b"], "analyses": {"a": {}}, "errors": {"b": "실패"}}
+            Path(argument(argv, "--output")).write_text(json.dumps(result), encoding="utf-8")
         return self.codes[1]
 
     def generate(self, argv):
@@ -38,7 +42,9 @@ class FakeSteps:
             folder = Path(argument(argv, "--output-dir"))
             folder.mkdir()
             (folder / "M5.html").write_text("<html></html>", encoding="utf-8")
-            (folder / "reports.json").write_text(json.dumps({"draft_failures": [], "draft_omissions": [1]}), encoding="utf-8")
+            bundle = self.report_bundle or {"draft_failures": [], "draft_omissions": [1],
+                                            "analyses": {"a": {}} if "--analyses" in argv else {}}
+            (folder / "reports.json").write_text(json.dumps(bundle), encoding="utf-8")
         return self.codes[2]
 
     def run(self, root, *extra):
@@ -89,6 +95,56 @@ class RunDailyTests(unittest.TestCase):
 
         self.assertNotIn("--analyses", steps.calls[2][1])
         self.assertEqual(self.record()["steps"]["analyses"]["status"], "failed")
+
+    def test_failed_analysis_file_is_retried_and_saved_report_is_refreshed(self):
+        bundle, _ = bundle_with({})
+        failed = {"targets": [INCIDENT], "analyses": {}, "errors": {INCIDENT: "실패"}}
+        steps = FakeSteps(analysis_code=1, analysis_result=failed, report_bundle=bundle)
+        self.assertEqual(steps.run(self.root), 0)
+        self.assertNotIn("--analyses", steps.calls[2][1])
+
+        folder = self.root / "2026-11-13"
+        pdf = folder / "pdf"
+        pdf.mkdir()
+        (pdf / "M6.pdf").write_bytes(b"old PDF")
+        recovered = {"targets": [INCIDENT], "analyses": {INCIDENT: incident_output()}, "errors": {}}
+        retry = FakeSteps(analysis_result=recovered)
+
+        with patch.object(run_daily, "write_report_files", side_effect=OSError("저장 실패")), patch("sys.stderr"):
+            self.assertEqual(retry.run(self.root), 1)
+
+        self.assertTrue((folder / "report" / "M5.html").exists())
+        self.assertTrue((pdf / "M6.pdf").exists())
+
+        again = FakeSteps()
+        self.assertEqual(again.run(self.root), 0)
+        self.assertEqual(again.calls, [])
+        self.assertEqual([name for name, _ in retry.calls], ["analyses"])
+        self.assertEqual(self.record()["steps"]["analyses"]["status"], "reused")
+        self.assertEqual(self.record()["steps"]["report"]["status"], "refreshed")
+        self.assertIn("심층 분석", (folder / "report" / "M6.html").read_text(encoding="utf-8"))
+        self.assertFalse(pdf.exists())
+
+    def test_analysis_configuration_error_still_produces_a_report(self):
+        class MissingDatabase(FakeSteps):
+            def analyze(self, argv):
+                self.calls.append(("analyses", argv))
+                raise SystemExit(2)
+
+        steps = MissingDatabase()
+
+        self.assertEqual(steps.run(self.root), 0)
+        self.assertNotIn("--analyses", steps.calls[2][1])
+        self.assertEqual(self.record()["steps"]["analyses"]["exit_code"], 2)
+
+    def test_invalid_worker_count_fails_before_running_steps(self):
+        steps = FakeSteps()
+
+        with patch("sys.stderr"), self.assertRaises(SystemExit) as error:
+            steps.run(self.root, "--workers", "0")
+
+        self.assertEqual(error.exception.code, 2)
+        self.assertEqual(steps.calls, [])
 
     def test_evidence_or_report_failure_stops_the_run(self):
         steps = FakeSteps(evidence_code=1)

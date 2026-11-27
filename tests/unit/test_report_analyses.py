@@ -144,6 +144,27 @@ class RenderTests(unittest.TestCase):
         self.assertIn(">시행규칙 개정</a>", row)
         self.assertIn(">경주 공장 크레인 사고</a>", row)
 
+    def test_m6_lists_a_cited_representative_and_a_shorter_related_url_once(self):
+        output = incident_output()
+        representative_url = "https://example.test/article/123?a=1&b=2"
+        shorter_url = "https://example.test/article/12"
+        output["briefing"]["suspected_causes"][0]["evidence_ids"].append("news:1")
+        output["trace"]["evidence"].append({
+            "evidence_id": "news:1", "title": "검증 기사 · 대표 기사", "kind": "news",
+            "source_url": representative_url,
+        })
+        bundle, _ = bundle_with({INCIDENT: output})
+        bundle["evidence"][INCIDENT]["related_news"] = [
+            {"title": "대표 기사", "source_url": representative_url, "relation_type": "REPRESENTATIVE_NEWS"},
+            {"title": "다른 기사", "source_url": shorter_url, "relation_type": "RELATED_NEWS"},
+        ]
+
+        markup = render_daily_report(bundle, "M6")
+
+        self.assertEqual(markup.count('href="https://example.test/article/123?a=1&amp;b=2"'), 1)
+        self.assertEqual(markup.count(f'href="{shorter_url}"'), 1)
+        self.assertIn("<dt>관련 보도</dt>", markup)
+
     def test_law_impact_leaves_domain_work_to_the_draft_fields(self):
         bundle, _ = bundle_with({})
         bundle["analyses"] = {INCIDENT: {"kind": "law", "result": law_output()["analysis"], "sources": {},

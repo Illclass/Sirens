@@ -20,6 +20,7 @@ from app.agents.loop import Limits, llm_planner, run_research
 from app.agents.tools import Tool, ToolBox, ToolContext, clip
 from app.agents.writing import write_with_evidence
 from app.embeddings import embed_texts
+from app.news.article_kinds import is_roundup
 from app.rag.laws.retriever import search_laws
 from app.reports.similar_accidents import read_similar_accidents
 
@@ -239,13 +240,22 @@ def linked_news_tool():
             JOIN public.source_document d ON d.document_id = cd.document_id
             WHERE r.source_content_id = %s AND r.relation_type IN ('REPRESENTATIVE_NEWS', 'RELATED_NEWS')
             ORDER BY (r.relation_type = 'REPRESENTATIVE_NEWS') DESC, d.document_id
-            LIMIT 2
             """,
             (context.extra["subject"]["content_id"],),
         ).fetchall()
-        return [Evidence(evidence_id=f"news:{document_id}", kind="news", title=f"검증 기사 · {title}",
-                         text=clip(body or summary, 1500), source_url=url, metadata={"relation": relation})
-                for document_id, title, url, summary, body, relation in rows if (body or summary)]
+        articles = []
+
+        for document_id, title, url, summary, body, relation in rows:
+            if is_roundup(title) or not (body or summary):
+                continue
+
+            articles.append(Evidence(evidence_id=f"news:{document_id}", kind="news", title=f"검증 기사 · {title}",
+                                     text=clip(body or summary, 1500), source_url=url, metadata={"relation": relation}))
+
+            if len(articles) == 2:
+                break
+
+        return articles
 
     return Tool("get_linked_news", "이 사고와 같은 사고로 검증되어 연결된 언론 기사 본문을 읽는다(인자 없음). "
                                    "공식 설명에 없는 작업 경위·원인 정황을 확인할 때 쓴다.", NoArguments, run)

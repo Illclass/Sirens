@@ -8,12 +8,14 @@
   evidence.json(근거) · analyses.json(심층 분석) · report/(분야별 HTML, index.html, reports.json) · pdf/ · run.json(실행 기록)
 
 - 각 단계는 기존 명령(collect_evidence, analyze_daily, generate_daily)을 그대로 부릅니다.
-- 다시 실행하면 결과 파일이 이미 있는 단계는 건너뛰고 없는 단계부터 이어갑니다. 결과 파일은 덮어쓰지 않습니다.
-- 심층 분석이 실패해도 리포트는 분석 없이 만듭니다. 근거 수집이나 초안 생성이 실패하면 멈추고 1을 돌려줍니다.
+- 다시 실행하면 완료된 결과를 재사용합니다. 전부 실패한 심층 분석은 다시 시도합니다.
+- 심층 분석이 실패해도 리포트를 만듭니다. 분석이 복구되면 저장된 초안에 붙여 HTML을 다시 만들고 PDF도 갱신 대상으로 둡니다.
+- 근거 수집이나 초안 생성이 실패하면 멈추고 1을 돌려줍니다.
 - PDF는 크롬(크로미움)으로 인쇄합니다. REPORT_CHROME_PATH 또는 PATH에서 찾고, 없으면 PDF 단계만 건너뜁니다.
 - 스케줄과 서버 환경(크롬 설치, 비밀값)은 인프라에서 정합니다. 서버 수집 배치가 끝난 뒤 실행해야 전날 자료가 들어갑니다.
 """
 import argparse
+import fcntl
 import json
 import os
 import shutil
@@ -24,8 +26,12 @@ import time
 from datetime import date, datetime, timezone
 from pathlib import Path
 
-from app.paths import DATA_DIR
+from dotenv import load_dotenv
+
+from app.paths import DATA_DIR, ENV_FILE
+from app.reports.analyses import add_impact_references, attach_analyses
 from app.reports.evidence import load_routing
+from app.reports.render import SIREN_URL_ENV, check_siren_url_template, write_report_files
 from scripts.reports import analyze_daily, collect_evidence, generate_daily
 
 
@@ -72,8 +78,67 @@ def print_pdfs(chrome, html_dir, pdf_dir):
     return sorted(path.name for path in pdf_dir.glob("*.pdf"))
 
 
+def run_analyses(evidence, analyses, model, workers):
+    """재시도 결과를 별도 파일에 완성한 뒤 마지막 분석 기록을 갱신합니다."""
+
+    with tempfile.TemporaryDirectory(dir=analyses.parent, prefix=".analyses-") as staging:
+        output = Path(staging) / analyses.name
+        argv = ["--input", str(evidence), "--output", str(output), "--model", model, "--workers", str(workers)]
+
+        try:
+            code = analyze_daily.main(argv)
+        except SystemExit as error:
+            # 분석 명령의 설정 오류가 이미 확보한 근거와 리포트 생성을 막지 않도록 합니다.
+            if error.code != 2:
+                raise
+
+            return error.code, None
+
+        if not output.exists():
+            return code, None
+
+        result = json.loads(output.read_text(encoding="utf-8"))
+        output.replace(analyses)
+        return code, result
+
+
+def refresh_report(report, pdf, bundle, result):
+    """복구된 분석을 기존 초안에 붙이고, 새 HTML이 준비된 뒤 이전 산출물을 교체합니다."""
+
+    attach_analyses(bundle, result)
+
+    if not bundle["analyses"]:
+        return False
+
+    add_impact_references(bundle)
+    load_dotenv(ENV_FILE)
+    siren_url = check_siren_url_template(os.getenv(SIREN_URL_ENV))
+
+    with tempfile.TemporaryDirectory(dir=report.parent, prefix=".refresh-") as staging:
+        folder = Path(staging)
+        refreshed = folder / "refreshed"
+        previous_report, previous_pdf = folder / report.name, folder / pdf.name
+        write_report_files(refreshed, bundle, siren_url=siren_url)
+        report.rename(previous_report)
+
+        try:
+            if pdf.exists():
+                pdf.rename(previous_pdf)
+
+            refreshed.rename(report)
+        except OSError:
+            previous_report.rename(report)
+
+            if previous_pdf.exists():
+                previous_pdf.rename(pdf)
+
+            raise
+
+    return True
+
+
 class Run:
-    """실행 기록(run.json)을 단계마다 갱신합니다. 기록 파일만 갱신하고 단계 결과 파일은 덮어쓰지 않습니다."""
+    """실행 기록(run.json)을 단계마다 갱신합니다."""
 
     def __init__(self, folder, report_date):
         self.path = folder / "run.json"
@@ -102,8 +167,23 @@ def main(argv=None):
     parser.add_argument("--pdf", action="store_true", help="크롬으로 분야별 PDF를 만듭니다")
     args = parser.parse_args(argv)
 
+    if not args.no_analysis and args.workers < 1:
+        parser.error("--workers는 1 이상이어야 합니다.")
+
     folder = args.output_root / args.report_date.isoformat()
     folder.mkdir(parents=True, exist_ok=True)
+
+    with (folder / ".run.lock").open("a") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            print("같은 날짜의 리포트가 이미 실행 중입니다.", file=sys.stderr)
+            return 1
+
+        return run_day(args, folder)
+
+
+def run_day(args, folder):
     evidence, analyses, report, pdf = (folder / "evidence.json", folder / "analyses.json", folder / "report",
                                        folder / "pdf")
     run = Run(folder, args.report_date)
@@ -122,26 +202,48 @@ def main(argv=None):
         run.step("evidence", "done", started, output=str(evidence))
 
     # 2) 심층 분석(실패해도 리포트는 분석 없이 만듭니다)
+    result = None
     use_analyses = False
 
     if args.no_analysis:
         run.step("analyses", "skipped", reason="--no-analysis")
-    elif analyses.exists():
-        run.step("analyses", "reused", output=str(analyses))
-        use_analyses = True
     else:
-        started = time.monotonic()
-        code = analyze_daily.main(["--input", str(evidence), "--output", str(analyses), "--model", args.model,
-                                   "--workers", str(args.workers)])
-        use_analyses = analyses.exists()
-        result = json.loads(analyses.read_text(encoding="utf-8")) if use_analyses else {}
-        run.step("analyses", "done" if code == 0 else "failed", started, output=str(analyses) if use_analyses else None,
-                 targets=len(result.get("targets", [])), completed=len(result.get("analyses", {})),
-                 errors=len(result.get("errors", {})))
+        if analyses.exists():
+            result = json.loads(analyses.read_text(encoding="utf-8"))
+
+        if result is not None and (not result["targets"] or result["analyses"]):
+            run.step("analyses", "reused", output=str(analyses))
+            use_analyses = True
+        else:
+            started = time.monotonic()
+            code, result = run_analyses(evidence, analyses, args.model, args.workers)
+            use_analyses = result is not None and code == 0
+            counts = result or {}
+            run.step("analyses", "done" if code == 0 else "failed", started,
+                     output=str(analyses) if analyses.exists() else None, exit_code=code,
+                     targets=len(counts.get("targets", [])), completed=len(counts.get("analyses", {})),
+                     errors=len(counts.get("errors", {})))
 
     # 3) 초안 작성과 HTML(분야별 리포트, index.html, reports.json)
     if report.exists():
-        run.step("report", "reused", output=str(report))
+        started = time.monotonic()
+        refreshed = False
+
+        try:
+            if use_analyses and result["analyses"]:
+                bundle = json.loads((report / "reports.json").read_text(encoding="utf-8"))
+
+                if not bundle.get("analyses"):
+                    refreshed = refresh_report(report, pdf, bundle, result)
+        except (OSError, ValueError) as error:
+            run.step("report", "failed", started, error=type(error).__name__)
+            print(f"경고: 복구한 분석을 리포트에 붙이지 못했습니다. ({error})", file=sys.stderr)
+            return 1
+
+        if refreshed:
+            run.step("report", "refreshed", started, output=str(report))
+        else:
+            run.step("report", "reused", output=str(report))
     else:
         started = time.monotonic()
         argv = ["--input", str(evidence), "--output-dir", str(report), "--model", args.model]
