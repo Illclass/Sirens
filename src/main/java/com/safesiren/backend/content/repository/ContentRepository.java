@@ -31,6 +31,7 @@ public interface ContentRepository extends JpaRepository<Content, Long> {
      * type : 탭 (ContentType.name(), 전체 탭이면 null)
      * pattern : 검색 패턴 ("%" = 검색 안 함, "%추락%" = 제목·미리보기에 '추락' 포함)
      * 정렬은 쿼리에 고정 (게시일 최신순 → 번호 큰 순), 페이지는 pageable 로 받음
+     * 주의: pageable 에 Sort 를 넣으면 order by 가 중복되어 SQL 오류 → 반드시 정렬 없이 넘길 것
      */
     @Query(value = """
             select c.*
