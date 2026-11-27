@@ -21,7 +21,11 @@ import {
   selectMailSource,
   updateInboxControls,
 } from "./mail.js";
-import { activeReportDay, setActiveReportDay } from "./report.js";
+import {
+  activeReportDay,
+  publishedReportDay,
+  setActiveReportDay,
+} from "./report.js";
 import {
   mailDraft,
   setCurrentNewsPage,
@@ -263,7 +267,7 @@ export function initActions() {
         );
       }
       if ("reportDownload" in d)
-        downloadPdf("정보 리포트", `SIRENS-report-2026-11-${activeReportDay}`);
+        downloadPdf("정보 리포트", `SIRENS-report-2026-11-${publishedReportDay(activeReportDay)}`);
     });
     app.addEventListener("keydown", (e) => {
       if (e.target.id === "share-source-search" && e.key === "Enter")

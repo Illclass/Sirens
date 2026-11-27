@@ -21,6 +21,13 @@ export const kindLabel = { 뉴스: "중대재해 뉴스", 고용노동부: "고�
 export const dateLabel = (day) => `2026.11.${String(day).padStart(2, "0")}`;
 const dateKey = (day) => `2026-11-${String(day).padStart(2, "0")}`;
 
+// 오늘이 2026년 11월이면 그 날짜(일), 아니면 0. 데모는 샘플 기준일(26일)을 오늘로 본다.
+const todayDay = () => {
+  const now = new Date();
+  return now.getFullYear() === 2026 && now.getMonth() === 10 ? now.getDate() : 0;
+};
+export const isToday = (day) => (isServerNews() ? day === todayDay() : day === 26);
+
 // ---------- 서버 집계 ----------
 // /contents를 최신순으로 100건씩 받아 11월 소식만 모은다. 서버에 날짜 조건이 없어서 프론트에서 센다.
 const MONTH_PREFIX = "2026-11";
@@ -96,17 +103,18 @@ async function loadMonth(g) {
     if (g !== gen) return;
     failures = 0;
     cache = { status: "ok", items, at: Date.now() };
-    // 선택한 날(기본 26일)에 소식이 없으면 소식이 있는 가장 최근 날을 기본으로 고른다
+    // 처음에는 오늘을 고른다(오늘 소식이 아직 없으면 0건으로 보인다). 오늘이 11월이 아니면 소식이 있는 가장 최근 날을 고른다
     if (!picked) {
       picked = true;
       const days = items.map((article) => Number(article.date.slice(8, 10)));
-      if (days.length && !days.includes(activeReportDay)) setActiveReportDay(Math.max(...days));
+      if (todayDay()) setActiveReportDay(todayDay());
+      else if (days.length && !days.includes(activeReportDay)) setActiveReportDay(Math.max(...days));
     }
   } catch {
     if (g !== gen) return;
     failures += 1;
     cache = { status: "error", items: [], at: Date.now() };
-    if (failures < MAX_FAILURES) setTimeout(() => renderSoon(g), RETRY_AFTER_MS);
+    if (failures < MAX_FAILURES) setTimeout(() => renderSoon(g), RETRY_AFTER_MS + 50);
   }
   loading = false;
   renderSoon(g);
@@ -148,12 +156,15 @@ export const monthTotal = (kind, todayCount, day) =>
     ? month().items.filter((article) => article.kind === kind && article.date <= dateKey(day)).length
     : (monthlyHistory[kind] || []).slice(0, day - 1).reduce((sum, n) => sum + n, 0) + todayCount;
 
-// 11월 일별 건수. 서버 모드는 소식이 있는 마지막 날짜까지, 데모는 11/26까지
+// 11월 일별 건수. 서버 모드는 오늘(또는 소식이 있는 마지막 날짜)까지, 데모는 11/26까지
 export const monthDays = () => {
   if (isServerNews()) {
-    const items = month().items;
-    if (!items.length) return [];
-    const lastDay = Math.max(...items.map((article) => Number(article.date.slice(8, 10))));
+    const loaded = month();
+    if (loaded.status !== "ok") return [];
+    // 11월 소식이 0건이어도 오늘까지는 0건으로 채워 선택할 수 있게 한다
+    const items = loaded.items;
+    const lastDay = Math.max(todayDay(), ...items.map((article) => Number(article.date.slice(8, 10))));
+    if (!lastDay) return [];
     const days = Array.from({ length: lastDay }, () => 0);
     items.forEach((article) => {
       days[Number(article.date.slice(8, 10)) - 1] += 1;
@@ -168,6 +179,6 @@ export const monthDays = () => {
   });
 };
 
-// 달력에서 누를 수 있는 날: 서버 모드는 소식이 있는 날, 데모는 리포트가 있는 날
+// 달력에서 누를 수 있는 날: 서버 모드는 오늘까지 모든 날(소식이 없으면 0건으로 보인다), 데모는 리포트가 있는 날
 export const isDayOpen = (day, counts) =>
-  isServerNews() ? (counts[day - 1] || 0) > 0 : Boolean(figmaContent.reports[day]);
+  isServerNews() ? day <= counts.length : Boolean(figmaContent.reports[day]);

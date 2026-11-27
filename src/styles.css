@@ -7561,3 +7561,76 @@ body .button.navigation-button:hover .navigation-button__label {
     row-gap: 3px;
   }
 }
+
+/* 로그인: 왼쪽 소개 + 오른쪽 폼 (흰 바탕, 각진 톤) */
+#root .shell.logged-out .main { background: #fff; }
+#root .shell.logged-out #app.container { max-width: none; width: 100%; padding: 0; display: block; min-height: 100dvh; }
+#root .logged-out .demo-login.login-split {
+  max-width: none;
+  min-height: 100dvh;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: #fff;
+  backdrop-filter: none;
+  color: #252a3d;
+}
+#root .login-intro {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  padding: clamp(36px, 7vw, 90px);
+  border-right: 1px solid #dfe1e8;
+}
+#root .login-intro .sirens-wordmark { width: clamp(170px, 18vw, 300px); height: auto; }
+#root .login-tagline { margin: 28px 0 22px; font-size: clamp(20px, 2vw, 26px); font-weight: 700; line-height: 1.5; color: #252a3d; }
+#root .login-values { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; font-size: 15px; color: #5c6072; }
+#root .login-values li { padding-left: 12px; border-left: 3px solid #252a3d; }
+#root .login-values b { color: #252a3d; }
+#root .login-panel { display: flex; flex-direction: column; justify-content: center; align-items: center; padding: 0 40px; }
+#root .login-card { width: min(320px, 100%); }
+/* 제목은 로고(sirens)처럼 소문자 굵은 글씨, 글자 사이를 좁게 */
+#root .logged-out .login-panel h1 { margin: 0 0 18px; font-size: 32px; font-weight: 800; letter-spacing: -0.04em; line-height: 1; color: #252a3d; }
+#root .login-panel label { display: block; margin: 14px 0 6px; font-size: 13px; font-weight: 600; color: #252a3d; }
+#root .login-panel .input {
+  width: 100%;
+  min-height: 38px;
+  padding: 8px 12px;
+  font-size: 14px;
+  color: #252a3d;
+  background: #fff;
+  border: 1px solid #dfe1e8;
+  border-radius: 0;
+}
+#root .login-panel .input:focus { border-color: #252a3d; outline: 0; }
+/* 브라우저 자동 완성의 파란 바탕을 흰색으로 */
+#root .login-panel .input:-webkit-autofill,
+#root .login-panel .input:-webkit-autofill:focus {
+  -webkit-box-shadow: 0 0 0 100px #fff inset;
+  -webkit-text-fill-color: #252a3d;
+}
+/* 기존 .button.w100 규칙(흰 배경)보다 우선하도록 #app까지 붙인다 */
+#root #app .login-panel form .button.w100 {
+  margin-top: 22px;
+  min-height: 42px;
+  font-size: 14px;
+  font-weight: 700;
+  letter-spacing: 2px;
+  color: #fff;
+  background: #252a3d;
+  border: 0;
+  border-radius: 0;
+  background-image: none;
+  cursor: pointer;
+}
+#root #app .login-panel form .button.w100:hover:not(:disabled) { background: #3a4160; filter: none; }
+#root #app .login-panel form .button.w100:disabled { opacity: 0.6; cursor: default; }
+#root .logged-out .login-panel .muted { color: #b62640; }
+@media (max-width: 820px) {
+  #root .logged-out .demo-login.login-split { grid-template-columns: 1fr; min-height: auto; }
+  #root .login-intro { border-right: 0; border-bottom: 1px solid #dfe1e8; padding: 32px 24px; }
+  #root .login-values { display: none; }
+  #root .login-panel { padding: 32px 24px 48px; }
+}
