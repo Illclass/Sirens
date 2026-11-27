@@ -70,10 +70,10 @@ public class AdminReportMailService {
                 row.getDomainCode(),
                 row.getDomainName(),
                 row.getTitle(),
-                row.getTotalCount(),
-                row.getSentCount(),
-                row.getFailedCount(),
-                row.getPendingCount(),
+                countOrZero(row.getTotalCount()),
+                countOrZero(row.getSentCount()),
+                countOrZero(row.getFailedCount()),
+                countOrZero(row.getPendingCount()),
                 toKst(row.getLastSentAt()));
     }
 
@@ -94,5 +94,10 @@ public class AdminReportMailService {
     /** DB 시각 → 한국 시간(+09:00), 없으면 null */
     private OffsetDateTime toKst(Instant instant) {
         return instant == null ? null : instant.atZone(ZONE).toOffsetDateTime();
+    }
+
+    /** 집계 숫자가 null 이면 0 (count 는 항상 값이 있지만 언박싱 NPE 방지) */
+    private long countOrZero(Long count) {
+        return count == null ? 0L : count;
     }
 }
