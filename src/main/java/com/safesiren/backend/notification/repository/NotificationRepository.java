@@ -191,7 +191,87 @@ public interface NotificationRepository extends JpaRepository<Notification, Long
             order by n.id
             """)
     List<ReportMailTarget> findReportMailTargets(@Param("ids") Collection<Long> ids);
-    
+
+    /**
+     * ADMIN-01: 날짜를 안 주면 쓸 "최신 발송일"
+     * = 리포트 메일(notification)이 1통이라도 만들어진 가장 최근 리포트 날짜. 없으면 null
+     */
+    @Query("""
+            select max(r.reportDate)
+            from Report r
+            where exists (
+                select 1 from Notification n
+                where n.reportId = r.id
+                  and n.notificationType = 'REPORT')
+            """)
+    LocalDate findLatestReportMailDate();
+
+    /**
+     * ADMIN-01: 그날 리포트별 메일 상태 집계 (리포트 1건 = 1줄, 실제로 있는 리포트만)
+     * - 성공 = SENT / 실패 = FAILED + UNKNOWN / 진행 중 = PENDING + SENDING + RETRY
+     * - 메일이 아직 없는 리포트도 0건으로 나오도록 report 기준 LEFT JOIN
+     * - 정렬: DAILY 먼저, 그다음 CUSTOM 분야 코드 순
+     * - 별칭은 큰따옴표로 감싸야 대소문자가 유지되어 getter 와 연결됨
+     */
+    @Query(value = """
+            select r.report_id   as "reportId",
+                   r.report_type as "reportType",
+                   r.domain_code as "domainCode",
+                   wd.name       as "domainName",
+                   r.title       as "title",
+                   count(n.notification_id)                                                  as "totalCount",
+                   count(*) filter (where n.email_status = 'SENT')                           as "sentCount",
+                   count(*) filter (where n.email_status in ('FAILED', 'UNKNOWN'))           as "failedCount",
+                   count(*) filter (where n.email_status in ('PENDING', 'SENDING', 'RETRY')) as "pendingCount",
+                   max(n.emailed_at) as "lastSentAt"
+            from report r
+            left join work_domain wd on wd.domain_code = r.domain_code
+            left join notification n
+              on n.report_id = r.report_id
+             and n.notification_type = 'REPORT'
+            where r.report_date = :reportDate
+            group by r.report_id, r.report_type, r.domain_code, wd.name, r.title
+            order by case when r.report_type = 'DAILY' then 0 else 1 end, r.domain_code
+            """, nativeQuery = true)
+    List<ReportMailSummaryRow> findReportMailSummaries(@Param("reportDate") LocalDate reportDate);
+
+    /**
+     * ADMIN-02: 리포트 1건의 수신자별 발송 내역 (상태 필터 + 페이지)
+     * - statuses: 서비스가 ALL/SENT/FAILED/PENDING 을 실제 DB 상태 목록으로 바꿔서 넘김
+     * - 정렬: 실패 → 진행 중 → 성공, 같은 상태끼리는 이름 순
+     */
+    @Query(value = """
+            select n.notification_id     as "notificationId",
+                   u.user_id             as "userId",
+                   u.name                as "userName",
+                   u.email               as "userEmail",
+                   u.domain_code         as "domainCode",
+                   n.email_status        as "emailStatus",
+                   n.email_last_error    as "emailLastError",
+                   n.email_attempt_count as "emailAttemptCount",
+                   n.emailed_at          as "emailedAt"
+            from notification n
+            join users u on u.user_id = n.user_id
+            where n.report_id = :reportId
+              and n.notification_type = 'REPORT'
+              and n.email_status in (:statuses)
+            order by case
+                       when n.email_status in ('FAILED', 'UNKNOWN') then 0
+                       when n.email_status in ('PENDING', 'SENDING', 'RETRY') then 1
+                       else 2
+                     end,
+                     u.name, n.notification_id
+            """, countQuery = """
+            select count(*)
+            from notification n
+            where n.report_id = :reportId
+              and n.notification_type = 'REPORT'
+              and n.email_status in (:statuses)
+            """, nativeQuery = true)
+    Page<ReportMailRecipientRow> findReportMailRecipients(
+            @Param("reportId") Long reportId,
+            @Param("statuses") Collection<String> statuses,
+            Pageable pageable);
 
     interface MailListProjection {
         Long getNotificationId();
@@ -233,4 +313,47 @@ public interface NotificationRepository extends JpaRepository<Notification, Long
         String getSummary();
     }
 
+    /** ADMIN-01 리포트별 집계 한 줄 (getter 이름 = 쿼리 별칭) */
+    interface ReportMailSummaryRow {
+        Long getReportId();
+
+        String getReportType(); // "DAILY" / "CUSTOM"
+
+        String getDomainCode(); // DAILY 면 null
+
+        String getDomainName(); // DAILY 면 null
+
+        String getTitle();
+
+        Long getTotalCount();
+
+        Long getSentCount();
+
+        Long getFailedCount();
+
+        Long getPendingCount();
+
+        Instant getLastSentAt(); // 성공한 메일이 없으면 null
+    }
+
+    /** ADMIN-02 수신자별 발송 내역 한 줄 */
+    interface ReportMailRecipientRow {
+        Long getNotificationId();
+
+        Long getUserId();
+
+        String getUserName();
+
+        String getUserEmail();
+
+        String getDomainCode();
+
+        String getEmailStatus();
+
+        String getEmailLastError();
+
+        Integer getEmailAttemptCount();
+
+        Instant getEmailedAt();
+    }
 }
