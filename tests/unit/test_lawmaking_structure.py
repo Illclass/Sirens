@@ -1,15 +1,45 @@
+import hashlib
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 import pymupdf
 
+from scripts.moel.lawmaking.load import notice_detail_fields
 from scripts.moel.lawmaking.structure import (
-    attachment_roles, notice_descriptions, notice_fields, notice_submissions, pdf_layout_sources,
+    attachment_roles, is_notice_text, notice_descriptions, notice_fields, notice_submissions, pdf_layout_sources,
+    repeal_clause,
 )
 
 
 class LawmakingStructureTests(unittest.TestCase):
+    def test_reloading_a_legacy_hwp_restores_the_archived_attachment(self):
+        content = b"archived hwp"
+        original = {
+            "file_id": "100", "filename": "100_예고문.hwp", "local_path": "attachments/123/100_예고문.hwp",
+            "sha256": hashlib.sha256(content).hexdigest(),
+        }
+        post = {"post_id": "123", "title": "일부개정 입법예고", "attachments": [original]}
+        notice = {"attachments": [{"attachment_file_id": "100", "structured_path": None, "roles": ["notice"]}]}
+
+        def restore_file(source, board, post_id, file_id, digest):
+            source.parent.mkdir(parents=True)
+            source.write_bytes(content)
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            with patch("app.collectors.moel.law_board.restore_attachment", side_effect=restore_file) as restore, \
+                    patch("scripts.moel.lawmaking.load.read_hwp_paragraphs", return_value=[
+                        "1. 개정 이유", "현장 의견을 반영함.", "2. 주요 내용", "점검 기준을 정비함.",
+                    ]):
+                fields = notice_detail_fields(root, post, notice)
+
+            restore.assert_called_once_with(root / original["local_path"], "lawmaking", "123", "100", original["sha256"])
+
+        self.assertEqual(fields["purpose"], "현장 의견을 반영함.")
+        self.assertEqual(fields["major_changes"], "점검 기준을 정비함.")
+
     def test_submission_contacts_use_only_explicit_opinion_instructions(self):
         result = notice_submissions([[
             "담당자 이메일: help@example.org", "3. 의견 제출",
@@ -44,7 +74,7 @@ class LawmakingStructureTests(unittest.TestCase):
 
         self.assertEqual(result["opinion_submission_url"], "https://example.org/forms/submit?id=10")
 
-    def test_descriptions_use_separate_sections_and_leave_combined_section_unassigned(self):
+    def test_descriptions_prefer_separate_sections_and_skip_conflicts(self):
         self.assertEqual(notice_descriptions([
             ["1. 개정 이유", "절차를 정비함.", "2. 주요 내용", "가. 제출 대상을 변경함.", "3. 의견 제출", "전자우편으로 제출"],
             ["1. 개정이유 및 주요내용", "공통 서술", "2. 의견제출"],
@@ -52,6 +82,26 @@ class LawmakingStructureTests(unittest.TestCase):
         self.assertIsNone(notice_descriptions([
             ["1. 개정 이유", "근거 A"], ["1. 개정 이유", "근거 B"],
         ])["purpose"])
+
+    def test_descriptions_keep_combined_section_and_exclude_the_following_section(self):
+        self.assertEqual(notice_descriptions([
+            ["1. 개정 이유 및 주요 내용", "현장 점검 기준을 정비함.", "2. 참고 사항", "별첨 참조"],
+        ]), {"purpose": "현장 점검 기준을 정비함.", "major_changes": "현장 점검 기준을 정비함."})
+
+    def test_alternate_reason_heading_is_recognized(self):
+        result = notice_descriptions([
+            ["1. 추진배경", "현장 의견을 반영함.", "2. 주요 내용", "정기 점검 주기를 조정함."],
+        ])
+
+        self.assertEqual(result, {"purpose": "현장 의견을 반영함.", "major_changes": "정기 점검 주기를 조정함."})
+
+    def test_notice_identity_matches_words_split_across_pdf_lines(self):
+        self.assertTrue(is_notice_text("◉고용노동부공고 제\n2026-463호\n다음과 같이 공고합니\n다."))
+
+    def test_repeal_clause_uses_complete_operative_sentence(self):
+        sentence = "「현장지침」(고용노동부고시 제2012-2호, 2012.1.2.)을 폐지한다."
+        self.assertEqual(repeal_clause([["폐지안", sentence, "부칙"]]), sentence)
+        self.assertIsNone(repeal_clause([["현장지침 고시를 폐지한"]]))
 
     def test_deadline_keeps_explicit_time_and_ignores_other_dates(self):
         source = {"attachment_file_id": "100", "page_number": 2}

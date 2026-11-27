@@ -518,9 +518,38 @@ class OCRSafetyTests(unittest.TestCase):
 
 class PipelineTests(unittest.TestCase):
     def setUp(self):
-        news = patch.object(run, "process_pending_news", return_value={"status": "schema_missing"})
-        self.news = news.start()
-        self.addCleanup(news.stop)
+        for name in ("process_pending_news", "process_pending_law_links", "collect_recent_news"):
+            patcher = patch.object(run, name, return_value={"status": "success"})
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def test_regular_batch_processes_law_links_and_both_news_stages_after_insert(self):
+        stages = []
+        with patch.object(run, "collect_sirens", return_value=CollectionResult(db_status="read_only_ok")), \
+             patch.object(run, "run_ocr", return_value={"failed": 0, "held": 0}), \
+             patch.object(run, "run_insert", side_effect=lambda **_: stages.append("insert") or {"failed": 0, "held": 0}):
+            run.process_pending_law_links.side_effect = lambda: stages.append("laws") or {"status": "success"}
+            run.process_pending_news.side_effect = lambda: stages.append("representative") or {"status": "success"}
+            run.collect_recent_news.side_effect = lambda: stages.append("standalone") or {"status": "partial"}
+
+            summary = run.run_pipeline()
+
+        self.assertEqual(stages, ["insert", "laws", "representative", "standalone"])
+        self.assertEqual(summary["law_links"]["status"], "success")
+        self.assertEqual(summary["standalone_news"]["status"], "partial")
+        self.assertEqual(summary["status"], "partial")
+
+    def test_missing_law_migration_does_not_fail_the_regular_batch(self):
+        run.process_pending_law_links.return_value = {"status": "schema_missing"}
+        with patch.object(run, "pipeline_lock"), patch.object(run, "check_database_schema"), \
+             patch.object(run, "collect_sirens", return_value=CollectionResult(db_status="read_only_ok")), \
+             patch.object(run, "run_ocr", return_value={"failed": 0, "held": 0}), \
+             patch.object(run, "run_insert", return_value={"failed": 0, "held": 0}):
+            outcome = run.main([])
+
+        self.assertEqual(outcome, 0)
+        run.process_pending_news.assert_called_once()
+        run.collect_recent_news.assert_called_once()
 
     def test_failed_structure_reuses_ocr_then_resumes_through_embedding_and_db(self):
         with tempfile.TemporaryDirectory() as temporary:

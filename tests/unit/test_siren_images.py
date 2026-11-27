@@ -379,6 +379,12 @@ class ImageTests(unittest.TestCase):
 
 
 class PipelineImageTests(unittest.TestCase):
+    def setUp(self):
+        for name in ("process_pending_law_links", "collect_recent_news"):
+            patcher = patch.object(run, name, return_value={"status": "success"})
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
     def test_pipeline_orders_ocr_upload_insert_and_gates_missing_image_key(self):
         from app.collectors.kosha.collector import CollectionResult
         events = []

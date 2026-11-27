@@ -10,13 +10,34 @@ from types import SimpleNamespace
 import requests
 
 from app.collectors.news.client import search_news
-from app.collectors.news.collector import inspect_query
+from app.collectors.news.collector import DISCOVERY_QUERIES, inspect_query
 from app.collectors.news.web import search_web_news
 from app.news.siren import article_identity, find_siren_news, legacy_article_urls
-from scripts.news.collect import main
+from app.openai_models import collection_chat_options
+from scripts.news.collect import collect_recent_news, main
 
 
 class NewsCollectionTests(unittest.TestCase):
+    def test_luna_snapshot_uses_luna_chat_options(self):
+        self.assertEqual(collection_chat_options("gpt-6-luna-2026-07-01"), {"reasoning_effort": "none"})
+        self.assertEqual(collection_chat_options("gpt-4.1-mini"), {"temperature": 0})
+
+    @patch("scripts.news.collect.collect_query")
+    @patch("scripts.news.collect.collect_standalone_news", return_value={"saved": [], "errors": []})
+    @patch("scripts.news.collect.datetime", wraps=datetime)
+    def test_regular_collection_saves_independent_news_for_three_kst_days(self, clock, save, query):
+        timezone = ZoneInfo("Asia/Seoul")
+        clock.now.return_value = datetime(2026, 11, 27, 1, tzinfo=timezone)
+        query.return_value = ({"status": "results_exhausted"}, {})
+
+        result = collect_recent_news()
+
+        self.assertEqual([call.args[0] for call in query.call_args_list], list(DISCOVERY_QUERIES))
+        self.assertEqual(query.call_args.kwargs["since"], datetime(2026, 11, 25, tzinfo=timezone))
+        self.assertEqual(save.call_args.kwargs,
+                         {"since": date(2026, 11, 25), "until": date(2026, 11, 27), "max_candidates": 80, "limit": 10})
+        self.assertEqual(result["status"], "success")
+
     def test_known_publisher_amp_and_tracking_variants_share_article_identity(self):
         original = "https://www.yna.co.kr/view/AKR20261025004200060"
         amp = "https://www.yna.co.kr/amp/view/AKR20261025004200060?input=naver"
@@ -42,6 +63,11 @@ class NewsCollectionTests(unittest.TestCase):
         self.assertEqual(articles, [{"title": "보도 제목", "url": citation.url, "feed": "WEB_NEWS"}])
         self.assertFalse(create.call_args.kwargs["store"])
         self.assertEqual(create.call_args.kwargs["max_tool_calls"], 1)
+        self.assertEqual(create.call_args.kwargs["model"], "gpt-6-luna")
+        self.assertEqual(create.call_args.kwargs["reasoning"], {"effort": "none"})
+
+        search_web_news({"region": "경기 용인시"}, model="gpt-6-luna-2026-07-01")
+        self.assertEqual(create.call_args.kwargs["reasoning"], {"effort": "none"})
 
     @patch.dict("os.environ", {"NAVER_CLIENT_ID": "test", "NAVER_CLIENT_SECRET": "test"})
     @patch("app.collectors.news.client.requests.get")
@@ -90,6 +116,24 @@ class NewsCollectionTests(unittest.TestCase):
         self.assertEqual(exit_code, 1)
         self.assertEqual(report["queries"][0]["http_status"], 429)
         self.assertEqual(report["queries"][1]["status"], "results_exhausted")
+
+    @patch("scripts.news.collect.collect_standalone_news", return_value={"saved": [], "errors": []})
+    @patch("scripts.news.collect.collect_query")
+    def test_cli_save_respects_the_historical_kst_window_and_caps(self, collect, save):
+        timezone = ZoneInfo("Asia/Seoul")
+        inside = {"published_at": datetime(2026, 11, 25, 23, 59, tzinfo=timezone)}
+        later = {"published_at": datetime(2026, 11, 26, tzinfo=timezone)}
+        collect.return_value = ({"status": "cutoff_reached"}, {"inside": inside, "later": later})
+
+        with redirect_stdout(io.StringIO()):
+            exit_code = main(["--save", "--through", "2026-11-25", "--days", "3",
+                              "--query", "작업자 끼임", "--max-candidates", "15", "--limit", "3"])
+
+        self.assertEqual(exit_code, 0)
+        self.assertEqual(collect.call_args.kwargs["since"], datetime(2026, 11, 23, tzinfo=timezone))
+        self.assertEqual(list(save.call_args.args[0]), [inside])
+        self.assertEqual(save.call_args.kwargs,
+                         {"since": date(2026, 11, 23), "until": date(2026, 11, 25), "max_candidates": 15, "limit": 3})
 
     @patch("app.collectors.news.collector.search_news", return_value=[])
     def test_cli_default_includes_queries_that_recovered_missing_accidents(self, search):

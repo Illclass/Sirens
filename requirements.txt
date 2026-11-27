@@ -16,3 +16,5 @@ boto3>=1.40,<2
 beautifulsoup4==4.15.0
 olefile==0.47
 PyMuPDF==2.1
+# 에이전트(app/agents) 그래프 실행. langchain-core는 의존성으로 함께 설치되며 직접 쓰지 않습니다.
+langgraph==1.2.24

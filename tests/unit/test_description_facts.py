@@ -63,6 +63,9 @@ class DescriptionFactsTests(unittest.TestCase):
         self.assertNotIn("지역근거", result.model_dump())
         self.assertNotIn("기인물근거", result.model_dump())
         self.assertEqual(client.chat.completions.parse.call_count, 1)
+        options = client.chat.completions.parse.call_args.kwargs
+        self.assertEqual((options["model"], options["reasoning_effort"]), ("gpt-6-luna", "none"))
+        self.assertNotIn("temperature", options)
 
     def test_prompt_uses_db_candidates_and_rejects_null_or_unknown_type(self):
         parsed = GroundedSirenData(
