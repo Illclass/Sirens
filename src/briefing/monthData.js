@@ -159,9 +159,12 @@ export const monthTotal = (kind, todayCount, day) =>
 // 11월 일별 건수. 서버 모드는 오늘(또는 소식이 있는 마지막 날짜)까지, 데모는 11/26까지
 export const monthDays = () => {
   if (isServerNews()) {
-    const items = month().items;
-    if (!items.length) return [];
+    const loaded = month();
+    if (loaded.status !== "ok") return [];
+    // 11월 소식이 0건이어도 오늘까지는 0건으로 채워 선택할 수 있게 한다
+    const items = loaded.items;
     const lastDay = Math.max(todayDay(), ...items.map((article) => Number(article.date.slice(8, 10))));
+    if (!lastDay) return [];
     const days = Array.from({ length: lastDay }, () => 0);
     items.forEach((article) => {
       days[Number(article.date.slice(8, 10)) - 1] += 1;

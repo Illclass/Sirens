@@ -41,11 +41,14 @@ export function MailSummary({ profile = false }) {
                 className="mail-preview"
                 onClick={() => openMessage(item.id)}
               >
-                <strong>{item.title}</strong>
-                <span className="mail-meta">
-                  <span>{item.kind === "daily" ? "daily" : "내 담당"}</span>
-                  <time>11.{item.day}</time>
+                <span className="mail-line">
+                  <i className="mail-dot" aria-hidden="true" />
+                  <span>2026.11.{String(item.day).padStart(2, "0")}</span>
+                  <b className={"mail-kind" + (item.kind === "mine" ? " is-mine" : "")}>
+                    {item.kind === "daily" ? "daily" : "내 담당"}
+                  </b>
                 </span>
+                <strong>{item.title}</strong>
               </button>
             </li>
           ))}
@@ -53,7 +56,7 @@ export function MailSummary({ profile = false }) {
       ) : (
         <p className="mail-empty">안 읽은 메일이 없습니다.</p>
       )}
-      <button className="home-go" data-content-go="inbox">
+      <button className="home-go mail-link" data-content-go="inbox">
         {profile ? "메일함 보기" : "메일함 전체 보기"} →
       </button>
     </>

@@ -103,7 +103,7 @@ function serverDetail(n) {
       ? `<p class="original-link-row"><a class="origin-link-bottom" href="${safe(d.sourceUrl)}" target="_blank" rel="noopener noreferrer">원문 링크 가기 ↗</a></p>`
       : "";
     if (!summary && !d.bodyText)
-      return `<p class="small muted">요약 정보가 아직 없습니다.${d.sourceUrl ? " 아래 원문 링크에서 내용을 확인해 주세요." : ""}</p>${link}`;
+      return `<p class="small muted">요약 정보가 아직 없습니다.${link ? " 아래 원문 링크에서 내용을 확인해 주세요." : ""}</p>${link}`;
     return section("기사 요약", paragraphs(summary)) + link + body;
   }
   if (n.type === "MOEL") {

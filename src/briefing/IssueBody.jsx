@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { state } from "../features/session";
+import { setMobileNewsDetail, state } from "../features/session";
 import { AgentMark } from "./AgentMark";
 import { Worksites } from "./Worksites";
 import { cases, sourceColors, issueDate } from "./issue";
@@ -16,6 +16,7 @@ function openInArchive(article) {
   state.search = "";
   setCurrentNewsPage(1);
   state.current = article.id;
+  setMobileNewsDetail(true);
   state.page = "news";
   render();
 }
@@ -43,18 +44,7 @@ function Category({ group: { kind, count, articles, color }, scale, day }) {
       className="share-source-row"
       id={"origin-" + article.id}
     >
-      {kind === "사이렌" ? (
-        <button
-          type="button"
-          className="origin-link"
-          data-content-go="news"
-          data-analysis-kind="사이렌"
-          style={{ border: 0, font: "inherit", textAlign: "left", cursor: "pointer" }}
-        >
-          <span className="row-title">{article.title}</span>
-          <span className="source-arrow" aria-hidden="true">↗</span>
-        </button>
-      ) : (
+      {(
         <button
           type="button"
           className="origin-link"

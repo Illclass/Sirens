@@ -1394,7 +1394,8 @@ body
   text-decoration: none;
 }
 #root #app .workspace-home :is(.stats-rail, .mail-rail) .home-go,
-#root #app .my-workspace .home-go { cursor: pointer; margin-top: 8px; text-align: left; }
+#root #app .my-workspace .home-go { cursor: pointer; text-align: left; }
+#root #app .my-workspace .home-go.mail-link { margin-top: 8px; }
 #root #app .workspace-home :is(.stats-rail, .mail-rail) .home-go:hover,
 #root #app .my-workspace .home-go:hover,
 #root #app .mail-compact:hover > span:last-child { text-decoration: underline; text-underline-offset: 3px; }
@@ -1653,3 +1654,52 @@ body
   margin: 1px auto;
 }
 #root #app .home-calendar-rail .home-calendar-grid > button.heat[aria-pressed="true"] { z-index: 1; }
+
+/* 받은메일함 미리보기: 받은 소식 목록과 같은 모양(날짜·종류 한 줄 + 굵은 제목), 안 읽은 메일은 점과 굵은 제목 */
+#root #app .mail-preview { gap: 8px; padding: 16px 6px; }
+#root #app .mail-preview:hover { background: var(--sir-tint); }
+#root #app .mail-preview .mail-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12.5px;
+  color: var(--sir-muted);
+}
+#root #app .mail-preview .mail-dot { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--sir-accent); }
+#root #app .mail-preview .mail-kind { font-weight: 700; color: var(--sir-ink); }
+#root #app .mail-preview .mail-kind.is-mine { color: var(--sir-accent); }
+#root #app .mail-preview > strong { font-size: 15px; font-weight: 800; line-height: 1.55; color: var(--sir-ink); }
+#root #app .workspace-home .mail-rail:not(:has(.mail-compact)) { padding: 20px 18px; }
+#root #app .workspace-home .mail-rail ul { margin-bottom: 18px; }
+
+/* 받은메일함 미리보기 2차: 글씨 줄이기, 마이페이지 점 중복 제거·볼드 해제 */
+#root #app .workspace-home .mail-rail .mail-preview { padding: 12px 4px; gap: 6px; }
+#root #app .workspace-home .mail-rail .mail-preview .mail-line { font-size: 11.5px; gap: 6px; }
+#root #app .workspace-home .mail-rail .mail-preview .mail-dot { width: 6px; height: 6px; }
+#root #app .workspace-home .mail-rail .mail-preview > strong { font-size: 13px; font-weight: 700; line-height: 1.5; }
+#root #app .my-workspace ul:has(.mail-preview) { list-style: none; padding-left: 0; margin-left: 0; }
+#root #app .my-workspace li:has(> .mail-preview) { list-style: none; }
+#root #app .my-workspace li:has(> .mail-preview)::marker { content: ""; }
+#root #app .my-workspace .mail-preview > strong { font-size: 14px; font-weight: 500; }
+
+/* 홈 왼쪽 열을 넓혀 받은메일함·재해 통계가 답답하지 않게 */
+@media (min-width: 951px) {
+  #root #app .workspace-home {
+    grid-template-columns: 252px minmax(0, 1fr) minmax(200px, 205px);
+  }
+}
+
+/* 달력: 선택된 날(오늘, 0건)은 흰 바탕이라 숫자가 사라지던 문제 */
+#root #app .home-calendar-rail .home-calendar-grid > button.heat[aria-pressed="true"]:is([data-level="0"], [data-level="1"], [data-level="2"]) {
+  color: var(--sir-ink);
+  background-color: #fff;
+  opacity: 1;
+}
+#root #app .home-calendar-rail .home-calendar-grid > button.heat[aria-pressed="true"][data-level="1"] { background-color: var(--heat-1); }
+#root #app .home-calendar-rail .home-calendar-grid > button.heat[aria-pressed="true"][data-level="2"] { background-color: var(--heat-2); }
+#root #app .home-calendar-rail .home-calendar-grid > button.heat[aria-pressed="true"][data-level="0"] { background-color: var(--heat-0); }
+
+/* 받은메일함 박스: 아래 빈 공간을 줄여 링크 바로 아래에서 끝나게 */
+#root #app .workspace-home .mail-rail ul { margin-bottom: 4px; }
+#root #app .workspace-home .mail-rail .home-go.mail-link { margin-top: 0; padding-bottom: 0; }
+#root #app .workspace-home .mail-rail:not(:has(.mail-compact)) { padding: 20px 18px 14px; }

@@ -140,7 +140,8 @@ async function countToday(first, g) {
         found[item.contentType]++;
     }
     const last = items[items.length - 1];
-    const reachedOlder = !last || String(last.contentDate || "").slice(0, 10) !== today;
+    // 최신순이라 마지막 항목이 오늘보다 이전 날짜가 되면 더 볼 필요가 없다(오늘보다 미래 날짜 항목은 계속 본다)
+    const reachedOlder = !last || String(last.contentDate || "").slice(0, 10) < today;
     if (reachedOlder || page >= (data.totalPages || 1)) break;
     const res = await apiClient.get("/contents", { params: { page: page + 1, size: 100 } });
     if (g !== gen) return;
@@ -151,7 +152,8 @@ async function countToday(first, g) {
 
 export function getCounts() {
   syncToken();
-  if (!counts && !countsLoading && Date.now() - countsTriedAt > RETRY_AFTER_MS) {
+  // 탭 숫자(counts)가 목록 응답으로 먼저 채워져도 오늘 신규 집계(todayCounts)가 없으면 다시 시도한다
+  if ((!counts || !todayCounts) && !countsLoading && Date.now() - countsTriedAt > RETRY_AFTER_MS) {
     countsLoading = true;
     countsTriedAt = Date.now();
     const g = gen;
