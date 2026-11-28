@@ -32,15 +32,15 @@ python -B -m scripts.reports.run_daily --report-date 2026-11-27
 ## 조회 API
 
 ```bash
-uvicorn app.api.main:app --host 0.0.0.0 --port 8000
+uvicorn app.api.main:app --host 0.0.0.0 --port 8000 --proxy-headers
 ```
 
-DB에 저장된 리포트를 읽기만 하는 FastAPI 앱입니다. `/docs`에서 경로·응답 예시를 확인하고 호출할 수 있습니다.
+DB에 저장된 리포트를 읽기만 하는 FastAPI 앱입니다. `/ai/docs`에서 경로·응답 예시를 확인하고 호출할 수 있습니다.
 
-- `GET /health`(프로세스 확인), `GET /health/db`(DB 확인, 실패 시 503)
-- `GET /reports/daily?date=`: 전사 DAILY 요약·분야별 항목 수·최근 동향. `date`를 생략하면 가장 최근 리포트입니다.
-- `GET /reports/daily/{date}/{M1~M7}`: 분야별 CUSTOM 리포트. 분야별 행이 없는 이전 날짜는 DAILY에서 그 분야만 고릅니다.
-- 배포는 배치와 같은 이미지를 `u2-3` 네임스페이스의 Deployment `ai-api`(포트 8000, livenessProbe `/health`, readinessProbe `/health/db`, `DATABASE_URL` 시크릿)로 띄웁니다. `deploy.yml`은 이 Deployment가 있을 때만 이미지를 교체합니다. 인증이 없으므로 클러스터 내부에서만 접근합니다.
+- `GET /ai/health`(프로세스 확인), `GET /ai/health/db`(DB 확인, 실패 시 503)
+- `GET /ai/reports/daily?date=`: 전사 DAILY 요약·분야별 항목 수·최근 동향. `date`를 생략하면 가장 최근 리포트입니다.
+- `GET /ai/reports/daily/{date}/{M1~M7}`: 분야별 CUSTOM 리포트. 분야별 행이 없는 이전 날짜는 DAILY에서 그 분야만 고릅니다.
+- 배포는 OCR·torch를 제외한 경량 이미지(`Dockerfile.api`, `requirements-api.txt`)로 빌드해 `u2-3` 네임스페이스의 Deployment `fastapi-deploy`(컨테이너 `fastapi`, Service `fastapi-svc:8000`, livenessProbe `/ai/health`, readinessProbe `/ai/health/db`, `DATABASE_URL` 시크릿)로 띄웁니다. `deploy.yml`은 `deployment/fastapi-deploy`가 있을 때만 이미지를 교체하고 롤아웃 완료까지 확인합니다. 별도 인증이 없으므로 Ingress IP 화이트리스트 또는 클러스터 내부에서만 접근합니다.
 
 ## 수집·적재
 

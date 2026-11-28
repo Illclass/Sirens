@@ -5,18 +5,20 @@ API는 조회만 하므로 연결을 읽기 전용으로 열어 실수로라도 
 """
 import os
 
+import dotenv
 import psycopg
-from dotenv import load_dotenv
 
 from app.paths import ENV_FILE
 
 
 CONNECT_TIMEOUT = 5
 STATEMENT_TIMEOUT = "10s"
+CONNECTION_OPTIONS = f"-c default_transaction_read_only=on -c statement_timeout={STATEMENT_TIMEOUT}"
+
+dotenv.load_dotenv(ENV_FILE)
 
 
 def database_url():
-    load_dotenv(ENV_FILE)
     url = os.getenv("DATABASE_URL")
 
     if not url:
@@ -27,9 +29,12 @@ def database_url():
 
 
 def get_connection():
-    """FastAPI 의존성: 요청 동안 읽기 전용 연결을 열고 끝나면 닫습니다."""
+    """FastAPI 의존성: 요청 동안 읽기 전용(autocommit) 연결을 열고 끝나면 닫습니다."""
 
-    with psycopg.connect(database_url(), connect_timeout=CONNECT_TIMEOUT,
-                         options=f"-c statement_timeout={STATEMENT_TIMEOUT}") as connection:
-        connection.read_only = True
+    with psycopg.connect(
+        database_url(),
+        autocommit=True,
+        connect_timeout=CONNECT_TIMEOUT,
+        options=CONNECTION_OPTIONS,
+    ) as connection:
         yield connection
