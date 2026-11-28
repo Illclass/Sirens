@@ -63,7 +63,7 @@ class MoelCollectionTests(unittest.TestCase):
     def run_main(self, pages):
         with patch.object(collect, "iter_press_pages", return_value=iter(pages)):
             with contextlib.redirect_stdout(io.StringIO()):
-                return collect.main()
+                return collect.main([])
 
     def snapshot(self):
         return {
@@ -369,7 +369,7 @@ class MoelCollectionTests(unittest.TestCase):
 
         with patch.object(collect, "iter_press_pages", side_effect=pages):
             with contextlib.redirect_stdout(io.StringIO()):
-                self.assertEqual(collect.main(), 1)
+                self.assertEqual(collect.main([]), 1)
         current = state.load_state(self.state_path)
         self.assertEqual(current["_scan"]["known_ids"], ["90"])
         self.assertEqual(current["101"]["status"], "completed")
@@ -378,7 +378,7 @@ class MoelCollectionTests(unittest.TestCase):
 
         with patch.object(collect, "iter_press_pages", return_value=pages) as scan:
             with contextlib.redirect_stdout(io.StringIO()):
-                self.assertEqual(collect.main(), 0)
+                self.assertEqual(collect.main([]), 0)
         scan.assert_called_once_with(["90"])
         self.assertNotIn("_scan", state.load_state(self.state_path))
 
@@ -483,7 +483,7 @@ class MoelCollectionTests(unittest.TestCase):
         with patch.object(press, "collect_press_detail", side_effect=detail):
             with patch.object(press, "fetch_html", side_effect=pages[:3] + [OSError("목록 중단")]):
                 with contextlib.redirect_stdout(io.StringIO()):
-                    self.assertEqual(collect.main(), 1)
+                    self.assertEqual(collect.main([]), 1)
             interrupted = state.load_state(self.state_path)
             self.assertEqual(interrupted["_scan"]["known_ids"], [])
             self.assertEqual(len(list(self.raw.glob("*.json"))), 3)
@@ -491,7 +491,7 @@ class MoelCollectionTests(unittest.TestCase):
 
             with patch.object(press, "fetch_html", side_effect=pages) as fetch:
                 with contextlib.redirect_stdout(io.StringIO()):
-                    self.assertEqual(collect.main(), 0)
+                    self.assertEqual(collect.main([]), 0)
             self.assertEqual(fetch.call_count, 10)
             self.assertEqual(len(list(self.raw.glob("*.json"))), 10)
 
@@ -502,7 +502,7 @@ class MoelCollectionTests(unittest.TestCase):
 
             with patch.object(press, "fetch_html", side_effect=pages[:2]) as fetch:
                 with contextlib.redirect_stdout(io.StringIO()):
-                    self.assertEqual(collect.main(), 0)
+                    self.assertEqual(collect.main([]), 0)
             self.assertEqual(fetch.call_count, 2)
             self.assertEqual(len(list(self.raw.glob("*.json"))), 10)
 
@@ -516,11 +516,11 @@ class MoelCollectionTests(unittest.TestCase):
         with patch.object(press, "collect_press_detail", side_effect=detail):
             with patch.object(press, "fetch_html", side_effect=pages[:3] + [OSError("목록 중단")]):
                 with contextlib.redirect_stdout(io.StringIO()):
-                    self.assertEqual(collect.main(), 1)
+                    self.assertEqual(collect.main([]), 1)
             self.assertEqual(state.load_state(self.state_path)["_scan"]["known_ids"], ["190"])
             with patch.object(press, "fetch_html", side_effect=pages) as fetch:
                 with contextlib.redirect_stdout(io.StringIO()):
-                    self.assertEqual(collect.main(), 0)
+                    self.assertEqual(collect.main([]), 0)
             self.assertEqual(fetch.call_count, 10)
         current = state.load_state(self.state_path)
         self.assertNotIn("_scan", current)

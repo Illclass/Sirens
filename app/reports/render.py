@@ -1,32 +1,36 @@
 """검증된 보고서를 흰 배경 공문서 양식의 HTML로 만듭니다."""
 import json
 import re
+from functools import lru_cache
 from datetime import date
 from html import escape
 from pathlib import Path
+from shutil import copytree
 from tempfile import TemporaryDirectory
 from urllib.parse import quote, urlsplit
 
 from app.reports.allocation import analysis_order
-from app.reports.evidence import NEWS_FEEDS, load_routing
+from app.reports.evidence import NEWS_FEEDS, VERDICT_FEED, load_routing
 from app.reports.pages import estimate_pages
 
 
 STYLE_PATH = Path(__file__).with_name("report.css")
+FONT_DIR = STYLE_PATH.with_name("fonts")
 SIREN_ID_FIELD = "{siren_id}"
 SIREN_URL_ENV = "REPORT_SIREN_URL_TEMPLATE"
 # 리포트 섹션(출처 기준). 현장 사고는 사고일·시각 최신순이고, 관련 보도·과거 유사 사고는 각 사고 항목 안에 붙입니다.
 SECTIONS = {
     "incident": "현장 사고",
     "law": "법령·제도 변경",
-    "policy": "정책·감독 결과",
+    "verdict": "판결·수사",
+    "policy": "고용노동부 보도자료",
 }
 SECTION_FEEDS = {
     "KOSHA_SIRENS": "incident", "MOEL_ACCIDENT_INVESTIGATION": "incident",
     "MOEL_REVISION": "law", "MOEL_LAWMAKING": "law", "MOEL_INSTRUCTION": "law",
-    **dict.fromkeys(NEWS_FEEDS, "incident"),
+    **dict.fromkeys(NEWS_FEEDS, "incident"), VERDICT_FEED: "verdict",
 }
-GROUP_LABELS = {"primary": "주 담당", "references": "참조", "review": "검토 후보"}
+GROUP_ORDER = ("primary", "references", "review")
 
 
 def _day(value, *, year=False):
@@ -76,7 +80,7 @@ def _citations(item, record, domain, analysis=None):
     is_siren = record["feed"] == "KOSHA_SIRENS"
     label = "KOSHA 중대재해 사이렌 · 사고 개요 및 예방대책" if is_siren else "고용노동부 원문"
 
-    if record["feed"] in NEWS_FEEDS:
+    if record["feed"] in (*NEWS_FEEDS, VERDICT_FEED):
         label = "언론사 원문"
 
     if record.get("notice_number"):
@@ -205,22 +209,17 @@ ASSIGNMENT_LABELS = {"할 일", "확인 담당·시점"}
 
 
 def _action_rows(item, ai_tag, checks):
-    """확인·조치 행입니다.
-
-    분야별 필드(예: 업무 영향, 할 일)가 있으면 '확인·조치' 제목 줄 아래에 필드마다 한 행씩 두어
-    핵심 내용과 같은 열에서 글이 시작되게 합니다. 필드가 없는 예전 항목과 원문 대체 항목은 문장 하나로 씁니다.
-    """
+    """분야별 필드를 본문 행에 바로 표시합니다."""
 
     if not item.get("details"):
-        return f'<dt>확인·조치{ai_tag}</dt><dd>{escape(item["action"])}{checks}</dd>'
+        return f'<dt>확인·조치</dt><dd>{escape(item["action"])}{ai_tag}{checks}</dd>'
 
     details = [detail for detail in item["details"] if detail["label"] not in ASSIGNMENT_LABELS]
 
-    if not details:
-        return ""
-
-    rows = "".join(f"<dt>{escape(detail['label'])}</dt><dd>{escape(detail['text'])}</dd>" for detail in details)
-    return f'<dt class="report-group">확인·조치{ai_tag}</dt>{rows}'
+    return "".join(
+        f"<dt>{escape(detail['label'])}</dt><dd>{escape(detail['text'])}{ai_tag if index == 0 else ''}</dd>"
+        for index, detail in enumerate(details)
+    )
 
 
 def _list(lines):
@@ -256,13 +255,16 @@ def _requirement(text):
 ANALYSIS_DETAIL = {
     "full": {"causes": None, "rules": None, "rule_text": "full", "similar": 3, "stats": None,
              "changes": None, "before": True, "effective": None, "obligations": None,
-             "background": None, "applies_to": None, "penalties": None, "related_rules": None, "issues": None},
+             "background": None, "applies_to": None, "penalties": None, "related_rules": None, "issues": None,
+             "trends": None, "history": None},
     "standard": {"causes": 2, "rules": 4, "rule_text": "requirement", "similar": 2, "stats": 1,
                  "changes": 5, "before": False, "effective": 2, "obligations": 4,
-                 "background": 1, "applies_to": 1, "penalties": 2, "related_rules": 2, "issues": 2},
+                 "background": 1, "applies_to": 1, "penalties": 2, "related_rules": 2, "issues": 2,
+                 "trends": 2, "history": 2},
     "brief": {"causes": 1, "rules": 4, "rule_text": "name", "similar": 1, "stats": 1,
               "changes": 3, "before": False, "effective": 2, "obligations": 3,
-              "background": 1, "applies_to": 1, "penalties": 1, "related_rules": 0, "issues": 1},
+              "background": 1, "applies_to": 1, "penalties": 1, "related_rules": 0, "issues": 1,
+              "trends": 1, "history": 1},
 }
 
 
@@ -321,6 +323,9 @@ def _analysis_rows(analysis, domain, ai_tag, detail="standard"):
             ("유사 사례", [_lines(escape(item["case"]), ("공통점", escape(item["common"])), ("차이점", escape(item["different"])))
                           for item in take(result["similar_cases"], "similar")]),
             ("관련 통계", [_statistics_lines(item["text"]) for item in take(result["statistics"], "stats")]),
+            # 예전 분석 결과에는 최근 추세·과거 기록이 없으므로 빈 목록으로 봅니다.
+            ("최근 추세", [escape(item["text"]) for item in take(result.get("trends", []), "trends")]),
+            ("과거 기록", [escape(item["text"]) for item in take(result.get("history", []), "history")]),
         ]
     else:
         title = "개정 영향"
@@ -342,6 +347,7 @@ def _analysis_rows(analysis, domain, ai_tag, detail="standard"):
             ("새 의무", [f"[{escape(item['category'])}] {escape(item['text'])}" for item in take(result["obligations"], "obligations")]),
             ("위반 시 제재", texts("penalties")),
             ("함께 볼 규정", texts("related_rules")),
+            ("개정 이력", texts("history")),
             ("시행·기한", [escape(item["text"]) for item in take(result["effective"], "effective")]),
             ("검토 쟁점", texts("issues")),
         ]
@@ -355,15 +361,7 @@ def _analysis_rows(analysis, domain, ai_tag, detail="standard"):
 def _entry(item, record, domain, anchor, group, *, title_url=None, analysis=None, analysis_detail="standard", compact=False,
            siren_template=None):
     title = _link(title_url, item["title"]) if title_url else escape(item["title"])
-    # 참조는 섹션 부제목('현장 사고 · 참조')에 표시하므로 항목 제목 옆에는 붙이지 않습니다.
-    label = "" if group == "references" else f'<span class="review-label">· {GROUP_LABELS[group]}</span>'
-
-    if item.get("draft_failed"):
-        label += ' <span class="review-label">· 자동 요약 실패(원문 발췌)</span>'
-
-    if item.get("ai_impact"):
-        # 배정 규칙이 아니라 AI 업무 영향 판단으로 들어온 참조임을 표시합니다. 판단 이유는 reports.json에 남습니다.
-        label += ' <span class="review-label">· AI 판단</span>'
+    label = '<span class="review-label">· 검토 후보</span>' if group == "review" else ""
 
     # 모델이 쓰지 않은 원문 기반 항목(generated=False)에는 'AI 제안'을 붙이지 않습니다.
     ai_tag = ' <span class="report-ai-tag">AI 제안</span>' if item.get("generated", True) else ""
@@ -399,7 +397,7 @@ def _entry(item, record, domain, anchor, group, *, title_url=None, analysis=None
     citations, cited_urls = _citations(item, record, domain, analysis)
     return f"""
     <article id="{anchor}" class="report-item" aria-labelledby="{anchor}-title">
-      <h3 id="{anchor}-title">○ {title} {label}</h3>
+      <h3 id="{anchor}-title">{title} {label}</h3>
       {detail}
       <dl class="report-entry-data">
         <dt>핵심 내용</dt><dd>{fact_body}</dd>
@@ -502,7 +500,7 @@ def _domain_layout(report, evidence, as_of):
     분야별 리포트와 전사 종합이 같은 함수를 써서 종합 화면의 링크가 분야 리포트의 카드와 맞습니다.
     """
 
-    entries = [(group, item) for group in GROUP_LABELS for item in report[group]]
+    entries = [(group, item) for group in GROUP_ORDER for item in report[group]]
     deadline_rows, deadlines = _deadline_rows([item for _, item in entries], report, evidence, as_of)
     grouped = {code: [] for code in SECTIONS}
 
@@ -549,47 +547,53 @@ def _deadline_table(rows):
   </section>"""
 
 
-def _section(code, body, references=""):
-    """출처 기준 섹션입니다. 참조 항목은 '현장 사고 · 참조'처럼 부제목을 따로 두어 주 담당 항목과 구분합니다.
+def _flow_section(flow):
+    """'먼저 확인' 아래의 '최근 동향' 섹션: 오늘 소식을 과거 리포트·추세와 이은 인사이트 2~3줄. 없으면 섹션을 만들지 않습니다."""
 
-    참조만 있으면 '· 참조' 부제목 하나만 두고, 둘 다 없으면 '소식 없음'으로 표시합니다.
-    """
+    if not flow or not flow.get("insights"):
+        return ""
 
-    if references and not body:
-        return f"""
-  <section class="report-section-{code} report-section-references" aria-labelledby="{code}-title">
-    <h2 id="{code}-title">{SECTIONS[code]} · 참조</h2>
-    {references}
+    items = "".join(f"<li>{escape(insight['text'])}</li>" for insight in flow["insights"])
+    return f"""
+  <section aria-labelledby="flow-title">
+    <h2 id="flow-title">최근 동향 <span class="report-ai-tag">AI 분석</span></h2>
+    <div class="report-item report-flow"><ul class="report-findings">{items}</ul></div>
   </section>"""
 
-    main = f"""
+
+@lru_cache(maxsize=1)
+def _section_orders():
+    return {code: tuple(spec.get("section_order", ())) for code, spec in load_routing()["domains"].items()}
+
+
+def section_order(domain=None):
+    """섹션 순서. 분야는 routing.json의 section_order(역할에 맞는 순서)를 따르고, 빠진 섹션은 기본 순서로 뒤에 둡니다."""
+
+    order = _section_orders().get(domain, ()) if domain else ()
+    return [code for code in order if code in SECTIONS] + [code for code in SECTIONS if code not in order]
+
+
+def _section(code, body):
+    """같은 출처의 소식을 한 섹션에 표시합니다."""
+    return f"""
   <section class="report-section-{code}" aria-labelledby="{code}-title">
     <h2 id="{code}-title">{SECTIONS[code]}</h2>
     {body or '<div class="report-item"><p>소식 없음</p></div>'}
   </section>"""
 
-    if not references:
-        return main
-
-    return main + f"""
-  <section class="report-section-{code} report-section-references" aria-labelledby="{code}-references-title">
-    <h2 id="{code}-references-title">{SECTIONS[code]} · 참조</h2>
-    {references}
-  </section>"""
-
-
-MAX_PAGES = 5
-# 쪽수 추정 오차(최대 0.33쪽)를 감안해 MAX_PAGES에서 이만큼 뺀 값 이하로 추정되면 MAX_PAGES 안에 든다고 봅니다.
+# 쪽수 제한은 기본으로 두지 않습니다(심층 분석을 모두 가장 자세한 단계로 싣습니다). max_pages를 주면 그 안에 맞춥니다.
+MAX_PAGES = None
+# 쪽수 추정 오차(최대 0.31쪽)를 감안해 max_pages에서 이만큼 뺀 값 이하로 추정되면 max_pages 안에 든다고 봅니다.
 PAGE_MARGIN = 0.45
 DETAIL_STEPS = ("brief", "standard", "full")
 
 
 def render_daily_report(bundle, domain, *, siren_url=None, max_pages=MAX_PAGES):
-    """담당 분야 리포트를 공문서 양식으로 그립니다. '먼저 확인' 아래에 출처 기준 3개 섹션(현장 사고·법령·정책)을 둡니다.
+    """담당 분야 리포트를 공문서 양식으로 그립니다. '먼저 확인' 아래에 출처 기준 4개 섹션(현장 사고·법령·판결·수사·고용노동부 보도자료)을 둡니다.
 
     입력: bundle(reports.json 형식), domain(M1~M7), siren_url(프론트엔드 사이렌 상세 URL 규칙, 선택),
-          max_pages(A4 최대 쪽수)
-    출력: HTML 문자열. 항목이 없는 섹션은 '소식 없음'으로 표시합니다.
+          max_pages(A4 최대 쪽수, None이면 제한 없음)
+    출력: HTML 문자열. 섹션은 분야의 section_order 순서로 두고, 항목이 없는 섹션은 싣지 않습니다.
 
     심층 분석 분량은 A4 쪽수 추정으로 정합니다. 분석이 있는 항목을 analysis_priority 순서로 한 단계씩
     (없음→brief→standard→full) 올리고, max_pages 안에 들 때만 그 단계를 유지합니다. 문장은 자르지 않습니다.
@@ -597,13 +601,19 @@ def render_daily_report(bundle, domain, *, siren_url=None, max_pages=MAX_PAGES):
     article의 data-analysis-detail·data-estimated-pages에 남깁니다.
     """
 
-    budget = max_pages - PAGE_MARGIN
     report = bundle["reports"][domain]
     analyses = bundle.get("analyses", {})
     # 분량을 먼저 받을 순서는 routing.json의 analysis_priority 기준('먼저 확인', 주 담당, 인명 피해, 새 의무, 기한 등)입니다.
     order = analysis_order(report, bundle["evidence"], analyses, load_routing()["analysis_priority"], bundle["period"]["as_of"])
-    details = dict.fromkeys(order)
     compact = False
+
+    if max_pages is None:
+        details = dict.fromkeys(order, DETAIL_STEPS[-1])
+        budget = float("inf")
+    else:
+        details = dict.fromkeys(order)
+        budget = max_pages - PAGE_MARGIN
+
     markup = _render_domain(bundle, domain, siren_url, details, compact)
     pages = estimate_pages(markup)
 
@@ -611,7 +621,7 @@ def render_daily_report(bundle, domain, *, siren_url=None, max_pages=MAX_PAGES):
         compact = True
         markup = _render_domain(bundle, domain, siren_url, details, compact)
         pages = estimate_pages(markup)
-    else:
+    elif max_pages is not None:
         for step in DETAIL_STEPS:
             for key in order:
                 previous, details[key] = details[key], step
@@ -636,10 +646,10 @@ def _render_domain(bundle, domain, siren_url, details, compact_others):
     period = bundle["period"]
     layout = _domain_layout(report, evidence, period["as_of"])
     entries, anchors, deadlines = layout["entries"], layout["anchors"], layout["deadlines"]
-    bodies, references = {}, {}
+    bodies = {}
 
     for code, bucket in layout["buckets"].items():
-        cards, reference_cards = [], []
+        cards = []
 
         for anchor, group, item, record in bucket:
             title_url = None
@@ -652,10 +662,9 @@ def _render_domain(bundle, domain, siren_url, details, compact_others):
                           analysis=bundle.get("analyses", {}).get(item["evidence_id"]),
                           analysis_detail=details.get(item["evidence_id"]),
                           compact=compact_others and group != "primary", siren_template=siren_template)
-            (reference_cards if group == "references" else cards).append(card)
+            cards.append(card)
 
         bodies[code] = "".join(cards)
-        references[code] = "".join(reference_cards)
 
     priority_lines = []
 
@@ -677,7 +686,8 @@ def _render_domain(bundle, domain, siren_url, details, compact_others):
         status = "우선 조치 항목이 없습니다." if entries else "전날 게시분 기준으로 새로 배정된 소식이 없습니다."
         priority_body = f'<p>{status}</p>'
 
-    sections = "".join(_section(code, bodies[code], references.get(code, "")) for code in SECTIONS)
+    # 분야 리포트는 역할에 맞는 순서로 두고, 소식이 없는 섹션은 싣지 않습니다(전사 종합은 모든 섹션을 보여줍니다).
+    sections = "".join(_section(code, bodies[code]) for code in section_order(domain) if bodies[code])
     return _document(f"{domain} 안전보건 담당자 맞춤 리포트", f"""
 <article class="report-sheet" aria-labelledby="report-title">
   <header>
@@ -696,16 +706,15 @@ def _render_domain(bundle, domain, siren_url, details, compact_others):
   <section aria-labelledby="priority-title">
     <h2 id="priority-title">먼저 확인</h2>
     <div class="report-item report-priority">{priority_body}</div>
-  </section>{sections}
+  </section>{_flow_section(bundle.get("insights", {}).get(domain))}{sections}
 </article>""")
 
 
-def _domain_link(domain, anchor, group=None):
-    """분야 리포트의 해당 항목으로 가는 글자 링크입니다. 예: 'M6 주 담당'."""
+def _domain_link(domain, anchor):
+    """분야 리포트의 해당 항목으로 연결합니다."""
 
-    label = escape(domain) + (f" {GROUP_LABELS[group]}" if group else "")
     href = escape(f"{domain}.html#{anchor}", quote=True)
-    return f'<a class="report-domain-link" href="{href}">{label}</a>'
+    return f'<a class="report-domain-link" href="{href}">{escape(domain)}</a>'
 
 
 def _brief(code, key, entry, siren_template):
@@ -731,28 +740,28 @@ def _brief(code, key, entry, siren_template):
     if record.get("source_url"):
         meta.append(_link(record["source_url"], "원문"))
 
-    links = " · ".join(_domain_link(domain, anchor, group) for domain, group, anchor in entry["links"])
+    links = " · ".join(_domain_link(domain, anchor) for domain, anchor in entry["links"])
     news = _news_rows(record, siren_template)
     return f"""
     <article class="report-item report-brief" id="all-{code}-{entry['index']}">
-      <h3>○ {title}</h3>
+      <h3>{title}</h3>
       <p class="report-date">{" · ".join(meta)}</p>
       <p class="report-domain-links">분야 리포트 · {links}</p>{f'<dl class="report-entry-data">{news}</dl>' if news else ""}
     </article>"""
 
 
 def render_index(bundle, *, siren_url=None):
-    """전사 일일 종합 리포트를 분야별 리포트와 같은 공문서 양식·출처 기준 3개 섹션으로 그립니다.
+    """전사 일일 종합 리포트를 분야별 리포트와 같은 공문서 양식·출처 기준 4개 섹션으로 그립니다.
 
     입력: bundle(reports.json 형식), siren_url(프론트엔드 사이렌 상세 URL 규칙, 선택)
-    출력: HTML 문자열. 여러 분야에 배정된 소식은 한 번만 표시하고 'M6 주 담당' 같은 링크로 각 분야 리포트의 항목에 연결합니다.
+    출력: HTML 문자열. 여러 분야에 배정된 소식은 한 번만 표시하고 각 분야 리포트의 항목에 연결합니다.
     LLM을 다시 호출하지 않고 분야별 결과만 모읍니다.
     """
 
     siren_template = check_siren_url_template(siren_url)
     evidence = bundle["evidence"]
     period = bundle["period"]
-    group_rank = {group: index for index, group in enumerate(GROUP_LABELS)}
+    group_rank = {group: index for index, group in enumerate(GROUP_ORDER)}
     reason_rank = {"before_work": 0, "due_soon": 1, "operational_change": 2}
     combined = {code: {} for code in SECTIONS}
     deadline_links, priorities, rows = {}, {}, []
@@ -776,7 +785,7 @@ def render_index(bundle, *, siren_url=None):
                 if group_rank[group] < entry["rank"]:
                     entry.update(title=item["title"], rank=group_rank[group])
 
-                entry["links"].append((domain, group, anchor))
+                entry["links"].append((domain, anchor))
 
         for key, anchor in layout["deadlines"].items():
             deadline_links.setdefault(key, []).append((domain, anchor))
@@ -860,6 +869,7 @@ def write_report_files(output_dir, bundle, *, siren_url=None):
 
     with TemporaryDirectory(dir=output_dir.parent, prefix=".report-") as staging:
         directory = Path(staging)
+        copytree(FONT_DIR, directory / FONT_DIR.name)
 
         for domain in bundle["reports"]:
             (directory / f"{domain}.html").write_text(render_daily_report(bundle, domain, siren_url=siren_url), encoding="utf-8")

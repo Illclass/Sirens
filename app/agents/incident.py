@@ -18,6 +18,8 @@ from app.agents.law_tools import law_search_tool
 from app.agents.llm import DEFAULT_MODEL, make_client
 from app.agents.loop import Limits, llm_planner, run_research
 from app.agents.tools import Tool, ToolBox, ToolContext, clip
+from app.agents.history import past_reports_tool
+from app.agents.trend_tools import accident_trend_tool
 from app.agents.writing import write_with_evidence
 from app.embeddings import embed_texts
 from app.news.article_kinds import is_roundup
@@ -29,13 +31,16 @@ STATISTIC_CATEGORIES = (
     "떨어짐", "끼임", "부딪힘", "물체에 맞음", "깔림·뒤집힘", "무너짐", "넘어짐", "산소결핍", "화학물질 누출·접촉",
     "화재·폭발·파열", "감전", "빠짐·익사", "절단·베임·찔림", "이상온도 접촉", "기타", "합계",
 )
+# 과거 기록으로 인정하는 근거: 과거 유사 사이렌, 재해조사 사례, 과거 리포트 항목
+HISTORY_KINDS = {"similar_siren", "investigation_case", "document_chunk:siren", "past_report", "verdict"}
 CASE_TYPES = (
     "떨어짐", "깔림·뒤집힘", "끼임", "맞음", "화재·폭발", "중독", "이상온도 접촉", "부딪힘", "익사", "온열질환",
     "중독·질식", "무너짐", "감전",
 )
 PLAN_GOAL = """이 사고(subject)에 대해 다음을 근거로 정리할 수 있을 만큼 조사한다.
 1) 사고 원인 추정의 근거 2) 적용되는 산업안전보건법령 기준 3) 과거 유사 사고·재해조사 사례와의 공통점·차이점
-4) 같은 재해유형의 사망사고 통계 5) 재발 방지 포인트.
+4) 같은 재해유형의 사망사고 통계 5) 재발 방지 포인트 6) 최근 같은 유형·작업 사고의 증감(accident_trend로 재해유형과 작업·설비 단어를 각각 확인)
+7) 앞서 리포트에서 다룬 같은 회사·작업·유형 사고(past_reports로 회사명이나 작업 단어를 찾는다).
 재해유형·작업·설비·장소에 맞는 조사를 고른다. 예: 질식·중독이면 밀폐공간·산소농도 측정·환기 기준과 같은 유형의
 재해조사보고서, 추락이면 작업발판·안전난간·개구부 기준. 이미 근거가 충분한 항목은 다시 조사하지 않는다.
 원인 추정에는 사고 설명만으로 부족하다. 같은 작업·설비·유형의 재해조사보고서에서 실제로 확인된 원인(설비 결함, 작업 방법,
@@ -45,13 +50,19 @@ WRITE_GOAL = """사고 브리핑을 쓴다.
 - suspected_causes: 원인 추정 2~3개. 사고 개요나 기사 문장을 다시 옮겨 쓰지 않는다. 항목마다
   ① 사고를 일으켰을 구체적 위험 요인 하나(어떤 설비·작업 방법·작업계획·관리감독·보호구의 무엇이 빠졌거나 잘못됐을지)를 특정하고,
   ② 그렇게 보는 근거(같은 유형 재해조사보고서에서 확인된 원인, 유사 사고, 기사 속 작업 경위, 조문이 요구하는 조치)를 대고,
-  ③ 이 사고에서 무엇을 확인하면 그 판단이 확정되는지 쓴다. '추정'임을 밝히고, 같은 작업의 사례에서 반복된 원인을 우선한다.
+  ③ 같은 작업에서 현장이 확인하거나 점검할 점을 행동 문장으로 쓴다(예: "~의 덮개 설치 여부를 점검한다").
+  '추정'임을 밝히고, 같은 작업의 사례에서 반복된 원인을 우선한다.
   "안전수칙 미준수", "안전관리 소홀"처럼 모든 사고에 해당하는 일반론은 쓰지 않는다.
 - applicable_rules: 이 사고 작업에 적용되는 법령 조문. rule에 법령명과 조문 번호·제목, requirement에 조문이 요구하는 것,
   relevance에 이 사고와의 연결을 쓴다. 조문 근거(법령 조문 또는 법령 원문)를 반드시 인용한다.
 - similar_cases: 과거 유사 사고나 재해조사 사례와 이 사고의 공통점과 차이점. 그 사례의 근거를 반드시 인용한다.
+  그 사례에 송치·기소·판결 근거가 있으면 누가 어떤 혐의로 어떤 처분을 받았는지 한 줄 덧붙인다(근거에 적힌 그대로).
 - statistics: 같은 재해유형 사망사고 통계(기간·범위를 함께). 통계 근거를 반드시 인용한다.
-- prevention_points: 재발 방지를 위해 현장에서 확인할 점. 공식 예방대책·조문·재해조사 대책에서 고른다."""
+- prevention_points: 재발 방지를 위해 현장에서 확인할 점. 공식 예방대책·조문·재해조사 대책에서 고른다.
+- trends: 최근 같은 유형·작업 사고의 추세 1~2개. 추세 근거의 건수와 판정(증가·감소·비슷)을 그대로 쓰고, 그 추세를 기준으로
+  무엇을 조심하고 특별히 신경 써야 하는지 덧붙인다(예: "최근 30일 증가했으므로 ~ 작업 전 ~을 점검한다").
+  판정이 '표본 적음'인 추세는 쓰지 않는다. 판정을 바꾸거나 과장하지 않는다. 추세 근거를 반드시 인용한다.
+- history: 이 사고와 이어지는 과거 기록(같은 사업장·작업의 과거 사고, 앞서 리포트에서 다룬 같은 유형 사고) 0~2개. 근거가 있을 때만 쓰고, '기록이 없다'는 문장은 쓰지 않는다."""
 
 
 class Finding(BaseModel):
@@ -80,6 +91,8 @@ class IncidentBriefing(BaseModel):
     similar_cases: list[CaseComparison]
     statistics: list[Finding]
     prevention_points: list[Finding]
+    trends: list[Finding]
+    history: list[Finding]
     gaps: list[str]
 
 
@@ -106,8 +119,10 @@ def load_siren(connection, siren_id):
     row = connection.execute(
         """
         SELECT s.id, s.content_id, s.title, s.region, s.industry, s.cause_object, s.accident_date, s.accident_time,
-               s.published_date, s.description, s.prevention_measures, s.source_image_url, t.name
+               COALESCE((c.content_date AT TIME ZONE 'Asia/Seoul')::date, s.published_date),
+               s.description, s.prevention_measures, s.source_image_url, t.name
         FROM public.sirens s LEFT JOIN public.accident_types t ON t.id = s.accident_type_id
+        LEFT JOIN public.content c ON c.content_id = s.content_id
         WHERE s.id = %s
         """,
         (siren_id,),
@@ -144,19 +159,52 @@ def similar_accidents_tool():
         seed = {"siren_id": key, "description": subject["description"], "region": subject["region"],
                 "cause_object": subject["cause_object"], "accident_type": subject["accident_type"]}
 
-        # 게시일이 비어 있으면 'published_date < NULL'로 항상 0건이 되므로 사고일, 그것도 없으면 오늘을 기준으로 삼습니다.
-        before = subject["published_date"] or subject["accident_date"] or date.today().isoformat()
+        dates = [date.fromisoformat(str(value)[:10]) for value in
+                 (context.cutoff_date(), subject.get("published_date")) if value]
+
+        if not dates:
+            return []
+
+        before = min(dates)
 
         with context.connection.cursor(row_factory=dict_row) as cur:
             similar = read_similar_accidents(cur, [seed], before)
 
-        return [Evidence(evidence_id=f"siren:{item['siren_id']}", kind="similar_siren",
-                         title=f"과거 유사 사고(사이렌) {item['accident_date']}", text=item["summary"],
-                         source_url=item["source_url"], metadata={"accident_date": str(item["accident_date"])})
-                for item in similar.get(key, [])]
+        found = [Evidence(evidence_id=f"siren:{item['siren_id']}", kind="similar_siren",
+                          title=f"과거 유사 사고(사이렌) {item['accident_date']}", text=item["summary"],
+                          source_url=item["source_url"], metadata={"accident_date": str(item["accident_date"])})
+                 for item in similar.get(key, [])]
+        return found + _verdicts_for(context.connection, [item["siren_id"] for item in similar.get(key, [])])
 
-    return Tool("find_similar_sirens", "이 사고와 같은 재해유형·비슷한 작업의 과거 사이렌 사고를 찾는다(인자 없음).",
+    return Tool("find_similar_sirens", "이 사고와 같은 재해유형·비슷한 작업의 과거 사이렌 사고를 찾는다(인자 없음). "
+                                       "그 사고에 송치·기소·판결 기사가 연결돼 있으면 함께 돌려준다.",
                 NoArguments, run)
+
+
+def _verdicts_for(connection, siren_ids):
+    """유사 사고에 연결된 송치·기소·판결 기사(VERDICT_NEWS)를 근거로 돌려줍니다. 처분 요약과 원문 대목을 함께 둡니다."""
+
+    if not siren_ids:
+        return []
+
+    rows = connection.execute(
+        """
+        SELECT s.id, s.accident_date, d.document_id, d.title, d.source_url, d.summary,
+               d.metadata->'verdict_news'->>'evidence'
+        FROM public.sirens s
+        JOIN public.content_relation r ON r.source_content_id = s.content_id AND r.relation_type = 'VERDICT_NEWS'
+        JOIN public.content_document cd ON cd.content_id = r.related_content_id AND cd.item_key = 'article'
+        JOIN public.source_document d ON d.document_id = cd.document_id
+        WHERE s.id = ANY(%s)
+        ORDER BY s.accident_date DESC, d.document_id
+        """,
+        (list(siren_ids),),
+    ).fetchall()
+    return [Evidence(evidence_id=f"verdict:{document_id}", kind="verdict",
+                     title=f"과거 유사 사고({accident_date})의 송치·기소·판결 · {title}",
+                     text=clip(f"{summary or ''}\n{quote or ''}", 900), source_url=url,
+                     metadata={"siren_id": str(siren_id), "accident_date": str(accident_date)})
+            for siren_id, accident_date, document_id, title, url, summary, quote in rows]
 
 
 def investigation_cases_tool():
@@ -273,6 +321,12 @@ def _rule_check(field, item, trace):
     if field == "statistics" and "statistics" not in kinds:
         return "통계 항목은 통계 근거를 인용해야 합니다."
 
+    if field == "trends" and "trend" not in kinds:
+        return "추세 항목은 추세 계산 근거를 인용해야 합니다."
+
+    if field == "history" and not kinds & HISTORY_KINDS:
+        return "과거 기록 항목은 과거 사고나 과거 리포트 근거를 인용해야 합니다."
+
     return None
 
 
@@ -281,12 +335,13 @@ def incident_toolbox(*, law_search=search_laws, embed=embed_texts):
         law_search_tool(search=law_search),
         document_search_tool(("investigation", "instruction", "press", "statute", "siren"), embed=embed),
         investigation_cases_tool(), similar_accidents_tool(), statistics_tool(), linked_news_tool(),
+        accident_trend_tool(), past_reports_tool(),
     ])
 
 
 def investigate_incident(connection, siren_id, *, client=None, model=DEFAULT_MODEL,
                          limits=Limits(max_steps=4, max_calls_per_step=4, max_calls=12),
-                         law_search=search_laws, embed=embed_texts):
+                         law_search=search_laws, embed=embed_texts, as_of=None):
     """사이렌 사고 한 건을 조사해 브리핑과 조사 기록을 돌려줍니다.
 
     입력: connection(DB, 읽기만 함), siren_id, client·model(OpenAI), limits(조사 한도), law_search·embed(테스트 대체용)
@@ -294,7 +349,7 @@ def investigate_incident(connection, siren_id, *, client=None, model=DEFAULT_MOD
     """
 
     subject, seed = load_siren(connection, siren_id)
-    context = ToolContext(connection=connection, extra={"subject": subject})
+    context = ToolContext(connection=connection, as_of=as_of, extra={"subject": subject})
 
     # 받은 클라이언트는 호출한 쪽이 닫고, 여기서 만든 클라이언트는 실행이 끝나면 닫습니다.
     with nullcontext(client) if client else make_client(model) as active:

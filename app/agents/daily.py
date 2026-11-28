@@ -5,14 +5,16 @@ generate_daily가 이 파일을 받아 리포트 항목에 붙입니다. 한 항
 """
 import time
 from concurrent.futures import ThreadPoolExecutor
+from datetime import date
 
 import psycopg
 from openai import OpenAIError
 
 from app.agents.evidence import CitationError
+from app.agents.history import domain_flow
 from app.agents.incident import investigate_incident
 from app.agents.law_impact import LAW_FEEDS, analyze_law_change
-from app.agents.llm import DEFAULT_MODEL, AgentModelError
+from app.agents.llm import DEFAULT_MODEL, AgentModelError, make_client
 
 
 # 검토 후보는 담당이 확정되지 않은 항목이라 비용을 들여 분석하지 않습니다.
@@ -44,35 +46,62 @@ def _connect(database_url):
     return connection
 
 
-def _run_one(key, record, database_url, model, runners):
+def _run_one(key, record, database_url, model, runners, as_of):
     started = time.monotonic()
 
     with _connect(database_url) as connection:
         # 근거 ID가 대상을 가리킵니다: 'siren:<UUID>', 'document:<문서 ID>'.
         if record["feed"] == "KOSHA_SIRENS":
-            output = runners["incident"](connection, key.removeprefix("siren:"), model=model)
+            output = runners["incident"](connection, key.removeprefix("siren:"), model=model, as_of=as_of)
         else:
-            output = runners["law"](connection, int(key.removeprefix("document:")), model=model)
+            output = runners["law"](connection, int(key.removeprefix("document:")), model=model, as_of=as_of)
 
     return {**output, "elapsed_seconds": round(time.monotonic() - started, 1)}
 
 
-def run_daily_analyses(payload, *, database_url, model=DEFAULT_MODEL, workers=3, limit=None, runners=None):
+def run_domain_flows(payload, *, database_url, model, flow=domain_flow):
+    """분야마다 최근 동향 인사이트를 씁니다. 과거 리포트·추세가 없는 분야는 모델을 부르지 않고, 한 분야의 실패는 다른 분야를 멈추지 않습니다.
+
+    출력: ({분야: 최근 동향}, {분야: 오류})
+    """
+
+    flows, errors = {}, {}
+
+    with _connect(database_url) as connection, make_client(model) as client:
+        for domain in payload["reports"]:
+            try:
+                result = flow(connection, client, model, payload, domain, payload["period"]["as_of"])
+            except (psycopg.Error, OpenAIError, AgentModelError, ValueError) as error:
+                errors[domain] = f"{type(error).__name__}: {error}"
+                continue
+
+            if result and result["insights"]:
+                flows[domain] = result
+
+    return flows, errors
+
+
+def run_daily_analyses(payload, *, database_url, model=DEFAULT_MODEL, workers=3, limit=None, runners=None,
+                       flows=True):
     """일일 근거의 대상 항목마다 에이전트를 실행합니다.
 
     입력: payload(collect_evidence 일일 근거), database_url, model, workers(동시 실행 수), limit(최대 대상 수),
           runners({"incident", "law"} 실행 함수, 테스트 대체용)
-    출력: {"model", "period", "targets", "analyses": {근거 ID: 에이전트 결과}, "errors": {근거 ID: 사유}}
+    출력: {"model", "period", "targets", "analyses": {근거 ID: 에이전트 결과}, "errors": {근거 ID: 사유},
+           "insights": {분야: 최근 동향}, "insight_errors": {분야: 사유}}
+    flows=False이면 분야별 최근 동향을 만들지 않습니다.
     항목마다 별도 DB 연결을 씁니다(연결 하나를 여러 스레드가 함께 쓰지 않음).
     """
 
     runners = runners or {"incident": investigate_incident, "law": analyze_law_change}
     targets = analysis_targets(payload)[:limit]
     analyses, errors = {}, {}
+    raw_date = payload["period"].get("as_of")
+    as_of = date.fromisoformat(str(raw_date)[:10]) if raw_date else None
 
     def run(key):
         try:
-            return key, _run_one(key, payload["evidence"][key], database_url, model, runners), None
+            return key, _run_one(key, payload["evidence"][key], database_url, model, runners, as_of), None
         except (psycopg.Error, OpenAIError, AgentModelError, CitationError, ValueError) as error:
             return key, None, f"{type(error).__name__}: {error}"
 
@@ -83,4 +112,13 @@ def run_daily_analyses(payload, *, database_url, model=DEFAULT_MODEL, workers=3,
             else:
                 analyses[key] = output
 
-    return {"model": model, "period": payload["period"], "targets": targets, "analyses": analyses, "errors": errors}
+    insights, insight_errors = {}, {}
+
+    if flows:
+        try:
+            insights, insight_errors = run_domain_flows(payload, database_url=database_url, model=model)
+        except (psycopg.Error, OpenAIError) as error:
+            insight_errors = {"*": f"{type(error).__name__}: {error}"}
+
+    return {"model": model, "period": payload["period"], "targets": targets, "analyses": analyses, "errors": errors,
+            "insights": insights, "insight_errors": insight_errors}

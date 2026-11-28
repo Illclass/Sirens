@@ -18,6 +18,8 @@ from app.agents.law_tools import law_search_tool
 from app.agents.llm import DEFAULT_MODEL, make_client
 from app.agents.loop import Limits, llm_planner, run_research
 from app.agents.tools import Tool, ToolBox, ToolContext, clip
+from app.agents.history import past_reports_tool
+from app.agents.trend_tools import law_history_tool
 from app.agents.writing import write_with_evidence
 from app.embeddings import embed_texts
 from app.rag.laws.retriever import search_laws
@@ -30,7 +32,8 @@ COMPARISON_TABLE = ("신구조문", "신·구조문", "신ㆍ구조문")
 PLAN_GOAL = """이 개정 문서(subject)를 담당자가 바로 판단에 쓸 수 있게 분석할 만큼 조사한다. 문구 비교에서 멈추지 않는다.
 1) 바뀐 조항과 바뀐 내용(현행→개정)과 그 실무 의미 2) 개정 이유·배경 3) 적용 대상(사업장 규모·업종·작업·설비·사람)
 4) 새로 생기거나 바뀌는 사업주 의무 5) 위반 시 벌칙·과태료 6) 함께 바뀌거나 확인할 상위법·하위 고시
-7) 시행일·경과규정(예고라면 의견 제출 기한) 8) 해석상 쟁점 9) company_domains의 담당 분야별 영향.
+7) 시행일·경과규정(예고라면 의견 제출 기한) 8) 해석상 쟁점 9) company_domains의 담당 분야별 영향
+10) 같은 법령의 최근 1년 개정·예고 이력(law_history)과 앞서 리포트에서 다룬 같은 법령 개정(past_reports).
 - 대상 문서의 개정이유·주요내용·부칙·경과조치는 read_subject_document로 읽는다(예: "개정이유", "부칙", "경과조치").
 - 바뀐 조항의 현행 조문 전체와 그 의무를 위반했을 때의 벌칙·과태료 조문은 search_law_articles로 찾는다(예: "안전인증 면제 신청 위반 과태료").
 - 관련 하위 고시·지침과 정부 설명은 search_documents(instruction, press)로 확인한다.
@@ -46,6 +49,7 @@ WRITE_GOAL = """개정 영향 분석을 쓴다. 문구를 옮겨 적는 데서 �
   보고·기록, 위험성평가, 비용·예산, 기타 중 하나다.
 - penalties: 이 의무를 어겼을 때의 벌칙·과태료. 벌칙 조문이나 대상 문서에 근거가 있을 때만 쓰고, 없으면 빈 배열로 둔다.
 - related_rules: 이 개정과 함께 확인해야 할 상위법·시행령·시행규칙·고시와 그 이유.
+- history: 같은 법령의 최근 개정·예고나 앞서 리포트에서 다룬 개정과 이번 개정의 관계(후속·재개정·위임 등) 0~2개. 이력 근거에 실제 문서가 있을 때만 쓰고, '이력이 없다'는 문장은 쓰지 않는다.
 - effective: 시행일·경과규정·적용 유예, 예고라면 의견 제출 기한. 근거에 없으면 빈 배열로 두고 gaps에 쓴다.
 - issues: 해석이 갈릴 수 있는 점, 확정 전 바뀔 수 있는 점, 예고안이면 의견 제출로 짚을 만한 점 1~3개.
 - domain_impacts: company_domains 중 업무가 실제로 달라지는 분야만 쓴다. domain은 코드(M1~M7), task는 그 분야 tasks 중 하나를
@@ -90,6 +94,7 @@ class LawImpactAnalysis(BaseModel):
     obligations: list[Obligation]
     penalties: list[Finding]
     related_rules: list[Finding]
+    history: list[Finding]
     effective: list[Finding]
     issues: list[Finding]
     domain_impacts: list[DomainImpact]
@@ -226,6 +231,9 @@ def _impact_check(domains):
         if field == "penalties" and not kinds & (SUBJECT_KINDS | {"law_article", "document_chunk:statute"}):
             return "벌칙·과태료는 법령 조문이나 대상 문서의 근거를 인용해야 합니다."
 
+        if field == "history" and not kinds & {"law_history", "past_report"}:
+            return "개정 이력은 개정 이력이나 과거 리포트 근거를 인용해야 합니다."
+
         if field == "domain_impacts":
             if item.domain not in domains:
                 return f"알 수 없는 담당 분야입니다: {item.domain}"
@@ -242,12 +250,13 @@ def law_impact_toolbox(*, law_search=search_laws, embed=embed_texts):
     return ToolBox([
         subject_document_tool(), law_search_tool(search=law_search),
         document_search_tool(("instruction", "revision", "lawmaking", "press", "statute"), embed=embed),
+        law_history_tool(), past_reports_tool(),
     ])
 
 
 def analyze_law_change(connection, document_id, *, client=None, model=DEFAULT_MODEL,
                        limits=Limits(max_steps=4, max_calls_per_step=4, max_calls=14),
-                       law_search=search_laws, embed=embed_texts, routing=None):
+                       law_search=search_laws, embed=embed_texts, routing=None, as_of=None):
     """개정 문서 한 건의 영향을 분석해 결과와 조사 기록을 돌려줍니다.
 
     입력: connection(DB, 읽기만 함), document_id, client·model, limits, law_search·embed·routing(테스트 대체용)
@@ -258,7 +267,8 @@ def analyze_law_change(connection, document_id, *, client=None, model=DEFAULT_MO
     config = routing or load_routing()
     domains = {code: {"name": spec["name"], "tasks": spec["tasks"]} for code, spec in config["domains"].items()}
     subject = {**subject, "company_domains": domains}
-    context = ToolContext(connection=connection, extra={"subject": subject, "subject_document_id": document_id})
+    context = ToolContext(connection=connection, as_of=as_of,
+                          extra={"subject": subject, "subject_document_id": document_id})
 
     # 받은 클라이언트는 호출한 쪽이 닫고, 여기서 만든 클라이언트는 실행이 끝나면 닫습니다.
     with nullcontext(client) if client else make_client(model) as active:

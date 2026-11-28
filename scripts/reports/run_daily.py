@@ -11,6 +11,7 @@
 - 다시 실행하면 완료된 결과를 재사용합니다. 전부 실패한 심층 분석은 다시 시도합니다.
 - 심층 분석이 실패해도 리포트를 만듭니다. 분석이 복구되면 저장된 초안에 붙여 HTML을 다시 만들고 PDF도 갱신 대상으로 둡니다.
 - 근거 수집이나 초안 생성이 실패하면 멈추고 1을 돌려줍니다.
+- --store는 같은 날짜의 리포트가 바뀌면 DB를 갱신하고, 요청한 분석이 미완료면 적재를 보류합니다.
 - PDF는 크롬(크로미움)으로 인쇄합니다. REPORT_CHROME_PATH 또는 PATH에서 찾고, 없으면 PDF 단계만 건너뜁니다.
 - 스케줄과 서버 환경(크롬 설치, 비밀값)은 인프라에서 정합니다. 서버 수집 배치가 끝난 뒤 실행해야 전날 자료가 들어갑니다.
 """
@@ -26,12 +27,14 @@ import time
 from datetime import date, datetime, timezone
 from pathlib import Path
 
+import psycopg
 from dotenv import load_dotenv
 
 from app.paths import DATA_DIR, ENV_FILE
 from app.reports.analyses import add_impact_references, attach_analyses
 from app.reports.evidence import load_routing
 from app.reports.render import SIREN_URL_ENV, check_siren_url_template, write_report_files
+from app.reports.store import store_daily_report
 from scripts.reports import analyze_daily, collect_evidence, generate_daily
 
 
@@ -78,7 +81,7 @@ def print_pdfs(chrome, html_dir, pdf_dir):
     return sorted(path.name for path in pdf_dir.glob("*.pdf"))
 
 
-def run_analyses(evidence, analyses, model, workers):
+def run_analyses(evidence, analyses, model, workers, previous=None):
     """재시도 결과를 별도 파일에 완성한 뒤 마지막 분석 기록을 갱신합니다."""
 
     with tempfile.TemporaryDirectory(dir=analyses.parent, prefix=".analyses-") as staging:
@@ -92,22 +95,41 @@ def run_analyses(evidence, analyses, model, workers):
             if error.code != 2:
                 raise
 
-            return error.code, None
+            return error.code, previous
 
         if not output.exists():
-            return code, None
+            return code, previous
 
         result = json.loads(output.read_text(encoding="utf-8"))
+
+        if previous:
+            for output_key, error_key in (("analyses", "errors"), ("insights", "insight_errors")):
+                current = result.setdefault(output_key, {})
+                errors = result.setdefault(error_key, {})
+
+                for key, value in previous.get(output_key, {}).items():
+                    if key not in current and (key in errors or "*" in errors):
+                        current[key] = value
+                        errors.pop(key, None)
+
+            output.write_text(json.dumps(result, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+
         output.replace(analyses)
         return code, result
+
+
+def analysis_pending(result):
+    return (result is None or bool(set(result.get("targets", ())) - result.get("analyses", {}).keys())
+            or bool(result.get("insight_errors")))
 
 
 def refresh_report(report, pdf, bundle, result):
     """복구된 분석을 기존 초안에 붙이고, 새 HTML이 준비된 뒤 이전 산출물을 교체합니다."""
 
+    previous = (bundle.get("analyses", {}), bundle.get("insights", {}))
     attach_analyses(bundle, result)
 
-    if not bundle["analyses"]:
+    if (bundle["analyses"], bundle["insights"]) == previous:
         return False
 
     add_impact_references(bundle)
@@ -165,6 +187,7 @@ def main(argv=None):
     parser.add_argument("--workers", type=int, default=3, help="심층 분석 동시 실행 수")
     parser.add_argument("--no-analysis", action="store_true", help="심층 분석 없이 리포트를 만듭니다")
     parser.add_argument("--pdf", action="store_true", help="크롬으로 분야별 PDF를 만듭니다")
+    parser.add_argument("--store", action="store_true", help="리포트를 DB(report·report_content·content_domain)에 적재합니다")
     args = parser.parse_args(argv)
 
     if not args.no_analysis and args.workers < 1:
@@ -211,13 +234,13 @@ def run_day(args, folder):
         if analyses.exists():
             result = json.loads(analyses.read_text(encoding="utf-8"))
 
-        if result is not None and (not result["targets"] or result["analyses"]):
+        if result is not None and not analysis_pending(result):
             run.step("analyses", "reused", output=str(analyses))
             use_analyses = True
         else:
             started = time.monotonic()
-            code, result = run_analyses(evidence, analyses, args.model, args.workers)
-            use_analyses = result is not None and code == 0
+            code, result = run_analyses(evidence, analyses, args.model, args.workers, result)
+            use_analyses = bool(result and (result.get("analyses") or result.get("insights") or code == 0))
             counts = result or {}
             run.step("analyses", "done" if code == 0 else "failed", started,
                      output=str(analyses) if analyses.exists() else None, exit_code=code,
@@ -230,11 +253,10 @@ def run_day(args, folder):
         refreshed = False
 
         try:
-            if use_analyses and result["analyses"]:
+            if use_analyses and (result.get("analyses") or result.get("insights")):
                 bundle = json.loads((report / "reports.json").read_text(encoding="utf-8"))
 
-                if not bundle.get("analyses"):
-                    refreshed = refresh_report(report, pdf, bundle, result)
+                refreshed = refresh_report(report, pdf, bundle, result)
         except (OSError, ValueError) as error:
             run.step("report", "failed", started, error=type(error).__name__)
             print(f"경고: 복구한 분석을 리포트에 붙이지 못했습니다. ({error})", file=sys.stderr)
@@ -275,10 +297,31 @@ def run_day(args, folder):
         else:
             run.step("pdf", "done", started, output=str(pdf), files=files)
 
+    # 5) DB 적재(선택). 다음 리포트의 에이전트가 과거 리포트로 읽습니다.
+    store_deferred = args.store and not args.no_analysis and analysis_pending(result)
+
+    if not args.store:
+        run.step("store", "skipped", reason="--store 없음")
+    elif store_deferred:
+        run.step("store", "deferred", reason="심층 분석 또는 최근 동향 미완료")
+    else:
+        started = time.monotonic()
+        load_dotenv(ENV_FILE)
+
+        try:
+            with psycopg.connect(os.environ["DATABASE_URL"], connect_timeout=5) as connection:
+                stored = store_daily_report(connection, folder)
+        except (KeyError, OSError, ValueError, psycopg.Error) as error:
+            run.step("store", "failed", started, error=f"{type(error).__name__}: {error}")
+            print(f"경고: 리포트 DB 적재 실패 ({type(error).__name__})", file=sys.stderr)
+            return 1
+
+        run.step("store", stored.pop("status"), started, **stored)
+
     run.record["finished_at"] = datetime.now(timezone.utc).isoformat(timespec="seconds")
     run.save()
     print(folder)
-    return 0
+    return int(store_deferred)
 
 
 if __name__ == "__main__":
