@@ -1,19 +1,28 @@
 name: Deploy Kubernetes Manifests
 
 on:
+  # Actions 탭에서 수동으로 실행할 수 있게 허용
   workflow_dispatch:
+  # main 브랜치의 k8s/ 폴더가 변경될 때만 자동 실행
   push:
     branches:
       - main
     paths:
       - 'k8s/**'
 
+# GitHub OIDC 토큰 발급을 위한 최소 권한 설정
 permissions:
   id-token: write
   contents: read
 
+# 연속 머지 시 배포가 동시에 겹치지 않도록 순차 실행 보장
+concurrency:
+  group: deploy-infra
+  cancel-in-progress: false
+
 jobs:
   deploy:
+    # 캠퍼스 네트워크 내 Self-Hosted Runner에서 실행 (AWS OIDC/EKS 접근 허용 IP)
     runs-on: self-hosted
     steps:
       - name: Add Homebrew and Docker to PATH
@@ -28,12 +37,77 @@ jobs:
           role-to-assume: arn:aws:iam::123456789012:role/gha-u2-3
           aws-region: ap-northeast-2
 
-      - name: Apply Kubernetes manifests
+      - name: Apply Kubernetes manifests (preserving live images)
         run: |
+          # 중간 명령 실패·미선언 변수·파이프 오류 발생 시 즉시 중단
+          set -euo pipefail
+
+          # EKS 클러스터 접속용 kubeconfig 갱신 (gha-u2-3 OIDC Role 권한 사용)
           aws eks update-kubeconfig --name skala-us --region ap-northeast-2
+
+          # 원본 k8s/ 파일은 건드리지 않고 임시 폴더에 복사해 적용 (종료 시 자동 삭제)
+          TMP_DIR=$(mktemp -d)
+          trap 'rm -rf "$TMP_DIR"' EXIT
+          cp -r k8s/* "$TMP_DIR/"
+
+          # 클러스터에 현재 실행 중인 최신 앱 이미지를 조회해 임시 YAML의 image 줄만 치환하는 함수
+          # → 앱 레포(kubectl set image)로 배포한 최신 버전을 infra apply가 옛날 태그로 덮어쓰는 사고 방지
+          preserve_image() {
+            local file="$1" kind="$2" resource="$3" container="$4" jsonpath="$5"
+            local live_img
+
+            # 현재 클러스터에서 해당 컨테이너가 사용 중인 이미지 주소 조회 (미배포 리소스면 빈 값 반환)
+            live_img=$(kubectl -n u2-3 get "$kind" "$resource" -o "jsonpath=${jsonpath}" 2>/dev/null || true)
+
+            # 클러스터에 기존 리소스가 없는 최초 배포라면 YAML에 적힌 기본 이미지를 그대로 사용
+            if [ -z "$live_img" ]; then
+              echo "[INFO] ${kind}/${resource} (${container}): 클러스터 기존 이미지 없음 → YAML 기본값 사용"
+              return 0
+            fi
+
+            echo "[INFO] ${kind}/${resource} (${container}): 운영 이미지 유지 → ${live_img}"
+
+            # 임시 YAML에서 정확히 target 컨테이너("- name: <container>") 바로 아래의 "image:" 줄만 최신 이미지로 교체
+            awk -v target="$container" -v img="$live_img" '
+              $0 ~ "^[[:space:]]*-[[:space:]]*name:[[:space:]]*" {
+                in_target = ($0 ~ "^[[:space:]]*-[[:space:]]*name:[[:space:]]*" target "([[:space:]]|$)")
+              }
+              in_target && $0 ~ "^[[:space:]]*image:[[:space:]]*" {
+                match($0, "^[[:space:]]*image:[[:space:]]*")
+                print substr($0, 1, RLENGTH) img
+                in_target = 0
+                next
+              }
+              { print }
+            ' "$file" > "${file}.tmp" && mv "${file}.tmp" "$file"
+          }
+
+          # 1) 앱 레포에서 배포 관리하는 4개 컨테이너의 현재 운영 이미지 유지 (redis는 고정 태그라 제외)
+          preserve_image "$TMP_DIR/spring-deploy.yaml" deployment spring-deploy spring \
+            '{.spec.template.spec.containers[?(@.name=="spring")].image}'
+          preserve_image "$TMP_DIR/react-deploy.yaml" deployment react-deploy react \
+            '{.spec.template.spec.containers[?(@.name=="react")].image}'
+          preserve_image "$TMP_DIR/ai-batch-cronjob.yaml" cronjob sirens-batch-cron sirens-batch \
+            '{.spec.jobTemplate.spec.template.spec.containers[?(@.name=="sirens-batch")].image}'
+          preserve_image "$TMP_DIR/ai-batch-cronjob.yaml" cronjob moel-batch-cron moel-batch \
+            '{.spec.jobTemplate.spec.template.spec.containers[?(@.name=="moel-batch")].image}'
+
+          # 2) 최신 이미지가 유지된 임시 YAML 5종을 u2-3 네임스페이스에 적용
           kubectl -n u2-3 apply \
-            -f k8s/spring-deploy.yaml \
-            -f k8s/react-deploy.yaml \
-            -f k8s/redis-deploy.yaml \
-            -f k8s/ai-batch-cronjob.yaml \
-            -f k8s/ingress.yaml
+            -f "$TMP_DIR/spring-deploy.yaml" \
+            -f "$TMP_DIR/react-deploy.yaml" \
+            -f "$TMP_DIR/redis-deploy.yaml" \
+            -f "$TMP_DIR/ai-batch-cronjob.yaml" \
+            -f "$TMP_DIR/ingress.yaml"
+
+          # 3) OIDC Role에 ServiceMonitor 권한이 있을 때만 적용 (권한 없으면 배포 실패 없이 경고 후 스킵)
+          if kubectl -n u2-3 auth can-i create servicemonitors.monitoring.coreos.com >/dev/null 2>&1 \
+            && kubectl -n u2-3 auth can-i patch servicemonitors.monitoring.coreos.com >/dev/null 2>&1; then
+            kubectl -n u2-3 apply -f "$TMP_DIR/servicemonitor.yaml"
+          else
+            echo "[WARN] OIDC Role에 ServiceMonitor 권한 없음 → servicemonitor.yaml 건너뜀 (캠퍼스 kubectl로 수동 적용)"
+          fi
+
+          # 4) 웹·API Deployment 새 파드가 정상 Ready 될 때까지 최대 3분간 검증
+          kubectl -n u2-3 rollout status deployment/spring-deploy --timeout=180s
+          kubectl -n u2-3 rollout status deployment/react-deploy --timeout=180s
