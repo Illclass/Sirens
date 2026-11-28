@@ -1,0 +1,1510 @@
+{
+  "routing_version": 18,
+  "mode": "daily",
+  "report_fields": {
+    "facts": "핵심 내용",
+    "action": "확인·조치",
+    "evidence": "근거"
+  },
+  "priority_policy": {
+    "max_items": 3,
+    "order": [
+      {
+        "code": "before_work",
+        "criterion": "사고 예방을 위해 다음 작업 전에 현장에 전달하거나 확인할 조치가 있는 항목"
+      },
+      {
+        "code": "due_soon",
+        "criterion": "오늘이나 내일까지 제출 또는 대응해야 하는 공식 기한이 있는 항목"
+      },
+      {
+        "code": "operational_change",
+        "criterion": "실제 업무 절차, 점검 항목 또는 내부 기준을 바꿀 근거가 있는 항목"
+      }
+    ],
+    "tie_break": "같은 종류의 기한은 마감일이 빠른 순서, 사고는 사고일이 최근인 순서, 그 외에는 공개일이 최근인 순서로 표시한다.",
+    "summary": "대상과 할 일을 한 줄로 적는다. 원문에 근거가 있는 점검·전달·변경 사항이 없으면 본문이나 참조에 둔다."
+  },
+  "writing_policy": {
+    "selection": "원문에서 확인한 사실이 담당 업무의 대상이나 판단에 연결되는 항목을 고른다. 제목 키워드나 검증된 기사 링크만으로 회사 업무에 영향이 있다고 판단하지 않는다. 먼저 확인할 구체적인 조건이 있다면 검토 후보로 두고, 연결 근거가 없다면 본문에서 제외한다.",
+    "impact": "담당자가 알아보는 말로 어떤 일의 어느 부분을 확인하거나 바꿔야 하는지 설명한다. 사내 적용 여부가 미확인이라면 적용할 작업·사업장·문서가 있는지 먼저 확인해야 한다고 쓴다. 회사의 현황, 의무 또는 기존 문서의 문제를 추정하지 않는다.",
+    "action": "확인·조치 한 블록에 담당 업무와 연결되는 이유와 확인할 내용을 적는다. 담당자나 일정을 정해 일을 배정하지 않는다. 사고는 장소의 세부 상황보다 사고 유형, 파악된 위험요인, 공식 자료에서 확인할 수 있는 예방조치를 우선한다. 유사 작업 여부 확인은 그 결과가 실제 조치를 바꿀 때만 쓴다."
+  },
+  "period": {
+    "start": "2026-11-09",
+    "end": "2026-11-09",
+    "as_of": "2026-11-10",
+    "timezone": "Asia/Seoul"
+  },
+  "reports": {
+    "M1": {
+      "name": "경영계획·경영진 보고",
+      "section_order": [
+        "verdict",
+        "incident",
+        "law",
+        "policy"
+      ],
+      "tasks": [
+        "안전보건 경영계획·KPI",
+        "CSPO·이사회 보고",
+        "안전보건관리비",
+        "관계수급사 역량",
+        "통신4사 협의체"
+      ],
+      "perspective": "경영진이 알아야 할 위험 신호와 결정 사항의 관점에서 본다. 사고는 같은 유형이 반복될 때 KPI·예산·경영진 보고에 반영할 점을, 정책은 비용·지표·보고 안건에 생기는 변화를 짚는다.",
+      "writing_guidance": {
+        "impact": "원문의 변경 항목 때문에 달라지는 사내 문서를 하나만 고른다(경영계획, KPI 정의서, 예산 가이드, 경영진 보고자료 중). 그 문서에서 달라지는 지표·비용·보고 항목을 원문의 표현으로 적는다.",
+        "action": "원문의 구체적인 변경 항목(대상, 금액, 방식 등)을 이름으로 들고, 그 항목을 내부 문서의 어느 부분과 대조할지 적는다. 경영진 결정이 필요하면 결정할 안건을 한 줄로 쓴다.",
+        "review": "확정된 비용 변경과 예산 검토 가정을 구분하고 회사 영향액이나 승인 완료 여부를 추정하지 않는다."
+      },
+      "primary": [
+        {
+          "evidence_id": "document:966",
+          "code": "LAW-BU",
+          "default_action": "예산·집행 기준 및 가이드 영향 검토"
+        }
+      ],
+      "references": [
+        {
+          "evidence_id": "document:3820",
+          "code": "NEWS-VD"
+        }
+      ],
+      "review": [],
+      "deadline_reminders": []
+    },
+    "M2": {
+      "name": "이행점검·정책 동향",
+      "section_order": [
+        "law",
+        "policy",
+        "verdict",
+        "incident"
+      ],
+      "tasks": [
+        "이행점검",
+        "안전보건 예산",
+        "정부·안전보건공단 동향 및 신규정책",
+        "안전보건 체계 고도화",
+        "대외 PR"
+      ],
+      "perspective": "정부 감독·정책의 방향과 사내 이행점검의 관점에서 본다. 문서가 입법·행정예고인지 확정된 제·개정인지와 시행일·의견 제출 기한을 먼저 밝히고, 무엇이 감독·점검 대상이 되는지와 사내 점검표에서 대조할 항목을 짚는다.",
+      "writing_guidance": {
+        "impact": "원문의 대상·변경 항목·시행일 또는 공식 기한 중 이행점검이나 정책 대응에 영향을 주는 것을 골라, 영향을 받는 점검 항목이나 일정 하나를 적는다.",
+        "action": "확인·검토·적용을 구분해 쓴다. 확인할 것은 원문의 구체적인 변경 항목(대상·의무·절차)과 시행일 또는 의견 제출 기한, 검토할 것은 그 변경이 사내 이행점검표·감독 대응 절차에 미치는 영향, 업무에 적용할 것은 수정하거나 새로 기록할 점검 항목이다. 설비 감독 결과는 지적된 설비별로 무엇을 대조할지, 누락이 확인되면 어떤 보완이 필요한지 적는다.",
+        "review": "입법·행정예고는 공식 기한과 내부 검토 시점을 구분하고 발표의 확정 상태를 표시한다."
+      },
+      "primary": [
+        {
+          "evidence_id": "document:968",
+          "code": "GOV-PO",
+          "default_action": "정책 영향 및 내부 공유 필요성 판단"
+        }
+      ],
+      "references": [
+        {
+          "evidence_id": "document:966",
+          "code": "LAW-BU"
+        }
+      ],
+      "review": [],
+      "deadline_reminders": [
+        {
+          "evidence_id": "document:1188",
+          "days_remaining": 3,
+          "routing_status": "suggested"
+        },
+        {
+          "evidence_id": "document:1190",
+          "days_remaining": 0,
+          "routing_status": "suggested"
+        }
+      ]
+    },
+    "M3": {
+      "name": "수급업체·보호구 관리",
+      "section_order": [
+        "incident",
+        "law",
+        "verdict",
+        "policy"
+      ],
+      "tasks": [
+        "적격수급업체",
+        "관계수급사 평가·역량",
+        "도급·발주 구조",
+        "산업안전보건관리비",
+        "안전보호구",
+        "BP 제재"
+      ],
+      "perspective": "수급업체 작업과 보호구의 관점에서 본다. 도급·협력사 작업에서 같은 위험이 생길 지점과 계약·평가·보호구 기준에서 확인할 점을 짚는다.",
+      "writing_guidance": {
+        "impact": "원문이 바꾸는 수급업체 평가·계약·관리비·보호구·제재 기준 중 해당하는 것 하나를 고르고, 그 기준에서 달라지는 조항·증빙·점검 항목을 원문의 표현으로 적는다.",
+        "action": "원문의 구체적인 요구사항을 이름으로 들고, 계약 견본이나 현장 기록의 어느 조항·증빙과 대조할지 적는다.",
+        "review": "원·하청의 책임, 수급사의 역량 평가 결과, 제재 여부는 원문이나 내부 근거가 있을 때만 확정한다."
+      },
+      "primary": [],
+      "references": [
+        {
+          "evidence_id": "document:966",
+          "code": "LAW-BU"
+        }
+      ],
+      "review": [],
+      "deadline_reminders": []
+    },
+    "M4": {
+      "name": "법정 선임·보건관리",
+      "section_order": [
+        "law",
+        "incident",
+        "policy",
+        "verdict"
+      ],
+      "tasks": [
+        "법정 선임",
+        "보건관리",
+        "산안위·안전보건협의체",
+        "공중이용시설 중대시민재해",
+        "이행점검"
+      ],
+      "perspective": "법정 선임·보건관리·위원회 운영의 관점에서 본다. 건강 영향, 측정·검진, 산업안전보건위원회·협의체 안건으로 다룰 점을 짚는다.",
+      "writing_guidance": {
+        "impact": "원문이 바꾸는 법정 선임·보건관리·위원회 운영·시설 점검 요건 중 해당하는 것을 골라, 확인할 대상·주기·증빙을 원문의 표현으로 적는다.",
+        "action": "원문의 적용 대상과 요건을 이름으로 들고, 담당 조직의 대장이나 운영 기록에서 대조할 항목과 확인이 필요한 사업장·증빙을 특정한다.",
+        "review": "법정 선임·보건관리 의무의 회사 적용 여부와 시행일을 근거 없이 단정하지 않는다."
+      },
+      "primary": [],
+      "references": [],
+      "review": [],
+      "deadline_reminders": []
+    },
+    "M5": {
+      "name": "위험성평가·중대재해 대응",
+      "section_order": [
+        "incident",
+        "law",
+        "verdict",
+        "policy"
+      ],
+      "tasks": [
+        "위험성평가 고도화",
+        "중대재해 대응 매뉴얼",
+        "비상대응훈련",
+        "중대재해감축 로드맵",
+        "ESG",
+        "사이렌 사례"
+      ],
+      "perspective": "위험성평가와 중대재해 대응의 관점에서 본다. 사고의 위험요인이 위험성평가에서 빠지기 쉬운 지점, 재검토할 평가 항목과 감소대책, 비상대응 절차에서 확인할 점을 짚는다.",
+      "detail_fields": {
+        "case": [
+          {
+            "label": "위험성평가 재검토",
+            "guide": "위험성평가에서 빠지기 쉬운 위험요인과 평가 항목을 쓴다."
+          },
+          {
+            "label": "감소대책",
+            "guide": "평가표에 반영할 대책 한두 개를 쓴다. 공식 예방대책의 조건과 '또는' 대안을 바꾸지 않는다."
+          }
+        ]
+      },
+      "writing_guidance": {
+        "impact": "사고 사례는 사고 작업과 위험요인을 들어 위험성평가표·작업계획서에서 확인할 위험과 예방조치를 적는다. 정책은 원문의 변경 항목과 연결되는 매뉴얼·훈련·ESG 자료 하나를 고른다.",
+        "action": "위험성평가표·작업계획서에서 재검토할 위험요인과 감소대책을 특정한다. 비상대응 절차와 연결되면 확인할 대목을 적는다.",
+        "review": "정책 예고는 예고안 중 검토할 변경 대목과 대조할 사내 문서, 의견 제출 필요성 판단에 쓸 근거를 적는다."
+      },
+      "primary": [
+        {
+          "evidence_id": "siren:39aa2764-7a30-5379-91e1-2fa61738a4cf",
+          "code": "NEWS-SI",
+          "default_action": "사례 분석·월간 공유 및 유사 위험 점검"
+        },
+        {
+          "evidence_id": "siren:4eb43bb5-43aa-5ced-93ca-39c9455190b8",
+          "code": "NEWS-SI",
+          "default_action": "사례 분석·월간 공유 및 유사 위험 점검"
+        },
+        {
+          "evidence_id": "siren:fac20f29-435d-5da6-9b7b-188e0be3515b",
+          "code": "NEWS-SI",
+          "default_action": "사례 분석·월간 공유 및 유사 위험 점검"
+        }
+      ],
+      "references": [
+        {
+          "evidence_id": "document:2821",
+          "code": "NEWS-AC"
+        },
+        {
+          "evidence_id": "document:2822",
+          "code": "NEWS-AC"
+        }
+      ],
+      "review": [],
+      "deadline_reminders": []
+    },
+    "M6": {
+      "name": "안전보건 AT/DT·사고사례 공유",
+      "section_order": [
+        "incident",
+        "policy",
+        "law",
+        "verdict"
+      ],
+      "tasks": [
+        "안전보건 AT/DT",
+        "위험성평가 고도화",
+        "AI 중대재해 News",
+        "Safety Moment",
+        "홈페이지",
+        "분당 안전관리"
+      ],
+      "perspective": "사고사례 공유와 교육의 관점에서 본다. 누구에게(어떤 작업자·현장) 어떤 핵심 메시지를 한 줄로 전달할지, Safety Moment나 교육에서 강조할 장면과 작업자에게 던질 질문을 짚는다.",
+      "detail_fields": {
+        "case": [
+          {
+            "label": "전달 대상",
+            "guide": "이 사례를 들을 작업자·현장을 구체적으로 쓴다."
+          },
+          {
+            "label": "핵심 메시지",
+            "guide": "현장에 그대로 말할 문장 하나를 쓴다."
+          },
+          {
+            "label": "교육 포인트",
+            "guide": "작업자에게 던질 질문 하나와 보여줄 위험 장면을 쓴다."
+          },
+          {
+            "label": "공유 채널",
+            "guide": "Safety Moment, 홈페이지, AI 중대재해 News 중 이 사례를 어디에 어떤 형태로 올릴지 쓴다. 맞는 채널이 없으면 그 이유를 짧게 쓴다."
+          }
+        ]
+      },
+      "writing_guidance": {
+        "impact": "공유할 사례라면 그 자료가 필요한 작업자와 사고 예방에 도움이 되는 구체 항목을 원문에서 골라 적는다. 디지털 기록·양식과 관련되면 해당 기록 하나를 고른다.",
+        "action": "전달 대상(작업자·현장)과 한 줄 핵심 메시지, Safety Moment나 교육에서 강조할 점을 원문의 표현으로 쓴다. 디지털 양식을 바꾸자는 제안에는 바꿀 필드와 그 이유를 적는다. 업무 목록의 채널·업무 이름을 그대로 나열하지 않는다.",
+        "review": "정책 예고는 적용 여부 확인이 필요한 변경 사항을 특정하고, 확인할 양식·증빙 또는 협의할 담당자를 명시한다. 소식과 무관한 산출물은 억지로 배정하지 않는다."
+      },
+      "primary": [
+        {
+          "evidence_id": "document:2821",
+          "code": "NEWS-AC",
+          "default_action": "유사 작업·사고 예방조치 확인 및 사례 전파"
+        },
+        {
+          "evidence_id": "document:2822",
+          "code": "NEWS-AC",
+          "default_action": "유사 작업·사고 예방조치 확인 및 사례 전파"
+        }
+      ],
+      "references": [
+        {
+          "evidence_id": "document:968",
+          "code": "NEWS-AC"
+        },
+        {
+          "evidence_id": "siren:39aa2764-7a30-5379-91e1-2fa61738a4cf",
+          "code": "NEWS-SI"
+        },
+        {
+          "evidence_id": "siren:4eb43bb5-43aa-5ced-93ca-39c9455190b8",
+          "code": "NEWS-SI"
+        },
+        {
+          "evidence_id": "siren:fac20f29-435d-5da6-9b7b-188e0be3515b",
+          "code": "NEWS-SI"
+        }
+      ],
+      "review": [],
+      "deadline_reminders": []
+    },
+    "M7": {
+      "name": "그룹 SHE·현장 우수사례",
+      "section_order": [
+        "policy",
+        "incident",
+        "law",
+        "verdict"
+      ],
+      "tasks": [
+        "그룹 SHE",
+        "안전보건 예산",
+        "현장 우수사례·포상",
+        "NW센터 이슈",
+        "안전보건 BM"
+      ],
+      "perspective": "그룹 공유와 현장 비교의 관점에서 본다. 다른 현장과 비교할 운영 방식과 그룹에 공유할 시사점을 짚는다.",
+      "writing_guidance": {
+        "impact": "원문 사례의 운영 방식·적용 조건 중 자체 현장과 비교할 항목을 골라 적는다. 예산이나 포상 검토와 연결되면 그 항목 하나를 적는다.",
+        "action": "사례에서 확인된 운영 방식과 적용 조건을 이름으로 들고, 비교할 자체 현장이나 검토 항목을 적는다.",
+        "review": "외부 우수사례를 내부 적용이나 포상 대상으로 확정하기 전에 적용 범위와 확인할 증빙을 적는다."
+      },
+      "primary": [],
+      "references": [
+        {
+          "evidence_id": "document:966",
+          "code": "LAW-BU"
+        }
+      ],
+      "review": [],
+      "deadline_reminders": []
+    }
+  },
+  "unclassified": [
+    "document:967",
+    "document:969",
+    "document:970",
+    "document:971",
+    "document:1015"
+  ],
+  "evidence": {
+    "document:966": {
+      "feed": "MOEL_PRESS",
+      "document_id": 966,
+      "external_id": "20214",
+      "title": "‘산재보상 대리인 제도’ 정부 예산안 확정",
+      "document_kind": "press_release",
+      "source_url": "https://www.moel.go.kr/news/enews/report/enewsView.do?news_seq=20214",
+      "published_date": "2026-11-09",
+      "fetched_at": "2026-11-19 09:47:16.584785+09:00",
+      "processing_status": "processed",
+      "content_id": 954,
+      "notice_kind": null,
+      "notice_number": null,
+      "announced_on": null,
+      "opinion_end_date": null,
+      "opinion_submission_url": null,
+      "purpose": null,
+      "major_changes": null,
+      "deadline_sources": null,
+      "deadline_time": null,
+      "deadline_not_elapsed": false,
+      "selection": [
+        "published_in_period"
+      ],
+      "rule_matches": [
+        {
+          "code": "LAW-BU",
+          "basis": "title",
+          "keywords": [
+            "예산",
+            "산재"
+          ]
+        }
+      ],
+      "suggested_routes": [
+        "LAW-BU"
+      ],
+      "body_excerpt": "- 2027년도 예산 39억 원 반영, 내년 3월부터 본격 시행 - 근로복지공단(이사장 박승흡)은 지난 9월 국회 본회의를 통과한 ‘산재보상 대리인 제도’ 관련 법안(산업재해보상보험법 개정안, '27.3.30. 시행)의 2027년 운영 예산 39억 원이 정부안으로 확정되면서 저소득 노동자의 산재보상 수급권 보호를 위한 제도적 기반이 마련되었다고 밝혔다. 이번에 도입되는 ‘산재보상 대리인 제도’는 ‘일하는 모든 사람이 건강하고 안전한 나라’라는 국정과제의 일환이며, 산재보험 적용 대상자 중 월평균보수가 300만 원 미만인 저소득 노동자(유족)가 지원대상이다. 경제적 여건으로 산재 신청 시 어려움을 겪던 이들이 변호사·노무사 등 전문가의 법률 조력을 무료로 받을 수 있게 되었다는 점에서 의미가 크다. 업무상 질병(난청·진폐 등 제외)에 대한 보험급여 및 유족급여 청구뿐만 아니라, 해당 처분에 대한 이의제기(심사 또는 재심사 청구)까지 지원을 받을 수 있다. 국가가 선임 비용을 지원하므로 본인 부담은 없다. 대리인의 보수는 사건 1건당 최대 70만 원 수준이다. 제도 도입을 통해 산재노동자의 …",
+      "chunks": [
+        {
+          "document_id": 966,
+          "content_id": 954,
+          "chunk_id": "937d55e0-a6b8-597d-9e71-c4df1a15301a",
+          "attachment_id": 1018,
+          "page_start": 1,
+          "page_end": 1,
+          "attachment_url": "https://www.moel.go.kr/common/downloadFile.do?file_seq=20261100420&bbs_seq=20214&bbs_id=12&file_ext=pdf",
+          "source_sha256": "e661600716a1357c62265f75a42896826e5d3fa0cb24805e0f07d1e4ac7fe9b2",
+          "excerpt": "보도자료: ‘산재보상 대리인 제도’ 정부 예산안 확정 등록일: 2026-11-09 - 2027년도 예산 39억 원 반영, 내년 3월부터 본격 시행 - 근로복지공단(이사장 박승흡)은 지난 9월 국회 본회의를 통과한 ‘산재보상 대리인 제도’ 관련 법안(산업재해보상보험법 개정안, '27.3.30. 시행)의 2027년 운영 예산 39억 원이 정부안으로 확정되면서 저소득 노동자의 산 재보상 수급권 보호를 위한 제도적 기반이 마련되었다고 밝혔다. 이번에 도입되는 ‘산재보상 대리인 제도’는 ‘일하는 모든 사람이 건강하고 안전한 나라’라는 국정과제의 일환이며, 산재보험 적용 대상자 중 월평균 보수가 300만 원 미만인 저소득 노동자(유족)가 지원대상이다. 경제적 여건 으로 산재 신청 시 어려움을 겪던 이들이 변호사·노무사 등 전문가의 법률 조력을 무료로 받을 수 있게 되었다는 점에서 의미가 크다. 업무상 질병(난청·진폐 등 제외)에 대한 보험급여 및 유족급여 청구뿐만 아니라, 해당 처분에 대한 이의제기(심사 또는 재심사 청구)까지 지원을 받을 수 있다. 국가가 선임 비용을 지원하므로 본인 부담은 없다.…"
+        },
+        {
+          "document_id": 966,
+          "content_id": 954,
+          "chunk_id": "ca27395d-971e-5335-872e-a307f9b8ce2c",
+          "attachment_id": 1018,
+          "page_start": 1,
+          "page_end": 2,
+          "attachment_url": "https://www.moel.go.kr/common/downloadFile.do?file_seq=20261100420&bbs_seq=20214&bbs_id=12&file_ext=pdf",
+          "source_sha256": "e661600716a1357c62265f75a42896826e5d3fa0cb24805e0f07d1e4ac7fe9b2",
+          "excerpt": "보도자료: ‘산재보상 대리인 제도’ 정부 예산안 확정 등록일: 2026-11-09 근로복지공단 박승흡 이사장은 “산재보상 대리인 제도는 국가가 산재 신청의 문턱을 낮추고 산재노동자의 수급권을 실질적으로 보호하겠다는 강력한 의지의 결과”라며, “우수한 대리인 인력 풀을 구성하는 등 철저한 준비를 통해 제도가 현장에 성공적으로 안착할 수 있도록 최선을 다하겠다”라고 밝혔다. 담당 부서 사회복귀지원국 책임자 부 장 황갑주(052-704-7581) 사회복귀계획부 담당자 팀 장 김태옥(052-704-7573)"
+        }
+      ],
+      "related_news": [],
+      "routing_signals": [],
+      "related_laws": [],
+      "similar_accidents": []
+    },
+    "document:967": {
+      "feed": "MOEL_PRESS",
+      "document_id": 967,
+      "external_id": "20215",
+      "title": "일하는 사람의 든든한 사회안전매트, 국민이 이름 짓는다!",
+      "document_kind": "press_release",
+      "source_url": "https://www.moel.go.kr/news/enews/report/enewsView.do?news_seq=20215",
+      "published_date": "2026-11-09",
+      "fetched_at": "2026-11-19 09:47:16.839248+09:00",
+      "processing_status": "processed",
+      "content_id": 955,
+      "notice_kind": null,
+      "notice_number": null,
+      "announced_on": null,
+      "opinion_end_date": null,
+      "opinion_submission_url": null,
+      "purpose": null,
+      "major_changes": null,
+      "deadline_sources": null,
+      "deadline_time": null,
+      "deadline_not_elapsed": false,
+      "selection": [
+        "published_in_period"
+      ],
+      "rule_matches": [],
+      "suggested_routes": [],
+      "body_excerpt": "- 11.9.~11.20. 가칭K-노동복지회의소 대국민 명칭 공모 실시 고용노동부(장관 김영훈)는 가칭K-노동복지회의소의 새로운 명칭을 11월 9일(월)부터 11월 20일(금)까지 공모한다. 디지털·플랫폼 경제의 확산으로 플랫폼·프리랜서 등 일하는 방식이 변화하고 있지만, 기존 근로자 중심의 제도로는 다양한 형태로 일하는 사람들을 충분히 지원하는데 한계가 있다. 이에 정부는 기존 사각지대를 보완하고, 일하는 사람들의 생활안정과 복지 증진을 위한 새로운 지원체계(가칭K-노동복지회의소)를 마련하고 있다. 이번 공모는 이러한 정책 의미와 가치를 담은 이름을 국민과 함께 발굴하기 위해 마련됐다. 일하는 사람의 복지와 권익 증진에 관심 있는 국민 누구나 참여할 수 있으며, 네이버폼(https://naver.me/GrgcnKFT)을 통해 제안 명칭과 이유를 제출하면 된다. 당선작은 12월 1일(화)에 예정된 타운홀미팅에서 발표할 계획이다. ※ 자세한 내용은 고용노동부 공식 홈페이지(고용노동부> 뉴스·소식> 공지사항)를 통해 확인 가능 한편, 고용노동부는 지난 8월부터 가칭K-노동복지회의소 준비 작업…",
+      "chunks": [
+        {
+          "document_id": 967,
+          "content_id": 955,
+          "chunk_id": "58b291a0-b379-586b-a38b-266b8a3d14c6",
+          "attachment_id": 1020,
+          "page_start": 1,
+          "page_end": 1,
+          "attachment_url": "https://www.moel.go.kr/common/downloadFile.do?file_seq=20261100481&bbs_seq=20215&bbs_id=12&file_ext=pdf",
+          "source_sha256": "343af880926a385b647bd2e57b6968d5b6d1fac5eec358a06ac6f590b2334bb4",
+          "excerpt": "보도자료: 일하는 사람의 든든한 사회안전매트, 국민이 이름 짓는다! 등록일: 2026-11-09 - 11.9.~11.20. ｢가칭K-노동복지회의소｣ 대국민 명칭 공모 실시 고용노동부(장관 김영훈)는 ｢가칭K-노동복지회의소｣의 새로운 명칭을 11월 9일(월)부터 11월 20일(금)까지 공모한다. 디지털·플랫폼 경제의 확산으로 플랫폼·프리랜서 등 일하는 방식이 변화하고 있지만, 기존 근로자 중심의 제도로는 다양한 형태로 일하는 사람들을 충분히 지원하는데 한계가 있다. 이에 정부는 기존 사각지대를 보완하고, 일하는 사람들의 생활안정과 복지 증진을 위한 새로운 지원체계 (가칭K-노동복지회의소)를 마련하고 있다. 이번 공모는 이러한 정책 의미와 가치를 담은 이름을 국민과 함께 발굴하기 위해 마련됐다. 일하는 사람의 복지와 권익 증진에 관심 있는 국민 누구나 참여할 수 있으며, 네이버폼(https://naver.me/GrgcnKFT)을 통해 제안 명칭과 이유를 제출하면 된다. 당선작은 12월 1일(화)에 예정된 타운홀미팅에서 발표할 계획이다. ※ 자세한 내용은 고용노동부 공식 홈페이지(고용노동부> …"
+        },
+        {
+          "document_id": 967,
+          "content_id": 955,
+          "chunk_id": "b23c5a28-29db-5e93-b453-565337ca4d1e",
+          "attachment_id": 1020,
+          "page_start": 1,
+          "page_end": 1,
+          "attachment_url": "https://www.moel.go.kr/common/downloadFile.do?file_seq=20261100481&bbs_seq=20215&bbs_id=12&file_ext=pdf",
+          "source_sha256": "343af880926a385b647bd2e57b6968d5b6d1fac5eec358a06ac6f590b2334bb4",
+          "excerpt": "보도자료: 일하는 사람의 든든한 사회안전매트, 국민이 이름 짓는다! 등록일: 2026-11-09 표 p1_t0 헤더 후보(미검증) 행 1: 열 1: 담당 부서 | 열 2: 노동정책관 노무제공자지원과 노동회의소 출범 준비 TF | 열 3: 책임자 | 열 4: 팀 장 홍유란(044-202-7730) 행 2: 열 1: 담당 부서 | 열 2: 노동정책관 노무제공자지원과 노동회의소 출범 준비 TF | 열 3: 담당자 | 열 4: 사무관 손윤지(044-202-7726) 행 3: 열 1: 담당 부서 | 열 2: 노동정책관 노무제공자지원과 노동회의소 출범 준비 TF | 열 3: 담당자 | 열 4: 주무관 김현화(044-202-7729)"
+        },
+        {
+          "document_id": 967,
+          "content_id": 955,
+          "chunk_id": "9963f438-0233-5b15-8716-8897418be954",
+          "attachment_id": 1020,
+          "page_start": 2,
+          "page_end": 2,
+          "attachment_url": "https://www.moel.go.kr/common/downloadFile.do?file_seq=20261100481&bbs_seq=20215&bbs_id=12&file_ext=pdf",
+          "source_sha256": "343af880926a385b647bd2e57b6968d5b6d1fac5eec358a06ac6f590b2334bb4",
+          "excerpt": "보도자료: 일하는 사람의 든든한 사회안전매트, 국민이 이름 짓는다! 등록일: 2026-11-09 붙임 가칭K-노동복지회의소 국민 참여 명칭 공모전 포스터"
+        }
+      ],
+      "related_news": [],
+      "routing_signals": [],
+      "related_laws": [],
+      "similar_accidents": []
+    },
+    "document:968": {
+      "feed": "MOEL_PRESS",
+      "document_id": 968,
+      "external_id": "20217",
+      "title": "㈜아워홈 산업안전·근로기준  합동 감독·점검 결과 발표",
+      "document_kind": "press_release",
+      "source_url": "https://www.moel.go.kr/news/enews/report/enewsView.do?news_seq=20217",
+      "published_date": "2026-11-09",
+      "fetched_at": "2026-11-19 09:47:17.864376+09:00",
+      "processing_status": "processed",
+      "content_id": 956,
+      "notice_kind": null,
+      "notice_number": null,
+      "announced_on": null,
+      "opinion_end_date": null,
+      "opinion_submission_url": null,
+      "purpose": null,
+      "major_changes": null,
+      "deadline_sources": null,
+      "deadline_time": null,
+      "deadline_not_elapsed": false,
+      "selection": [
+        "published_in_period"
+      ],
+      "rule_matches": [
+        {
+          "code": "GOV-PO",
+          "basis": "title",
+          "keywords": [
+            "합동 감독",
+            "감독·점검 결과"
+          ]
+        },
+        {
+          "code": "NEWS-AC",
+          "basis": "related_work",
+          "keywords": [
+            "사망사고",
+            "추락",
+            "끼임",
+            "감전"
+          ]
+        }
+      ],
+      "suggested_routes": [
+        "GOV-PO"
+      ],
+      "body_excerpt": "…과태료 2,350만원), 46명 중 44명은 협력업체 노동자였다. 안전보건규칙 위반은 총 14건으로 끼임, 감전, 추락 위험요인을 확인했다. 6건은 사법처리, 7건은 시정조치, 1건은 과태료를(30만원) 부과한다. 주요 위반사항은 ① 컨베이어 벨트 사이 끼임 방지조치 미실시 (→ 벨트와 롤러 등 회전체 사이에 신체 일부가 끼일 위험), ② 두부 제조기 동력전달부 체인 덮개 미설치 (→ 회전하는 체인과 스프라켓 사이 손팔 등이 끼일 위험), ③ 믹서기 투입 개구부 방호울 미설치 (→ 가동 중인 회전날에 손·팔이 말려 들어가거나 절단될 위험), ④ 이동용 전선 미접지(→ 감전 및 전기화재 위험), ⑤ 성형실 계단 난간 미설치(→ 추락 위험) 등이었다. 그 외에도 도급인의 안전보건조치 미흡, 안전보건표지 미부착, 특수건강검진 미실시, 산업재해조사표 미제출 등 위반사항이 확인되어 3건은 사법처리, 27건은 과태료(4,450만원)를 부과할 계획이다. [ 근로기준 분야 감독 결과 ] ㈜아워홈 제조공장과 사내협력업체 17개소(1차 14개소, 2차 3개소)에 대하여 노동관계법 위반 여부를 감독한 결과, 불법파견 등 총 39건의 법 위반을 확인하여, 4건은 사법 처리, 35건은 시정지시할 계획이다. 감독 결과 ㈜아워홈과 1차 사내협력업체는 상호 업무가 구분되어 있고, 1차 사내협력업체에서 일일 생산 수량·작업속도 등 재량을 가지고 1차 사내협력업체 관리자의 지휘·감독 하에 생산 또는 물류 도급 업무를 수행하여 적법 도급으로 판단되었다. 그러나 ㈜아워홈 용인2공장의 1차 사내협력업체가 일시·간헐적 사유가 없음에도 제조업 직접생산공정에 2차 사내협력업체 근로자 총 45명을 불법파견받아 사용한 사실을 적발하였다. 제조업 직접생산공정 업무는 갑작스러운 주문 폭증 등 특별한 사유가 없는 한 원칙적으로 근로자 파견이 금지되어 있다. 이에 따라 고용노동부는 불법파견이 적발된 2차 사내협력업체를 즉시범죄인지하고, 파견 인력을 사용한 1차 사내협력업체에 대해서도 근로자 45명을 직접 고용하도록 시정지시할 계획이다. 그 밖에도, 연장 및 휴일근로수당 과소지급 등 24백만원 금품 미지급, 연장근로 한도 위반 등 31건의 노동관계법 위반 사실을 적발하여 사법처리 및 시정지시할 계획이다. [ 후속조치 ] 고용노동부는 올해 ㈜아워홈, 한화에어로스페이스(주) 등 한화그룹 계열사에서 사망사고가 반복적으로 발생하고, 감독결과 다수의 안전조치 위반 사례가 확…",
+      "chunks": [
+        {
+          "document_id": 968,
+          "content_id": 956,
+          "chunk_id": "451f571e-6a88-520d-95d1-4cbab145bbf7",
+          "attachment_id": 1022,
+          "page_start": 2,
+          "page_end": 2,
+          "attachment_url": "https://www.moel.go.kr/common/downloadFile.do?file_seq=20261100438&bbs_seq=20217&bbs_id=12&file_ext=pdf",
+          "source_sha256": "223765b5231e500384c22593bed785ca2d8d8cf2abb16a41d2eb8f83f60501db",
+          "excerpt": "…태료 2,350만원), 46명 중 44명은 협력업체 노동자였다. 안전보건규칙 위반은 총 14건으로 끼임, 감전, 추락 위험요인을 확인 했다. 6건은 사법처리, 7건은 시정조치, 1건은 과태료를(30만원) 부과한다. 주요 위반사항은 ① 컨베이어 벨트 사이 끼임 방지조치 미실시 (→ 벨트와 롤러 등 회전체 사이에 신체 일부가 끼일 위험), ② 두부 제조기 동력전달부 체인 덮개 미설치 (→ 회전하는 체인과 스프라켓 사이 손팔 등이 끼일 위험), ③ 믹서기 투입 개구부 방호울 미설치 (→ 가동 중인 회전날에 손·팔이 말려 들어가거나 절단될 위험), ④ 이동용 전선 미접지(→ 감전 및 전기화재 위험), ⑤ 성형실 계단 난간 미설치(→ 추락 위험) 등이었다."
+        },
+        {
+          "document_id": 968,
+          "content_id": 956,
+          "chunk_id": "16738d10-766d-5046-a9cd-1553668d64c4",
+          "attachment_id": 1022,
+          "page_start": 1,
+          "page_end": 1,
+          "attachment_url": "https://www.moel.go.kr/common/downloadFile.do?file_seq=20261100438&bbs_seq=20217&bbs_id=12&file_ext=pdf",
+          "source_sha256": "223765b5231e500384c22593bed785ca2d8d8cf2abb16a41d2eb8f83f60501db",
+          "excerpt": "…아워홈 산업안전근로기준 합동 감독점검 결과 발표 - 감독 결과, 92건 위반 13건 사법처리, 과태료 8천 6백만원 등 - 컨베이어 끼임 방지조치 미실시, 체인 덮개 미설치 등 끼임 사고 예방조치 미흡 - 안전검사 미수검 컨베이어 사용, 1-2차 협력업체 간 불법파견도 적발 고용노동부(장관 김영훈)는 ’25년 4월에 이어 ’26년 6월에도 사망사고가 발생한 ㈜아워홈을 대상으로 ’26.6.16.~10.30. ‘산업안전-근로기준 합동 감독· 점검’을 실시하고 그 결과를 발표하였다. [중대재해 개요] • `25.4월 용인2공장: 어묵 냉각기계에 목이 끼여 원청 노동자 사망 • `26.6월 용인2공장: 포장 컨베이어에 위생모가 감기며 목이 끼여 협력업체 노동자 사망 노동부는 최근 잇달아 발생한 중대재해를 고려하여 ㈜아워홈의 전체 공장 9개소를 대상으로 감독·점검을 실시했으며, 올해 사망한 노동자가 협력 업체 소속인 점을 고려하여 산업안전 분야뿐만 아니라 불법파견 등 노동 조건 위반 여부도 함께 확인했다. 감독·점검 결과, 안전검사를 받지 않은 컨베이어 사용, 믹서기 투입 개구부 방호울 미설치, …"
+        },
+        {
+          "document_id": 968,
+          "content_id": 956,
+          "chunk_id": "9b655901-8f37-5183-b6da-4dae60caccc6",
+          "attachment_id": 1022,
+          "page_start": 2,
+          "page_end": 3,
+          "attachment_url": "https://www.moel.go.kr/common/downloadFile.do?file_seq=20261100438&bbs_seq=20217&bbs_id=12&file_ext=pdf",
+          "source_sha256": "223765b5231e500384c22593bed785ca2d8d8cf2abb16a41d2eb8f83f60501db",
+          "excerpt": "보도자료: ㈜아워홈 산업안전·근로기준 합동 감독·점검 결과 발표 등록일: 2026-11-09 그 외에도 도급인의 안전보건조치 미흡, 안전보건표지 미부착, 특수 건강검진 미실시, 산업재해조사표 미제출 등 위반사항이 확인되어 3건은 사법처리, 27건은 과태료(4,450만원)를 부과할 계획이다. - 2 - [ ❷ 근로기준 분야 감독 결과 ] ㈜아워홈 제조공장과 사내협력업체 17개소(1차 14개소, 2차 3개소)에 대하여 노동관계법 위반 여부를 감독한 결과, 불법파견 등 총 39건의 법 위반을 확인하여, 4건은 사법 처리, 35건은 시정지시할 계획이다. 감독 결과 ㈜아워홈과 1차 사내협력업체는 상호 업무가 구분되어 있고, 1차 사내협력업체에서 일일 생산 수량·작업속도 등 재량을 가지고 1차 사내협력업체 관리자의 지휘·감독 하에 생산 또는 물류 도급 업무를 수행 하여 적법 도급으로 판단되었다. 그러나 ㈜아워홈 용인2공장의 1차 사내협력업체가 일시·간헐적 사유가 없음에도 제조업 직접생산공정에 2차 사내협력업체 근로자 총 45명을 불법 파견받아 사용한 사실을 적발하였다. 제조업 직접생산공정 업무는 갑…"
+        }
+      ],
+      "related_news": [],
+      "routing_signals": [],
+      "related_laws": [
+        {
+          "law_name": "산업안전보건법",
+          "law_key": "001766:291447:20261027",
+          "version_effective_date": "2026-10-27",
+          "version_url": "https://www.law.go.kr/LSW/lsInfoP.do?lsiSeq=291447&efYd=20261027",
+          "law_article_id": "9c87676e-5b3c-4fc7-bc30-f63753b3ebf8",
+          "article_number": "제93조",
+          "article_title": "안전검사",
+          "effective_date": "2026-10-27",
+          "chunk_id": "bbf94e4d-3e0e-53bd-b4ff-167b1b4f2066",
+          "source_url": "https://www.law.go.kr/%EB%B2%95%EB%A0%B9/%EC%82%B0%EC%97%85%EC%95%88%EC%A0%84%EB%B3%B4%EA%B1%B4%EB%B2%95/%EC%A0%9C93%EC%A1%B0",
+          "excerpt": "산업안전보건법 제93조 안전검사 제93조(안전검사) ① 유해하거나 위험한 기계ㆍ기구ㆍ설비로서 대통령령으로 정하는 것(이하 \"안전검사대상기계등\"이라 한다)을 사용하는 사업주(근로자를 사용하지 아니하고 사업을 하는 자를 포함한다. 이하 이 조, 제94조, 제95조 및 제98조에서 같다)는 안전검사대상기계등의 안전에 관한 성능이 고용노동부장관이 정하여 고시하는 검사기준에 맞는지에 대하여 고용노동부장관이 실시하는 검사(이하 \"안전검사\"라 한다)를 받아야 한다. 이 경우 안전검사대상기계등을 사용하는 사업주와 소유자가 다른 경우에는 안전검사대상기계등의 소유자가 안전검사를 받아야 한다. ② 제1항에도 불구하고 안전검사대상기계등이 다른 법령에 따라 안전성에 관한 검사나 인증을 받은 경우로서 고용노동부령으로 정하는 경우에는 안전검사를 면제할 수 있다. ③ 안전검사의 신청, 검사 주기 및 검사합격 표시방법, 그 밖에 필요한 사항은 고용노동부령으로 정한다. 이 경우 검사 주기는 안전검사대상기계등의 종류, 사용연한(使用年限) 및 위험성을 고려하여 정한다.",
+          "basis": "related_work"
+        },
+        {
+          "law_name": "산업안전보건기준에 관한 규칙",
+          "law_key": "007363:273603:20260302",
+          "version_effective_date": "2026-03-02",
+          "version_url": "https://www.law.go.kr/LSW/lsInfoP.do?lsiSeq=273603&efYd=20260302",
+          "law_article_id": "cf08fba5-fd6b-46c8-85b5-2b6a786ebab3",
+          "article_number": "제87조",
+          "article_title": "원동기ㆍ회전축 등의 위험 방지",
+          "effective_date": "2026-03-02",
+          "chunk_id": "ba544a57-cb64-58b9-9fb8-1f3298a607e1",
+          "source_url": "https://www.law.go.kr/%EB%B2%95%EB%A0%B9/%EC%82%B0%EC%97%85%EC%95%88%EC%A0%84%EB%B3%B4%EA%B1%B4%EA%B8%B0%EC%A4%80%EC%97%90%EA%B4%80%ED%95%9C%EA%B7%9C%EC%B9%99/%EC%A0%9C87%EC%A1%B0",
+          "excerpt": "산업안전보건기준에 관한 규칙 제87조 원동기ㆍ회전축 등의 위험 방지 제87조(원동기ㆍ회전축 등의 위험 방지) ① 사업주는 기계의 원동기ㆍ회전축ㆍ기어ㆍ풀리ㆍ플라이휠ㆍ벨트 및 체인 등 근로자가 위험에 처할 우려가 있는 부위에 덮개ㆍ울ㆍ슬리브 및 건널다리 등을 설치하여야 한다. ② 사업주는 회전축ㆍ기어ㆍ풀리 및 플라이휠 등에 부속되는 키ㆍ핀 등의 기계요소는 묻힘형으로 하거나 해당 부위에 덮개를 설치하여야 한다. ③ 사업주는 벨트의 이음 부분에 돌출된 고정구를 사용해서는 아니 된다. ④ 사업주는 제1항의 건널다리에는 안전난간 및 미끄러지지 아니하는 구조의 발판을 설치하여야 한다. ⑤ 사업주는 연삭기(硏削機) 또는 평삭기(平削機)의 테이블, 형삭기(形削機) 램 등의 행정끝이 근로자에게 위험을 미칠 우려가 있는 경우에 해당 부위에 덮개 또는 울 등을 설치하여야 한다. ⑥ 사업주는 선반 등으로부터 돌출하여 회전하고 있는 가공물이 근로자에게 위험을 미칠 우려가 있는 경우에 덮개 또는 울 등을 설치하여야 한다. ⑦ 사업주는 원심기(원심력을 이용하여 물질을 분리하거나 추출하는 일련의 작업을 하는 기기를 말한다. 이하 같다)에는 덮개를 설치하여야 한다. ⑧ 사업주는 분쇄기ㆍ파쇄기ㆍ마쇄기ㆍ미분기ㆍ혼합기 및 혼화기 등(이하 \"분쇄기등\"이라 한다)을 가동하거나 원료가 흩날리거나 하여 근로자가 위험해질 우려가 있는 경우 해당 부위에 덮개를 설치하는 등 필요한 조치를 해야 하며, 분쇄기등의 가동 중 덮개를 열어야 하는 경우에는 다음 각 호의 어느 하나 이상에 해당하는",
+          "basis": "related_work"
+        },
+        {
+          "law_name": "산업안전보건기준에 관한 규칙",
+          "law_key": "007363:273603:20260302",
+          "version_effective_date": "2026-03-02",
+          "version_url": "https://www.law.go.kr/LSW/lsInfoP.do?lsiSeq=273603&efYd=20260302",
+          "law_article_id": "acd2229a-eb9a-417b-a25c-6a60b79acecb",
+          "article_number": "제192조",
+          "article_title": "비상정지장치",
+          "effective_date": "2026-03-02",
+          "chunk_id": "02abacfe-3abe-52db-aed2-5d8811b2b9f5",
+          "source_url": "https://www.law.go.kr/%EB%B2%95%EB%A0%B9/%EC%82%B0%EC%97%85%EC%95%88%EC%A0%84%EB%B3%B4%EA%B1%B4%EA%B8%B0%EC%A4%80%EC%97%90%EA%B4%80%ED%95%9C%EA%B7%9C%EC%B9%99/%EC%A0%9C192%EC%A1%B0",
+          "excerpt": "산업안전보건기준에 관한 규칙 제192조 비상정지장치 제192조(비상정지장치) 사업주는 컨베이어등에 해당 근로자의 신체의 일부가 말려드는 등 근로자가 위험해질 우려가 있는 경우 및 비상시에는 즉시 컨베이어등의 운전을 정지시킬 수 있는 장치를 설치하여야 한다. 다만, 무동력상태로만 사용하여 근로자가 위험해질 우려가 없는 경우에는 그러하지 아니하다.",
+          "basis": "related_work"
+        }
+      ],
+      "similar_accidents": []
+    },
+    "document:969": {
+      "feed": "MOEL_PRESS",
+      "document_id": 969,
+      "external_id": "20218",
+      "title": "한국장애인고용공단,  ‘대한민국 일자리 어워드’ 3년 연속 수상",
+      "document_kind": "press_release",
+      "source_url": "https://www.moel.go.kr/news/enews/report/enewsView.do?news_seq=20218",
+      "published_date": "2026-11-09",
+      "fetched_at": "2026-11-19 09:47:18.153741+09:00",
+      "processing_status": "processed",
+      "content_id": 957,
+      "notice_kind": null,
+      "notice_number": null,
+      "announced_on": null,
+      "opinion_end_date": null,
+      "opinion_submission_url": null,
+      "purpose": null,
+      "major_changes": null,
+      "deadline_sources": null,
+      "deadline_time": null,
+      "deadline_not_elapsed": false,
+      "selection": [
+        "published_in_period"
+      ],
+      "rule_matches": [],
+      "suggested_routes": [],
+      "body_excerpt": "- 2026 대한민국 일자리 어워드 산업통상부 장관상 수상 한국장애인고용공단(이사장 이종성)은 ‘2026 대한민국 일자리 어워드’에서 산업통상부 장관상을 수상했다고 밝혔다. 이번 수상으로 한국장애인고용공단은 2024년 문화체육관광부 장관표창, 2025년 부총리 겸 기획재정부 장관상에 이어 3년 연속 ‘대한민국 일자리 어워드’ 수상이라는 성과를 거뒀다. 올해 한국장애인고용공단은 장애인의 취업 기회 확대와 안정적인 고용유지를 위해 추진해 온 장애인취업성공패키지 사업의 운영 성과를 인정받았다. 장애인취업성공패키지는 구직 장애인을 대상으로 초기상담과 개인별 취업활동계획 수립, 직업역량 강화, 취업알선 및 취업 후 사후관리까지 단계별 서비스를 제공하는 종합 취업지원 프로그램이다. 특히 인공지능(AI) 기술을 활용한 맞춤형 취업지원과 지역사회 유관기관과의 협력을 통해 장애인의 취업 장벽을 낮추고, 취업 취약계층의 노동시장 진입을 지원한 점이 주요 성과로 꼽혔다. 이종성 한국장애인고용공단 이사장은 “이번 수상은 장애인의 취업 기회를 넓히고 안정적인 일자리로 이어질 수 있도록 현장에서 함께 노력해 온 …",
+      "chunks": [
+        {
+          "document_id": 969,
+          "content_id": 957,
+          "chunk_id": "ceb49d9e-89de-5fd4-97e8-1939fc794407",
+          "attachment_id": 1024,
+          "page_start": 1,
+          "page_end": 2,
+          "attachment_url": "https://www.moel.go.kr/common/downloadFile.do?file_seq=20261100442&bbs_seq=20218&bbs_id=12&file_ext=pdf",
+          "source_sha256": "5af7e4204eacad8a22e78af137921897ef438f525135ea3237799c8ef8dcc127",
+          "excerpt": "보도자료: 한국장애인고용공단, ‘대한민국 일자리 어워드’ 3년 연속 수상 등록일: 2026-11-09 - 2026 대한민국 일자리 어워드 산업통상부 장관상 수상 한국장애인고용공단(이사장 이종성)은 ‘2026 대한민국 일자리 어워드’에서 산업통상부 장관상을 수상했다고 밝혔다. 이번 수상으로 한국장애인고용공단은 2024년 문화체육관광부 장관표창, 2025년 부총리 겸 기획재정부 장관상에 이어 3년 연속 ‘대한민국 일자리 어워드’ 수상이라는 성과를 거뒀다. 올해 한국장애인고용공단은 장애인의 취업 기회 확대와 안정적인 고용유지를 위해 추진해 온 장애인취업성공패키지 사업의 운영 성과를 인정받았다. 장애인 취업성공패키지는 구직 장애인을 대상으로 초기상담과 개인별 취업활동계획 수립, 직업역량 강화, 취업알선 및 취업 후 사후관리까지 단계별 서비스를 제공하는 종합 취업지원 프로그램이다. 특히 인공지능(AI) 기술을 활용한 맞춤형 취업지원과 지역사회 유관기관과의 협력을 통해 장애인의 취업 장벽을 낮추고, 취업 취약계층의 노동시장 진입을 지원한 점이 주요 성과로 꼽혔다. 이종성 한국장애인고용공단 이사장은 …"
+        },
+        {
+          "document_id": 969,
+          "content_id": 957,
+          "chunk_id": "d8247cac-c009-5106-bf46-9a59b7eb1c5e",
+          "attachment_id": 1024,
+          "page_start": 2,
+          "page_end": 2,
+          "attachment_url": "https://www.moel.go.kr/common/downloadFile.do?file_seq=20261100442&bbs_seq=20218&bbs_id=12&file_ext=pdf",
+          "source_sha256": "5af7e4204eacad8a22e78af137921897ef438f525135ea3237799c8ef8dcc127",
+          "excerpt": "보도자료: 한국장애인고용공단, ‘대한민국 일자리 어워드’ 3년 연속 수상 등록일: 2026-11-09 ▶ 11.9.(월) ‘대한민국 일자리 어워드’와 함께 개최된 ‘2026 지역경제 혁신 박람회’ 내 한국장애인고 용공단 홍보부스 전경 담당 부서 한국장애인고용공단 책임자 부 장 김경인(031-728-7011) 취업지원부 담당자 대 리 지승희(031-728-7269)"
+        }
+      ],
+      "related_news": [],
+      "routing_signals": [],
+      "related_laws": [],
+      "similar_accidents": []
+    },
+    "document:970": {
+      "feed": "MOEL_PRESS",
+      "document_id": 970,
+      "external_id": "20219",
+      "title": "카페 점장에서 로봇 개발자로 국민내일배움카드로 여는 인생 2막",
+      "document_kind": "press_release",
+      "source_url": "https://www.moel.go.kr/news/enews/report/enewsView.do?news_seq=20219",
+      "published_date": "2026-11-09",
+      "fetched_at": "2026-11-19 09:47:18.500913+09:00",
+      "processing_status": "processed",
+      "content_id": 958,
+      "notice_kind": null,
+      "notice_number": null,
+      "announced_on": null,
+      "opinion_end_date": null,
+      "opinion_submission_url": null,
+      "purpose": null,
+      "major_changes": null,
+      "deadline_sources": null,
+      "deadline_time": null,
+      "deadline_not_elapsed": false,
+      "selection": [
+        "published_in_period"
+      ],
+      "rule_matches": [],
+      "suggested_routes": [],
+      "body_excerpt": "-2026년 국민내일배움카드 우수사례 공모전 시상식 개최...장관상 7점 포함 우수사례 30점 선정 -직업훈련 만족도 10점 만점에 9.2점...응답자 89.9% “수강한 훈련과정 추천하고 싶다” 고용노동부(장관 김영훈)는 11월 9일(월) 2026년 국민내일배움카드 우수사례 공모전 시상식을 개최했다. 국민내일배움카드는 취업과 직무능력 향상에 필요한 직업훈련 비용을 지원하는 제도다. 이번 공모전은 국민내일배움카드를 활용해 새로운 직무 역량을 쌓고 취업·창업에 성공한 사례를 발굴하여, 직업훈련을 통한 도전과 성취의 경험을 알리기 위해 마련됐다. ①국민내일배움카드로 새로운 인생을 열다. 이번 공모전에는 7월 20일부터 8월 23일까지 총 619점(수기 596점, 영상 23점)이 접수됐다. 3차례 심사와 공개검증을 거쳐 최종 30점이 수상작으로 선정됐으며, 이 중 대상·최우수상·우수상 등 7점에는 고용노동부 장관상이 수여됐다. 대상은 6년간 군 장교로 복무한 후 직업훈련을 통해 식품제조업체 인사·총무 담당자로 취업한 사례가 차지했다. 수상자는 전역 후 취업에 어려움을 겪었으나, 국민내일배움카드…",
+      "chunks": [
+        {
+          "document_id": 970,
+          "content_id": 958,
+          "chunk_id": "6fa0537c-46c5-5f00-b7c6-5034d896dc12",
+          "attachment_id": 1026,
+          "page_start": 1,
+          "page_end": 1,
+          "attachment_url": "https://www.moel.go.kr/common/downloadFile.do?file_seq=20261100445&bbs_seq=20219&bbs_id=12&file_ext=pdf",
+          "source_sha256": "5184a772f31cf820009269662d9eef08090a5f06d3db8dc3e24c48be48dc615d",
+          "excerpt": "보도자료: 카페 점장에서 로봇 개발자로 국민내일배움카드로 여는 인생 2막 등록일: 2026-11-09 - 2026년 국민내일배움카드 우수사례 공모전 시상식 개최... 장관상 7점 포함 우수사례 30점 선정 - 직업훈련 만족도 10점 만점에 9.2점... 응답자 89.9% “수강한 훈련과정 추천하고 싶다” 고용노동부(장관 김영훈)는 11월 9일(월) ｢2026년 국민내일배움카드 우수사례 공모전｣ 시상식을 개최했다. 국민내일배움카드는 취업과 직무능력 향상에 필요한 직업훈련 비용을 지원하는 제도다. 이번 공모전은 국민내일배움카드를 활용해 새로운 직무 역량을 쌓고 취업·창업에 성공한 사례를 발굴하여, 직업훈련을 통한 도전과 성취의 경험을 알리기 위해 마련됐다. ①국민내일배움카드로 새로운 인생을 열다. 이번 공모전에는 7월 20일부터 8월 23일까지 총 619점(수기 596점, 영상 23점)이 접수됐다. 3차례 심사와 공개검증을 거쳐 최종 30점이 수상작으로 선정됐으며, 이 중 대상·최우수상·우수상 등 7점에는 고용노동부 장관상이 수여됐다. 대상은 6년간 군 장교로 복무한 후 직업훈련을 통해 식품…"
+        },
+        {
+          "document_id": 970,
+          "content_id": 958,
+          "chunk_id": "65a2b422-16f5-58cd-8ef4-ef36ccd7371b",
+          "attachment_id": 1026,
+          "page_start": 1,
+          "page_end": 2,
+          "attachment_url": "https://www.moel.go.kr/common/downloadFile.do?file_seq=20261100445&bbs_seq=20219&bbs_id=12&file_ext=pdf",
+          "source_sha256": "5184a772f31cf820009269662d9eef08090a5f06d3db8dc3e24c48be48dc615d",
+          "excerpt": "보도자료: 카페 점장에서 로봇 개발자로 국민내일배움카드로 여는 인생 2막 등록일: 2026-11-09 최우수상에는 철도 현장직으로 근무하면서 야간·주말을 활용해 인공지능(AI) 교육을 받고, 관련 기업에서 핵심인력으로 성장한 사례와 결혼이민여성이 간호조무사 자격을 취득해 피부과 병원에 취업한 사례가 선정됐다. 이 밖에도 20년간 운영하던 자전거 판매점을 폐업한 후 산림기능사 등 자격증을 취득하고 임도관리원으로 재취업한 60대, 카페 점장으로 근무하다 AI 협동로봇 과정을 수료하고 로봇기업 개발자로 취업한 20대 등 다양한 연령과 직종에서 새로운 도전에 성공한 사례 4점이 우수상으로 선정됐다. ②직업훈련 만족도 9.2점...응답자 10명 중 9명 “추천하고 싶다” 이처럼 국민내일배움카드를 통한 취업·전직 성공 사례가 이어지는 가운데, 훈련참여자들의 만족도 역시 높은 것으로 나타났다. 고용노동부와 한국기술교육대학교 직업능력심사평가원이 지난해 직업훈련 참여자를 대상으로 실시한 만족도 조사 결과(총 46만 9천여 명), 훈련 전반에 대한 만족도는 9.20점으로 전년(9.10점)보다 0.10점 상…"
+        },
+        {
+          "document_id": 970,
+          "content_id": 958,
+          "chunk_id": "7487d96d-69f5-512f-9db3-8e1500162b78",
+          "attachment_id": 1026,
+          "page_start": 2,
+          "page_end": 3,
+          "attachment_url": "https://www.moel.go.kr/common/downloadFile.do?file_seq=20261100445&bbs_seq=20219&bbs_id=12&file_ext=pdf",
+          "source_sha256": "5184a772f31cf820009269662d9eef08090a5f06d3db8dc3e24c48be48dc615d",
+          "excerpt": "보도자료: 카페 점장에서 로봇 개발자로 국민내일배움카드로 여는 인생 2막 등록일: 2026-11-09 훈련 방식별로는 직접 실습하며 배우는 집체훈련(9.30점)의 만족도가 혼합훈련(9.01점), 원격훈련(8.63점)보다 높게 나타났다. ③ “실력뿐 아니라 용기와 자신감을 얻었다”… 훈련생들의 긍정적 평가 훈련생들이 직접 작성한 의견에서도 직업훈련에 대한 긍정적인 평가를 확인할 수 있었다. 긍정 의견 19만 7천여 건을 분석(복수응답)한 결과, 강사의 열정과 친절한 지도(62.5%)를 가장 많이 언급했으며, 기초부터 실무까지 배울 수 있는 훈련 내용(34.7%), 취업·자격증 취득 등 훈련성과(20.5%)에 대한 평가가 뒤를 이었다. 한 훈련생은 “대학교만 나오고 할 줄 아는 게 아무것도 없던 제게 실력의 기반과 용기와 자신감을 준 훈련이었다”며, “요즘 취업 관련으로 힘들어하는 또래 청년들이 많은데 훈련을 통해 실력을 늘리고 취업하는 데 도움이 되면 좋겠다”라고 소감을 밝혔다. 한편, 훈련내용과 시간 등에 대한 개선 의견도 제시된 만큼, 고용노동부는 이번 조사 결과를 훈련과정 개선과 품질…"
+        }
+      ],
+      "related_news": [],
+      "routing_signals": [],
+      "related_laws": [],
+      "similar_accidents": []
+    },
+    "document:971": {
+      "feed": "MOEL_PRESS",
+      "document_id": 971,
+      "external_id": "20220",
+      "title": "(참고) 고용노동부 서산지청,  부당노동행위 혐의  압수·수색 실시",
+      "document_kind": "press_release",
+      "source_url": "https://www.moel.go.kr/news/enews/report/enewsView.do?news_seq=20220",
+      "published_date": "2026-11-09",
+      "fetched_at": "2026-11-19 09:47:18.818126+09:00",
+      "processing_status": "processed",
+      "content_id": 959,
+      "notice_kind": null,
+      "notice_number": null,
+      "announced_on": null,
+      "opinion_end_date": null,
+      "opinion_submission_url": null,
+      "purpose": null,
+      "major_changes": null,
+      "deadline_sources": null,
+      "deadline_time": null,
+      "deadline_not_elapsed": false,
+      "selection": [
+        "published_in_period"
+      ],
+      "rule_matches": [],
+      "suggested_routes": [],
+      "body_excerpt": "- 충남 서산시 소재 자동차 제조업체 원․하청 대상 실시 고용노동부 서산지청(지청장 김경민)은 11.9.(월) 오전 9시경부터 노동감독관 20여 명을 투입하여 충남 서산시 소재 자동자 제조업체인 원청업체 A사와 하청업체 3개 사에 대해 압수수색 중이라고 밝혔다. 이번 압수수색은 지난 6월에 실시한 수시근로감독 과정에서 노동조합 활동에 지배․개입(노조 탈퇴 강요)한 부당노동행위 혐의가 일부 확인되어 노동조합 및 노동관계조정법 위반 여부 입증을 위한 추가 증거 확보를 위해 실시하는 것이다. 고용노동부 서산지청은 압수수색을 통해 확보되는 자료 등을 바탕으로 부당노동행위 혐의에 대해 신속히 수사하고, 철저히 책임을 규명해 나갈 계획이다. 김경민 고용노동부 서산지청장은 “노동기본권과 노사관계 질서를 훼손하는 부당노동행위는 반드시 근절되어야 할 중대한 범죄행위”임을 강조하면서, “압수수색에서 확보된 증거자료를 면밀히 분석하여 사실관계를 철저히 규명하고, 법 위반이 확인될 경우 엄정하게 조치할 계획”이라고 밝혔다. 문 의: 서산지청 노동기준조사과 강필호(041-661-5649)",
+      "chunks": [
+        {
+          "document_id": 971,
+          "content_id": 959,
+          "chunk_id": "dbaf1297-a0b5-54c6-bace-bd7a4819315c",
+          "attachment_id": 1028,
+          "page_start": 1,
+          "page_end": 1,
+          "attachment_url": "https://www.moel.go.kr/common/downloadFile.do?file_seq=20261100470&bbs_seq=20220&bbs_id=12&file_ext=pdf",
+          "source_sha256": "9d3bde0783a807802f02998badfb6fc27ecee3932c5a67c5b9acbd09b019354b",
+          "excerpt": "보도자료: (참고) 고용노동부 서산지청, 부당노동행위 혐의 압수·수색 실시 등록일: 2026-11-09 고용노동부 보도참고자료 보도시점 2026. 11. 9.(월) 배포 즉시 고용노동부 서산지청, 부당노동행위 혐의 압수․수색 실시 -충남 서산시 소재 자동차 제조업체 원․하청 대상 실시 고용노동부 서산지청(지청장 김경민)은 11.9.(월) 오전 9시경부터 노동 감독관 20여 명을 투입하여 충남 서산시 소재 자동자 제조업체인 원청업체 A사와 하청업체 3개 사에 대해 압수수색 중이라고 밝혔다. 이번 압수수색은 지난 6월에 실시한 수시근로감독 과정에서 노동조합 활동에 지배․개입(노조 탈퇴 강요)한 부당노동행위 혐의가 일부 확인되어 노동조합 및 노동관계조정법 위반 여부 입증을 위한 추가 증거 확보를 위해 실시하는 것이다. 고용노동부 서산지청은 압수수색을 통해 확보되는 자료 등을 바탕으로 부당노동행위 혐의에 대해 신속히 수사하고, 철저히 책임을 규명해 나갈 계획이다. 김경민 고용노동부 서산지청장은 “노동기본권과 노사관계 질서를 훼손하는 부당노동행위는 반드시 근절되어야 할 중대한 범죄행위”임을 강조하…"
+        },
+        {
+          "document_id": 971,
+          "content_id": 959,
+          "chunk_id": "26619da0-8972-57f7-84a6-585bb72883ce",
+          "attachment_id": 1028,
+          "page_start": 1,
+          "page_end": 1,
+          "attachment_url": "https://www.moel.go.kr/common/downloadFile.do?file_seq=20261100470&bbs_seq=20220&bbs_id=12&file_ext=pdf",
+          "source_sha256": "9d3bde0783a807802f02998badfb6fc27ecee3932c5a67c5b9acbd09b019354b",
+          "excerpt": "보도자료: (참고) 고용노동부 서산지청, 부당노동행위 혐의 압수·수색 실시 등록일: 2026-11-09 표 p1_t0 헤더 후보(미검증) 행 1: 열 1: 담당 부서 | 열 2: 대전지방고용노동청 서산지청 노동기준조사과 | 열 3: 책임자 | 열 4: 과 장 김병익(041-661-5639) 행 2: 열 1: 담당 부서 | 열 2: 대전지방고용노동청 서산지청 노동기준조사과 | 열 3: 담당자 | 열 4: 팀 장 강필호(041-661-5649)"
+        }
+      ],
+      "related_news": [],
+      "routing_signals": [],
+      "related_laws": [],
+      "similar_accidents": []
+    },
+    "document:1015": {
+      "feed": "MOEL_PRESS",
+      "document_id": 1015,
+      "external_id": "20216",
+      "title": "2026년 10월 고용행정 통계로 본 노동시장 동향",
+      "document_kind": "press_release",
+      "source_url": "https://www.moel.go.kr/news/enews/report/enewsView.do?news_seq=20216",
+      "published_date": "2026-11-09",
+      "fetched_at": "2026-11-19 09:49:58.710263+09:00",
+      "processing_status": "processed",
+      "content_id": 1003,
+      "notice_kind": null,
+      "notice_number": null,
+      "announced_on": null,
+      "opinion_end_date": null,
+      "opinion_submission_url": null,
+      "purpose": null,
+      "major_changes": null,
+      "deadline_sources": null,
+      "deadline_time": null,
+      "deadline_not_elapsed": false,
+      "selection": [
+        "published_in_period"
+      ],
+      "rule_matches": [],
+      "suggested_routes": [],
+      "body_excerpt": "▣ 고용보험 상시가입자수는 10개월 연속 20만명 후반대 증가 ○ ‘26.10월 고용보험 가입자는 28만 6천명 증가 ○ 보건복지, 숙박음식 등 서비스업 중심 증가, 제조업은 3개월 연속 증가, 건설업 감소폭은 축소 ○ 청년층 어려움은 지속되나 가입자 감소폭은 축소 경향 ▣ 구직급여 신규신청자 증가, 지급자 및 지급액은 감소 ▣ 신규구인·신규구직 모두 증가, 구인배수(0.46) 8개월 연속 상승 * 고용24를 통한 구인동향 해석 시, 미이용 기업의 동향을 함께 고려할 필요 문 의: 미래고용분석과 김주봉(044-202-7256)",
+      "chunks": [
+        {
+          "document_id": 1015,
+          "content_id": 1003,
+          "chunk_id": "fbdb2e90-c9ed-503b-8760-6423238f626a",
+          "attachment_id": 1116,
+          "page_start": 1,
+          "page_end": 1,
+          "attachment_url": "https://www.moel.go.kr/common/downloadFile.do?file_seq=20261100432&bbs_seq=20216&bbs_id=12&file_ext=pdf",
+          "source_sha256": "2bc2fbd54baf6d81fd8c01c48cbc2f5443aa32e66e2b36865ed2ad72a2a882cd",
+          "excerpt": "보도자료: 2026년 10월 고용행정 통계로 본 노동시장 동향 등록일: 2026-11-09 표 p1_t0 헤더 후보(미검증) 행 1: 열 1: 담당 부서 <총괄> | 열 2: 고용지원정책관 미래고용분석과 | 열 3: 책임자 | 열 4: 과 장 조원식(044-202-7260) 행 2: 열 1: 담당 부서 <총괄> | 열 2: 고용지원정책관 미래고용분석과 | 열 3: 담당자 | 열 4: 사무관 김주봉 (044-202-7256) 주무관 이현민 (044-202-7247) 주무관 박정영 (044-202-7287) 전문위원 손담은 (044-202-7255) 행 3: 열 1: 담당 부서 | 열 2: 고용서비스정책관 고용지원실업급여과 | 열 3: 책임자 | 열 4: 과 장 손성길(044-202-7368) 행 4: 열 1: 담당 부서 | 열 2: 고용서비스정책관 고용지원실업급여과 | 열 3: 담당자 | 열 4: 사무관 곽필순(044-202-7371) 행 5: 열 1: 한국 고용정보원 | 열 2: 고용정보분석실 | 열 3: 책임자 | 열 4: 실 장 이상호(043-870-8349) 행 6: 열 1: 한국 …"
+        },
+        {
+          "document_id": 1015,
+          "content_id": 1003,
+          "chunk_id": "eea43bc8-9fde-568e-8427-434af2b888d1",
+          "attachment_id": 1116,
+          "page_start": 2,
+          "page_end": 3,
+          "attachment_url": "https://www.moel.go.kr/common/downloadFile.do?file_seq=20261100432&bbs_seq=20216&bbs_id=12&file_ext=pdf",
+          "source_sha256": "2bc2fbd54baf6d81fd8c01c48cbc2f5443aa32e66e2b36865ed2ad72a2a882cd",
+          "excerpt": "보도자료: 2026년 10월 고용행정 통계로 본 노동시장 동향 등록일: 2026-11-09 - 2 - 목 차 □ ‘26.10월 고용행정 통계로 본 노동시장 동향 [요약] ··1 □ ‘26.10월 고용행정 통계로 본 노동시장 동향 ··············3  고용보험가입자수현황·············································3 【제조업】···········································································3 【서비스업】·····································································10 【건설업】·········································································15 【인적속성】·····································································16  구직급여신규신청및지급현황·······················…"
+        },
+        {
+          "document_id": 1015,
+          "content_id": 1003,
+          "chunk_id": "4a369f81-2bcd-5170-b8b8-b151a4979213",
+          "attachment_id": 1116,
+          "page_start": 3,
+          "page_end": 4,
+          "attachment_url": "https://www.moel.go.kr/common/downloadFile.do?file_seq=20261100432&bbs_seq=20216&bbs_id=12&file_ext=pdf",
+          "source_sha256": "2bc2fbd54baf6d81fd8c01c48cbc2f5443aa32e66e2b36865ed2ad72a2a882cd",
+          "excerpt": "보도자료: 2026년 10월 고용행정 통계로 본 노동시장 동향 등록일: 2026-11-09 ◎작성개요및이용시유의사항·······························58 ◎보도자료에활용된산업분류명칭···························60 ◎’26년보도자료배포일정··········································61 ‘26.10월 고용행정 통계로 본 노동시장 동향 [요약] <주요 특징> ▣ 고용보험 상시가입자수는 10개월 연속 20만명 후반대 증가 ○‘26.10월고용보험가입자는28만6천명증가 ○보건복지,숙박음식등서비스업중심증가, 제조업은3개월연속증가,건설업감소폭은축소 ○청년층어려움은지속되나가입자감소폭은축소경향 ▣ 구직급여 신규신청자 증가, 지급자 및 지급액은 감소 ▣ 신규구인·신규구직 모두 증가, 구인배수(0.46) 8개월 연속 상승 * 고용24를 통한 구인동향 해석 시, 미이용 기업의 동향을 함께 고려할 필요 가입자수 고용보험 상시가입자는 1,597만 4천명으로전년동월대비 28만 6천명(+1.8%)증가,10개월 연속20만명 후반대 증가 ▸ 고용보…"
+        }
+      ],
+      "related_news": [],
+      "routing_signals": [],
+      "related_laws": [],
+      "similar_accidents": []
+    },
+    "document:1188": {
+      "feed": "MOEL_LAWMAKING",
+      "document_id": 1188,
+      "external_id": "20261000837",
+      "title": "「위험기계·기구 안전인증 고시」 일부개정안 행정예고",
+      "document_kind": "law_notice",
+      "source_url": "https://www.moel.go.kr/info/lawinfo/lawmaking/view.do?bbs_seq=20261000837",
+      "published_date": "2026-10-23",
+      "fetched_at": "2026-11-21 13:53:45.502624+09:00",
+      "processing_status": "processed",
+      "content_id": 1131,
+      "notice_kind": "행정",
+      "notice_number": "2026-485",
+      "announced_on": "2026-10-23",
+      "opinion_end_date": "2026-11-13",
+      "opinion_submission_url": null,
+      "purpose": "「위험기계ㆍ기구 안전인증 고시」 [별표 7] 고소작업대 제작 및 안전기준에 기존 접촉식 과상승방지장치 외 안전인증(S마크)을 받은 비접촉식 과상승방지장치를 설치할 수 있도록 하기 위함",
+      "major_changes": "고소작업대를 제조하거나 수입하는 자 등은 고소작업대가 안전인증기준에 맞는지에 대하여 안전인증을 받아야 하며\n고소작업대의 안전인증기준인 제작 및 안전기준에서 기존 접촉식 과상승방지장치 외 안전인증(S마크)을 받은 비접촉식 과상승방지장치를 설치할 수 있도록 개정(안 별표7)",
+      "deadline_sources": [
+        {
+          "date": "2026-11-13",
+          "text": "이 개정안에 대하여 의견이 있는 단체 또는 개인은 2026년 11월 13일 18:00까지 다음 사항을 기재한 의견서를 고용노동부장관(참조: 산업안전기준과장)에게 제출하여 주시기 바랍니다.",
+          "time": "18:00",
+          "element_id": "s0_p14_e0",
+          "source_url": "https://www.moel.go.kr/common/downloadFile.do?file_seq=20261001382&bbs_seq=20261000837&bbs_id=18&file_ext=hwpx",
+          "source_section": "Contents/section0.xml",
+          "attachment_file_id": "20261001382"
+        }
+      ],
+      "deadline_time": "18:00",
+      "deadline_not_elapsed": true,
+      "selection": [
+        "deadline_reminder"
+      ],
+      "rule_matches": [
+        {
+          "code": "LAW-SH",
+          "basis": "title",
+          "keywords": [
+            "위험기계·기구",
+            "안전인증"
+          ]
+        }
+      ],
+      "suggested_routes": [
+        "LAW-SH"
+      ],
+      "body_excerpt": "고용노동부 공고 제2026-485호 「위험기계·기구 안전인증 고시」(고용노동부 고시 제2023-46호)를 일부개정함에 있어 그 이유와 주요 내용을 국민에게 미리 알려 이에 대한 의견을 듣고자 「행정절차법」 제46조에 따라 다음과 같이 공고합니다.",
+      "chunks": [
+        {
+          "document_id": 1188,
+          "content_id": 1131,
+          "chunk_id": "3e5708c0-3a80-5f22-b9f5-4b158fef2270",
+          "attachment_id": 1311,
+          "page_start": null,
+          "page_end": null,
+          "attachment_url": "https://www.moel.go.kr/common/downloadFile.do?file_seq=20261001383&bbs_seq=20261000837&bbs_id=18&file_ext=hwpx",
+          "source_sha256": "241540c505027eaa823520353e7b4fb423e82b7bcb7ad50321b4c32e24f414eb",
+          "excerpt": "「위험기계·기구 안전인증 고시」 일부개정안 행정예고 2026-485 「위험기계·기구 안전인증 고시」 일부개정안 「위험기계·기구 안전인증 고시」 일부개정안"
+        },
+        {
+          "document_id": 1188,
+          "content_id": 1131,
+          "chunk_id": "6ca1d8e5-c4d6-5f8f-be9f-a7bac77972e3",
+          "attachment_id": 1310,
+          "page_start": null,
+          "page_end": null,
+          "attachment_url": "https://www.moel.go.kr/common/downloadFile.do?file_seq=20261001382&bbs_seq=20261000837&bbs_id=18&file_ext=hwpx",
+          "source_sha256": "9e89d6a06be7cd78fb9802f52a979710f5681930582c60f6505d992b2e2f06e9",
+          "excerpt": "「위험기계·기구 안전인증 고시」 일부개정안 행정예고 2026-485 고용노동부 공고 제2026-485호 ｢위험기계·기구 안전인증 고시｣(고용노동부고시 제2023-46호)를 일부 개정함에 있어 그 이유와 주요 내용을 국민에게 미리 알려 이에 대한 의견을 듣고자 ｢행정절차법｣ 제46조에 따라 다음과 같이 공고합니다. 2026년 10월 23일 고 용 노 동 부 장 관 「위험기계·기구 안전인증 고시」 일부개정안"
+        },
+        {
+          "document_id": 1188,
+          "content_id": 1131,
+          "chunk_id": "031f0589-c318-57cc-8b25-2531f1beacdd",
+          "attachment_id": 1310,
+          "page_start": null,
+          "page_end": null,
+          "attachment_url": "https://www.moel.go.kr/common/downloadFile.do?file_seq=20261001382&bbs_seq=20261000837&bbs_id=18&file_ext=hwpx",
+          "source_sha256": "9e89d6a06be7cd78fb9802f52a979710f5681930582c60f6505d992b2e2f06e9",
+          "excerpt": "「위험기계·기구 안전인증 고시」 일부개정안 행정예고 2026-485 1. 개정이유 1. 개정이유 「위험기계ㆍ기구 안전인증 고시」 [별표 7] 고소작업대 제작 및 안전기준에 기존 접촉식 과상승방지장치 외 안전인증(S마크)을 받은 비접촉식 과상승방지장치를 설치할 수 있도록 하기 위함"
+        }
+      ],
+      "related_news": [],
+      "routing_signals": [],
+      "related_laws": [
+        {
+          "law_name": "산업안전보건법",
+          "law_key": "001766:291447:20261027",
+          "version_effective_date": "2026-10-27",
+          "version_url": "https://www.law.go.kr/LSW/lsInfoP.do?lsiSeq=291447&efYd=20261027",
+          "law_article_id": "095f8f9b-a8de-4a38-bb3f-fbec0b5858b9",
+          "article_number": "제84조",
+          "article_title": "안전인증",
+          "effective_date": "2026-10-27",
+          "chunk_id": "f844ca4a-cb28-55e5-b481-117b4b9fa580",
+          "source_url": "https://www.law.go.kr/%EB%B2%95%EB%A0%B9/%EC%82%B0%EC%97%85%EC%95%88%EC%A0%84%EB%B3%B4%EA%B1%B4%EB%B2%95/%EC%A0%9C84%EC%A1%B0",
+          "excerpt": "산업안전보건법 제84조 안전인증 제84조(안전인증) ① 유해ㆍ위험기계등 중 근로자의 안전 및 보건에 위해(危害)를 미칠 수 있다고 인정되어 대통령령으로 정하는 것(이하 \"안전인증대상기계등\"이라 한다)을 제조하거나 수입하는 자(고용노동부령으로 정하는 안전인증대상기계등을 설치ㆍ이전하거나 주요 구조 부분을 변경하는 자를 포함한다. 이하 이 조 및 제85조부터 제87조까지의 규정에서 같다)는 안전인증대상기계등이 안전인증기준에 맞는지에 대하여 고용노동부장관이 실시하는 안전인증을 받아야 한다. ② 고용노동부장관은 다음 각 호의 어느 하나에 해당하는 경우에는 고용노동부령으로 정하는 바에 따라 제1항에 따른 안전인증의 전부 또는 일부를 면제할 수 있다. <개정 2026.10.27> 1. 연구ㆍ개발 또는 수출을 목적으로 제조하거나 수입하는 경우 2. 고용노동부장관이 정하여 고시하는 외국의 안전인증기관에서 인증을 받은 경우 3. 다른 법령에 따라 안전성에 관한 검사나 인증을 받은 경우로서 고용노동부령으로 정하는 경우 ③ 안전인증대상기계등이 아닌 유해ㆍ위험기계등을 제조하거나 수입하는 자가 그 유해ㆍ위험기계등의 안전에 관한 성능 등을 평가받으려면 고용노동부장관에게 안전인증을 신청할 수 있다. 이 경우 고용노동부장관은 안전인증기준에 따라 안전인증을 할 수 있다. ④ 고용노동부장관은 제1항 및 제3항에 따른 안전인증(이하 \"안전인증\"이라 한다)을 받은 자가 안전인증기준을 지키고 있는지를 3년 이하의 범위에서 고용노동부령으로 정하는 주기마다 확인하여야 한다. 다만,",
+          "basis": "source_citation"
+        },
+        {
+          "law_name": "산업안전보건기준에 관한 규칙",
+          "law_key": "007363:273603:20260302",
+          "version_effective_date": "2026-03-02",
+          "version_url": "https://www.law.go.kr/LSW/lsInfoP.do?lsiSeq=273603&efYd=20260302",
+          "law_article_id": "b9038e63-6f4a-4173-915b-62675824e33b",
+          "article_number": "제186조",
+          "article_title": "고소작업대 설치 등의 조치",
+          "effective_date": "2026-03-02",
+          "chunk_id": "971900b8-b0ca-544b-a4e0-958ac0484fc3",
+          "source_url": "https://www.law.go.kr/%EB%B2%95%EB%A0%B9/%EC%82%B0%EC%97%85%EC%95%88%EC%A0%84%EB%B3%B4%EA%B1%B4%EA%B8%B0%EC%A4%80%EC%97%90%EA%B4%80%ED%95%9C%EA%B7%9C%EC%B9%99/%EC%A0%9C186%EC%A1%B0",
+          "excerpt": "산업안전보건기준에 관한 규칙 제186조 고소작업대 설치 등의 조치 제186조(고소작업대 설치 등의 조치) ① 사업주는 고소작업대를 설치하는 경우에는 다음 각 호에 해당하는 것을 설치하여야 한다. 1. 작업대를 와이어로프 또는 체인으로 올리거나 내릴 경우에는 와이어로프 또는 체인이 끊어져 작업대가 떨어지지 아니하는 구조여야 하며, 와이어로프 또는 체인의 안전율은 5 이상일 것 2. 작업대를 유압에 의해 올리거나 내릴 경우에는 작업대를 일정한 위치에 유지할 수 있는 장치를 갖추고 압력의 이상저하를 방지할 수 있는 구조일 것 3. 권과방지장치를 갖추거나 압력의 이상상승을 방지할 수 있는 구조일 것 4. 붐의 최대 지면경사각을 초과 운전하여 전도되지 않도록 할 것 5. 작업대에 정격하중(안전율 5 이상)을 표시할 것 6. 작업대에 끼임ㆍ충돌 등 재해를 예방하기 위한 가드 또는 과상승방지장치를 설치할 것 7. 조작반의 스위치는 눈으로 확인할 수 있도록 명칭 및 방향표시를 유지할 것 ② 사업주는 고소작업대를 설치하는 경우에는 다음 각 호의 사항을 준수하여야 한다. 1. 바닥과 고소작업대는 가능하면 수평을 유지하도록 할 것 2. 갑작스러운 이동을 방지하기 위하여 아웃트리거 또는 브레이크 등을 확실히 사용할 것 ③ 사업주는 고소작업대를 이동하는 경우에는 다음 각 호의 사항을 준수해야 한다. <개정 2023.11.14> 1. 작업대를 가장 낮게 내릴 것 2. 작업자를 태우고 이동하지 말 것. 다만, 이동 중 전도 등의 위험예방을 위하여 유도하는 사람을 배",
+          "basis": "related_work"
+        }
+      ],
+      "similar_accidents": []
+    },
+    "document:1190": {
+      "feed": "MOEL_LAWMAKING",
+      "document_id": 1190,
+      "external_id": "20261000001",
+      "title": "「산업안전보건법 시행령」 일부개정령(안) 입법예고",
+      "document_kind": "law_notice",
+      "source_url": "https://www.moel.go.kr/info/lawinfo/lawmaking/view.do?bbs_seq=20261000001",
+      "published_date": "2026-10-01",
+      "fetched_at": "2026-11-21 13:53:47.841596+09:00",
+      "processing_status": "processed",
+      "content_id": 1133,
+      "notice_kind": "입법",
+      "notice_number": "2026-466",
+      "announced_on": "2026-10-01",
+      "opinion_end_date": "2026-11-10",
+      "opinion_submission_url": "http://opinion.lawmaking.go.kr",
+      "purpose": "거짓이나 부정한 방법 등으로 보조·지원을 받은 자가 조사를 받기 전에 자진신고하고 해당 금액 또는 지원에 상응하는 금액을 모두 반환한 경우에는 추가 환수를 면제함으로써 산업재해 예방사업의 보조·지원 취소 사유 은폐 억제 및 자발적 시정을 장려·유도하기 위한 것임.",
+      "major_changes": "거짓이나 부정한 방법 등으로 보조·지원을 받은 자가 조사를 받기 전에 자진신고하고 해당 금액 또는 지원에 상응하는 금액을 모두 반환한 경우에는 추가 환수를 면제함으로써 산업재해 예방사업의 보조·지원 취소 사유 은폐 억제 및 자발적 시정을 장려·유도하기 위한 것임.",
+      "deadline_sources": [
+        {
+          "date": "2026-11-10",
+          "text": "이 개정안에 대해 의견이 있는 기관․단체 또는 개인은 2026년 11월 10일까지 국민참여입법센터(http://opinion.lawmaking.go.kr)를 통하여 온라인으로 의견을 제출하시거나, 다음 사항을 기재한 의견서를 고용노동부장관에게 제출하여 주시기 바랍니다.",
+          "time": null,
+          "element_id": "s0_p9_e0",
+          "source_url": "https://www.moel.go.kr/common/downloadFile.do?file_seq=20261000001&bbs_seq=20261000001&bbs_id=18&file_ext=hwpx",
+          "source_section": "Contents/section0.xml",
+          "attachment_file_id": "20261000001"
+        }
+      ],
+      "deadline_time": null,
+      "deadline_not_elapsed": true,
+      "selection": [
+        "deadline_reminder"
+      ],
+      "rule_matches": [
+        {
+          "code": "LAW-SH",
+          "basis": "title",
+          "keywords": [
+            "산업안전보건법"
+          ]
+        }
+      ],
+      "suggested_routes": [
+        "LAW-SH"
+      ],
+      "body_excerpt": "⊙ 고용노동부공고제2026-466호 「산업안전보건법 시행령」을 개정하는 데에 있어, 그 개정이유와 주요내용을 국민에게 미리 알려 이에 대한 의견을 듣기 위하여 「행정절차법」 제41조에 따라 다음과 같이 공고합니다. 2026년 10월 1일 고용노동부장관",
+      "chunks": [
+        {
+          "document_id": 1190,
+          "content_id": 1133,
+          "chunk_id": "79e21038-da34-533c-b1b6-946b27a040d3",
+          "attachment_id": 1315,
+          "page_start": null,
+          "page_end": null,
+          "attachment_url": "https://www.moel.go.kr/common/downloadFile.do?file_seq=20261000002&bbs_seq=20261000001&bbs_id=18&file_ext=hwpx",
+          "source_sha256": "40f84163aefc84b5d12cc53036d47f352aea4535e4634fa6b4992146b35870ce",
+          "excerpt": "「산업안전보건법 시행령」 일부개정령(안) 입법예고 2026-466 행 1: 열 1: 의 안 번 호 | 열 2: 제 호 | 열 4: 의 결 사 항 행 2: 열 1: 의 결 연 월 일 | 열 2: 20 . . . (제 회)"
+        },
+        {
+          "document_id": 1190,
+          "content_id": 1133,
+          "chunk_id": "bd4270ca-e46c-571a-920f-d7f211fa4c3b",
+          "attachment_id": 1314,
+          "page_start": null,
+          "page_end": null,
+          "attachment_url": "https://www.moel.go.kr/common/downloadFile.do?file_seq=20261000001&bbs_seq=20261000001&bbs_id=18&file_ext=hwpx",
+          "source_sha256": "c063a071f863a10927f1e5babde0deb5e9a796252a4828ddaeb8345629074d88",
+          "excerpt": "「산업안전보건법 시행령」 일부개정령(안) 입법예고 2026-466 ◉ 고용노동부공고제2026-466호 「산업안전보건법 시행령」을 개정하는 데에 있어, 그 개정이유와 주요내용을 국민에게 미리 알려 이에 대한 의견을 듣기 위하여 「행정절차법」 제41조에 따라 다음과 같이 공고합니다. 2026년 10월 1일 고용노동부장관 「산업안전보건법 시행령」 일부개정령(안) 입법예고"
+        },
+        {
+          "document_id": 1190,
+          "content_id": 1133,
+          "chunk_id": "e779fdfa-0a3a-5d46-8de5-048ef5f034a7",
+          "attachment_id": 1316,
+          "page_start": null,
+          "page_end": null,
+          "attachment_url": "https://www.moel.go.kr/common/downloadFile.do?file_seq=20261000003&bbs_seq=20261000001&bbs_id=18&file_ext=hwpx",
+          "source_sha256": "0347151074ff1ec9c4f66022bc44050681e71a751c2dae6fcd97b35c94ea617f",
+          "excerpt": "「산업안전보건법 시행령」 일부개정령(안) 입법예고 2026-466 행 1: 열 1: 조문별 제개정이유서"
+        }
+      ],
+      "related_news": [],
+      "routing_signals": [],
+      "related_laws": [],
+      "similar_accidents": []
+    },
+    "document:2821": {
+      "feed": "NAVER_NEWS",
+      "document_id": 2821,
+      "external_id": "7d816bcf9b7185cdc06e2d7d5412ab95ae54f8d8f120d5524c6b21f8c3ca11be",
+      "title": "경남 양산 공사장서 ‘깔림 사고’ 노동자 치료 중 사망",
+      "document_kind": "NEWS_ARTICLE",
+      "source_url": "https://biz.chosun.com/topics/topics_social/2026/11/09/MRE7LV2PFRFK3IUW67AJG5A5DM/",
+      "published_date": "2026-11-09",
+      "fetched_at": "2026-11-27 10:38:46.729715+09:00",
+      "processing_status": "processed",
+      "content_id": 3677,
+      "accident_date": "2026-11-06",
+      "accident_type": "깔림·뒤집힘",
+      "selection": [
+        "published_in_period"
+      ],
+      "rule_matches": [
+        {
+          "code": "NEWS-AC",
+          "basis": "source",
+          "keywords": []
+        }
+      ],
+      "suggested_routes": [
+        "NEWS-AC"
+      ],
+      "body_excerpt": "경남 양산시 현대엔지니어링 공사 현장에서 깔림 사고를 당한 노동자가 9일 치료 중 숨졌다. 고용노동부에 따르면 이날 공사 현장에서 이동 중인 레미콘 차량에 깔림 사고를 당한 50대 남성 A씨가 사망했다. A씨는 지난 6일 오후 사고를 당한 뒤 병원으로 옮겨졌었다.",
+      "chunks": [],
+      "related_news": [],
+      "routing_signals": [],
+      "related_laws": [],
+      "similar_accidents": []
+    },
+    "document:2822": {
+      "feed": "NAVER_NEWS",
+      "document_id": 2822,
+      "external_id": "349252daa95e8c4583049b77f1972e1cd69c08eb46e47b3aea207f5d99480e96",
+      "title": "삼척 벌목 현장서 나무에 깔린 60대 작업자 숨져",
+      "document_kind": "NEWS_ARTICLE",
+      "source_url": "https://www.news1.kr/local/kangwon/6347064",
+      "published_date": "2026-11-09",
+      "fetched_at": "2026-11-27 10:38:47.533281+09:00",
+      "processing_status": "processed",
+      "content_id": 3678,
+      "accident_date": "2026-11-08",
+      "accident_type": "깔림·뒤집힘",
+      "selection": [
+        "published_in_period"
+      ],
+      "rule_matches": [
+        {
+          "code": "NEWS-AC",
+          "basis": "source",
+          "keywords": []
+        }
+      ],
+      "suggested_routes": [
+        "NEWS-AC"
+      ],
+      "body_excerpt": "8일 오후 12시 59분쯤 강원 삼척 원덕읍 이천리의 한 벌목 현장에서 60대 작업자가 숨졌다. 9일 경찰과 소방 당국 등에 따르면 A 씨(60)가 벌목 작업 중 나무에 깔렸다. 이 사고로 A 씨가 현장에서 숨졌다.",
+      "chunks": [],
+      "related_news": [],
+      "routing_signals": [],
+      "related_laws": [],
+      "similar_accidents": []
+    },
+    "document:3820": {
+      "feed": "NEWS_VERDICT",
+      "document_id": 3820,
+      "external_id": "16b93b7b2c21b683ebf80dfbea9ffc422dd5e89cbf6b990b82ffe8b15312b24a",
+      "title": "장마 대비 나섰다 맨홀서 참변…28개월 만에 원청·대표 송치",
+      "document_kind": "NEWS_ARTICLE",
+      "source_url": "https://www.edaily.co.kr/News/Read?newsId=02502646645644080&mediaCodeNo=257",
+      "published_date": "2026-11-09",
+      "fetched_at": "2026-11-28 15:21:16.916283+09:00",
+      "processing_status": "processed",
+      "content_id": 3748,
+      "summary": "T사 송치: 건설업체 기소 의견 송치, 대표 기소 의견 송치",
+      "verdict_news": {
+        "court": null,
+        "stage": "송치",
+        "charges": [
+          "산업안전보건법",
+          "중대재해처벌법"
+        ],
+        "company": "T사",
+        "evidence": "9일 서울남부지방공소청에 따르면 서울지방고용노동청 특별사법경찰은 지난달 28일 건설업체 T사와 대표를 산업안전보건법·중대재해처벌법 위반 혐의로 공소청에 기소 의견 송치했다.",
+        "accidents": [
+          {
+            "kind": "떨어짐",
+            "province": "서울",
+            "casualties": "1명 사망",
+            "municipality": "강서구",
+            "accident_date": "2024-06-25",
+            "accident_month": null
+          }
+        ],
+        "defendants": [
+          {
+            "role": "건설업체",
+            "outcome": "기소 의견 송치"
+          },
+          {
+            "role": "대표",
+            "outcome": "기소 의견 송치"
+          }
+        ],
+        "decision_date": "2026-10-28"
+      },
+      "verdict_accidents": [
+        {
+          "kind": "siren",
+          "text": "'24년 6월 25일(화) 13:00경 서울 강서구 소재 하수도 건설공사 현장에서 맨홀 내 사다리를 이용하여 올라오던 중 5.2m 바닥으로 떨어져 사망",
+          "region": "서울 강서구",
+          "accident_date": "2024-06-25"
+        }
+      ],
+      "selection": [
+        "published_in_period"
+      ],
+      "rule_matches": [
+        {
+          "code": "NEWS-VD",
+          "basis": "early_stage",
+          "keywords": []
+        }
+      ],
+      "suggested_routes": [],
+      "body_excerpt": "T사 송치: 건설업체 기소 의견 송치, 대표 기소 의견 송치 9일 서울남부지방공소청에 따르면 서울지방고용노동청 특별사법경찰은 지난달 28일 건설업체 T사와 대표를 산업안전보건법·중대재해처벌법 위반 혐의로 공소청에 기소 의견 송치했다. 연결된 원래 사고: 2024-06-25 서울 강서구 · '24년 6월 25일(화) 13:00경 서울 강서구 소재 하수도 건설공사 현장에서 맨홀 내 사다리를 이용하여 올라오던 중 5.2m 바닥으로 떨어져 사망",
+      "chunks": [],
+      "related_news": [],
+      "routing_signals": [],
+      "related_laws": [],
+      "similar_accidents": []
+    },
+    "siren:39aa2764-7a30-5379-91e1-2fa61738a4cf": {
+      "feed": "KOSHA_SIRENS",
+      "siren_id": "39aa2764-7a30-5379-91e1-2fa61738a4cf",
+      "content_id": 1005,
+      "title": "(261109)중대재해 발생 알림(1)_기타001",
+      "published_date": "2026-11-09",
+      "card_published_date": "2026-11-09",
+      "accident_date": "2026-11-07",
+      "accident_time": "08:55:00",
+      "region": "전남광주 북구",
+      "industry": "기타업",
+      "cause_object": null,
+      "accident_type": "떨어짐",
+      "description": "'26년 11월 7일(토) 08:55경 전남광주 북구 소재 폐기물 처리 사업장에서 컨베이어 위에서 절단 작업 중인 측면 철판에 기대어 작업 중 절단이 완료되자 재해자가 균형을 잃고 떨어졌다.",
+      "prevention_measures": [
+        "추락할 위험이 있는 장소에서 작업하는 경우 안전대부착 설비를 설치하고 안전대를 지급·착용하도록 합니다.",
+        "컨베이어 등 설비 교체·보수 작업 시 위험성 평가를 통하여 작업방법·위험요인 등을 종사자에게 공유하여야 합니다."
+      ],
+      "source_url": "https://portal.kosha.or.kr/api/portal24/bizA/p/files/downloadAtchFile?atcflNo=CSA2026110919051367419807&atcflSeq=1",
+      "document_id": 1033,
+      "external_id": "post:927",
+      "document_kind": "SIREN_POST",
+      "fetched_at": "2026-11-19 14:07:00.532456+09:00",
+      "processing_status": "processed",
+      "selection": [
+        "published_in_period"
+      ],
+      "rule_matches": [
+        {
+          "code": "NEWS-SI",
+          "basis": "source",
+          "keywords": []
+        }
+      ],
+      "suggested_routes": [
+        "NEWS-SI"
+      ],
+      "body_excerpt": null,
+      "chunks": [
+        {
+          "document_id": 1033,
+          "content_id": 1005,
+          "chunk_id": "fc38edc1-98ec-5e36-9346-f019f87f5eeb",
+          "attachment_id": 1134,
+          "page_start": null,
+          "page_end": null,
+          "attachment_url": "https://portal.kosha.or.kr/api/portal24/bizA/p/files/downloadAtchFile?atcflNo=CSA2026110919051367419807&atcflSeq=1",
+          "source_sha256": "f5d59d5b2c75467bf7d70013a36bf158f4ce4249dfa96f2e51f1f185fa770950",
+          "excerpt": "재해유형: 떨어짐 사고내용: '26년 11월 7일(토) 08:55경 전남광주 북구 소재 폐기물 처리 사업장에서 컨베이어 위에서 절단 작업 중인 측면 철판에 기대어 작업 중 절단이 완료되자 재해자가 균형을 잃고 떨어졌다."
+        }
+      ],
+      "related_news": [],
+      "routing_signals": [],
+      "related_laws": [
+        {
+          "law_name": "산업안전보건기준에 관한 규칙",
+          "law_key": "007363:273603:20260302",
+          "version_effective_date": "2026-03-02",
+          "version_url": "https://www.law.go.kr/LSW/lsInfoP.do?lsiSeq=273603&efYd=20260302",
+          "law_article_id": "60326801-706d-4ae5-9a68-c9b5c171f4cd",
+          "article_number": "제92조",
+          "article_title": "정비 등의 작업 시의 운전정지 등",
+          "effective_date": "2026-03-02",
+          "chunk_id": "358de3aa-6fab-5af8-87aa-b02c6f2b520f",
+          "source_url": "https://www.law.go.kr/%EB%B2%95%EB%A0%B9/%EC%82%B0%EC%97%85%EC%95%88%EC%A0%84%EB%B3%B4%EA%B1%B4%EA%B8%B0%EC%A4%80%EC%97%90%EA%B4%80%ED%95%9C%EA%B7%9C%EC%B9%99/%EC%A0%9C92%EC%A1%B0",
+          "excerpt": "산업안전보건기준에 관한 규칙 제92조 정비 등의 작업 시의 운전정지 등 제92조(정비 등의 작업 시의 운전정지 등) ① 사업주는 동력으로 작동되는 기계의 정비ㆍ청소ㆍ급유ㆍ검사ㆍ수리ㆍ교체 또는 조정 작업 또는 그 밖에 이와 유사한 작업을 할 때에 근로자가 위험해질 우려가 있으면 해당 기계의 운전을 정지하여야 한다. 다만, 덮개가 설치되어 있는 등 기계의 구조상 근로자가 위험해질 우려가 없는 경우에는 그렇지 않다. <개정 2024.6.28> ② 사업주는 제1항에 따라 기계의 운전을 정지한 경우에 다른 사람이 그 기계를 운전하는 것을 방지하기 위하여 기계의 기동장치에 잠금장치를 하고 그 열쇠를 별도 관리하거나 표지판을 설치하는 등 필요한 방호 조치를 하여야 한다. ③ 사업주는 작업하는 과정에서 적절하지 아니한 작업방법으로 인하여 기계가 갑자기 가동될 우려가 있는 경우 작업지휘자를 배치하는 등 필요한 조치를 하여야 한다. ④ 사업주는 기계ㆍ기구 및 설비 등의 내부에 압축된 기체 또는 액체 등이 방출되어 근로자가 위험해질 우려가 있는 경우에 제1항부터 제3항까지의 규정 따른 조치 외에도 압축된 기체 또는 액체 등을 미리 방출시키는 등 위험 방지를 위하여 필요한 조치를 하여야 한다.",
+          "basis": "related_work"
+        },
+        {
+          "law_name": "산업안전보건기준에 관한 규칙",
+          "law_key": "007363:273603:20260302",
+          "version_effective_date": "2026-03-02",
+          "version_url": "https://www.law.go.kr/LSW/lsInfoP.do?lsiSeq=273603&efYd=20260302",
+          "law_article_id": "a81ffb30-9a39-4e08-b967-6191aa146e57",
+          "article_number": "제44조",
+          "article_title": "안전대의 부착설비 등",
+          "effective_date": "2026-03-02",
+          "chunk_id": "c9be5a3d-c473-5a2f-82fe-9108618d6457",
+          "source_url": "https://www.law.go.kr/%EB%B2%95%EB%A0%B9/%EC%82%B0%EC%97%85%EC%95%88%EC%A0%84%EB%B3%B4%EA%B1%B4%EA%B8%B0%EC%A4%80%EC%97%90%EA%B4%80%ED%95%9C%EA%B7%9C%EC%B9%99/%EC%A0%9C44%EC%A1%B0",
+          "excerpt": "산업안전보건기준에 관한 규칙 제44조 안전대의 부착설비 등 제44조(안전대의 부착설비 등) ① 사업주는 추락할 위험이 있는 높이 2미터 이상의 장소에서 근로자에게 안전대를 착용시킨 경우 안전대를 안전하게 걸어 사용할 수 있는 설비 등을 설치하여야 한다. 이러한 안전대 부착설비로 지지로프 등을 설치하는 경우에는 처지거나 풀리는 것을 방지하기 위하여 필요한 조치를 하여야 한다. ② 사업주는 제1항에 따른 안전대 및 부속설비의 이상 유무를 작업을 시작하기 전에 점검하여야 한다.",
+          "basis": "related_work"
+        }
+      ],
+      "similar_accidents": [
+        {
+          "siren_id": "3f021c4a-0f3e-432b-be1b-2af6168f59b8",
+          "accident_date": "2025-07-12",
+          "summary": "경남 거창군 소재 요양병원에서 재해자가 배관 철거 중 절단된 배관이 작업발판과 충돌 후 떨어져(3.5m) 치료 중 사망",
+          "source_url": "https://portal.kosha.or.kr/api/portal24/bizA/p/files/downloadAtchFile?atcflNo=CSAD2025072411000000494&atcflSeq=1"
+        }
+      ]
+    },
+    "siren:4eb43bb5-43aa-5ced-93ca-39c9455190b8": {
+      "feed": "KOSHA_SIRENS",
+      "siren_id": "4eb43bb5-43aa-5ced-93ca-39c9455190b8",
+      "content_id": 1006,
+      "title": "(261109)중대재해 발생 알림(2)_건설001",
+      "published_date": "2026-11-09",
+      "card_published_date": "2026-11-09",
+      "accident_date": "2026-11-07",
+      "accident_time": "10:22:00",
+      "region": "경기 안성시",
+      "industry": "건설업",
+      "cause_object": null,
+      "accident_type": "떨어짐",
+      "description": "'26년 11월 7일(토) 10:22경 경기 안성시 소재 공장 증축 공사 현장 내 철골 위에서 용접 작업 중인 재해자가 전진하는 고소작업대에 부딪히며 바닥으로 떨어져 사망",
+      "prevention_measures": [
+        "추락 위험이 있는 철골 위에서 작업 시 안전대 부착설비를 설치하고 안전대를 착용·체결 후 작업합니다.",
+        "차량계 하역운반기계 작업 시 위험예방대책, 작업방법 등을 포함한 작업계획서를 작성하고 작업지휘자를 배치하여 작업을 지휘·감독하도록 합니다."
+      ],
+      "source_url": "https://portal.kosha.or.kr/api/portal24/bizA/p/files/downloadAtchFile?atcflNo=CSA2026110919054137439809&atcflSeq=1",
+      "document_id": 1034,
+      "external_id": "post:928",
+      "document_kind": "SIREN_POST",
+      "fetched_at": "2026-11-19 14:07:01.152907+09:00",
+      "processing_status": "processed",
+      "selection": [
+        "published_in_period"
+      ],
+      "rule_matches": [
+        {
+          "code": "NEWS-SI",
+          "basis": "source",
+          "keywords": []
+        }
+      ],
+      "suggested_routes": [
+        "NEWS-SI"
+      ],
+      "body_excerpt": null,
+      "chunks": [
+        {
+          "document_id": 1034,
+          "content_id": 1006,
+          "chunk_id": "9c1a6e11-f7b3-5813-8a16-7a528cb64f1d",
+          "attachment_id": 1135,
+          "page_start": null,
+          "page_end": null,
+          "attachment_url": "https://portal.kosha.or.kr/api/portal24/bizA/p/files/downloadAtchFile?atcflNo=CSA2026110919054137439809&atcflSeq=1",
+          "source_sha256": "715a23d85af08d08c6192ceafe19ab401af171eda52a2d8cc5f2d4fe7b24a97a",
+          "excerpt": "재해유형: 떨어짐 사고내용: '26년 11월 7일(토) 10:22경 경기 안성시 소재 공장 증축 공사 현장 내 철골 위에서 용접 작업 중인 재해자가 전진하는 고소작업대에 부딪히며 바닥으로 떨어져 사망"
+        }
+      ],
+      "related_news": [
+        {
+          "relation_type": "REPRESENTATIVE_NEWS",
+          "document_id": 1865,
+          "title": "안성 공사장서 용접하던 50대 근로자 추락해 숨져",
+          "source_url": "https://www.segye.com/newsView/20261107506227",
+          "feed": "NAVER_NEWS",
+          "body_excerpt": "경기 안성의 한 공사장에서 용접 작업을 하던 50대 근로자가 약 4m 높이에서 추락해 숨졌다. 7일 오전 10시24분 안성시 원곡면의 한 반도체 장비업체 공사현장에서 근로자 A씨가 고소작업대에서 떨어졌다. 철골구조물 제작 작업에 투입된 A씨는 고소작업대에 올라 용접하던 중 사고를 당한 것으로 파악됐다. A씨는 닥터헬기로 병원에 옮겨졌으나 숨졌다. 경찰은 함께 작업하던 근로자 등을 상대로 정확한 사고 경위를 조사하고 있다. 바이라인 [s]하단 기자정보 기자이미지[s] 기자이미지[e] 정세진 기자 oasis@segye.com 기자페이지 바로가기 [e]하단 기자정보 Copyright ⓒ 세계일보. 무단 전재 및 재배포 금지"
+        }
+      ],
+      "routing_signals": [],
+      "related_laws": [
+        {
+          "law_name": "산업안전보건기준에 관한 규칙",
+          "law_key": "007363:273603:20260302",
+          "version_effective_date": "2026-03-02",
+          "version_url": "https://www.law.go.kr/LSW/lsInfoP.do?lsiSeq=273603&efYd=20260302",
+          "law_article_id": "b9038e63-6f4a-4173-915b-62675824e33b",
+          "article_number": "제186조",
+          "article_title": "고소작업대 설치 등의 조치",
+          "effective_date": "2026-03-02",
+          "chunk_id": "971900b8-b0ca-544b-a4e0-958ac0484fc3",
+          "source_url": "https://www.law.go.kr/%EB%B2%95%EB%A0%B9/%EC%82%B0%EC%97%85%EC%95%88%EC%A0%84%EB%B3%B4%EA%B1%B4%EA%B8%B0%EC%A4%80%EC%97%90%EA%B4%80%ED%95%9C%EA%B7%9C%EC%B9%99/%EC%A0%9C186%EC%A1%B0",
+          "excerpt": "산업안전보건기준에 관한 규칙 제186조 고소작업대 설치 등의 조치 제186조(고소작업대 설치 등의 조치) ① 사업주는 고소작업대를 설치하는 경우에는 다음 각 호에 해당하는 것을 설치하여야 한다. 1. 작업대를 와이어로프 또는 체인으로 올리거나 내릴 경우에는 와이어로프 또는 체인이 끊어져 작업대가 떨어지지 아니하는 구조여야 하며, 와이어로프 또는 체인의 안전율은 5 이상일 것 2. 작업대를 유압에 의해 올리거나 내릴 경우에는 작업대를 일정한 위치에 유지할 수 있는 장치를 갖추고 압력의 이상저하를 방지할 수 있는 구조일 것 3. 권과방지장치를 갖추거나 압력의 이상상승을 방지할 수 있는 구조일 것 4. 붐의 최대 지면경사각을 초과 운전하여 전도되지 않도록 할 것 5. 작업대에 정격하중(안전율 5 이상)을 표시할 것 6. 작업대에 끼임ㆍ충돌 등 재해를 예방하기 위한 가드 또는 과상승방지장치를 설치할 것 7. 조작반의 스위치는 눈으로 확인할 수 있도록 명칭 및 방향표시를 유지할 것 ② 사업주는 고소작업대를 설치하는 경우에는 다음 각 호의 사항을 준수하여야 한다. 1. 바닥과 고소작업대는 가능하면 수평을 유지하도록 할 것 2. 갑작스러운 이동을 방지하기 위하여 아웃트리거 또는 브레이크 등을 확실히 사용할 것 ③ 사업주는 고소작업대를 이동하는 경우에는 다음 각 호의 사항을 준수해야 한다. <개정 2023.11.14> 1. 작업대를 가장 낮게 내릴 것 2. 작업자를 태우고 이동하지 말 것. 다만, 이동 중 전도 등의 위험예방을 위하여 유도하는 사람을 배",
+          "basis": "related_work"
+        },
+        {
+          "law_name": "산업안전보건기준에 관한 규칙",
+          "law_key": "007363:273603:20260302",
+          "version_effective_date": "2026-03-02",
+          "version_url": "https://www.law.go.kr/LSW/lsInfoP.do?lsiSeq=273603&efYd=20260302",
+          "law_article_id": "a81ffb30-9a39-4e08-b967-6191aa146e57",
+          "article_number": "제44조",
+          "article_title": "안전대의 부착설비 등",
+          "effective_date": "2026-03-02",
+          "chunk_id": "c9be5a3d-c473-5a2f-82fe-9108618d6457",
+          "source_url": "https://www.law.go.kr/%EB%B2%95%EB%A0%B9/%EC%82%B0%EC%97%85%EC%95%88%EC%A0%84%EB%B3%B4%EA%B1%B4%EA%B8%B0%EC%A4%80%EC%97%90%EA%B4%80%ED%95%9C%EA%B7%9C%EC%B9%99/%EC%A0%9C44%EC%A1%B0",
+          "excerpt": "산업안전보건기준에 관한 규칙 제44조 안전대의 부착설비 등 제44조(안전대의 부착설비 등) ① 사업주는 추락할 위험이 있는 높이 2미터 이상의 장소에서 근로자에게 안전대를 착용시킨 경우 안전대를 안전하게 걸어 사용할 수 있는 설비 등을 설치하여야 한다. 이러한 안전대 부착설비로 지지로프 등을 설치하는 경우에는 처지거나 풀리는 것을 방지하기 위하여 필요한 조치를 하여야 한다. ② 사업주는 제1항에 따른 안전대 및 부속설비의 이상 유무를 작업을 시작하기 전에 점검하여야 한다.",
+          "basis": "related_work"
+        }
+      ],
+      "similar_accidents": [
+        {
+          "siren_id": "e2d7c61f-7d12-4eb4-8549-2183d868c07e",
+          "accident_date": "2026-04-22",
+          "summary": "서울 용산구 소재 선착장 건축공사 현장 내 2층 철골 위에서 용단 작업 중 개구부로 떨어져 사망",
+          "source_url": "https://portal.kosha.or.kr/api/portal24/bizA/p/files/downloadAtchFile?atcflNo=CSA2026042409371616270366&atcflSeq=1"
+        },
+        {
+          "siren_id": "df22c201-e803-414c-b04d-d7e7f0cad15b",
+          "accident_date": "2024-12-18",
+          "summary": "경기 수원시 소재 생활 시설 신축공사 현장에서 재해자가 계단 용접부위 확인 중 계단발판 가용접부가 파단되며 약 2.7m 아래 바닥으로 떨어져 치료 중 12.19. 사망",
+          "source_url": "https://portal.kosha.or.kr/api/portal24/bizA/p/files/downloadAtchFile?atcflNo=CSAD2024122616000000266&atcflSeq=1"
+        }
+      ]
+    },
+    "siren:fac20f29-435d-5da6-9b7b-188e0be3515b": {
+      "feed": "KOSHA_SIRENS",
+      "siren_id": "fac20f29-435d-5da6-9b7b-188e0be3515b",
+      "content_id": 1007,
+      "title": "(261109)중대재해 발생 알림(3)_건설001",
+      "published_date": "2026-11-09",
+      "card_published_date": "2026-11-09",
+      "accident_date": "2026-11-07",
+      "accident_time": "15:03:00",
+      "region": "경기 양주시",
+      "industry": "건설업",
+      "cause_object": "고소작업대",
+      "accident_type": "떨어짐",
+      "description": "'26년 11월 7일(토) 15:03경 경기 양주시 소재 신축 공사현장에서 상승된 차량탑재형 고소작업대에서 지붕 구간 철골 상부로 용접작업을 위해 이동 중 떨어짐.",
+      "prevention_measures": [
+        "차량탑재형 고소작업대의 붐대를 상승시킨 상태에서 작업대 밖으로 벗어나지 않도록 하여야 합니다.",
+        "부득이하게 고소작업대 밖으로 이동하여야 하는 경우 안전대 부착설비에 미리 안전대를 연결하여야 합니다."
+      ],
+      "source_url": "https://portal.kosha.or.kr/api/portal24/bizA/p/files/downloadAtchFile?atcflNo=CSA2026110919060980266403&atcflSeq=1",
+      "document_id": 1035,
+      "external_id": "post:929",
+      "document_kind": "SIREN_POST",
+      "fetched_at": "2026-11-19 14:07:01.376324+09:00",
+      "processing_status": "processed",
+      "selection": [
+        "published_in_period"
+      ],
+      "rule_matches": [
+        {
+          "code": "NEWS-SI",
+          "basis": "source",
+          "keywords": []
+        }
+      ],
+      "suggested_routes": [
+        "NEWS-SI"
+      ],
+      "body_excerpt": null,
+      "chunks": [
+        {
+          "document_id": 1035,
+          "content_id": 1007,
+          "chunk_id": "30ee6973-428f-5420-9a31-876fc92188db",
+          "attachment_id": 1136,
+          "page_start": null,
+          "page_end": null,
+          "attachment_url": "https://portal.kosha.or.kr/api/portal24/bizA/p/files/downloadAtchFile?atcflNo=CSA2026110919060980266403&atcflSeq=1",
+          "source_sha256": "441920bd2cba48452310dd5ae8a6b80a97811bebc56415b61116c14e351a2656",
+          "excerpt": "재해유형: 떨어짐 사고내용: '26년 11월 7일(토) 15:03경 경기 양주시 소재 신축 공사현장에서 상승된 차량탑재형 고소작업대에서 지붕 구간 철골 상부로 용접작업을 위해 이동 중 떨어짐."
+        }
+      ],
+      "related_news": [],
+      "routing_signals": [],
+      "related_laws": [
+        {
+          "law_name": "산업안전보건기준에 관한 규칙",
+          "law_key": "007363:273603:20260302",
+          "version_effective_date": "2026-03-02",
+          "version_url": "https://www.law.go.kr/LSW/lsInfoP.do?lsiSeq=273603&efYd=20260302",
+          "law_article_id": "b9038e63-6f4a-4173-915b-62675824e33b",
+          "article_number": "제186조",
+          "article_title": "고소작업대 설치 등의 조치",
+          "effective_date": "2026-03-02",
+          "chunk_id": "971900b8-b0ca-544b-a4e0-958ac0484fc3",
+          "source_url": "https://www.law.go.kr/%EB%B2%95%EB%A0%B9/%EC%82%B0%EC%97%85%EC%95%88%EC%A0%84%EB%B3%B4%EA%B1%B4%EA%B8%B0%EC%A4%80%EC%97%90%EA%B4%80%ED%95%9C%EA%B7%9C%EC%B9%99/%EC%A0%9C186%EC%A1%B0",
+          "excerpt": "산업안전보건기준에 관한 규칙 제186조 고소작업대 설치 등의 조치 제186조(고소작업대 설치 등의 조치) ① 사업주는 고소작업대를 설치하는 경우에는 다음 각 호에 해당하는 것을 설치하여야 한다. 1. 작업대를 와이어로프 또는 체인으로 올리거나 내릴 경우에는 와이어로프 또는 체인이 끊어져 작업대가 떨어지지 아니하는 구조여야 하며, 와이어로프 또는 체인의 안전율은 5 이상일 것 2. 작업대를 유압에 의해 올리거나 내릴 경우에는 작업대를 일정한 위치에 유지할 수 있는 장치를 갖추고 압력의 이상저하를 방지할 수 있는 구조일 것 3. 권과방지장치를 갖추거나 압력의 이상상승을 방지할 수 있는 구조일 것 4. 붐의 최대 지면경사각을 초과 운전하여 전도되지 않도록 할 것 5. 작업대에 정격하중(안전율 5 이상)을 표시할 것 6. 작업대에 끼임ㆍ충돌 등 재해를 예방하기 위한 가드 또는 과상승방지장치를 설치할 것 7. 조작반의 스위치는 눈으로 확인할 수 있도록 명칭 및 방향표시를 유지할 것 ② 사업주는 고소작업대를 설치하는 경우에는 다음 각 호의 사항을 준수하여야 한다. 1. 바닥과 고소작업대는 가능하면 수평을 유지하도록 할 것 2. 갑작스러운 이동을 방지하기 위하여 아웃트리거 또는 브레이크 등을 확실히 사용할 것 ③ 사업주는 고소작업대를 이동하는 경우에는 다음 각 호의 사항을 준수해야 한다. <개정 2023.11.14> 1. 작업대를 가장 낮게 내릴 것 2. 작업자를 태우고 이동하지 말 것. 다만, 이동 중 전도 등의 위험예방을 위하여 유도하는 사람을 배",
+          "basis": "related_work"
+        },
+        {
+          "law_name": "산업안전보건기준에 관한 규칙",
+          "law_key": "007363:273603:20260302",
+          "version_effective_date": "2026-03-02",
+          "version_url": "https://www.law.go.kr/LSW/lsInfoP.do?lsiSeq=273603&efYd=20260302",
+          "law_article_id": "a81ffb30-9a39-4e08-b967-6191aa146e57",
+          "article_number": "제44조",
+          "article_title": "안전대의 부착설비 등",
+          "effective_date": "2026-03-02",
+          "chunk_id": "c9be5a3d-c473-5a2f-82fe-9108618d6457",
+          "source_url": "https://www.law.go.kr/%EB%B2%95%EB%A0%B9/%EC%82%B0%EC%97%85%EC%95%88%EC%A0%84%EB%B3%B4%EA%B1%B4%EA%B8%B0%EC%A4%80%EC%97%90%EA%B4%80%ED%95%9C%EA%B7%9C%EC%B9%99/%EC%A0%9C44%EC%A1%B0",
+          "excerpt": "산업안전보건기준에 관한 규칙 제44조 안전대의 부착설비 등 제44조(안전대의 부착설비 등) ① 사업주는 추락할 위험이 있는 높이 2미터 이상의 장소에서 근로자에게 안전대를 착용시킨 경우 안전대를 안전하게 걸어 사용할 수 있는 설비 등을 설치하여야 한다. 이러한 안전대 부착설비로 지지로프 등을 설치하는 경우에는 처지거나 풀리는 것을 방지하기 위하여 필요한 조치를 하여야 한다. ② 사업주는 제1항에 따른 안전대 및 부속설비의 이상 유무를 작업을 시작하기 전에 점검하여야 한다.",
+          "basis": "related_work"
+        }
+      ],
+      "similar_accidents": [
+        {
+          "siren_id": "2f8cfb01-1a6b-47dd-9182-f6fdef7e647f",
+          "accident_date": "2026-06-23",
+          "summary": "경기 용인시 소재 건물 외벽도장 공사현장 내 차량탑재형 고소작업대에서 도색작업 중 떨어져 사망",
+          "source_url": "https://portal.kosha.or.kr/api/portal24/bizA/p/files/downloadAtchFile?atcflNo=CSA2026062417440172595984&atcflSeq=1"
+        },
+        {
+          "siren_id": "e7de4188-f4fd-4d8d-9ed7-eae36ffe1ad7",
+          "accident_date": "2026-10-03",
+          "summary": "경기 고양시 소재 학교 건물 외벽 보수공사 현장에서 차량탑재형 고소작업대에 탑승하여 외벽 도색 작업 중 떨어져 사망",
+          "source_url": "https://portal.kosha.or.kr/api/portal24/bizA/p/files/downloadAtchFile?atcflNo=CSA2026100817483338300849&atcflSeq=1"
+        }
+      ]
+    }
+  }
+}

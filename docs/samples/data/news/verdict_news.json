@@ -1,0 +1,45 @@
+{
+  "_note": "기사 본문은 저작권 때문에 싣지 않고, 제목·링크·요약과 추출 결과(근거 대목 포함)만 담았습니다.",
+  "title": "장마 대비 나섰다 맨홀서 참변…28개월 만에 원청·대표 송치",
+  "source_url": "https://www.edaily.co.kr/News/Read?newsId=02502646645644080&mediaCodeNo=257",
+  "published_date": "2026-11-09",
+  "summary": "T사 송치: 건설업체 기소 의견 송치, 대표 기소 의견 송치",
+  "verdict_news": {
+    "court": null,
+    "stage": "송치",
+    "charges": [
+      "산업안전보건법",
+      "중대재해처벌법"
+    ],
+    "company": "T사",
+    "evidence": "9일 서울남부지방공소청에 따르면 서울지방고용노동청 특별사법경찰은 지난달 28일 건설업체 T사와 대표를 산업안전보건법·중대재해처벌법 위반 혐의로 공소청에 기소 의견 송치했다.",
+    "accidents": [
+      {
+        "kind": "떨어짐",
+        "province": "서울",
+        "casualties": "1명 사망",
+        "municipality": "강서구",
+        "accident_date": "2024-06-25",
+        "accident_month": null
+      }
+    ],
+    "defendants": [
+      {
+        "role": "건설업체",
+        "outcome": "기소 의견 송치"
+      },
+      {
+        "role": "대표",
+        "outcome": "기소 의견 송치"
+      }
+    ],
+    "decision_date": "2026-10-28"
+  },
+  "linked_sirens": [
+    {
+      "region": "서울 강서구",
+      "siren_title": "(240627)중대재해발생알림(1)_기타435",
+      "accident_date": "2024-06-25"
+    }
+  ]
+}

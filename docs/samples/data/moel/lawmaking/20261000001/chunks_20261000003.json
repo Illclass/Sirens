@@ -1,0 +1,98 @@
+{
+  "external_id": "20261000001",
+  "attachment_file_id": "20261000003",
+  "source_url": "https://www.moel.go.kr/info/lawinfo/lawmaking/view.do?bbs_seq=20261000001",
+  "attachment_source_url": "https://www.moel.go.kr/common/downloadFile.do?file_seq=20261000003&bbs_seq=20261000001&bbs_id=18&file_ext=hwpx",
+  "source_file": "data/moel/lawmaking/attachments/20261000001/20261000003_산업안전보건법 시행령 일부개정령안 조문별제개정이유서.hwpx",
+  "source_sha256": "0347151074ff1ec9c4f66022bc44050681e71a751c2dae6fcd97b35c94ea617f",
+  "notice_kind": "입법",
+  "notice_number": "2026-466",
+  "chunk_version": "lawmaking-v1",
+  "input_hash": "12262f954a99cb03dff331d77a9576a379886c6b02c3df840e8a832f77c2e7e4",
+  "source_format": "hwpx",
+  "roles": [
+    "reasons"
+  ],
+  "chunk_count": 2,
+  "chunks": [
+    {
+      "external_id": "20261000001",
+      "attachment_file_id": "20261000003",
+      "source_url": "https://www.moel.go.kr/info/lawinfo/lawmaking/view.do?bbs_seq=20261000001",
+      "attachment_source_url": "https://www.moel.go.kr/common/downloadFile.do?file_seq=20261000003&bbs_seq=20261000001&bbs_id=18&file_ext=hwpx",
+      "source_file": "data/moel/lawmaking/attachments/20261000001/20261000003_산업안전보건법 시행령 일부개정령안 조문별제개정이유서.hwpx",
+      "source_sha256": "0347151074ff1ec9c4f66022bc44050681e71a751c2dae6fcd97b35c94ea617f",
+      "notice_kind": "입법",
+      "notice_number": "2026-466",
+      "chunk_version": "lawmaking-v1",
+      "input_hash": "12262f954a99cb03dff331d77a9576a379886c6b02c3df840e8a832f77c2e7e4",
+      "chunk_id": "0e41af70-e4ad-5611-b0f5-80ba284335e0",
+      "chunk_index": 0,
+      "chunk_type": "table",
+      "attachment_role": "reasons",
+      "content": "행 1: 열 1: 조문별 제개정이유서",
+      "text": "「산업안전보건법 시행령」 일부개정령(안) 입법예고\n2026-466\n\n행 1: 열 1: 조문별 제개정이유서",
+      "section": null,
+      "article": null,
+      "page_start": null,
+      "page_end": null,
+      "page_numbers": [],
+      "source_sections": [
+        "Contents/section0.xml"
+      ],
+      "source_element_ids": [
+        "s0_p0_e0"
+      ],
+      "source_cell_ids": [
+        "s0_p0_e0_r0_c0"
+      ],
+      "opinion_deadline": null,
+      "opinion_deadline_time": null,
+      "opinion_deadline_sources": [],
+      "source_table_id": "s0_p0_e0"
+    },
+    {
+      "external_id": "20261000001",
+      "attachment_file_id": "20261000003",
+      "source_url": "https://www.moel.go.kr/info/lawinfo/lawmaking/view.do?bbs_seq=20261000001",
+      "attachment_source_url": "https://www.moel.go.kr/common/downloadFile.do?file_seq=20261000003&bbs_seq=20261000001&bbs_id=18&file_ext=hwpx",
+      "source_file": "data/moel/lawmaking/attachments/20261000001/20261000003_산업안전보건법 시행령 일부개정령안 조문별제개정이유서.hwpx",
+      "source_sha256": "0347151074ff1ec9c4f66022bc44050681e71a751c2dae6fcd97b35c94ea617f",
+      "notice_kind": "입법",
+      "notice_number": "2026-466",
+      "chunk_version": "lawmaking-v1",
+      "input_hash": "12262f954a99cb03dff331d77a9576a379886c6b02c3df840e8a832f77c2e7e4",
+      "chunk_id": "d5839205-4ccd-5a15-ad7c-dc1aaea94a51",
+      "chunk_index": 1,
+      "chunk_type": "article",
+      "attachment_role": "reasons",
+      "content": "1. 보조·지원 취소 사유 자진신고 시 추가 환수 면제(안 제109조의2제3항)\n가. 제․개정 이유\nㅇ 산업재해 예방사업의 보조·지원 취소 사유 은폐 억제 및 자발적 시정을 장려·유도하기 위해 자진신고시 인센티브 부여 필요\n나. 제․개정 내용\nㅇ 거짓이나 부정한 방법 등으로 보조·지원을 받은 자가 조사를 받기 전에 자진신고하고 해당 금액 또는 지원에 상응하는 금액을 모두 반환한 경우 추가 환수 면제\n다. 입법추진 과정에서 논의된 주요내용\nㅇ 해당 없음\n라. 입법효과\nㅇ 거짓이나 부정한 방법 등으로 보조·지원을 받은 자의 자진신고를 유도하여 관련 행정 인력 및 산재 기금의 효율적 운용 기대\n마. 그 밖의 참고사항\nㅇ 해당 없음",
+      "text": "「산업안전보건법 시행령」 일부개정령(안) 입법예고\n2026-466\n1. 보조·지원 취소 사유 자진신고 시 추가 환수 면제(안 제109조의2제3항)\n제109조의2\n\n1. 보조·지원 취소 사유 자진신고 시 추가 환수 면제(안 제109조의2제3항)\n가. 제․개정 이유\nㅇ 산업재해 예방사업의 보조·지원 취소 사유 은폐 억제 및 자발적 시정을 장려·유도하기 위해 자진신고시 인센티브 부여 필요\n나. 제․개정 내용\nㅇ 거짓이나 부정한 방법 등으로 보조·지원을 받은 자가 조사를 받기 전에 자진신고하고 해당 금액 또는 지원에 상응하는 금액을 모두 반환한 경우 추가 환수 면제\n다. 입법추진 과정에서 논의된 주요내용\nㅇ 해당 없음\n라. 입법효과\nㅇ 거짓이나 부정한 방법 등으로 보조·지원을 받은 자의 자진신고를 유도하여 관련 행정 인력 및 산재 기금의 효율적 운용 기대\n마. 그 밖의 참고사항\nㅇ 해당 없음",
+      "section": "1. 보조·지원 취소 사유 자진신고 시 추가 환수 면제(안 제109조의2제3항)",
+      "article": "제109조의2",
+      "page_start": null,
+      "page_end": null,
+      "page_numbers": [],
+      "source_sections": [
+        "Contents/section0.xml"
+      ],
+      "source_element_ids": [
+        "s0_p1_e0",
+        "s0_p2_e0",
+        "s0_p3_e0",
+        "s0_p4_e0",
+        "s0_p5_e0",
+        "s0_p6_e0",
+        "s0_p7_e0",
+        "s0_p8_e0",
+        "s0_p9_e0",
+        "s0_p10_e0",
+        "s0_p11_e0"
+      ],
+      "source_cell_ids": [],
+      "opinion_deadline": null,
+      "opinion_deadline_time": null,
+      "opinion_deadline_sources": []
+    }
+  ]
+}

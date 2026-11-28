@@ -1,0 +1,652 @@
+{
+  "external_id": "20261000001",
+  "attachment_file_id": "20261000002",
+  "source_url": "https://www.moel.go.kr/info/lawinfo/lawmaking/view.do?bbs_seq=20261000001",
+  "attachment_source_url": "https://www.moel.go.kr/common/downloadFile.do?file_seq=20261000002&bbs_seq=20261000001&bbs_id=18&file_ext=hwpx",
+  "source_file": "data/moel/lawmaking/attachments/20261000001/20261000002_산업안전보건법 시행령 일부개정령안.hwpx",
+  "source_sha256": "40f84163aefc84b5d12cc53036d47f352aea4535e4634fa6b4992146b35870ce",
+  "notice_kind": "입법",
+  "notice_number": "2026-466",
+  "chunk_version": "lawmaking-v1",
+  "input_hash": "3297ec008436e045bdd5733e8f988d5f39a83a8220fae20f37c4046127388949",
+  "source_format": "hwpx",
+  "roles": [
+    "draft",
+    "comparison"
+  ],
+  "chunk_count": 17,
+  "chunks": [
+    {
+      "external_id": "20261000001",
+      "attachment_file_id": "20261000002",
+      "source_url": "https://www.moel.go.kr/info/lawinfo/lawmaking/view.do?bbs_seq=20261000001",
+      "attachment_source_url": "https://www.moel.go.kr/common/downloadFile.do?file_seq=20261000002&bbs_seq=20261000001&bbs_id=18&file_ext=hwpx",
+      "source_file": "data/moel/lawmaking/attachments/20261000001/20261000002_산업안전보건법 시행령 일부개정령안.hwpx",
+      "source_sha256": "40f84163aefc84b5d12cc53036d47f352aea4535e4634fa6b4992146b35870ce",
+      "notice_kind": "입법",
+      "notice_number": "2026-466",
+      "chunk_version": "lawmaking-v1",
+      "input_hash": "3297ec008436e045bdd5733e8f988d5f39a83a8220fae20f37c4046127388949",
+      "chunk_id": "82b1e37b-64e7-548b-be7b-8805d4dbb785",
+      "chunk_index": 0,
+      "chunk_type": "table",
+      "attachment_role": "draft",
+      "content": "행 1: 열 1: 의 안 번 호 | 열 2: 제      호 | 열 4: 의\n결\n사\n항\n행 2: 열 1: 의      결\n연  월  일 | 열 2: 20  .    .    .\n(제    회)",
+      "text": "「산업안전보건법 시행령」 일부개정령(안) 입법예고\n2026-466\n\n행 1: 열 1: 의 안 번 호 | 열 2: 제      호 | 열 4: 의\n결\n사\n항\n행 2: 열 1: 의      결\n연  월  일 | 열 2: 20  .    .    .\n(제    회)",
+      "section": null,
+      "article": null,
+      "page_start": null,
+      "page_end": null,
+      "page_numbers": [],
+      "source_sections": [
+        "Contents/section0.xml"
+      ],
+      "source_element_ids": [
+        "s0_p0_e0"
+      ],
+      "source_cell_ids": [
+        "s0_p0_e0_r0_c0",
+        "s0_p0_e0_r0_c1",
+        "s0_p0_e0_r0_c3",
+        "s0_p0_e0_r1_c0",
+        "s0_p0_e0_r1_c1"
+      ],
+      "opinion_deadline": null,
+      "opinion_deadline_time": null,
+      "opinion_deadline_sources": [],
+      "source_table_id": "s0_p0_e0"
+    },
+    {
+      "external_id": "20261000001",
+      "attachment_file_id": "20261000002",
+      "source_url": "https://www.moel.go.kr/info/lawinfo/lawmaking/view.do?bbs_seq=20261000001",
+      "attachment_source_url": "https://www.moel.go.kr/common/downloadFile.do?file_seq=20261000002&bbs_seq=20261000001&bbs_id=18&file_ext=hwpx",
+      "source_file": "data/moel/lawmaking/attachments/20261000001/20261000002_산업안전보건법 시행령 일부개정령안.hwpx",
+      "source_sha256": "40f84163aefc84b5d12cc53036d47f352aea4535e4634fa6b4992146b35870ce",
+      "notice_kind": "입법",
+      "notice_number": "2026-466",
+      "chunk_version": "lawmaking-v1",
+      "input_hash": "3297ec008436e045bdd5733e8f988d5f39a83a8220fae20f37c4046127388949",
+      "chunk_id": "af053c59-6859-5392-a571-973f856b6930",
+      "chunk_index": 1,
+      "chunk_type": "table",
+      "attachment_role": "draft",
+      "content": "행 1: 열 1: 산업안전보건법 시행령 일부개정령안",
+      "text": "「산업안전보건법 시행령」 일부개정령(안) 입법예고\n2026-466\n\n행 1: 열 1: 산업안전보건법 시행령 일부개정령안",
+      "section": null,
+      "article": null,
+      "page_start": null,
+      "page_end": null,
+      "page_numbers": [],
+      "source_sections": [
+        "Contents/section0.xml"
+      ],
+      "source_element_ids": [
+        "s0_p0_e1"
+      ],
+      "source_cell_ids": [
+        "s0_p0_e1_r0_c0"
+      ],
+      "opinion_deadline": null,
+      "opinion_deadline_time": null,
+      "opinion_deadline_sources": [],
+      "source_table_id": "s0_p0_e1"
+    },
+    {
+      "external_id": "20261000001",
+      "attachment_file_id": "20261000002",
+      "source_url": "https://www.moel.go.kr/info/lawinfo/lawmaking/view.do?bbs_seq=20261000001",
+      "attachment_source_url": "https://www.moel.go.kr/common/downloadFile.do?file_seq=20261000002&bbs_seq=20261000001&bbs_id=18&file_ext=hwpx",
+      "source_file": "data/moel/lawmaking/attachments/20261000001/20261000002_산업안전보건법 시행령 일부개정령안.hwpx",
+      "source_sha256": "40f84163aefc84b5d12cc53036d47f352aea4535e4634fa6b4992146b35870ce",
+      "notice_kind": "입법",
+      "notice_number": "2026-466",
+      "chunk_version": "lawmaking-v1",
+      "input_hash": "3297ec008436e045bdd5733e8f988d5f39a83a8220fae20f37c4046127388949",
+      "chunk_id": "2718bdcb-4e68-58d9-b14b-81b679202144",
+      "chunk_index": 2,
+      "chunk_type": "table",
+      "attachment_role": "draft",
+      "content": "행 1: 열 1: 제  출  자 | 열 2: 국무위원 ○○○\n(고용노동부장관)\n행 2: 열 1: 제출 연월일 | 열 2: 20  .    .    .",
+      "text": "「산업안전보건법 시행령」 일부개정령(안) 입법예고\n2026-466\n\n행 1: 열 1: 제  출  자 | 열 2: 국무위원 ○○○\n(고용노동부장관)\n행 2: 열 1: 제출 연월일 | 열 2: 20  .    .    .",
+      "section": null,
+      "article": null,
+      "page_start": null,
+      "page_end": null,
+      "page_numbers": [],
+      "source_sections": [
+        "Contents/section0.xml"
+      ],
+      "source_element_ids": [
+        "s0_p0_e2"
+      ],
+      "source_cell_ids": [
+        "s0_p0_e2_r0_c0",
+        "s0_p0_e2_r0_c1",
+        "s0_p0_e2_r1_c0",
+        "s0_p0_e2_r1_c1"
+      ],
+      "opinion_deadline": null,
+      "opinion_deadline_time": null,
+      "opinion_deadline_sources": [],
+      "source_table_id": "s0_p0_e2"
+    },
+    {
+      "external_id": "20261000001",
+      "attachment_file_id": "20261000002",
+      "source_url": "https://www.moel.go.kr/info/lawinfo/lawmaking/view.do?bbs_seq=20261000001",
+      "attachment_source_url": "https://www.moel.go.kr/common/downloadFile.do?file_seq=20261000002&bbs_seq=20261000001&bbs_id=18&file_ext=hwpx",
+      "source_file": "data/moel/lawmaking/attachments/20261000001/20261000002_산업안전보건법 시행령 일부개정령안.hwpx",
+      "source_sha256": "40f84163aefc84b5d12cc53036d47f352aea4535e4634fa6b4992146b35870ce",
+      "notice_kind": "입법",
+      "notice_number": "2026-466",
+      "chunk_version": "lawmaking-v1",
+      "input_hash": "3297ec008436e045bdd5733e8f988d5f39a83a8220fae20f37c4046127388949",
+      "chunk_id": "51c2a1c5-2d20-5b70-9619-6c57440b8149",
+      "chunk_index": 3,
+      "chunk_type": "table",
+      "attachment_role": "draft",
+      "content": "행 1: 열 1: 법제처 심사 전",
+      "text": "「산업안전보건법 시행령」 일부개정령(안) 입법예고\n2026-466\n\n행 1: 열 1: 법제처 심사 전",
+      "section": null,
+      "article": null,
+      "page_start": null,
+      "page_end": null,
+      "page_numbers": [],
+      "source_sections": [
+        "Contents/section0.xml"
+      ],
+      "source_element_ids": [
+        "s0_p0_e3"
+      ],
+      "source_cell_ids": [
+        "s0_p0_e3_r0_c0"
+      ],
+      "opinion_deadline": null,
+      "opinion_deadline_time": null,
+      "opinion_deadline_sources": [],
+      "source_table_id": "s0_p0_e3"
+    },
+    {
+      "external_id": "20261000001",
+      "attachment_file_id": "20261000002",
+      "source_url": "https://www.moel.go.kr/info/lawinfo/lawmaking/view.do?bbs_seq=20261000001",
+      "attachment_source_url": "https://www.moel.go.kr/common/downloadFile.do?file_seq=20261000002&bbs_seq=20261000001&bbs_id=18&file_ext=hwpx",
+      "source_file": "data/moel/lawmaking/attachments/20261000001/20261000002_산업안전보건법 시행령 일부개정령안.hwpx",
+      "source_sha256": "40f84163aefc84b5d12cc53036d47f352aea4535e4634fa6b4992146b35870ce",
+      "notice_kind": "입법",
+      "notice_number": "2026-466",
+      "chunk_version": "lawmaking-v1",
+      "input_hash": "3297ec008436e045bdd5733e8f988d5f39a83a8220fae20f37c4046127388949",
+      "chunk_id": "4a616c0b-d473-553c-a260-6a5941e76d39",
+      "chunk_index": 4,
+      "chunk_type": "body",
+      "attachment_role": "draft",
+      "content": "1. 의결주문\n산업안전보건법 시행령 일부개정령안을 별지와 같이 의결한다.",
+      "text": "「산업안전보건법 시행령」 일부개정령(안) 입법예고\n2026-466\n1. 의결주문\n\n1. 의결주문\n산업안전보건법 시행령 일부개정령안을 별지와 같이 의결한다.",
+      "section": "1. 의결주문",
+      "article": null,
+      "page_start": null,
+      "page_end": null,
+      "page_numbers": [],
+      "source_sections": [
+        "Contents/section1.xml"
+      ],
+      "source_element_ids": [
+        "s1_p0_e0",
+        "s1_p1_e0"
+      ],
+      "source_cell_ids": [],
+      "opinion_deadline": null,
+      "opinion_deadline_time": null,
+      "opinion_deadline_sources": []
+    },
+    {
+      "external_id": "20261000001",
+      "attachment_file_id": "20261000002",
+      "source_url": "https://www.moel.go.kr/info/lawinfo/lawmaking/view.do?bbs_seq=20261000001",
+      "attachment_source_url": "https://www.moel.go.kr/common/downloadFile.do?file_seq=20261000002&bbs_seq=20261000001&bbs_id=18&file_ext=hwpx",
+      "source_file": "data/moel/lawmaking/attachments/20261000001/20261000002_산업안전보건법 시행령 일부개정령안.hwpx",
+      "source_sha256": "40f84163aefc84b5d12cc53036d47f352aea4535e4634fa6b4992146b35870ce",
+      "notice_kind": "입법",
+      "notice_number": "2026-466",
+      "chunk_version": "lawmaking-v1",
+      "input_hash": "3297ec008436e045bdd5733e8f988d5f39a83a8220fae20f37c4046127388949",
+      "chunk_id": "8912a7ec-9ff6-5f85-ba32-67186057dc88",
+      "chunk_index": 5,
+      "chunk_type": "body",
+      "attachment_role": "draft",
+      "content": "2. 제안이유 및 주요내용\n거짓이나 부정한 방법 등으로 보조·지원을 받은 자가 조사를 받기 전에 자진신고하고 해당 금액 또는 지원에 상응하는 금액을 모두 반환한 경우에는 추가 환수를 면제함으로써 산업재해 예방사업의 보조·지원 취소 사유 은폐 억제 및 자발적 시정을 장려·유도하기 위한 것임.",
+      "text": "「산업안전보건법 시행령」 일부개정령(안) 입법예고\n2026-466\n2. 제안이유 및 주요내용\n\n2. 제안이유 및 주요내용\n거짓이나 부정한 방법 등으로 보조·지원을 받은 자가 조사를 받기 전에 자진신고하고 해당 금액 또는 지원에 상응하는 금액을 모두 반환한 경우에는 추가 환수를 면제함으로써 산업재해 예방사업의 보조·지원 취소 사유 은폐 억제 및 자발적 시정을 장려·유도하기 위한 것임.",
+      "section": "2. 제안이유 및 주요내용",
+      "article": null,
+      "page_start": null,
+      "page_end": null,
+      "page_numbers": [],
+      "source_sections": [
+        "Contents/section1.xml"
+      ],
+      "source_element_ids": [
+        "s1_p3_e0",
+        "s1_p4_e0"
+      ],
+      "source_cell_ids": [],
+      "opinion_deadline": null,
+      "opinion_deadline_time": null,
+      "opinion_deadline_sources": []
+    },
+    {
+      "external_id": "20261000001",
+      "attachment_file_id": "20261000002",
+      "source_url": "https://www.moel.go.kr/info/lawinfo/lawmaking/view.do?bbs_seq=20261000001",
+      "attachment_source_url": "https://www.moel.go.kr/common/downloadFile.do?file_seq=20261000002&bbs_seq=20261000001&bbs_id=18&file_ext=hwpx",
+      "source_file": "data/moel/lawmaking/attachments/20261000001/20261000002_산업안전보건법 시행령 일부개정령안.hwpx",
+      "source_sha256": "40f84163aefc84b5d12cc53036d47f352aea4535e4634fa6b4992146b35870ce",
+      "notice_kind": "입법",
+      "notice_number": "2026-466",
+      "chunk_version": "lawmaking-v1",
+      "input_hash": "3297ec008436e045bdd5733e8f988d5f39a83a8220fae20f37c4046127388949",
+      "chunk_id": "1d38f41f-1e3d-5e90-8ea8-7b17eb43ecc0",
+      "chunk_index": 6,
+      "chunk_type": "body",
+      "attachment_role": "draft",
+      "content": "3. 주요토의과제\n없    음",
+      "text": "「산업안전보건법 시행령」 일부개정령(안) 입법예고\n2026-466\n3. 주요토의과제\n\n3. 주요토의과제\n없    음",
+      "section": "3. 주요토의과제",
+      "article": null,
+      "page_start": null,
+      "page_end": null,
+      "page_numbers": [],
+      "source_sections": [
+        "Contents/section1.xml"
+      ],
+      "source_element_ids": [
+        "s1_p6_e0",
+        "s1_p7_e0"
+      ],
+      "source_cell_ids": [],
+      "opinion_deadline": null,
+      "opinion_deadline_time": null,
+      "opinion_deadline_sources": []
+    },
+    {
+      "external_id": "20261000001",
+      "attachment_file_id": "20261000002",
+      "source_url": "https://www.moel.go.kr/info/lawinfo/lawmaking/view.do?bbs_seq=20261000001",
+      "attachment_source_url": "https://www.moel.go.kr/common/downloadFile.do?file_seq=20261000002&bbs_seq=20261000001&bbs_id=18&file_ext=hwpx",
+      "source_file": "data/moel/lawmaking/attachments/20261000001/20261000002_산업안전보건법 시행령 일부개정령안.hwpx",
+      "source_sha256": "40f84163aefc84b5d12cc53036d47f352aea4535e4634fa6b4992146b35870ce",
+      "notice_kind": "입법",
+      "notice_number": "2026-466",
+      "chunk_version": "lawmaking-v1",
+      "input_hash": "3297ec008436e045bdd5733e8f988d5f39a83a8220fae20f37c4046127388949",
+      "chunk_id": "0d84bf2f-2575-59a2-b2d6-7182a5d140e9",
+      "chunk_index": 7,
+      "chunk_type": "body",
+      "attachment_role": "draft",
+      "content": "4. 참고사항\n가. 관계법령 : 생    략\n나. 예산조치 : 별도조치 필요 없음\n다. 합    의 : 해당 없음\n라. 기    타 : 1) 신ㆍ구조문대비표, 별첨\n2) 입법예고(2026. 10. 1.∼11. 10.)\n3) 행정규제 :\n대통령령  제        호",
+      "text": "「산업안전보건법 시행령」 일부개정령(안) 입법예고\n2026-466\n4. 참고사항\n\n4. 참고사항\n가. 관계법령 : 생    략\n나. 예산조치 : 별도조치 필요 없음\n다. 합    의 : 해당 없음\n라. 기    타 : 1) 신ㆍ구조문대비표, 별첨\n2) 입법예고(2026. 10. 1.∼11. 10.)\n3) 행정규제 :\n대통령령  제        호",
+      "section": "4. 참고사항",
+      "article": null,
+      "page_start": null,
+      "page_end": null,
+      "page_numbers": [],
+      "source_sections": [
+        "Contents/section1.xml",
+        "Contents/section2.xml"
+      ],
+      "source_element_ids": [
+        "s1_p9_e0",
+        "s1_p10_e0",
+        "s1_p11_e0",
+        "s1_p12_e0",
+        "s1_p13_e0",
+        "s1_p14_e0",
+        "s1_p15_e0",
+        "s2_p0_e0"
+      ],
+      "source_cell_ids": [],
+      "opinion_deadline": null,
+      "opinion_deadline_time": null,
+      "opinion_deadline_sources": []
+    },
+    {
+      "external_id": "20261000001",
+      "attachment_file_id": "20261000002",
+      "source_url": "https://www.moel.go.kr/info/lawinfo/lawmaking/view.do?bbs_seq=20261000001",
+      "attachment_source_url": "https://www.moel.go.kr/common/downloadFile.do?file_seq=20261000002&bbs_seq=20261000001&bbs_id=18&file_ext=hwpx",
+      "source_file": "data/moel/lawmaking/attachments/20261000001/20261000002_산업안전보건법 시행령 일부개정령안.hwpx",
+      "source_sha256": "40f84163aefc84b5d12cc53036d47f352aea4535e4634fa6b4992146b35870ce",
+      "notice_kind": "입법",
+      "notice_number": "2026-466",
+      "chunk_version": "lawmaking-v1",
+      "input_hash": "3297ec008436e045bdd5733e8f988d5f39a83a8220fae20f37c4046127388949",
+      "chunk_id": "72a32c19-8402-5223-a9c1-afc1b8dc3efe",
+      "chunk_index": 8,
+      "chunk_type": "body",
+      "attachment_role": "draft",
+      "content": "산업안전보건법 시행령 일부개정령안\n산업안전보건법 시행령 일부를 다음과 같이 개정한다.\n제109조의2에 제3항을 다음과 같이 신설한다.\n③ 고용노동부장관은 제1항에도 불구하고 법 제158조제1항 전단에 따라 보조ㆍ지원을 받은 자가 법 제158조제2항제1호 또는 제3호부터 제5호까지의 사유로 조사를 받기 전까지 고용노동부장관에게 자진하여 신고하고, 해당 금액 또는 지원에 상응하는 금액을 모두 반환한 경우에는 추가 환수를 하지 아니한다.",
+      "text": "「산업안전보건법 시행령」 일부개정령(안) 입법예고\n2026-466\n산업안전보건법 시행령 일부개정령안\n\n산업안전보건법 시행령 일부개정령안\n산업안전보건법 시행령 일부를 다음과 같이 개정한다.\n제109조의2에 제3항을 다음과 같이 신설한다.\n③ 고용노동부장관은 제1항에도 불구하고 법 제158조제1항 전단에 따라 보조ㆍ지원을 받은 자가 법 제158조제2항제1호 또는 제3호부터 제5호까지의 사유로 조사를 받기 전까지 고용노동부장관에게 자진하여 신고하고, 해당 금액 또는 지원에 상응하는 금액을 모두 반환한 경우에는 추가 환수를 하지 아니한다.",
+      "section": "산업안전보건법 시행령 일부개정령안",
+      "article": null,
+      "page_start": null,
+      "page_end": null,
+      "page_numbers": [],
+      "source_sections": [
+        "Contents/section2.xml"
+      ],
+      "source_element_ids": [
+        "s2_p2_e0",
+        "s2_p4_e0",
+        "s2_p5_e0",
+        "s2_p6_e0"
+      ],
+      "source_cell_ids": [],
+      "opinion_deadline": null,
+      "opinion_deadline_time": null,
+      "opinion_deadline_sources": []
+    },
+    {
+      "external_id": "20261000001",
+      "attachment_file_id": "20261000002",
+      "source_url": "https://www.moel.go.kr/info/lawinfo/lawmaking/view.do?bbs_seq=20261000001",
+      "attachment_source_url": "https://www.moel.go.kr/common/downloadFile.do?file_seq=20261000002&bbs_seq=20261000001&bbs_id=18&file_ext=hwpx",
+      "source_file": "data/moel/lawmaking/attachments/20261000001/20261000002_산업안전보건법 시행령 일부개정령안.hwpx",
+      "source_sha256": "40f84163aefc84b5d12cc53036d47f352aea4535e4634fa6b4992146b35870ce",
+      "notice_kind": "입법",
+      "notice_number": "2026-466",
+      "chunk_version": "lawmaking-v1",
+      "input_hash": "3297ec008436e045bdd5733e8f988d5f39a83a8220fae20f37c4046127388949",
+      "chunk_id": "a3abe943-c828-5009-ac0c-3b4f662d6a73",
+      "chunk_index": 9,
+      "chunk_type": "body",
+      "attachment_role": "draft",
+      "content": "부      칙\n이 영은 공포한 날부터 시행한다.",
+      "text": "「산업안전보건법 시행령」 일부개정령(안) 입법예고\n2026-466\n부      칙\n\n부      칙\n이 영은 공포한 날부터 시행한다.",
+      "section": "부      칙",
+      "article": null,
+      "page_start": null,
+      "page_end": null,
+      "page_numbers": [],
+      "source_sections": [
+        "Contents/section2.xml"
+      ],
+      "source_element_ids": [
+        "s2_p8_e0",
+        "s2_p11_e0"
+      ],
+      "source_cell_ids": [],
+      "opinion_deadline": null,
+      "opinion_deadline_time": null,
+      "opinion_deadline_sources": []
+    },
+    {
+      "external_id": "20261000001",
+      "attachment_file_id": "20261000002",
+      "source_url": "https://www.moel.go.kr/info/lawinfo/lawmaking/view.do?bbs_seq=20261000001",
+      "attachment_source_url": "https://www.moel.go.kr/common/downloadFile.do?file_seq=20261000002&bbs_seq=20261000001&bbs_id=18&file_ext=hwpx",
+      "source_file": "data/moel/lawmaking/attachments/20261000001/20261000002_산업안전보건법 시행령 일부개정령안.hwpx",
+      "source_sha256": "40f84163aefc84b5d12cc53036d47f352aea4535e4634fa6b4992146b35870ce",
+      "notice_kind": "입법",
+      "notice_number": "2026-466",
+      "chunk_version": "lawmaking-v1",
+      "input_hash": "3297ec008436e045bdd5733e8f988d5f39a83a8220fae20f37c4046127388949",
+      "chunk_id": "526684d6-e7fe-5c4f-be90-c2814024e570",
+      "chunk_index": 10,
+      "chunk_type": "comparison_text",
+      "attachment_role": "comparison",
+      "content": "신ㆍ구조문대비표",
+      "text": "「산업안전보건법 시행령」 일부개정령(안) 입법예고\n2026-466\n신ㆍ구조문대비표\n\n신ㆍ구조문대비표",
+      "section": "신ㆍ구조문대비표",
+      "article": null,
+      "page_start": null,
+      "page_end": null,
+      "page_numbers": [],
+      "source_sections": [
+        "Contents/section3.xml"
+      ],
+      "source_element_ids": [
+        "s3_p0_e0"
+      ],
+      "source_cell_ids": [],
+      "opinion_deadline": null,
+      "opinion_deadline_time": null,
+      "opinion_deadline_sources": [],
+      "comparison_status": "unpaired"
+    },
+    {
+      "external_id": "20261000001",
+      "attachment_file_id": "20261000002",
+      "source_url": "https://www.moel.go.kr/info/lawinfo/lawmaking/view.do?bbs_seq=20261000001",
+      "attachment_source_url": "https://www.moel.go.kr/common/downloadFile.do?file_seq=20261000002&bbs_seq=20261000001&bbs_id=18&file_ext=hwpx",
+      "source_file": "data/moel/lawmaking/attachments/20261000001/20261000002_산업안전보건법 시행령 일부개정령안.hwpx",
+      "source_sha256": "40f84163aefc84b5d12cc53036d47f352aea4535e4634fa6b4992146b35870ce",
+      "notice_kind": "입법",
+      "notice_number": "2026-466",
+      "chunk_version": "lawmaking-v1",
+      "input_hash": "3297ec008436e045bdd5733e8f988d5f39a83a8220fae20f37c4046127388949",
+      "chunk_id": "8fb84d62-b7b8-57d3-b08f-eafb77e41a9a",
+      "chunk_index": 11,
+      "chunk_type": "comparison_row",
+      "attachment_role": "comparison",
+      "content": "현행: 제109조의2(보조ㆍ지원의 취소에 따른 추가 환수) ①ㆍ② (생  략)\n개정안: 제109조의2(보조ㆍ지원의 취소에 따른 추가 환수) ①ㆍ② (현행과 같음)",
+      "text": "「산업안전보건법 시행령」 일부개정령(안) 입법예고\n2026-466\n신ㆍ구조문대비표\n\n현행: 제109조의2(보조ㆍ지원의 취소에 따른 추가 환수) ①ㆍ② (생  략)\n개정안: 제109조의2(보조ㆍ지원의 취소에 따른 추가 환수) ①ㆍ② (현행과 같음)",
+      "section": "신ㆍ구조문대비표",
+      "article": null,
+      "page_start": null,
+      "page_end": null,
+      "page_numbers": [],
+      "source_sections": [
+        "Contents/section3.xml"
+      ],
+      "source_element_ids": [
+        "s3_p1_e0"
+      ],
+      "source_cell_ids": [
+        "s3_p1_e0_r2_c0",
+        "s3_p1_e0_r2_c1"
+      ],
+      "opinion_deadline": null,
+      "opinion_deadline_time": null,
+      "opinion_deadline_sources": [],
+      "comparison_status": "paired",
+      "before_article": "제109조의2",
+      "after_article": "제109조의2",
+      "source_table_id": "s3_p1_e0",
+      "source_row_index": 2
+    },
+    {
+      "external_id": "20261000001",
+      "attachment_file_id": "20261000002",
+      "source_url": "https://www.moel.go.kr/info/lawinfo/lawmaking/view.do?bbs_seq=20261000001",
+      "attachment_source_url": "https://www.moel.go.kr/common/downloadFile.do?file_seq=20261000002&bbs_seq=20261000001&bbs_id=18&file_ext=hwpx",
+      "source_file": "data/moel/lawmaking/attachments/20261000001/20261000002_산업안전보건법 시행령 일부개정령안.hwpx",
+      "source_sha256": "40f84163aefc84b5d12cc53036d47f352aea4535e4634fa6b4992146b35870ce",
+      "notice_kind": "입법",
+      "notice_number": "2026-466",
+      "chunk_version": "lawmaking-v1",
+      "input_hash": "3297ec008436e045bdd5733e8f988d5f39a83a8220fae20f37c4046127388949",
+      "chunk_id": "f61f5360-3616-5a35-a340-335fcdc23be3",
+      "chunk_index": 12,
+      "chunk_type": "comparison_row",
+      "attachment_role": "comparison",
+      "content": "현행: <신  설>\n개정안: ③ 고용노동부장관은 제1항에도 불구하고 법 제158조제1항 전단에 따라 보조ㆍ지원을 받은 자가 법 제158조제2항제1호 또는 제3호부터 제5호까지의 사유로 조사를 받기 전까지 고용노동부장관에게 자진하여 신고하고, 해당 금액 또는 지원에 상응하는 금액을 모두 반환한 경우에는 추가 환수를 하지 아니한다.",
+      "text": "「산업안전보건법 시행령」 일부개정령(안) 입법예고\n2026-466\n신ㆍ구조문대비표\n\n현행: <신  설>\n개정안: ③ 고용노동부장관은 제1항에도 불구하고 법 제158조제1항 전단에 따라 보조ㆍ지원을 받은 자가 법 제158조제2항제1호 또는 제3호부터 제5호까지의 사유로 조사를 받기 전까지 고용노동부장관에게 자진하여 신고하고, 해당 금액 또는 지원에 상응하는 금액을 모두 반환한 경우에는 추가 환수를 하지 아니한다.",
+      "section": "신ㆍ구조문대비표",
+      "article": null,
+      "page_start": null,
+      "page_end": null,
+      "page_numbers": [],
+      "source_sections": [
+        "Contents/section3.xml"
+      ],
+      "source_element_ids": [
+        "s3_p1_e0"
+      ],
+      "source_cell_ids": [
+        "s3_p1_e0_r3_c0",
+        "s3_p1_e0_r3_c1"
+      ],
+      "opinion_deadline": null,
+      "opinion_deadline_time": null,
+      "opinion_deadline_sources": [],
+      "comparison_status": "paired",
+      "before_article": null,
+      "after_article": null,
+      "source_table_id": "s3_p1_e0",
+      "source_row_index": 3
+    },
+    {
+      "external_id": "20261000001",
+      "attachment_file_id": "20261000002",
+      "source_url": "https://www.moel.go.kr/info/lawinfo/lawmaking/view.do?bbs_seq=20261000001",
+      "attachment_source_url": "https://www.moel.go.kr/common/downloadFile.do?file_seq=20261000002&bbs_seq=20261000001&bbs_id=18&file_ext=hwpx",
+      "source_file": "data/moel/lawmaking/attachments/20261000001/20261000002_산업안전보건법 시행령 일부개정령안.hwpx",
+      "source_sha256": "40f84163aefc84b5d12cc53036d47f352aea4535e4634fa6b4992146b35870ce",
+      "notice_kind": "입법",
+      "notice_number": "2026-466",
+      "chunk_version": "lawmaking-v1",
+      "input_hash": "3297ec008436e045bdd5733e8f988d5f39a83a8220fae20f37c4046127388949",
+      "chunk_id": "51abb9e7-251f-5f30-9147-7ac676eea115",
+      "chunk_index": 13,
+      "chunk_type": "comparison_text",
+      "attachment_role": "comparison",
+      "content": "열 1: 〈 의안 소관 부서명 〉",
+      "text": "「산업안전보건법 시행령」 일부개정령(안) 입법예고\n2026-466\n신ㆍ구조문대비표\n\n열 1: 〈 의안 소관 부서명 〉",
+      "section": "신ㆍ구조문대비표",
+      "article": null,
+      "page_start": null,
+      "page_end": null,
+      "page_numbers": [],
+      "source_sections": [
+        "Contents/section4.xml"
+      ],
+      "source_element_ids": [
+        "s4_p0_e0"
+      ],
+      "source_cell_ids": [
+        "s4_p0_e0_r0_c0"
+      ],
+      "opinion_deadline": null,
+      "opinion_deadline_time": null,
+      "opinion_deadline_sources": [],
+      "comparison_status": "unpaired",
+      "source_table_id": "s4_p0_e0",
+      "source_row_index": 0
+    },
+    {
+      "external_id": "20261000001",
+      "attachment_file_id": "20261000002",
+      "source_url": "https://www.moel.go.kr/info/lawinfo/lawmaking/view.do?bbs_seq=20261000001",
+      "attachment_source_url": "https://www.moel.go.kr/common/downloadFile.do?file_seq=20261000002&bbs_seq=20261000001&bbs_id=18&file_ext=hwpx",
+      "source_file": "data/moel/lawmaking/attachments/20261000001/20261000002_산업안전보건법 시행령 일부개정령안.hwpx",
+      "source_sha256": "40f84163aefc84b5d12cc53036d47f352aea4535e4634fa6b4992146b35870ce",
+      "notice_kind": "입법",
+      "notice_number": "2026-466",
+      "chunk_version": "lawmaking-v1",
+      "input_hash": "3297ec008436e045bdd5733e8f988d5f39a83a8220fae20f37c4046127388949",
+      "chunk_id": "dcec7bdf-d9e4-5812-a8f1-d27495d7abf9",
+      "chunk_index": 14,
+      "chunk_type": "comparison_text",
+      "attachment_role": "comparison",
+      "content": "열 1: 고용노동부 산업안전정책과",
+      "text": "「산업안전보건법 시행령」 일부개정령(안) 입법예고\n2026-466\n신ㆍ구조문대비표\n\n열 1: 고용노동부 산업안전정책과",
+      "section": "신ㆍ구조문대비표",
+      "article": null,
+      "page_start": null,
+      "page_end": null,
+      "page_numbers": [],
+      "source_sections": [
+        "Contents/section4.xml"
+      ],
+      "source_element_ids": [
+        "s4_p0_e0"
+      ],
+      "source_cell_ids": [
+        "s4_p0_e0_r1_c0"
+      ],
+      "opinion_deadline": null,
+      "opinion_deadline_time": null,
+      "opinion_deadline_sources": [],
+      "comparison_status": "unpaired",
+      "source_table_id": "s4_p0_e0",
+      "source_row_index": 1
+    },
+    {
+      "external_id": "20261000001",
+      "attachment_file_id": "20261000002",
+      "source_url": "https://www.moel.go.kr/info/lawinfo/lawmaking/view.do?bbs_seq=20261000001",
+      "attachment_source_url": "https://www.moel.go.kr/common/downloadFile.do?file_seq=20261000002&bbs_seq=20261000001&bbs_id=18&file_ext=hwpx",
+      "source_file": "data/moel/lawmaking/attachments/20261000001/20261000002_산업안전보건법 시행령 일부개정령안.hwpx",
+      "source_sha256": "40f84163aefc84b5d12cc53036d47f352aea4535e4634fa6b4992146b35870ce",
+      "notice_kind": "입법",
+      "notice_number": "2026-466",
+      "chunk_version": "lawmaking-v1",
+      "input_hash": "3297ec008436e045bdd5733e8f988d5f39a83a8220fae20f37c4046127388949",
+      "chunk_id": "328504a1-771a-5dad-a4f7-7541893ae526",
+      "chunk_index": 15,
+      "chunk_type": "comparison_text",
+      "attachment_role": "comparison",
+      "content": "열 1: 연  락  처",
+      "text": "「산업안전보건법 시행령」 일부개정령(안) 입법예고\n2026-466\n신ㆍ구조문대비표\n\n열 1: 연  락  처",
+      "section": "신ㆍ구조문대비표",
+      "article": null,
+      "page_start": null,
+      "page_end": null,
+      "page_numbers": [],
+      "source_sections": [
+        "Contents/section4.xml"
+      ],
+      "source_element_ids": [
+        "s4_p0_e0"
+      ],
+      "source_cell_ids": [
+        "s4_p0_e0_r2_c0"
+      ],
+      "opinion_deadline": null,
+      "opinion_deadline_time": null,
+      "opinion_deadline_sources": [],
+      "comparison_status": "unpaired",
+      "source_table_id": "s4_p0_e0",
+      "source_row_index": 2
+    },
+    {
+      "external_id": "20261000001",
+      "attachment_file_id": "20261000002",
+      "source_url": "https://www.moel.go.kr/info/lawinfo/lawmaking/view.do?bbs_seq=20261000001",
+      "attachment_source_url": "https://www.moel.go.kr/common/downloadFile.do?file_seq=20261000002&bbs_seq=20261000001&bbs_id=18&file_ext=hwpx",
+      "source_file": "data/moel/lawmaking/attachments/20261000001/20261000002_산업안전보건법 시행령 일부개정령안.hwpx",
+      "source_sha256": "40f84163aefc84b5d12cc53036d47f352aea4535e4634fa6b4992146b35870ce",
+      "notice_kind": "입법",
+      "notice_number": "2026-466",
+      "chunk_version": "lawmaking-v1",
+      "input_hash": "3297ec008436e045bdd5733e8f988d5f39a83a8220fae20f37c4046127388949",
+      "chunk_id": "c52d891d-1709-5276-bdf7-8a420dd67917",
+      "chunk_index": 16,
+      "chunk_type": "comparison_text",
+      "attachment_role": "comparison",
+      "content": "열 2: (044) 202 - 8997",
+      "text": "「산업안전보건법 시행령」 일부개정령(안) 입법예고\n2026-466\n신ㆍ구조문대비표\n\n열 2: (044) 202 - 8997",
+      "section": "신ㆍ구조문대비표",
+      "article": null,
+      "page_start": null,
+      "page_end": null,
+      "page_numbers": [],
+      "source_sections": [
+        "Contents/section4.xml"
+      ],
+      "source_element_ids": [
+        "s4_p0_e0"
+      ],
+      "source_cell_ids": [
+        "s4_p0_e0_r2_c1"
+      ],
+      "opinion_deadline": null,
+      "opinion_deadline_time": null,
+      "opinion_deadline_sources": [],
+      "comparison_status": "unpaired",
+      "source_table_id": "s4_p0_e0",
+      "source_row_index": 2
+    }
+  ]
+}

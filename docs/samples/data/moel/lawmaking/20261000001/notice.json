@@ -1,0 +1,66 @@
+{
+  "post_id": "20261000001",
+  "notice_kind": "입법",
+  "title": "「산업안전보건법 시행령」 일부개정령(안) 입법예고",
+  "registered_at": "2026-10-01",
+  "source_url": "https://www.moel.go.kr/info/lawinfo/lawmaking/view.do?bbs_seq=20261000001",
+  "notice_number": "2026-466",
+  "opinion_deadline": "2026-11-10",
+  "opinion_deadline_time": null,
+  "notice_number_sources": [
+    {
+      "value": "2026-466",
+      "source_url": "https://www.moel.go.kr/info/lawinfo/lawmaking/view.do?bbs_seq=20261000001",
+      "text": "⊙ 고용노동부공고제2026-466호\n「산업안전보건법 시행령」을 개정하는 데에 있어, 그 개정이유와 주요내용을 국민에게 미리 알려 이에 대한 의견을 듣기 위하여 「행정절차법」 제41조에 따라 다음과 같이 공고합니다.\n2026년 10월 1일\n고용노동부장관"
+    },
+    {
+      "value": "2026-466",
+      "attachment_file_id": "20261000001",
+      "source_url": "https://www.moel.go.kr/common/downloadFile.do?file_seq=20261000001&bbs_seq=20261000001&bbs_id=18&file_ext=hwpx",
+      "element_id": "s0_p0_e0",
+      "source_section": "Contents/section0.xml",
+      "text": "◉ 고용노동부공고제2026-466호"
+    }
+  ],
+  "opinion_deadline_sources": [
+    {
+      "date": "2026-11-10",
+      "time": null,
+      "attachment_file_id": "20261000001",
+      "source_url": "https://www.moel.go.kr/common/downloadFile.do?file_seq=20261000001&bbs_seq=20261000001&bbs_id=18&file_ext=hwpx",
+      "element_id": "s0_p9_e0",
+      "source_section": "Contents/section0.xml",
+      "text": "이 개정안에 대해 의견이 있는 기관․단체 또는 개인은 2026년 11월 10일까지 국민참여입법센터(http://opinion.lawmaking.go.kr)를 통하여 온라인으로 의견을 제출하시거나, 다음 사항을 기재한 의견서를 고용노동부장관에게 제출하여 주시기 바랍니다."
+    }
+  ],
+  "attachments": [
+    {
+      "attachment_file_id": "20261000001",
+      "original_filename": "산업안전보건법 시행령 입법예고문.hwpx",
+      "source_url": "https://www.moel.go.kr/common/downloadFile.do?file_seq=20261000001&bbs_seq=20261000001&bbs_id=18&file_ext=hwpx",
+      "roles": [
+        "notice"
+      ],
+      "structured_path": "structured/20261000001/20261000001.json"
+    },
+    {
+      "attachment_file_id": "20261000002",
+      "original_filename": "산업안전보건법 시행령 일부개정령안.hwpx",
+      "source_url": "https://www.moel.go.kr/common/downloadFile.do?file_seq=20261000002&bbs_seq=20261000001&bbs_id=18&file_ext=hwpx",
+      "roles": [
+        "draft",
+        "comparison"
+      ],
+      "structured_path": "structured/20261000001/20261000002.json"
+    },
+    {
+      "attachment_file_id": "20261000003",
+      "original_filename": "산업안전보건법 시행령 일부개정령안 조문별제개정이유서.hwpx",
+      "source_url": "https://www.moel.go.kr/common/downloadFile.do?file_seq=20261000003&bbs_seq=20261000001&bbs_id=18&file_ext=hwpx",
+      "roles": [
+        "reasons"
+      ],
+      "structured_path": "structured/20261000001/20261000003.json"
+    }
+  ]
+}
