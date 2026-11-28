@@ -60,7 +60,7 @@ spec:
                   memory: "1536Mi"
 ---
 # ==========================================================
-# 2. MOEL(보도자료 · 제·개정 법령 · 입법·행정예고) 일일 배치 CronJob (평일 월~금 오전 10:10 KST)
+# 2. MOEL(보도자료 · 제·개정 법령 · 입법·행정예고) 일일 배치 CronJob (평일 월~금 오전 10:40 KST)
 # ==========================================================
 apiVersion: batch/v1
 kind: CronJob
@@ -70,7 +70,8 @@ metadata:
   labels:
     app: ai-batch
 spec:
-  schedule: "10 10 * * 1-5"
+  # sirens-batch-cron(10:00)과 동시 실행 시 쿼터(2 vCPU) 초과를 막기 위해 40분 간격 분리
+  schedule: "40 10 * * 1-5"
   timeZone: "Asia/Seoul"
   concurrencyPolicy: Forbid
   successfulJobsHistoryLimit: 2
@@ -99,11 +100,14 @@ spec:
               image: 123456789012.dkr.ecr.ap-northeast-2.amazonaws.com/teams/u2-3/app:ai-1fd295ce207c2d6b1242088cf7258fd7e5043750
               imagePullPolicy: Always
               command: ["/bin/sh", "-c"]
+              # 3개 소스를 모두 실행하되 어느 하나라도 실패하면 종료코드 1을 반환해 Job 실패로 감지
               args:
                 - |
-                  python -B -m scripts.moel.press.run ;
-                  python -B -m scripts.moel.revision.run ;
-                  python -B -m scripts.moel.lawmaking.run
+                  rc=0
+                  python -B -m scripts.moel.press.run || rc=1
+                  python -B -m scripts.moel.revision.run || rc=1
+                  python -B -m scripts.moel.lawmaking.run || rc=1
+                  exit $rc
               env:
                 - name: TZ
                   value: "Asia/Seoul"
