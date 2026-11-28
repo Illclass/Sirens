@@ -79,7 +79,7 @@ jobs:
           platforms: linux/amd64
           tags: ${{ steps.ecr.outputs.registry }}/teams/u2-3/app:ai-${{ github.sha }}
 
-      - name: Update CronJobs on EKS
+      - name: Update CronJobs and API on EKS
         env:
           IMAGE: ${{ steps.ecr.outputs.registry }}/teams/u2-3/app:ai-${{ github.sha }}
         run: |
@@ -90,3 +90,9 @@ jobs:
           aws eks update-kubeconfig --name skala-us --region ap-northeast-2 --kubeconfig "$KUBECONFIG"
           kubectl -n u2-3 set image cronjob/sirens-batch-cron sirens-batch=$IMAGE
           kubectl -n u2-3 set image cronjob/moel-batch-cron moel-batch=$IMAGE
+          # 조회 API(app/api)는 같은 이미지를 Deployment로 띄웁니다. 인프라가 Deployment를 만들기 전에는 건너뜁니다.
+          if kubectl -n u2-3 get deployment/ai-api >/dev/null 2>&1; then
+            kubectl -n u2-3 set image deployment/ai-api ai-api=$IMAGE
+          else
+            echo "deployment/ai-api 없음: API 이미지 교체를 건너뜁니다."
+          fi

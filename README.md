@@ -160,6 +160,7 @@ mkdir -p data/exports
 ```text
 app/
 ├── paths.py                   # 프로젝트·데이터·환경설정 경로
+├── api/                       # 서버 테스트용 조회 API(FastAPI, 읽기 전용)
 ├── collectors/
 │   ├── kosha/                 # 사이렌 수집·다운로드·중복 확인·상태
 │   ├── news/                  # 네이버·외부 웹 검색과 언론사 원문 읽기
@@ -520,6 +521,34 @@ PDF 없는 게시물도 본문·첨부 메타데이터는 적재합니다. HWP/H
 S3 보관과 DB 적재를 완료한 MOEL 원본 첨부, 재해조사보고서 PDF, 법령 XML 및 사이렌 업로드 모드의 카드 원본은 S3에서 SHA-256을 다시 검증한 뒤 로컬에서 자동 삭제합니다. 보관 기록, 수집 상태, 청크와 임베딩은 영속 볼륨에 보존합니다. S3 보관 대상이 아니거나 적재에 실패한 파일은 재처리를 위해 보존합니다. 구형 법령 데이터와 검색 평가 스크립트의 경로는 [데이터 안내](data/README.md)를 참고합니다.
 
 파일 잠금은 동일 파일시스템의 실행을 제어합니다. 두 법령 파이프라인은 PostgreSQL 세션 잠금으로 동일 DB를 쓰는 같은 배치의 동시 실행도 제어합니다. K8s CronJob에는 `concurrencyPolicy: Forbid`를 적용합니다.
+
+## 조회 API (서버 테스트용)
+
+`app/api`는 헬스체크와 DB에 적재된 일일 리포트를 읽기만 하는 FastAPI 앱입니다. 리포트 생성처럼 오래 걸리는 작업은 기존 크론잡이 맡습니다.
+
+```bash
+# 로컬 실행 후 http://localhost:8000/docs 에서 API 문서와 호출 테스트
+.venv/bin/uvicorn app.api.main:app --reload --port 8000
+```
+
+| 경로 | 설명 |
+| --- | --- |
+| `GET /health` | 프로세스 확인(DB를 보지 않음). livenessProbe용 |
+| `GET /health/db` | DB `SELECT 1`. 실패하면 503. readinessProbe용 |
+| `GET /reports/daily?date=YYYY-MM-DD` | 일일 리포트 요약과 분야별 항목 수. `date`를 생략하면 가장 최근 리포트 |
+| `GET /reports/daily/{date}/{M1~M7}` | 한 분야의 리포트 항목(주 담당 → 참조, 검토 후보 제외) |
+
+DB 연결은 요청마다 읽기 전용으로 열고, DB 오류는 오류 종류만 담아 503으로 돌려줍니다. 리포트는 `report` 테이블의 DAILY 리포트(`run_daily --store`로 적재)를 읽습니다.
+
+배포는 배치와 같은 이미지를 Deployment로 띄웁니다. 인프라에서 준비할 항목은 다음과 같습니다.
+
+- `u2-3` 네임스페이스에 Deployment `ai-api`(컨테이너 이름 `ai-api`)와 클러스터 내부 Service, 포트 8000
+- 실행 명령: `uvicorn app.api.main:app --host 0.0.0.0 --port 8000` (이미지 기본 명령은 사이렌 배치이므로 덮어씁니다)
+- livenessProbe `/health`, readinessProbe `/health/db`
+- 환경 변수 `DATABASE_URL`: 배치 크론잡과 같은 시크릿
+- 인증이 없으므로 외부 공개 없이 클러스터 안에서만 접근
+
+`deploy.yml`은 `deployment/ai-api`가 있을 때만 새 이미지로 교체하고, 없으면 그 단계를 건너뜁니다.
 
 ## 테스트
 
