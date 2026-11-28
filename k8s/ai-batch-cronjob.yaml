@@ -155,8 +155,9 @@ spec:
   startingDeadlineSeconds: 600
   jobTemplate:
     spec:
-      backoffLimit: 1
-      activeDeadlineSeconds: 2400
+      # 컨테이너 내부 쉘에서 같은 파드 캐시를 재사용해 1회 재시도하므로 새 파드 중복 실행(LLM 과금) 방지
+      backoffLimit: 0
+      activeDeadlineSeconds: 3600
       template:
         metadata:
           labels:
@@ -180,6 +181,10 @@ spec:
                   value: "Asia/Seoul"
                 - name: OMP_NUM_THREADS
                   value: "1"
+                - name: MALLOC_ARENA_MAX
+                  value: "1"
+                - name: MALLOC_TRIM_THRESHOLD_
+                  value: "65536"
               envFrom:
                 - secretRef:
                     name: rds-credentials
@@ -191,4 +196,4 @@ spec:
                   memory: "192Mi"
                 limits:
                   cpu: "400m"
-                  memory: "512Mi"
+                  memory: "1024Mi"
