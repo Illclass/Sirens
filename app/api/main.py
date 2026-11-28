@@ -12,12 +12,14 @@
 import json
 from collections import Counter
 from datetime import date
-
+import logging
+from prometheus_fastapi_instrumentator import Instrumentator
 import psycopg
 from fastapi import APIRouter, Depends, FastAPI, HTTPException
 from fastapi.responses import JSONResponse, RedirectResponse
 
 from app.api.db import get_connection
+from app.api.logging_config import setup_logging
 from app.api.schemas import ERRORS, NOT_FOUND, DailyReportSummary, DomainReport, HealthResponse
 from app.paths import PROJECT_ROOT
 
@@ -25,6 +27,9 @@ from app.paths import PROJECT_ROOT
 API_PREFIX = "/ai"
 ROUTING_FILE = PROJECT_ROOT / "app" / "reports" / "routing.json"
 DOMAINS = tuple(json.loads(ROUTING_FILE.read_text(encoding="utf-8"))["domains"])
+
+setup_logging()
+logger = logging.getLogger(__name__)
 
 app = FastAPI(
     title="Sirens AI API",
@@ -41,8 +46,8 @@ router = APIRouter(prefix=API_PREFIX)
 def database_unavailable(request, error):
     """DB 연결·조회 실패는 어느 경로에서든 503으로 돌려줍니다(오류 종류만 알리고 접속 정보는 감춤)."""
 
+    logger.error("Database unavailable on %s: %s", request.url.path, type(error).__name__)
     return JSONResponse(status_code=503, content={"status": "error", "error": type(error).__name__})
-
 
 @app.get("/", include_in_schema=False)
 @app.get(API_PREFIX, include_in_schema=False)
@@ -163,3 +168,8 @@ def daily_domain_report(report_date: date, domain: str, connection=Depends(get_c
 
 
 app.include_router(router)
+# Ingress(/ai) 외부에 노출되지 않도록 루트 /metrics로만 노출해 클러스터 내부 Prometheus만 수집합니다.
+Instrumentator(
+    should_group_status_codes=False,
+    excluded_handlers=["/metrics", f"{API_PREFIX}/health", f"{API_PREFIX}/health/db"],
+).instrument(app).expose(app, endpoint="/metrics", include_in_schema=False)
