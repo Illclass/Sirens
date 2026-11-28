@@ -152,7 +152,8 @@ html, body { margin: 0; background: #fff; }
 .report-sheet .report-item > p.report-date { margin: 4px 0 14px; }
 .report-sheet .report-item > h3 + .report-entry-data { margin-top: 14px; }
 .report-sheet .report-item > p.report-domain-links + .report-entry-data { margin-top: 18px; }
-.report-sheet .report-priority { margin-inline-start: -17px; padding: 14px 16px; }
+/* 박스는 표·제목 줄과 같은 본문 폭 안에 둡니다(왼쪽만 바깥으로 내밀면 비대칭으로 보입니다). */
+.report-sheet .report-priority { margin-inline: 0; padding: 14px 16px; }
 .report-sheet .report-priority p { margin: 0; }
 .report-sheet .report-entry-data {
   display: grid;
