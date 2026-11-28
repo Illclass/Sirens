@@ -71,6 +71,16 @@ def content_date(accident):
     return value, source
 
 
+def registration_date(payload):
+    if isinstance(payload, dict) and isinstance(payload.get("frstRegDt"), str):
+        try:
+            return date.fromisoformat(payload["frstRegDt"].replace(".", "-"))
+        except ValueError:
+            pass
+
+    return None
+
+
 class LinkWriter:
     def __init__(self, connection, evidence=None):
         self.connection = connection
@@ -171,6 +181,7 @@ class LinkWriter:
                 "source_url_missing": evidence["source_url_missing"],
             }
             payload = document["raw_payload"]
+            registered = registration_date(payload) if document["post_id"] else None
             payload_hash = None
 
             if payload is not None:
@@ -190,6 +201,9 @@ class LinkWriter:
                     metadata = source_document.metadata || EXCLUDED.metadata,
                     raw_payload = COALESCE(EXCLUDED.raw_payload, source_document.raw_payload),
                     payload_hash = COALESCE(EXCLUDED.payload_hash, source_document.payload_hash),
+                    published_date = CASE WHEN %s THEN EXCLUDED.published_date
+                                          ELSE source_document.published_date END,
+                    published_time = CASE WHEN %s THEN NULL ELSE source_document.published_time END,
                     body_text = COALESCE(source_document.body_text, EXCLUDED.body_text),
                     updated_at = NOW()
                 RETURNING document_id
@@ -199,10 +213,11 @@ class LinkWriter:
                     BOARD_URL if document["post_id"] else evidence["source_url"],
                     document["title"] or title,
                     "SIREN_POST" if document["post_id"] else "SIREN_ATTACHMENT",
-                    accident.get("published_date"), accident.get("published_time"),
+                    registered or accident.get("published_date"),
+                    None if registered else accident.get("published_time"),
                     None if document["post_id"] else evidence["extracted_text"],
                     Jsonb(metadata), Jsonb(payload) if payload else None,
-                    payload_hash, "pending",
+                    payload_hash, "pending", registered is not None, registered is not None,
                 ),
             ).fetchone()[0]
 
@@ -232,7 +247,7 @@ class LinkWriter:
                 "siren_id": record_id,
                 "ocr_engine": evidence["ocr_engine"],
                 "warnings": evidence["warnings"],
-                "content_date_source": date_source,
+                "content_date_source": "registered" if registered else date_source,
                 "chunk_text_source": "sirens_type_and_description",
             }
 
@@ -283,6 +298,30 @@ class LinkWriter:
 
             if first_attachment is None:
                 first_attachment = (document_id, attachment_id, attachment_hash)
+
+        # 재게시 이력이 있어도 최초로 확인된 게시판 등록일을 목록에 사용합니다.
+        posts = self.connection.execute(
+            """
+            SELECT d.raw_payload
+            FROM public.content_document cd JOIN public.source_document d USING (document_id)
+            WHERE cd.content_id = %s AND d.feed_id = %s AND d.document_kind = 'SIREN_POST'
+            """,
+            (content_id, self.feed_id),
+        ).fetchall()
+        first_registration = min(
+            (day for (payload,) in posts if (day := registration_date(payload)) is not None),
+            default=None,
+        )
+
+        if first_registration is not None:
+            timestamp = datetime.combine(first_registration, time.min, tzinfo=ZoneInfo("Asia/Seoul"))
+            self.connection.execute(
+                """
+                UPDATE public.content SET content_date = %s
+                WHERE content_id = %s AND content_date IS DISTINCT FROM %s
+                """,
+                (timestamp, content_id, timestamp),
+            )
 
         if accident.get("accident_type_id") is not None:
             self.connection.execute(

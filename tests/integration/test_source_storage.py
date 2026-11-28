@@ -199,6 +199,48 @@ class SourceStorageTests(unittest.TestCase):
             ).fetchone()
             self.assertEqual(row, (record["원본이미지"], "a" * 64))
 
+    def test_siren_list_date_uses_board_registration_and_preserves_card_date(self):
+        url = "https://portal.kosha.or.kr/download?atcflNo=fixture&atcflSeq=1"
+        record = accident("중대재해 발생 알림", url)
+        record.update({"배포날짜": "2026-11-24", "배포시간": "17:00"})
+        mapped = transform_siren(record)
+        mapped["accident_type_id"] = None
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            state = root / "sirens/collection/state.json"
+            state.parent.mkdir(parents=True)
+            state.write_text(json.dumps({
+                "images": {"fixture:1": {"source_image_url": url, "post_ids": ["10", "11"]}},
+                "posts": {
+                    "10": {"source_post": {"frstRegDt": "2026.11.26"}, "lookup_complete": True},
+                    "11": {"source_post": {"frstRegDt": "2026.11.27"}, "lookup_complete": True},
+                },
+            }))
+            writer = LinkWriter(self.connection, EvidenceIndex(root))
+
+            with self.connection.transaction():
+                self.assertTrue(store_new_record(self.connection, writer, mapped, np.zeros(1536)))
+
+            # 수집 상태 파일이 없는 곳에서 재적재해도 저장한 원본 등록일을 유지합니다.
+            writer = LinkWriter(self.connection, EvidenceIndex(root / "empty"))
+
+            with self.connection.transaction():
+                writer.link_existing(mapped)
+
+        self.assertEqual(self.connection.execute(
+            """
+            SELECT (c.content_date AT TIME ZONE 'Asia/Seoul')::date, s.published_date, s.published_time
+            FROM sirens s JOIN content c USING (content_id)
+            """
+        ).fetchone(), (date(2026, 11, 26), date(2026, 11, 24), time(17)))
+        self.assertEqual(self.connection.execute(
+            """
+            SELECT published_date, published_time FROM source_document
+            WHERE document_kind='SIREN_POST' ORDER BY published_date
+            """
+        ).fetchall(), [(date(2026, 11, 26), None), (date(2026, 11, 27), None)])
+
     def test_press_reload_uses_the_body_preserved_in_the_database_for_preview(self):
         corrected = "안전·보건 점검 결과를 공개합니다."
         article = {"external_id": "12345", "source_url": "https://example.test/press/12345", "title": "점검 결과",

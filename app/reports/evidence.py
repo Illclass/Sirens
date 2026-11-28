@@ -78,23 +78,31 @@ def _read_sources(cur, start, end, as_of, deadline_offsets):
     cur.execute(
         """
         SELECT 'KOSHA_SIRENS' AS feed, s.id AS siren_id, s.content_id, s.title,
-               s.published_date, s.accident_date, s.accident_time, s.region, s.industry,
+               board.news_date AS published_date, s.published_date AS card_published_date,
+               s.accident_date, s.accident_time, s.region, s.industry,
                s.cause_object, t.name AS accident_type, s.description, s.prevention_measures,
                COALESCE(s.source_image_url, d.source_url) AS source_url,
                d.document_id, d.external_id, d.document_kind, d.fetched_at, d.processing_status
         FROM public.sirens s
+        LEFT JOIN public.content c ON c.content_id = s.content_id
         LEFT JOIN public.accident_types t ON t.id = s.accident_type_id
+        CROSS JOIN LATERAL (
+            SELECT COALESCE((c.content_date AT TIME ZONE 'Asia/Seoul')::date, s.published_date) AS news_date
+        ) board
         LEFT JOIN LATERAL (
             SELECT d.*
             FROM public.content_document cd
             JOIN public.source_document d USING (document_id)
             JOIN public.source_feed f USING (feed_id)
             WHERE cd.content_id = s.content_id AND f.code = 'KOSHA_SIRENS'
-            ORDER BY (d.document_kind = 'SIREN_POST') DESC, d.document_id
+            ORDER BY EXISTS (
+                SELECT 1 FROM public.document_chunks ch
+                WHERE ch.document_id = d.document_id AND ch.content_id = s.content_id AND ch.is_current
+            ) DESC, (d.document_kind = 'SIREN_POST') DESC, d.document_id
             LIMIT 1
         ) d ON true
-        WHERE s.published_date BETWEEN %s AND %s
-        ORDER BY s.published_date DESC, s.id
+        WHERE board.news_date BETWEEN %s AND %s
+        ORDER BY board.news_date DESC, s.id
         """,
         (start, end),
     )
@@ -118,8 +126,9 @@ def _read_standalone_sources(cur, start, end):
           AND d.published_date BETWEEN %s AND %s
           AND NOT EXISTS (
               SELECT 1 FROM public.content_relation r JOIN public.sirens s ON s.content_id = r.source_content_id
+              LEFT JOIN public.content c ON c.content_id = s.content_id
               WHERE r.related_content_id = cd.content_id AND r.relation_type = ANY(%s)
-                AND s.published_date <= %s
+                AND COALESCE((c.content_date AT TIME ZONE 'Asia/Seoul')::date, s.published_date) <= %s
           )
         ORDER BY d.published_date DESC, d.document_id
         """,
@@ -137,7 +146,9 @@ def _read_standalone_sources(cur, start, end):
         """
         SELECT s.accident_date, s.region, t.name AS kind
         FROM public.sirens s LEFT JOIN public.accident_types t ON t.id = s.accident_type_id
-        WHERE s.published_date <= %s AND s.accident_date BETWEEN %s::date - %s AND %s::date + %s
+        LEFT JOIN public.content c ON c.content_id = s.content_id
+        WHERE COALESCE((c.content_date AT TIME ZONE 'Asia/Seoul')::date, s.published_date) <= %s
+          AND s.accident_date BETWEEN %s::date - %s AND %s::date + %s
         """,
         (end, min(days), SAME_ACCIDENT_DAYS, max(days), SAME_ACCIDENT_DAYS),
     )
