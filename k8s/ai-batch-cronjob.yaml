@@ -1,5 +1,5 @@
 # ==========================================================
-# 1. KOSHA 사이렌 일일 수집·OCR·구조화·적재 CronJob (평일 월~금 오전 10:00 KST)
+# 1. KOSHA 사이렌·뉴스·판결 일일 수집·적재 CronJob (매일 새벽 01:00 KST)
 # ==========================================================
 apiVersion: batch/v1
 kind: CronJob
@@ -9,7 +9,7 @@ metadata:
   labels:
     app: ai-batch
 spec:
-  schedule: "0 10 * * 1-5"
+  schedule: "0 1 * * *"
   timeZone: "Asia/Seoul"
   concurrencyPolicy: Forbid
   successfulJobsHistoryLimit: 2
@@ -29,7 +29,7 @@ spec:
           restartPolicy: Never
           containers:
             - name: sirens-batch
-              image: 123456789012.dkr.ecr.ap-northeast-2.amazonaws.com/teams/u2-3/app:ai-1fd295ce207c2d6b1242088cf7258fd7e5043750
+              image: 123456789012.dkr.ecr.ap-northeast-2.amazonaws.com/teams/u2-3/app:ai-7435d9708c77398f2f6f54ff9b1648dfc4fbb872
               imagePullPolicy: Always
               command: ["python", "-B", "-m", "scripts.sirens.run"]
               args: ["--upload-images"]
@@ -60,7 +60,7 @@ spec:
                   memory: "1536Mi"
 ---
 # ==========================================================
-# 2. MOEL(보도자료 · 제·개정 법령 · 입법·행정예고) 일일 배치 CronJob (평일 월~금 오전 10:40 KST)
+# 2. MOEL(보도자료 · 제·개정 법령 · 입법·행정예고) 일일 배치 CronJob (매일 새벽 01:40 KST)
 # ==========================================================
 apiVersion: batch/v1
 kind: CronJob
@@ -70,8 +70,8 @@ metadata:
   labels:
     app: ai-batch
 spec:
-  # sirens-batch-cron(10:00)과 동시 실행 시 쿼터(2 vCPU) 초과를 막기 위해 40분 간격 분리
-  schedule: "40 10 * * 1-5"
+  # sirens-batch-cron(01:00)과 동시 실행 시 쿼터(2 vCPU) 초과를 막기 위해 40분 간격 분리
+  schedule: "40 1 * * *"
   timeZone: "Asia/Seoul"
   concurrencyPolicy: Forbid
   successfulJobsHistoryLimit: 2
@@ -97,7 +97,7 @@ spec:
                 claimName: moel-data-pvc
           containers:
             - name: moel-batch
-              image: 123456789012.dkr.ecr.ap-northeast-2.amazonaws.com/teams/u2-3/app:ai-1fd295ce207c2d6b1242088cf7258fd7e5043750
+              image: 123456789012.dkr.ecr.ap-northeast-2.amazonaws.com/teams/u2-3/app:ai-7435d9708c77398f2f6f54ff9b1648dfc4fbb872
               imagePullPolicy: Always
               command: ["/bin/sh", "-c"]
               # 3개 소스를 모두 실행하되 어느 하나라도 실패하면 종료코드 1을 반환해 Job 실패로 감지
@@ -134,3 +134,61 @@ spec:
                 limits:
                   cpu: "800m"
                   memory: "1024Mi"
+---
+# ==========================================================
+# 3. 안전보건 일일 리포트(M1~M7 · 전사 DAILY) 생성 및 DB 적재 CronJob (매일 새벽 02:20 KST)
+# ==========================================================
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: daily-report-cron
+  namespace: u2-3
+  labels:
+    app: ai-batch
+spec:
+  # 수집 배치(01:00, 01:40) 완료 후 전날(D-1) 게시분 기준으로 일일 리포트 생성·DB 적재
+  schedule: "20 2 * * *"
+  timeZone: "Asia/Seoul"
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 2
+  failedJobsHistoryLimit: 2
+  startingDeadlineSeconds: 600
+  jobTemplate:
+    spec:
+      backoffLimit: 1
+      activeDeadlineSeconds: 2400
+      template:
+        metadata:
+          labels:
+            app: ai-batch
+            job: daily-report
+        spec:
+          restartPolicy: Never
+          containers:
+            - name: daily-report
+              image: 123456789012.dkr.ecr.ap-northeast-2.amazonaws.com/teams/u2-3/app:ai-7435d9708c77398f2f6f54ff9b1648dfc4fbb872
+              imagePullPolicy: Always
+              command: ["/bin/sh", "-c"]
+              # 심층 분석 일시 실패 시 같은 파드 내 캐시(evidence.json·성공 분석)를 재사용해 1회 즉시 복구 시도
+              args:
+                - |
+                  TODAY=$(date +%F)
+                  python -B -m scripts.reports.run_daily --report-date "$TODAY" --store \
+                    || python -B -m scripts.reports.run_daily --report-date "$TODAY" --store
+              env:
+                - name: TZ
+                  value: "Asia/Seoul"
+                - name: OMP_NUM_THREADS
+                  value: "1"
+              envFrom:
+                - secretRef:
+                    name: rds-credentials
+                - secretRef:
+                    name: app-secret
+              resources:
+                requests:
+                  cpu: "100m"
+                  memory: "192Mi"
+                limits:
+                  cpu: "400m"
+                  memory: "512Mi"
