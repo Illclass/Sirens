@@ -1,28 +1,40 @@
 """서버 테스트용 FastAPI 앱(깡통)입니다. 헬스체크와 DB에 적재된 일일 리포트 조회만 제공합니다.
 
-실행: uvicorn app.api.main:app --host 0.0.0.0 --port 8000
-문서: /docs (Swagger UI)
+실행: uvicorn app.api.main:app --host 0.0.0.0 --port 8000 --proxy-headers
+문서: /ai/docs (Swagger UI)
 
+- 모든 경로는 infra/k8s/ingress.yaml의 /ai Prefix 라우팅에 맞춰 /ai 아래로 제공합니다.
 - 모든 경로는 읽기 전용입니다. 리포트 생성(run_daily)처럼 오래 걸리는 작업은 기존 크론잡이 맡습니다.
 - 리포트는 report 테이블을 읽습니다(app/reports/store.py가 적재하는 형식). 전사는 DAILY(domain_code 없음),
   분야는 CUSTOM(domain_code=M1~M7) 행이고, body_paragraphs에는 '먼저 확인'(LEAD), '최근 동향'(SECTION),
   리포트 항목(근거 ID가 있는 SECTION·OTHER) 블록이 섞여 있습니다.
 """
+import json
 from collections import Counter
 from datetime import date
 
 import psycopg
-from fastapi import Depends, FastAPI, HTTPException
+from fastapi import APIRouter, Depends, FastAPI, HTTPException
 from fastapi.responses import JSONResponse, RedirectResponse
 
 from app.api.db import get_connection
 from app.api.schemas import ERRORS, NOT_FOUND, DailyReportSummary, DomainReport, HealthResponse
-from app.reports.evidence import load_routing
+from app.paths import PROJECT_ROOT
 
 
-app = FastAPI(title="Sirens AI API", version="0.1.0",
-              description="안전보건 일일 리포트 조회용 테스트 API(읽기 전용)")
-DOMAINS = tuple(load_routing()["domains"])
+API_PREFIX = "/ai"
+ROUTING_FILE = PROJECT_ROOT / "app" / "reports" / "routing.json"
+DOMAINS = tuple(json.loads(ROUTING_FILE.read_text(encoding="utf-8"))["domains"])
+
+app = FastAPI(
+    title="Sirens AI API",
+    version="0.1.0",
+    description="안전보건 일일 리포트 조회용 테스트 API(읽기 전용)",
+    docs_url=f"{API_PREFIX}/docs",
+    redoc_url=f"{API_PREFIX}/redoc",
+    openapi_url=f"{API_PREFIX}/openapi.json",
+)
+router = APIRouter(prefix=API_PREFIX)
 
 
 @app.exception_handler(psycopg.Error)
@@ -33,20 +45,22 @@ def database_unavailable(request, error):
 
 
 @app.get("/", include_in_schema=False)
+@app.get(API_PREFIX, include_in_schema=False)
+@app.get(f"{API_PREFIX}/", include_in_schema=False)
 def root():
     """주소만 열었을 때 API 문서(스웨거)로 보냅니다."""
 
-    return RedirectResponse("/docs")
+    return RedirectResponse(f"{API_PREFIX}/docs")
 
 
-@app.get("/health", tags=["health"], response_model=HealthResponse)
+@router.get("/health", tags=["health"], response_model=HealthResponse)
 def health():
     """프로세스가 살아 있는지만 확인합니다(DB를 보지 않음). 쿠버네티스 livenessProbe용."""
 
     return {"status": "ok"}
 
 
-@app.get("/health/db", tags=["health"], response_model=HealthResponse, responses=ERRORS)
+@router.get("/health/db", tags=["health"], response_model=HealthResponse, responses=ERRORS)
 def health_db(connection=Depends(get_connection)):
     """DB에 연결해 SELECT 1을 실행합니다. 쿠버네티스 readinessProbe용. 실패하면 503입니다."""
 
@@ -104,7 +118,7 @@ def _trends(blocks, prefix=""):
     return found
 
 
-@app.get("/reports/daily", tags=["reports"], response_model=DailyReportSummary, responses={**NOT_FOUND, **ERRORS})
+@router.get("/reports/daily", tags=["reports"], response_model=DailyReportSummary, responses={**NOT_FOUND, **ERRORS})
 def daily_report(date: date | None = None, connection=Depends(get_connection)):
     """전사 일일 리포트 요약: 제목, 분야별 항목 수(검토 후보 제외), '먼저 확인', 분야별 최근 동향.
     date를 생략하면 가장 최근 리포트입니다."""
@@ -119,8 +133,8 @@ def daily_report(date: date | None = None, connection=Depends(get_connection)):
     return {**report, "domains": {domain: counts.get(domain, 0) for domain in DOMAINS}, "trends": _trends(blocks)}
 
 
-@app.get("/reports/daily/{report_date}/{domain}", tags=["reports"], response_model=DomainReport,
-         responses={**NOT_FOUND, **ERRORS})
+@router.get("/reports/daily/{report_date}/{domain}", tags=["reports"], response_model=DomainReport,
+            responses={**NOT_FOUND, **ERRORS})
 def daily_domain_report(report_date: date, domain: str, connection=Depends(get_connection)):
     """한 분야(M1~M7)의 일일 리포트. 분야별 리포트(CUSTOM)를 읽고, 없으면 전사 리포트(DAILY)에서 그 분야만 고릅니다.
     항목은 주 담당 → 참조 순이고 검토 후보는 뺍니다."""
@@ -146,3 +160,6 @@ def daily_domain_report(report_date: date, domain: str, connection=Depends(get_c
     return {"report_id": daily["report_id"], "report_date": daily["report_date"], "domain": domain,
             "title": None, "headline": None, "summary": None,
             "trends": _trends(blocks, prefix=domain), "items": _items(blocks, domain)}
+
+
+app.include_router(router)

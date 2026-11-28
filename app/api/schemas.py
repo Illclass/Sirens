@@ -1,4 +1,4 @@
-"""조회 API의 응답 형식입니다. 스웨거(/docs)에 스키마와 예시로 표시됩니다.
+"""조회 API의 응답 형식입니다. 스웨거(/ai/docs)에 스키마와 예시로 표시됩니다.
 
 리포트 항목(ReportItem)은 app/reports/store.py가 report.body_paragraphs에 적재하는 형식을 그대로 돌려주며,
 여기에 없는 필드도 그대로 통과시킵니다(extra="allow").
