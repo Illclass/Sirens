@@ -127,9 +127,11 @@ class RunDailyTests(unittest.TestCase):
 
     def test_insights_only_retry_refreshes_the_report_and_retries_deferred_store(self):
         bundle, _ = bundle_with({})
-        failed = {"targets": [], "analyses": {}, "insight_errors": {"M6": "실패"}}
-        recovered = {"targets": [], "analyses": {}, "insights": {
-            "M6": {"insights": [{"text": "회복된 최근 동향"}]}}}
+        bundle["reports"]["M5"] = {**bundle["reports"]["M6"], "name": "M5"}
+        failed = {"targets": [], "analyses": {}, "insight_errors": {"M6": "실패"},
+                  "insights": {"M5": {"insights": [{"text": "이전에 수집한 최근 동향"}]}}}
+        recovered = {"targets": [], "analyses": {}, "insight_errors": {"M5": "재시도 실패"},
+                     "insights": {"M6": {"insights": [{"text": "회복된 최근 동향"}]}}}
 
         with patch.object(run_daily, "store_daily_report", return_value={"status": "updated"}) as store, \
                 patch.object(run_daily.psycopg, "connect"), patch.dict("os.environ", {"DATABASE_URL": "postgresql://x/y"}):
@@ -143,6 +145,21 @@ class RunDailyTests(unittest.TestCase):
             store.assert_called_once()
 
         self.assertIn("회복된 최근 동향", (self.root / "2026-11-13/report/M6.html").read_text(encoding="utf-8"))
+        self.assertIn("이전에 수집한 최근 동향", (self.root / "2026-11-13/report/M5.html").read_text(encoding="utf-8"))
+        output = self.root / "2026-11-13/analyses.json"
+        self.assertEqual(json.loads(output.read_text(encoding="utf-8"))["insight_errors"], {})
+
+    def test_reusing_insights_preserves_a_global_error(self):
+        previous = {"insights": {"M5": {"insights": [{"text": "이전 동향"}]}}}
+        failed = FakeSteps(analysis_result={"targets": [], "analyses": {}, "insight_errors": {"*": "연결 실패"}})
+
+        with patch.object(run_daily.analyze_daily, "main", failed.analyze):
+            _, result = run_daily.run_analyses(self.root / "evidence.json", self.root / "analyses.json",
+                                               "test-model", 1, previous)
+
+        self.assertEqual(result["insights"], previous["insights"])
+        self.assertEqual(result["insight_errors"], {"*": "연결 실패"})
+        self.assertTrue(run_daily.analysis_pending(result))
 
     def test_analysis_configuration_error_still_produces_a_report(self):
         class MissingDatabase(FakeSteps):

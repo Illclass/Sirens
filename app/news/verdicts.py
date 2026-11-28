@@ -113,6 +113,9 @@ def same_case(first, second, *, days=7):
 def known_case_in_title(title, published, cases, *, days=7):
     """이미 저장한 사건(회사·단계·처분일)의 후속 보도 제목이면 본문을 읽지 않습니다."""
 
+    if not title:
+        return False
+
     stage_markers = (("상고심", r"상고심|3심|대법원"), ("항소심", r"항소심|2심"), ("1심", r"1심|첫\s*선고"))
     explicit = next((stage for stage, pattern in stage_markers if re.search(pattern, title)), None)
 

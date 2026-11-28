@@ -11,7 +11,7 @@
 - 다시 실행하면 완료된 결과를 재사용합니다. 전부 실패한 심층 분석은 다시 시도합니다.
 - 심층 분석이 실패해도 리포트를 만듭니다. 분석이 복구되면 저장된 초안에 붙여 HTML을 다시 만들고 PDF도 갱신 대상으로 둡니다.
 - 근거 수집이나 초안 생성이 실패하면 멈추고 1을 돌려줍니다.
-- --store를 주면 마지막에 리포트를 DB(report·report_content·content_domain)에 적재합니다. 같은 날짜가 있으면 건너뜁니다.
+- --store는 같은 날짜의 리포트가 바뀌면 DB를 갱신하고, 요청한 분석이 미완료면 적재를 보류합니다.
 - PDF는 크롬(크로미움)으로 인쇄합니다. REPORT_CHROME_PATH 또는 PATH에서 찾고, 없으면 PDF 단계만 건너뜁니다.
 - 스케줄과 서버 환경(크롬 설치, 비밀값)은 인프라에서 정합니다. 서버 수집 배치가 끝난 뒤 실행해야 전날 자료가 들어갑니다.
 """
@@ -110,8 +110,7 @@ def run_analyses(evidence, analyses, model, workers, previous=None):
                 for key, value in previous.get(output_key, {}).items():
                     if key not in current and (key in errors or "*" in errors):
                         current[key] = value
-                        if output_key == "analyses":
-                            errors.pop(key, None)
+                        errors.pop(key, None)
 
             output.write_text(json.dumps(result, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 

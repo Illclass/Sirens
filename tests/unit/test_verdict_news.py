@@ -64,6 +64,7 @@ class VerdictExtractionTests(unittest.TestCase):
         self.assertFalse(known_case_in_title("세아베스틸 1심 뒤집은 항소심 선고", date(2026, 11, 25), [case]))
         self.assertFalse(known_case_in_title("세아베스틸 1심 선고", date(2027, 11, 25), [case]))
         self.assertFalse(known_case_in_title("세아베스틸 1심 선고", date(2027, 11, 25), [(case[0], case[1], None)]))
+        self.assertFalse(known_case_in_title(None, date(2026, 11, 25), [case]))
 
     def test_old_or_future_dispositions_are_not_current_news(self):
         for day in (date(2026, 10, 1), date(2026, 12, 1)):

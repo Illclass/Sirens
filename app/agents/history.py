@@ -40,7 +40,7 @@ def past_paragraphs(connection, as_of, *, domain=None, keyword=None, accident_ty
           AND (%s::text IS NULL OR p.value->>'domain' = %s)
           AND (%s::text IS NULL OR p.value->>'accident_type' = %s)
           AND (%s::text IS NULL OR strpos(concat_ws(' ', p.value->>'title', p.value->>'facts'), %s) > 0)
-          AND p.value->>'group' <> 'review'
+          AND p.value ? 'evidence_id' AND p.value->>'group' <> 'review'
         ORDER BY r.report_date DESC, r.report_id DESC
         """,
         (as_of, as_of - timedelta(days=days), domain, domain, accident_type, accident_type, keyword, keyword),

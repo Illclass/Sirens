@@ -295,6 +295,7 @@ def store_daily_report(connection, folder):
             text = analysis_text(analysis_summary(analysis))
 
             if content_id and text:
+                # 소식 상세의 기존 분석을 보존합니다. 재실행 결과는 리포트 본문에서 갱신합니다.
                 filled += connection.execute(
                     "UPDATE public.content SET analysis = %s WHERE content_id = %s AND analysis IS NULL",
                     (text, content_id),

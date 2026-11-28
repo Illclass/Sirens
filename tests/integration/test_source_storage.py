@@ -15,6 +15,7 @@ from dotenv import load_dotenv
 from pgvector.psycopg import register_vector
 from psycopg.rows import dict_row
 
+from app.agents.history import past_paragraphs
 from app.agents.incident import load_siren
 from app.agents.trend_tools import count_sirens
 from app.collectors.moel.storage import upload_original
@@ -269,6 +270,20 @@ class SourceStorageTests(unittest.TestCase):
             VALUES (10, 'SIREN', '채광창 추락', now()), (50, 'LAW', '시행령 예고', now())
             """
         )
+        # LIKE INCLUDING ALL이 복사하지 않는 복합 외래키를 격리 테이블에 명시합니다.
+        self.connection.execute(
+            """
+            ALTER TABLE report_content ADD FOREIGN KEY (chunk_id, document_id)
+            REFERENCES document_chunks (chunk_id, document_id)
+            """
+        )
+        self.connection.execute(
+            """
+            INSERT INTO document_chunks (chunk_id, document_id, content_id, chunk_index, chunk_text, input_hash)
+            VALUES (%s, 5, 50, 0, '포상금 지급 대상', 'test')
+            """,
+            (chunk_id,),
+        )
         bundle["analyses"] = {}
 
         with tempfile.TemporaryDirectory() as directory:
@@ -299,6 +314,21 @@ class SourceStorageTests(unittest.TestCase):
             "SELECT count(*), count(DISTINCT content_id) FROM report_content WHERE report_id=%s",
             (updated["report_id"],),
         ).fetchone(), (2, 2))
+        with self.assertRaises(psycopg.errors.ForeignKeyViolation):
+            self.connection.execute(
+                "UPDATE report_content SET document_id=100 WHERE report_id=%s AND chunk_id=%s",
+                (updated["report_id"], chunk_id),
+            )
+
+        self.connection.execute(
+            """
+            UPDATE report SET body_paragraphs = body_paragraphs || '[{"group":"primary","kind":"SECTION"}]'::jsonb
+            WHERE report_id=%s
+            """,
+            (updated["report_id"],),
+        )
+        history = past_paragraphs(self.connection, date(2026, 11, 12), domain=None)
+        self.assertEqual({item["paragraph"]["evidence_id"] for item in history}, {"siren:a", "document:5"})
         analysis = self.connection.execute("SELECT analysis FROM content WHERE content_id=10").fetchone()[0]
         self.assertTrue(analysis.startswith("사고 원인 — "))
         self.assertIn("덮개가 없었을 가능성", analysis)
