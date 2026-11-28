@@ -60,7 +60,7 @@ spec:
                   memory: "1536Mi"
 ---
 # ==========================================================
-# 2. MOEL(보도자료 · 제·개정 법령 · 입법·행정예고) 일일 배치 CronJob (매일 새벽 01:40 KST)
+# 2. MOEL(보도자료 · 제·개정 법령 · 입법·행정예고 · 훈령·예규·고시 · 재해조사보고서) 일일 배치 CronJob (매일 새벽 01:40 KST)
 # ==========================================================
 apiVersion: batch/v1
 kind: CronJob
@@ -100,13 +100,15 @@ spec:
               image: 123456789012.dkr.ecr.ap-northeast-2.amazonaws.com/teams/u2-3/app:ai-7435d9708c77398f2f6f54ff9b1648dfc4fbb872
               imagePullPolicy: Always
               command: ["/bin/sh", "-c"]
-              # 3개 소스를 모두 실행하되 어느 하나라도 실패하면 종료코드 1을 반환해 Job 실패로 감지
+              # 5개 소스를 모두 실행하되 어느 하나라도 실패하면 종료코드 1을 반환해 Job 실패로 감지
               args:
                 - |
                   rc=0
                   python -B -m scripts.moel.press.run || rc=1
                   python -B -m scripts.moel.revision.run || rc=1
                   python -B -m scripts.moel.lawmaking.run || rc=1
+                  python -B -m scripts.moel.instruction.run --baseline-size 10 || rc=1
+                  python -B -m scripts.moel.investigation.run pipeline --baseline-size 10 || rc=1
                   exit $rc
               env:
                 - name: TZ
