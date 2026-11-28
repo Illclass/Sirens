@@ -18,11 +18,19 @@ WRITER_RULES = """너는 산업안전 조사 결과를 작성한다. subject와 
 - evidence에 없는 사실, 수치, 날짜, 조문 번호를 쓰지 않는다. 수치와 조문 번호는 근거에 적힌 그대로 쓴다.
 - 원인처럼 확정되지 않은 내용은 '추정'임을 밝힌다. 사내 현황을 추정하지 않는다.
 - 근거가 없어 확인하지 못한 점은 gaps에 쓴다. 근거가 없는 목록은 빈 배열로 둔다.
+- 리포트 본문 항목은 담당자가 무엇을 조심하고 무엇을 특별히 신경 써야 하는지로 쓴다. "근거는 없다", "확인되지 않는다",
+  "판단할 수 없다", "단정할 수 없다", "~로 해석하지 않아야 한다" 같은 자료 부족 문장은 gaps에 쓴다. 법령의 검토 쟁점은 인용 근거로 확인되는 해석 차이를 쓸 수 있다.
 작성 목표:
 """
 NUMBER = re.compile(r"\d+(?:[.,]\d+)*")
 # 검색 순위·내부 식별자는 원문 사실이 아니므로 수치 대조 대상에서 뺍니다(예: 유사도 0.8142가 '8'을 통과시키지 않게).
 INTERNAL_METADATA = {"score", "similarity", "document_id", "keyword_hits", "has_before_after"}
+# 리포트 본문에 쓰지 않는 한계·불확실성 표현. 이런 내용은 gaps(화면에 싣지 않음)에만 둡니다.
+HEDGE = re.compile(
+    r"근거(?:는|가|로)?\s*(?:없|부족)|확인되지\s*않|확인할\s*수\s*없|확인하기\s*어렵|판단할\s*수\s*없|판단하기\s*어렵|"
+    r"단정할\s*수\s*없|단정하기\s*어렵|알\s*수\s*없|해석(?:하지\s*않아야|해서는\s*안|할\s*근거)|확정(?:할\s*수\s*없|하기\s*어렵)|"
+    r"(?:제공된|확인된)\s*자료(?:만으로|에는|에서는)|자료만으로는"
+)
 # 코드·분류 값(담당 분야 M4, 업무명, 의무 분류)은 원문 사실이 아니므로 수치 검사에서 뺍니다.
 LABEL_FIELDS = {"domain", "task", "category"}
 MAX_EVIDENCE_TEXT = 1200
@@ -75,7 +83,7 @@ def unsupported_numbers(text, cited):
     return list(dict.fromkeys(missing))
 
 
-def check_item(item, trace):
+def check_item(item, trace, *, allow_uncertainty=False):
     """항목 하나의 공통 검사. 문제가 없으면 None, 있으면 사유 문자열."""
 
     ids = item.evidence_ids
@@ -101,6 +109,12 @@ def check_item(item, trace):
     if unsupported:
         return f"인용한 근거에 없는 수치입니다: {', '.join(unsupported)}"
 
+    hedge = None if allow_uncertainty else HEDGE.search(_item_text(item))
+
+    if hedge:
+        return (f"본문에 한계·불확실성 문장('{hedge.group(0)}')이 있습니다. 그 내용은 gaps로 옮기고, "
+                "본문은 조심하거나 특별히 신경 쓸 점으로 쓰세요.")
+
     return None
 
 
@@ -109,7 +123,10 @@ def _problems(result, trace, extra_check):
 
     for name, items in _item_lists(result):
         for index, item in enumerate(items):
-            problem = check_item(item, trace) or (extra_check(name, item, trace) if extra_check else None)
+            problem = check_item(item, trace, allow_uncertainty=name == "issues")
+
+            if not problem and extra_check:
+                problem = extra_check(name, item, trace)
 
             if problem:
                 problems[name, index] = problem

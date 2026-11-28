@@ -36,7 +36,7 @@ ROUTING = {"domains": {"M4": {"name": "법정 선임·보건관리", "tasks": ["
 
 def empty_analysis(**fields):
     return LawImpactAnalysis(**{"background": [], "applies_to": [], "changes": [], "obligations": [], "penalties": [],
-                                "related_rules": [], "effective": [], "issues": [], "domain_impacts": [], "gaps": [],
+                                "related_rules": [], "history": [], "effective": [], "issues": [], "domain_impacts": [], "gaps": [],
                                 **fields})
 
 
@@ -96,6 +96,16 @@ class WritingTests(unittest.TestCase):
                 self.assertEqual(check_item(Finding(text=text, evidence_ids=["siren:1"]), trace),
                                  f"인용한 근거에 없는 수치입니다: {number}")
 
+    def test_limitation_sentences_are_kept_out_of_report_items(self):
+        trace = trace_of(evidence("siren:1", "siren", "1명 사망"))
+
+        for text in ("증가로 해석할 근거는 없다.", "측정 여부는 확인되지 않는다.", "두 집계를 합산해 해석하지 않아야 한다.",
+                     "제공된 자료만으로는 판단하기 어렵다."):
+            with self.subTest(text=text):
+                self.assertIn("gaps로 옮기고", check_item(Finding(text=text, evidence_ids=["siren:1"]), trace))
+
+        self.assertIsNone(check_item(Finding(text="작업 전 채광창 덮개 설치 여부를 점검한다.", evidence_ids=["siren:1"]), trace))
+
     def test_domain_codes_are_not_checked_as_numbers(self):
         trace = trace_of(evidence("doc:1", "law_document", "교육내용을 강화한다."))
         item = DomainImpact(domain="M4", task="이행점검", impact="교육내용 강화", action="반영 확인", evidence_ids=["doc:1"])
@@ -107,7 +117,7 @@ class WritingTests(unittest.TestCase):
         bad = IncidentBriefing(overview=[Finding(text="2명 사망", evidence_ids=["siren:1"]),
                                          Finding(text="1명 사망", evidence_ids=["siren:1"])],
                                suspected_causes=[], applicable_rules=[], similar_cases=[], statistics=[],
-                               prevention_points=[], gaps=[])
+                               prevention_points=[], trends=[], history=[], gaps=[])
         client = MagicMock()
         client.chat.completions.parse.side_effect = [parsed(bad), parsed(bad)]
 
@@ -165,6 +175,23 @@ class IncidentAgentTests(unittest.TestCase):
         self.assertEqual(read.call_args.args[1][0]["siren_id"], UUID(SIREN_ID))
         self.assertEqual(found[0].evidence_id, "siren:b")
 
+    def test_similar_accidents_bring_their_linked_verdicts(self):
+        subject = {"siren_id": SIREN_ID, "description": "", "region": "서울 강서구", "cause_object": None,
+                   "accident_type": "떨어짐", "published_date": "2026-11-17"}
+        similar = {UUID(SIREN_ID): [{"siren_id": "b", "accident_date": date(2024, 6, 25), "summary": "맨홀 사다리 추락",
+                                     "source_url": "https://example.test/b"}]}
+        connection = MagicMock()
+        connection.execute.return_value = result(fetchall=[
+            ("b", date(2024, 6, 25), 3820, "맨홀 참변…원청·대표 송치", "https://news.test/3820",
+             "T사 송치: 대표 기소 의견 송치", "건설업체 T사와 대표를 중대재해처벌법 위반 혐의로 기소 의견 송치했다.")])
+
+        with patch("app.agents.incident.read_similar_accidents", return_value=similar):
+            found = similar_accidents_tool().run(None, ToolContext(connection=connection, extra={"subject": subject}))
+
+        self.assertEqual([(item.evidence_id, item.kind) for item in found], [("siren:b", "similar_siren"), ("verdict:3820", "verdict")])
+        self.assertIn("기소 의견 송치", found[1].text)
+        self.assertEqual(connection.execute.call_args.args[1], (["b"],))
+
     def test_similar_accidents_fall_back_to_the_accident_date_without_a_publish_date(self):
         subject = {"siren_id": SIREN_ID, "description": "", "region": "", "cause_object": None,
                    "accident_type": "질식", "published_date": None, "accident_date": "2026-11-05"}
@@ -172,7 +199,7 @@ class IncidentAgentTests(unittest.TestCase):
         with patch("app.agents.incident.read_similar_accidents", return_value={}) as read:
             similar_accidents_tool().run(None, ToolContext(connection=MagicMock(), extra={"subject": subject}))
 
-        self.assertEqual(read.call_args.args[2], "2026-11-05")
+        self.assertEqual(str(read.call_args.args[2]), "2026-11-05")
 
     def test_statistics_lines_keep_period_and_kind(self):
         connection = MagicMock()
@@ -206,7 +233,7 @@ class IncidentAgentTests(unittest.TestCase):
             overview=[Finding(text="1명 사망, 1명 부상", evidence_ids=[seed_id])], suspected_causes=[],
             applicable_rules=[RuleFinding(rule="산업안전보건기준에 관한 규칙 제619조의2", requirement="작업 전 측정",
                                           relevance="탱크 내부 작업", evidence_ids=[law_id])],
-            similar_cases=[], statistics=[], prevention_points=[], gaps=["측정 여부 미확인"])
+            similar_cases=[], statistics=[], prevention_points=[], trends=[], history=[], gaps=["측정 여부 미확인"])
         client = MagicMock()
         client.chat.completions.parse.side_effect = [
             parsed(Plan(assessment="기준 필요", finish=False, requests=[ToolRequest(

@@ -518,7 +518,7 @@ class OCRSafetyTests(unittest.TestCase):
 
 class PipelineTests(unittest.TestCase):
     def setUp(self):
-        for name in ("process_pending_news", "process_pending_law_links", "collect_recent_news"):
+        for name in ("process_pending_news", "process_pending_law_links", "collect_recent_news", "collect_recent_verdicts"):
             patcher = patch.object(run, name, return_value={"status": "success"})
             patcher.start()
             self.addCleanup(patcher.stop)
@@ -531,10 +531,12 @@ class PipelineTests(unittest.TestCase):
             run.process_pending_law_links.side_effect = lambda: stages.append("laws") or {"status": "success"}
             run.process_pending_news.side_effect = lambda: stages.append("representative") or {"status": "success"}
             run.collect_recent_news.side_effect = lambda: stages.append("standalone") or {"status": "partial"}
+            run.collect_recent_verdicts.side_effect = lambda: stages.append("verdicts") or {"status": "success"}
 
             summary = run.run_pipeline()
 
-        self.assertEqual(stages, ["insert", "laws", "representative", "standalone"])
+        self.assertEqual(stages, ["insert", "laws", "representative", "standalone", "verdicts"])
+        self.assertEqual(summary["verdict_news"]["status"], "success")
         self.assertEqual(summary["law_links"]["status"], "success")
         self.assertEqual(summary["standalone_news"]["status"], "partial")
         self.assertEqual(summary["status"], "partial")
@@ -550,6 +552,7 @@ class PipelineTests(unittest.TestCase):
         self.assertEqual(outcome, 0)
         run.process_pending_news.assert_called_once()
         run.collect_recent_news.assert_called_once()
+        run.collect_recent_verdicts.assert_called_once()
 
     def test_failed_structure_reuses_ocr_then_resumes_through_embedding_and_db(self):
         with tempfile.TemporaryDirectory() as temporary:

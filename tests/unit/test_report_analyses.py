@@ -2,10 +2,11 @@ import json
 import re
 import tempfile
 import unittest
+from datetime import date
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
-from app.agents.daily import analysis_targets, run_daily_analyses
+from app.agents.daily import analysis_targets, run_daily_analyses, run_domain_flows
 from app.reports.allocation import analysis_order, casualties
 from app.reports.analyses import add_impact_references, attach_analyses
 from app.reports.drafting import generate_daily_reports
@@ -82,12 +83,31 @@ class TargetTests(unittest.TestCase):
                    "law": MagicMock(side_effect=ValueError("문서를 찾을 수 없습니다: 1105"))}
 
         with patch("app.agents.daily._connect", return_value=MagicMock()):
-            result = run_daily_analyses(payload(), database_url="postgresql://example.test/db", runners=runners)
+            result = run_daily_analyses(payload(), database_url="postgresql://example.test/db", runners=runners,
+                                        flows=False)
 
         self.assertEqual(list(result["analyses"]), [INCIDENT])
         self.assertEqual(result["errors"], {LAW: "ValueError: 문서를 찾을 수 없습니다: 1105"})
         self.assertEqual(runners["incident"].call_args.args[1], SIREN_ID)
+        as_of = date.fromisoformat(payload()["period"]["as_of"])
+        self.assertEqual(runners["incident"].call_args.kwargs["as_of"], as_of)
+        self.assertEqual(runners["law"].call_args.kwargs["as_of"], as_of)
         self.assertIn("elapsed_seconds", result["analyses"][INCIDENT])
+
+
+    def test_domain_flows_skip_failures_and_empty_results(self):
+        def flow(connection, client, model, data, domain, as_of):
+            if domain == "M4":
+                raise ValueError("집계 실패")
+            return {"insights": [{"text": "최근 30일 떨어짐 증가", "evidence_ids": ["trend:a"]}], "sources": {}, "dropped": []} \
+                if domain == "M6" else None
+
+        with patch("app.agents.daily._connect", return_value=MagicMock()), \
+                patch("app.agents.daily.make_client", return_value=MagicMock()):
+            flows, errors = run_domain_flows(payload(), database_url="postgresql://example.test/db", model="m", flow=flow)
+
+        self.assertEqual(list(flows), ["M6"])
+        self.assertEqual(errors, {"M4": "ValueError: 집계 실패"})
 
 
 class AttachTests(unittest.TestCase):
@@ -222,6 +242,18 @@ class RenderTests(unittest.TestCase):
         self.assertLess(short, 1.2)
         self.assertGreater(estimate_pages(render_daily_report(bundle, "M6", max_pages=50)), short + 2)
 
+    def test_flow_insights_appear_under_first_check(self):
+        bundle, _ = bundle_with({})
+        bundle["insights"] = {"M6": {"insights": [{"text": "최근 30일 떨어짐 사고 17건으로 직전 9건보다 증가했다.",
+                                                   "evidence_ids": ["trend:a"]}], "sources": {}}}
+
+        markup = render_daily_report(bundle, "M6")
+
+        self.assertLess(markup.index('id="priority-title"'), markup.index('id="flow-title"'))
+        self.assertLess(markup.index('id="flow-title"'), markup.index('id="incident-title"'))
+        self.assertIn("<li>최근 30일 떨어짐 사고 17건으로 직전 9건보다 증가했다.</li>", markup)
+        self.assertNotIn('id="flow-title"', render_daily_report(bundle, "M5") if "M5" in bundle["reports"] else "")
+
     def test_reports_without_analyses_are_unchanged(self):
         bundle, _ = bundle_with({})
 
@@ -239,9 +271,9 @@ class LawImpactInReportTests(unittest.TestCase):
     def test_law_agent_impact_replaces_the_draft_action_rows(self):
         markup = render_daily_report(self.law_bundle(), "M6")
 
-        self.assertIn('확인·조치 <span class="report-ai-tag">AI 조사</span>', markup)
         # 담당자에게 일을 배정하는 '할 일'은 싣지 않고 업무 영향만 씁니다.
-        self.assertIn("<dt>업무 영향</dt><dd>공유 자료 변경</dd>", markup)
+        self.assertIn('<dt>업무 영향</dt><dd>공유 자료 변경 <span class="report-ai-tag">AI 조사</span></dd>', markup)
+        self.assertNotIn('class="report-group">확인·조치', markup)
         self.assertNotIn("<dt>할 일</dt>", markup)
         self.assertNotIn("<dt>전달 대상</dt>", markup)
 
@@ -275,7 +307,8 @@ class LawImpactInReportTests(unittest.TestCase):
         markup = render_daily_report(bundle, "M6")
 
         self.assertIn("<dt>전달 대상</dt>", markup)
-        self.assertIn('확인·조치 <span class="report-ai-tag">AI 제안</span>', markup)
+        self.assertIn('<span class="report-ai-tag">AI 제안</span></dd>', markup)
+        self.assertNotIn('class="report-group">확인·조치', markup)
 
     def test_domains_the_agent_found_affected_get_the_change_as_a_reference(self):
         bundle = self.law_bundle()
@@ -291,8 +324,8 @@ class LawImpactInReportTests(unittest.TestCase):
         reference = bundle["reports"]["M5"]["references"][0]
         self.assertEqual((reference["priority"], reference["ai_impact"]["task"]), ("none", "중대재해 대응 매뉴얼"))
         markup = render_daily_report(bundle, "M5")
-        self.assertIn("· AI 판단", markup)
-        self.assertIn("<dt>업무 영향</dt><dd>신고 대상 확대</dd>", markup)
+        self.assertNotIn("· AI 판단", markup)
+        self.assertIn('<dt>업무 영향</dt><dd>신고 대상 확대 <span class="report-ai-tag">AI 조사</span></dd>', markup)
 
 
 class AnalysisPriorityTests(unittest.TestCase):

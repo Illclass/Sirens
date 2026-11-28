@@ -15,6 +15,9 @@ from dotenv import load_dotenv
 from pgvector.psycopg import register_vector
 from psycopg.rows import dict_row
 
+from app.agents.history import past_paragraphs
+from app.agents.incident import load_siren
+from app.agents.trend_tools import count_sirens
 from app.collectors.moel.storage import upload_original
 from app.db.moel.press import save_moel_document
 from app.db.moel.revision import upsert_publication
@@ -32,8 +35,10 @@ from app.news.discovery import AccidentNews
 from app.news.siren import SEOUL
 from app.reports.evidence import _read_standalone_sources
 from app.reports.similar_accidents import read_similar_accidents
+from app.reports.store import store_daily_report
 from app.storage.s3_client import S3BucketSettings
 from scripts.moel.press import load, run
+from tests.unit.test_report_store import BUNDLE, PAYLOAD
 from tests.unit.test_siren_images import S3
 from tests.unit.test_siren_pipeline import accident
 
@@ -86,6 +91,7 @@ class IsolatedCursor:
 class SourceStorageTests(unittest.TestCase):
     TABLES = ("content", "source_feed", "source_document", "document_attachment",
               "content_document", "content_attachment", "document_chunks", "sirens",
+              "work_domain", "report", "report_content", "content_domain",
               "accident_types", "content_accident_type", "content_relation", "legal_publication_items")
 
     def setUp(self):
@@ -198,6 +204,134 @@ class SourceStorageTests(unittest.TestCase):
                 "(SELECT content_id FROM sirens WHERE id=%s)", (record["id"],),
             ).fetchone()
             self.assertEqual(row, (record["원본이미지"], "a" * 64))
+
+    def test_siren_list_date_uses_board_registration_and_preserves_card_date(self):
+        url = "https://portal.kosha.or.kr/download?atcflNo=fixture&atcflSeq=1"
+        record = accident("중대재해 발생 알림", url)
+        record.update({"배포날짜": "2026-11-24", "배포시간": "17:00"})
+        mapped = transform_siren(record)
+        mapped["accident_type_id"] = None
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            state = root / "sirens/collection/state.json"
+            state.parent.mkdir(parents=True)
+            state.write_text(json.dumps({
+                "images": {"fixture:1": {"source_image_url": url, "post_ids": ["10", "11"]}},
+                "posts": {
+                    "10": {"source_post": {"frstRegDt": "2026.11.26"}, "lookup_complete": True},
+                    "11": {"source_post": {"frstRegDt": "2026.11.27"}, "lookup_complete": True},
+                },
+            }))
+            writer = LinkWriter(self.connection, EvidenceIndex(root))
+
+            with self.connection.transaction():
+                self.assertTrue(store_new_record(self.connection, writer, mapped, np.zeros(1536)))
+
+            # 수집 상태 파일이 없는 곳에서 재적재해도 저장한 원본 등록일을 유지합니다.
+            writer = LinkWriter(self.connection, EvidenceIndex(root / "empty"))
+
+            with self.connection.transaction():
+                writer.link_existing(mapped)
+
+        self.assertEqual(self.connection.execute(
+            """
+            SELECT (c.content_date AT TIME ZONE 'Asia/Seoul')::date, s.published_date, s.published_time
+            FROM sirens s JOIN content c USING (content_id)
+            """
+        ).fetchone(), (date(2026, 11, 26), date(2026, 11, 24), time(17)))
+        self.assertEqual(self.connection.execute(
+            """
+            SELECT published_date, published_time FROM source_document
+            WHERE document_kind='SIREN_POST' ORDER BY published_date
+            """
+        ).fetchall(), [(date(2026, 11, 26), None), (date(2026, 11, 27), None)])
+        subject, _ = load_siren(self.connection, mapped["id"])
+        self.assertEqual(subject["published_date"], "2026-11-26")
+        self.assertEqual(count_sirens(self.connection, date(2026, 11, 25))[30]["current"], 0)
+        self.assertEqual(count_sirens(self.connection, date(2026, 11, 26))[30]["current"], 1)
+
+    def test_report_storage_matches_api_and_refreshes_without_duplicate_items(self):
+        from copy import deepcopy
+
+        bundle = deepcopy(BUNDLE)
+        payload = deepcopy(PAYLOAD)
+        bundle["period"] = {"as_of": "2026-11-11"}
+        chunk_id = str(uuid4())
+
+        for record in payload["evidence"].values():
+            record["chunks"] = [{**chunk, "chunk_id": chunk_id} for chunk in record["chunks"]]
+
+        bundle["reports"]["M2"]["primary"][0]["fact_citations"][0]["source"] = chunk_id
+        bundle["reports"]["M5"]["priorities"] = [{"title": "채광창 덮개 확인"}]
+        self.connection.execute(
+            """
+            INSERT INTO content (content_id, content_type, title, content_date)
+            VALUES (10, 'SIREN', '채광창 추락', now()), (50, 'LAW', '시행령 예고', now())
+            """
+        )
+        # LIKE INCLUDING ALL이 복사하지 않는 복합 외래키를 격리 테이블에 명시합니다.
+        self.connection.execute(
+            """
+            ALTER TABLE report_content ADD FOREIGN KEY (chunk_id, document_id)
+            REFERENCES document_chunks (chunk_id, document_id)
+            """
+        )
+        self.connection.execute(
+            """
+            INSERT INTO document_chunks (chunk_id, document_id, content_id, chunk_index, chunk_text, input_hash)
+            VALUES (%s, 5, 50, 0, '포상금 지급 대상', 'test')
+            """,
+            (chunk_id,),
+        )
+        bundle["analyses"] = {}
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "report").mkdir()
+            (root / "evidence.json").write_text(json.dumps(payload), encoding="utf-8")
+            report = root / "report/reports.json"
+            report.write_text(json.dumps(bundle), encoding="utf-8")
+            original = store_daily_report(self.connection, root)
+            self.assertEqual(original["status"], "stored")
+
+            bundle["insights"] = {"M5": {"insights": [{"text": "추가된 최근 동향"}]}}
+            bundle["analyses"] = BUNDLE["analyses"]
+            report.write_text(json.dumps(bundle), encoding="utf-8")
+            updated = store_daily_report(self.connection, root)
+            self.assertEqual(updated["status"], "updated")
+            self.assertEqual(updated["report_id"], original["report_id"])
+            self.assertEqual(updated["custom_reports"], original["custom_reports"])
+            self.assertEqual(store_daily_report(self.connection, root)["status"], "exists")
+
+        rows = self.connection.execute(
+            "SELECT domain_code, body_paragraphs FROM report WHERE report_type='CUSTOM' ORDER BY domain_code"
+        ).fetchall()
+        self.assertEqual([domain for domain, _ in rows], ["M2", "M5"])
+        self.assertTrue(all(block["kind"] in {"LEAD", "SECTION", "OTHER"} for _, blocks in rows for block in blocks))
+        self.assertTrue(any(block.get("body") == "추가된 최근 동향" for block in rows[1][1]))
+        self.assertEqual(self.connection.execute(
+            "SELECT count(*), count(DISTINCT content_id) FROM report_content WHERE report_id=%s",
+            (updated["report_id"],),
+        ).fetchone(), (2, 2))
+        with self.assertRaises(psycopg.errors.ForeignKeyViolation):
+            self.connection.execute(
+                "UPDATE report_content SET document_id=100 WHERE report_id=%s AND chunk_id=%s",
+                (updated["report_id"], chunk_id),
+            )
+
+        self.connection.execute(
+            """
+            UPDATE report SET body_paragraphs = body_paragraphs || '[{"group":"primary","kind":"SECTION"}]'::jsonb
+            WHERE report_id=%s
+            """,
+            (updated["report_id"],),
+        )
+        history = past_paragraphs(self.connection, date(2026, 11, 12), domain=None)
+        self.assertEqual({item["paragraph"]["evidence_id"] for item in history}, {"siren:a", "document:5"})
+        analysis = self.connection.execute("SELECT analysis FROM content WHERE content_id=10").fetchone()[0]
+        self.assertTrue(analysis.startswith("사고 원인 — "))
+        self.assertIn("덮개가 없었을 가능성", analysis)
 
     def test_press_reload_uses_the_body_preserved_in_the_database_for_preview(self):
         corrected = "안전·보건 점검 결과를 공개합니다."
@@ -379,7 +513,15 @@ class SourceStorageTests(unittest.TestCase):
             with self.connection.cursor(row_factory=dict_row) as cur:
                 similar = read_similar_accidents(cur, [seed], date(2026, 11, 8))
 
+                self.connection.execute(
+                    "UPDATE content SET content_date='2026-11-09T00:00:00+09:00' "
+                    "WHERE content_id = (SELECT content_id FROM sirens WHERE id=%s)",
+                    (ids[2],),
+                )
+                earlier = read_similar_accidents(cur, [seed], date(2026, 11, 8))
+
         self.assertEqual([item["siren_id"] for item in similar[ids[0]]], [str(ids[1]), str(ids[2])])
+        self.assertEqual([item["siren_id"] for item in earlier[ids[0]]], [str(ids[1])])
 
     def test_standalone_article_is_deduplicated_and_reused_by_a_later_siren(self):
         evidence = "24일 오전 9시 10분 경기 용인시 모현읍 물류창고에서 작업자가 지게차에 치여 숨졌다."

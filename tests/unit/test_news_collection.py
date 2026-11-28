@@ -14,13 +14,30 @@ from app.collectors.news.collector import DISCOVERY_QUERIES, inspect_query
 from app.collectors.news.web import search_web_news
 from app.news.siren import article_identity, find_siren_news, legacy_article_urls
 from app.openai_models import collection_chat_options
-from scripts.news.collect import collect_recent_news, main
+from app.news.verdicts import VERDICT_QUERIES
+from scripts.news.collect import collect_recent_news, collect_recent_verdicts, main
 
 
 class NewsCollectionTests(unittest.TestCase):
     def test_luna_snapshot_uses_luna_chat_options(self):
         self.assertEqual(collection_chat_options("gpt-6-luna-2026-07-01"), {"reasoning_effort": "none"})
         self.assertEqual(collection_chat_options("gpt-4.1-mini"), {"temperature": 0})
+
+    @patch("scripts.news.collect.collect_query")
+    @patch("scripts.news.collect.collect_verdict_news", return_value={"saved": [], "errors": []})
+    @patch("scripts.news.collect.collect_standalone_news")
+    @patch("scripts.news.collect.datetime", wraps=datetime)
+    def test_regular_verdict_collection_searches_a_week_and_skips_accident_saving(self, clock, accidents, verdicts, query):
+        clock.now.return_value = datetime(2026, 11, 27, 1, tzinfo=ZoneInfo("Asia/Seoul"))
+        query.return_value = ({"status": "results_exhausted"}, {})
+
+        result = collect_recent_verdicts()
+
+        self.assertEqual([call.args[0] for call in query.call_args_list], list(VERDICT_QUERIES))
+        self.assertEqual(query.call_args.kwargs["since"], datetime(2026, 11, 21, tzinfo=ZoneInfo("Asia/Seoul")))
+        self.assertEqual(verdicts.call_args.kwargs, {"max_candidates": 80, "limit": 15})
+        accidents.assert_not_called()
+        self.assertEqual(result["status"], "success")
 
     @patch("scripts.news.collect.collect_query")
     @patch("scripts.news.collect.collect_standalone_news", return_value={"saved": [], "errors": []})
