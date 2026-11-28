@@ -17,17 +17,30 @@ const categories = ["전체", "고용노동부", "뉴스", "법령", "사이렌"
 function ArticleDetail({ article }) {
   const { id, kind, title, date, poster } = article;
   const url = articleUrl(article);
+  // 사이렌은 날짜를 분류 옆에 두고, 버튼이 없으면 날짜 줄을 없애 본문을 위로 올린다
+  const siren = kind === "사이렌";
+  const dateText = date.replaceAll("-", ".");
+  const hasActions = poster != null || Boolean(url) || (canSend() && !article.server);
   return (
-    <article className="news-reading-pane" aria-labelledby="news-story-title">
+    <article className={"news-reading-pane" + (siren ? " is-siren" : "")} aria-labelledby="news-story-title">
       <button type="button" className="button news-list-back" data-news-back>
         ← 소식 목록
       </button>
-      <p className="news-category">{kindLabel(kind)}</p>
+      <p className="news-category">
+        {kindLabel(kind)}
+        {siren && (
+          <>
+            {" · "}
+            <time>{dateText}</time>
+          </>
+        )}
+      </p>
       <h2 id="news-story-title" tabIndex={-1}>
         {title}
       </h2>
+      {(!siren || hasActions) && (
       <div className="news-byline">
-        <p className="news-meta">{date.replaceAll("-", ".")}</p>
+        {!siren && <p className="news-meta">{dateText}</p>}
         <div className="news-story-actions">
           {poster != null ? (
             <button
@@ -40,13 +53,13 @@ function ArticleDetail({ article }) {
           ) : (
             url && (
               <a
-                className="news-detail-action"
+                className={"news-detail-action" + (kind === "뉴스" ? " origin-arrow" : "")}
                 href={url}
                 target="_blank"
                 rel="noopener noreferrer"
                 aria-label="원문 보기 (새 탭)"
               >
-                원문 보기
+                {kind === "뉴스" ? "원문 링크 가기 ↗" : "원문 보기"}
               </a>
             )
           )}
@@ -63,6 +76,7 @@ function ArticleDetail({ article }) {
           )}
         </div>
       </div>
+      )}
       <div className="news-summary" tabIndex={0} aria-label="소식 본문">
         <div>
           {featureNodes(articleAnalysis(article) + newsDetail(article))}
