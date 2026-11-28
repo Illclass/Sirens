@@ -149,6 +149,9 @@ class EvidenceRecord(BaseModel):
     published_date: date | None = None
     accident_date: date | None = None
     accident_time: str | None = None
+    region: str | None = None
+    cause_object: str | None = None
+    accident_type: str | None = None
     description: str | None = None
     prevention_measures: list[str] | None = None
     body_excerpt: str | None = None
@@ -330,6 +333,43 @@ def _citations(source_ids, sources, item_id=None, field="sources"):
     return [{"source": source_list[index - 1][0], "quote": source_list[index - 1][1]} for index in source_ids]
 
 
+FALLBACK_FACT_CHARS = 420
+SENTENCE_BREAK = re.compile(r"(?<=[.!?。])\s+")
+
+
+def _whole_sentences(text, limit=FALLBACK_FACT_CHARS):
+    """원문 발췌에서 완결된 문장만 앞에서부터 limit자 안으로 고릅니다. 문장 중간에서 자르거나 '…'를 붙이지 않습니다.
+
+    발췌 앞뒤의 '…'와 끝의 잘린 문장은 버립니다. 첫 문장이 limit보다 길어도 그 문장은 통째로 씁니다.
+    """
+
+    text = text.strip().strip("…").strip()
+    sentences = [part for part in SENTENCE_BREAK.split(text) if part]
+
+    if len(sentences) > 1 and not re.search(r"[.!?。]$", sentences[-1]):
+        sentences = sentences[:-1]
+
+    chosen = sentences[:1]
+
+    for sentence in sentences[1:]:
+        if len(" ".join([*chosen, sentence])) > limit:
+            break
+
+        chosen.append(sentence)
+
+    return " ".join(chosen)
+
+
+def _siren_title(record):
+    """사이렌 원문 대체 항목의 제목: 지역·사고 물체·재해유형. 사이렌이 아니거나 지역·유형이 없으면 None."""
+
+    if record.feed != "KOSHA_SIRENS" or not (record.region and record.accident_type):
+        return None
+
+    parts = [record.region, record.cause_object, record.accident_type.split("(")[0].strip()]
+    return " ".join(part for part in parts if part) + " 사고"
+
+
 def _reference_from_evidence(item, rules):
     """모델이 제외한 참조 항목이나 검증을 끝내 통과하지 못한 항목을 원문과 배정 규칙만으로 구성합니다.
 
@@ -343,7 +383,7 @@ def _reference_from_evidence(item, rules):
     if fact_key is None:
         fact_key = next(iter(sources), None)
 
-    fact = sources.get(fact_key, "")
+    fact = _whole_sentences(sources.get(fact_key, ""))
     fact_citations = [{"source": fact_key, "quote": fact}] if fact_key else []
     action_citations = [
         {"source": key, "quote": text}
@@ -358,15 +398,15 @@ def _reference_from_evidence(item, rules):
     title = sources.get("title", "참조 자료")
 
     if item["feed"] == "KOSHA_SIRENS" and "description" in sources:
-        # 사이렌 게시물 제목("(261119)중대재해 발생 알림(2)…")은 사고를 구분하지 못하므로 사고 설명 앞부분을 씁니다.
-        summary = _model_text(item, "description", sources["description"])
-        title = summary if len(summary) <= 40 else summary[:39].rstrip() + "…"
+        # 사이렌 게시물 제목("(261119)중대재해 발생 알림(2)…")은 사고를 구분하지 못하므로 지역·사고 물체·재해유형으로
+        # 제목을 만듭니다(예: '경북 경주시 클램프 맞음 사고'). 값이 없으면 사고 설명 첫 문장을 자르지 않고 씁니다.
+        title = item.get("fallback_title") or _whole_sentences(_model_text(item, "description", sources["description"]), limit=0)
 
     return {
         "evidence_id": item["evidence_id"],
         "decision": "include",
         "title": title,
-        "facts": fact if len(fact) <= 240 else fact[:239].rstrip() + "…",
+        "facts": fact,
         "action": action or "원문에서 담당 업무와 관련된 점검 사항을 확인한다.",
         "fact_citations": fact_citations,
         "action_citations": action_citations,
@@ -627,7 +667,7 @@ def _request_batch(client, model, inputs, config):
         model_inputs.append({
             # default_action은 원문 발췌로 대체할 때만 씁니다. 모델에 주면 원문 대신 그 문장을 옮겨 써서 보내지 않습니다.
             **{key: value for key, value in item.items()
-               if key not in ("evidence_id", "inspection_source", "default_action", "ai_impact")},
+               if key not in ("evidence_id", "inspection_source", "default_action", "ai_impact", "fallback_title")},
             # AI가 추가한 참조는 배정 이유를 함께 줘서 그 업무 관점으로 쓰게 합니다.
             **({"assignment_reason": f"{item['ai_impact']['task']}: {item['ai_impact']['reason']}"}
                if item.get("ai_impact") else {}),
@@ -805,6 +845,7 @@ def generate_daily_reports(payload, *, client=None, model=DEFAULT_MODEL, impact=
                     "perspective": domain_spec["perspective"],
                     "detail_fields": _detail_fields(config, domain_spec, record.feed),
                     "sources": sources, "inspection_findings": findings, "inspection_source": findings_source,
+                    "fallback_title": _siren_title(record),
                 })
 
     generated, failures = {}, {}

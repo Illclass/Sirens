@@ -14,6 +14,7 @@
     --paragraph-gap: 16px;
     box-sizing: border-box;
     width: 100%;
+    /* 좁은 화면용 유동 여백. 넓은 화면과 인쇄는 아래 A4 규칙이 폭·여백을 정합니다. */
     padding-block: clamp(24px, 6vw, 46px) 40px;
     padding-inline: max(clamp(18px, 6vw, 45px), calc((100% - 720px) / 2));
     background: #fff;
@@ -236,16 +237,40 @@ html, body { margin: 0; background: #fff; }
   @top-left { content: string(report-title); font: 8pt "Pretendard Variable", sans-serif; color: #666; }
   @bottom-center { content: counter(page) " / " counter(pages); font: 8pt "Pretendard Variable", sans-serif; color: #666; }
 }
-@media print {
-  html, body { background: #fff; }
-  .report-sheet { padding: 0; font-size: 10pt; line-height: 1.6; }
+/*
+ * A4 글자 크기·간격: 인쇄와 넓은 화면(A4 폭 210mm + 양옆 여유)이 같은 값을 씁니다.
+ * 화면에서도 PDF와 같은 크기로 읽도록 하고, 휴대폰처럼 좁은 화면은 위의 유동 레이아웃을 그대로 씁니다.
+ */
+@media print, screen and (min-width: 860px) {
+  .report-sheet { font-size: 10pt; line-height: 1.6; }
   .report-sheet .report-meta { gap: 24px; }
-  .report-sheet h1 { font-size: 20pt; string-set: report-title content(); }
-  .report-sheet h2 { font-size: 12.5pt; break-after: avoid; }
-  .report-sheet h3 { font-size: 10.5pt; break-after: avoid; }
+  .report-sheet h1 { font-size: 20pt; }
+  .report-sheet h2 { font-size: 12.5pt; }
+  .report-sheet h3 { font-size: 10.5pt; }
   .report-sheet table { font-size: 8.5pt; }
   .report-sheet :is(.report-entry-data, .report-source, .report-laws, .report-date, .report-domain-links) { font-size: 9pt; }
   .report-sheet section + section { margin-top: 23px; }
+  .report-sheet .report-entry-data { line-height: 1.72; row-gap: 20px; }
+}
+
+/* 넓은 화면: 회색 바탕 위 A4 종이(210mm, 여백은 @page와 같은 위 15mm·좌우 15mm·아래 16mm). */
+@media screen and (min-width: 860px) {
+  html, body { background: #e9e9e9; }
+  .report-sheet {
+    width: 210mm;
+    min-height: 297mm;
+    margin: 24px auto;
+    padding: 15mm 15mm 16mm;
+    box-shadow: 0 1px 4px rgba(0, 0, 0, .18);
+  }
+}
+
+@media print {
+  html, body { background: #fff; }
+  .report-sheet { padding: 0; }
+  .report-sheet h1 { string-set: report-title content(); }
+  .report-sheet h2 { break-after: avoid; }
+  .report-sheet h3 { break-after: avoid; }
   /* 심층 분석이 붙은 긴 항목을 통째로 다음 쪽에 넘기면 앞 쪽에 큰 빈칸이 생기므로, 항목은 쪽을 넘어 이어 쓰고
      제목·구분 행과 그 내용, 목록 한 줄만 떨어지지 않게 묶습니다. */
   .report-sheet .report-item { break-inside: auto; }
@@ -253,7 +278,7 @@ html, body { margin: 0; background: #fff; }
   /* 긴 목록(조문 여러 개 등)이 든 행을 통째로 넘기면 큰 빈칸이 생기므로 행은 나눌 수 있게 두고, 목록 한 항목과 한 줄만 묶습니다. */
   .report-sheet :is(.report-entry-data li, .report-entry-data dd p) { break-inside: avoid; }
   /* 인쇄 때 항목이 통째로 다음 쪽으로 밀리지 않게 두 열을 행 단위로 배치합니다. */
-  .report-sheet .report-entry-data { display: block; line-height: 1.72; }
+  .report-sheet .report-entry-data { display: block; }
   .report-sheet .report-entry-data::after { content: ""; display: block; clear: both; }
   .report-sheet .report-entry-data dt { float: left; clear: left; width: var(--entry-label); }
   .report-sheet .report-entry-data dd { margin: 0 0 20px calc(var(--entry-label) + var(--entry-gap)); }
