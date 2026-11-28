@@ -86,7 +86,7 @@ jobs:
             ' "$file" > "${file}.tmp" && mv "${file}.tmp" "$file"
           }
 
-          # 1) 앱 레포에서 배포 관리하는 5개 컨테이너의 현재 운영 이미지 유지 (redis는 고정 태그라 제외)
+                    # 1) 앱 레포에서 배포 관리하는 6개 컨테이너의 현재 운영 이미지 유지 (redis는 고정 태그라 제외)
           preserve_image "$TMP_DIR/spring-deploy.yaml" deployment spring-deploy spring \
             '{.spec.template.spec.containers[?(@.name=="spring")].image}'
           preserve_image "$TMP_DIR/react-deploy.yaml" deployment react-deploy react \
@@ -97,7 +97,8 @@ jobs:
             '{.spec.jobTemplate.spec.template.spec.containers[?(@.name=="sirens-batch")].image}'
           preserve_image "$TMP_DIR/ai-batch-cronjob.yaml" cronjob moel-batch-cron moel-batch \
             '{.spec.jobTemplate.spec.template.spec.containers[?(@.name=="moel-batch")].image}'
-          )
+          preserve_image "$TMP_DIR/ai-batch-cronjob.yaml" cronjob daily-report-cron daily-report \
+            '{.spec.jobTemplate.spec.template.spec.containers[?(@.name=="daily-report")].image}'
 
           # 2) 최신 이미지가 유지된 임시 YAML 6종을 u2-3 네임스페이스에 적용
           #    (servicemonitor.yaml은 OIDC Role 권한 밖이므로 캠퍼스 kubectl로 별도 관리)
