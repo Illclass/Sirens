@@ -27,6 +27,32 @@ spec:
         spec:
           serviceAccountName: s3-access
           restartPolicy: Never
+          securityContext:
+            fsGroup: 1000
+          volumes:
+            - name: sirens-data
+              persistentVolumeClaim:
+                claimName: sirens-data-pvc
+          initContainers:
+            # 이미지 내 /app/data/sirens/all_accidents.json 보존을 위해 하위 5개 폴더만 subPath 마운트하며 권한(uid 1000) 보장
+            - name: init-sirens-pvc
+              image: busybox:1.36
+              securityContext:
+                runAsUser: 0
+              command:
+                - sh
+                - -c
+                - mkdir -p /pvc/collection /pvc/failures /pvc/downloaded_cards /pvc/raw_local /pvc/structured && chown -R 1000:1000 /pvc
+              volumeMounts:
+                - name: sirens-data
+                  mountPath: /pvc
+              resources:
+                requests:
+                  cpu: "10m"
+                  memory: "16Mi"
+                limits:
+                  cpu: "50m"
+                  memory: "32Mi"
           containers:
             - name: sirens-batch
               image: 123456789012.dkr.ecr.ap-northeast-2.amazonaws.com/teams/u2-3/app:ai-7435d9708c77398f2f6f54ff9b1648dfc4fbb872
@@ -51,6 +77,22 @@ spec:
                     name: s3-config
                 - secretRef:
                     name: app-secret
+              volumeMounts:
+                - name: sirens-data
+                  mountPath: /app/data/sirens/collection
+                  subPath: collection
+                - name: sirens-data
+                  mountPath: /app/data/sirens/failures
+                  subPath: failures
+                - name: sirens-data
+                  mountPath: /app/data/sirens/downloaded_cards
+                  subPath: downloaded_cards
+                - name: sirens-data
+                  mountPath: /app/data/sirens/raw_local
+                  subPath: raw_local
+                - name: sirens-data
+                  mountPath: /app/data/sirens/structured
+                  subPath: structured
               resources:
                 requests:
                   cpu: "200m"
