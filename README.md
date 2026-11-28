@@ -29,6 +29,19 @@ python -B -m scripts.reports.run_daily --report-date 2026-11-27
 - 영역별 HTML과 PDF는 기본 쪽수 제한 없이 출력합니다. `--pdf`로 PDF를 함께 출력합니다. Chrome 또는 Chromium이 필요하며, 경로는 `REPORT_CHROME_PATH`로 지정할 수 있습니다.
 - `--store`로 리포트·인용 근거·분야 배정을 DB에 저장합니다. 전사 DAILY와 분야별 CUSTOM을 저장하며, 같은 날짜를 재실행하면 바뀐 본문과 근거를 갱신합니다. 분석이나 최근 동향 생성에 실패하면 DB 적재를 보류합니다. 저장된 리포트는 다음 분석의 과거 기록과 최근 동향에 쓰입니다.
 
+## 조회 API
+
+```bash
+uvicorn app.api.main:app --host 0.0.0.0 --port 8000 --proxy-headers
+```
+
+DB에 저장된 리포트를 읽기만 하는 FastAPI 앱입니다. `/ai/docs`에서 경로·응답 예시를 확인하고 호출할 수 있습니다.
+
+- `GET /ai/health`(프로세스 확인), `GET /ai/health/db`(DB 확인, 실패 시 503)
+- `GET /ai/reports/daily?date=`: 전사 DAILY 요약·분야별 항목 수·최근 동향. `date`를 생략하면 가장 최근 리포트입니다.
+- `GET /ai/reports/daily/{date}/{M1~M7}`: 분야별 CUSTOM 리포트. 분야별 행이 없는 이전 날짜는 DAILY에서 그 분야만 고릅니다.
+- 배포는 OCR·torch를 제외한 경량 이미지(`Dockerfile.api`, `requirements-api.txt`)로 빌드해 `u2-3` 네임스페이스의 Deployment `fastapi-deploy`(컨테이너 `fastapi`, Service `fastapi-svc:8000`, livenessProbe `/ai/health`, readinessProbe `/ai/health/db`, `DATABASE_URL` 시크릿)로 띄웁니다. `deploy.yml`은 `deployment/fastapi-deploy`가 있을 때만 이미지를 교체하고 롤아웃 완료까지 확인합니다. 별도 인증이 없으므로 Ingress IP 화이트리스트 또는 클러스터 내부에서만 접근합니다.
+
 ## 수집·적재
 
 아래 모듈은 `python -B -m <모듈>`로 실행합니다. 세부 옵션은 각 명령의 `--help`를 참고하세요.
