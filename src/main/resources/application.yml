@@ -6,7 +6,7 @@ server:
       max: 50
   compression:
     enabled: true
-    mime-types: application/json,application/javascript,text/html,text/css,text/plain
+    mime-types: application/json,application/javascript,text/javascript,text/html,text/css,text/plain
     min-response-size: 2048
 
 spring:
