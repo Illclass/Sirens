@@ -127,6 +127,14 @@ class ReportEvidenceTests(unittest.TestCase):
         self.assertEqual(_match_routes({"feed": "MOEL_PRESS", "title": "2027년 산재예방 예산 1조 편성"}, self.rules)[0], ["LAW-BU"])
         self.assertEqual(_match_routes({"feed": "MOEL_PRESS", "title": "예산군 축제 안전관리"}, self.rules)[0], [])
 
+    def test_standalone_accident_news_gets_the_same_signals_with_its_own_label(self):
+        article = {"accident_type": "떨어짐",
+                   "description": "DL이앤씨 공사장서 하청노동자 5m 추락사 이 현장에서 하청업체 소속 노동자 A씨가 떨어져 숨졌다."}
+
+        signals = _siren_signals(article, [], self.rules, ["NEWS-AC"], own_label="사고 기사", type_label="기사 재해유형")
+
+        self.assertEqual([(item["code"], item["source"]) for item in signals], [("LAW-DO", "사고 기사")])
+
     def test_siren_signals_ignore_law_boilerplate_and_plain_accidents(self):
         siren = {"feed": "KOSHA_SIRENS", "accident_type": "떨어짐", "description": "사다리에서 떨어져 사망했다."}
         news = [{"document_id": 8, "title": "공장서 추락 사망",

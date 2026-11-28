@@ -1,6 +1,7 @@
 """검증된 보고서를 흰 배경 공문서 양식의 HTML로 만듭니다."""
 import json
 import re
+from functools import lru_cache
 from datetime import date
 from html import escape
 from pathlib import Path
@@ -571,6 +572,18 @@ def _flow_section(flow):
   </section>"""
 
 
+@lru_cache(maxsize=1)
+def _section_orders():
+    return {code: tuple(spec.get("section_order", ())) for code, spec in load_routing()["domains"].items()}
+
+
+def section_order(domain=None):
+    """섹션 순서. 분야는 routing.json의 section_order(역할에 맞는 순서)를 따르고, 빠진 섹션은 기본 순서로 뒤에 둡니다."""
+
+    order = _section_orders().get(domain, ()) if domain else ()
+    return [code for code in order if code in SECTIONS] + [code for code in SECTIONS if code not in order]
+
+
 def _section(code, body, references=""):
     """출처 기준 섹션입니다. 참조 항목은 '현장 사고 · 참조'처럼 부제목을 따로 두어 주 담당 항목과 구분합니다.
 
@@ -612,7 +625,7 @@ def render_daily_report(bundle, domain, *, siren_url=None, max_pages=MAX_PAGES):
 
     입력: bundle(reports.json 형식), domain(M1~M7), siren_url(프론트엔드 사이렌 상세 URL 규칙, 선택),
           max_pages(A4 최대 쪽수, None이면 제한 없음)
-    출력: HTML 문자열. 항목이 없는 섹션은 '소식 없음'으로 표시합니다.
+    출력: HTML 문자열. 섹션은 분야의 section_order 순서로 두고, 항목이 없는 섹션은 싣지 않습니다.
 
     심층 분석 분량은 A4 쪽수 추정으로 정합니다. 분석이 있는 항목을 analysis_priority 순서로 한 단계씩
     (없음→brief→standard→full) 올리고, max_pages 안에 들 때만 그 단계를 유지합니다. 문장은 자르지 않습니다.
@@ -706,7 +719,9 @@ def _render_domain(bundle, domain, siren_url, details, compact_others):
         status = "우선 조치 항목이 없습니다." if entries else "전날 게시분 기준으로 새로 배정된 소식이 없습니다."
         priority_body = f'<p>{status}</p>'
 
-    sections = "".join(_section(code, bodies[code], references.get(code, "")) for code in SECTIONS)
+    # 분야 리포트는 역할에 맞는 순서로 두고, 소식이 없는 섹션은 싣지 않습니다(전사 종합은 모든 섹션을 보여줍니다).
+    sections = "".join(_section(code, bodies[code], references.get(code, ""))
+                       for code in section_order(domain) if bodies[code] or references.get(code))
     return _document(f"{domain} 안전보건 담당자 맞춤 리포트", f"""
 <article class="report-sheet" aria-labelledby="report-title">
   <header>

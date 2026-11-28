@@ -71,7 +71,7 @@ class StoreTests(unittest.TestCase):
         bundle = {"reports": {"M3": {"primary": [], "references": [{"evidence_id": "siren:a"}], "review": []}}}
 
         self.assertEqual(_assignments(bundle, payload),
-                         [(10, "M3", "REF", "사이렌 신호: 하청·협력업체 노동자 사고 — 하청업체 소속 노동자가 떨어졌다.")])
+                         [(10, "M3", "REF", "사고 신호: 하청·협력업체 노동자 사고 — 하청업체 소속 노동자가 떨어졌다.")])
 
     def test_analysis_summary_keeps_only_history_relevant_fields(self):
         summary = analysis_summary(BUNDLE["analyses"]["siren:a"])

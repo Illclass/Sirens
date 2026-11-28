@@ -211,7 +211,8 @@ def _read_standalone_sources(cur, start, end):
         event = AccidentNews.model_validate(row.pop("accident_news"))
 
         if not any(same_siren_accident(event, siren["accident_date"], siren["region"], siren["kind"]) for siren in sirens):
-            kept.append(row)
+            # 기사에서 뽑은 재해유형을 남겨 분야 신호(질식·중독 → M4)와 과거 리포트 조회에 씁니다.
+            kept.append({**row, "accident_type": event.kind})
 
     return kept
 
@@ -426,8 +427,8 @@ def _sentence_at(text, match, limit=240):
     return " ".join(text[start:end].split())
 
 
-def _siren_signals(source, related_news, rules, codes):
-    """사이렌 사고를 다른 분야 시각으로 다시 읽어, 신호가 있으면 그 분야를 참조로 붙입니다.
+def _siren_signals(source, related_news, rules, codes, *, own_label="사이렌 사고 설명", type_label="사이렌 재해유형"):
+    """사고(사이렌 또는 독립 사고 기사)를 다른 분야 시각으로 다시 읽어, 신호가 있으면 그 분야를 참조로 붙입니다.
 
     배정 규칙의 siren_signal(pattern, accident_types)을 사이렌 재해유형·사고 설명과 검증된 관련 기사의 제목·앞부분
     (NEWS_LEAD_CHARS자)에서 찾습니다. 기사 뒤쪽은 다른 기사 목록·법 조문 설명이 섞여 오탐이 많아 보지 않습니다.
@@ -436,7 +437,7 @@ def _siren_signals(source, related_news, rules, codes):
     """
 
     assigned = {rules[code]["primary"] for code in codes} | {domain for code in codes for domain in rules[code]["references"]}
-    texts = [("사이렌 사고 설명", source.get("description") or "")]
+    texts = [(own_label, source.get("description") or "")]
     texts += [(f"관련 기사 document:{article['document_id']}", f"{article.get('title') or ''} {article.get('lead') or ''}")
               for article in related_news]
     found = []
@@ -449,7 +450,7 @@ def _siren_signals(source, related_news, rules, codes):
 
         if source.get("accident_type") in signal.get("accident_types", []):
             found.append({"code": code, "basis": "siren_signal", "signal": signal["name"],
-                          "keywords": [source["accident_type"]], "source": "사이렌 재해유형", "quote": source["accident_type"]})
+                          "keywords": [source["accident_type"]], "source": type_label, "quote": source["accident_type"]})
             assigned.add(rule["primary"])
             continue
 
@@ -641,7 +642,15 @@ def collect_evidence(connection, config, domains, start, end, as_of, *, daily=Fa
         related_news = news[source["content_id"]]
         codes, matches = _match_routes(source, rules)
 
-        signals = _siren_signals(source, related_news, rules, codes) if "siren_id" in source else []
+        signals = []
+
+        if "siren_id" in source:
+            signals = _siren_signals(source, related_news, rules, codes)
+        elif source["feed"] in NEWS_FEEDS:
+            # 사이렌에 없는 독립 사고 기사도 같은 신호로 다시 읽습니다. 기사 제목과 저장된 사고 대목(본문 근거)을 봅니다.
+            article = {"accident_type": source.get("accident_type"),
+                       "description": f"{source.get('title') or ''} {source.get('body_text') or ''}"}
+            signals = _siren_signals(article, [], rules, codes, own_label="사고 기사", type_label="기사 재해유형")
         matches += signals
 
         for article in related_news:

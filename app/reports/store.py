@@ -119,7 +119,7 @@ def _assignments(bundle, payload):
                 impact = item.get("ai_impact")
                 signal = next((signal for signal in record.get("routing_signals", []) if signal["domain"] == domain), None)
                 note = (f"AI 판단: {impact['task']} — {impact['reason']}" if impact
-                        else f"사이렌 신호: {signal['signal']} — {signal['quote']}" if signal
+                        else f"사고 신호: {signal['signal']} — {signal['quote']}" if signal
                         else f"배정 규칙 {codes.get((domain, item['evidence_id'])) or '-'}")
                 assignments.append((content_id, domain, role, note))
 

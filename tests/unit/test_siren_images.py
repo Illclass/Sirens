@@ -380,7 +380,7 @@ class ImageTests(unittest.TestCase):
 
 class PipelineImageTests(unittest.TestCase):
     def setUp(self):
-        for name in ("process_pending_law_links", "collect_recent_news"):
+        for name in ("process_pending_law_links", "collect_recent_news", "collect_recent_verdicts"):
             patcher = patch.object(run, name, return_value={"status": "success"})
             patcher.start()
             self.addCleanup(patcher.stop)
