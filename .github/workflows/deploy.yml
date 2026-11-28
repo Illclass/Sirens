@@ -100,8 +100,11 @@ jobs:
           aws eks update-kubeconfig --name skala-us --region ap-northeast-2 --kubeconfig "$KUBECONFIG"
           kubectl -n u2-3 set image cronjob/sirens-batch-cron sirens-batch=$BATCH_IMAGE
           kubectl -n u2-3 set image cronjob/moel-batch-cron moel-batch=$BATCH_IMAGE
-          # 조회 API(app/api)는 경량 이미지(Dockerfile.api)로 Deployment를 갱신합니다. 인프라가 Deployment를 만들기 전에는 건너뜁니다.
-          if kubectl -n u2-3 get deployment/fastapi-deploy >/dev/null 2>&1; then
+          
+          # 조회 API(app/api)는 경량 이미지(Dockerfile.api)로 Deployment를 갱신합니다.
+          # --ignore-not-found는 실제 NotFound(404)만 무시하고, 권한 오류(Forbidden)·연결 실패는 원래 오류를 출력하며 실패합니다.
+          API_DEPLOY=$(kubectl -n u2-3 get deployment/fastapi-deploy --ignore-not-found -o name)
+          if [ -n "$API_DEPLOY" ]; then
             kubectl -n u2-3 set image deployment/fastapi-deploy fastapi=$API_IMAGE
             kubectl -n u2-3 rollout status deployment/fastapi-deploy --timeout=180s
           else
