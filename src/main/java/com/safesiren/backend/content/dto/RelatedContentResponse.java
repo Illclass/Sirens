@@ -7,7 +7,7 @@ import java.time.OffsetDateTime;
 public record RelatedContentResponse(
         Long relatedContentId, // 관련 소식 번호 (앱 안 상세 이동용)
         ContentType relatedContentType, // 예: NEWS
-        String relationType, // 예: RELATED_NEWS
+        String relationType, // RELATED_NEWS 또는 REPRESENTATIVE_NEWS
         String title, // 제목
         OffsetDateTime contentDate, // 게시 일시 (화면의 날짜 줄)
         String sourceUrl // 원문 보기 링크 (없으면 null → 프론트는 링크 숨김)

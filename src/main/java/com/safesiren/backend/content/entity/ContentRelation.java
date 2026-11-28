@@ -30,5 +30,5 @@ public class ContentRelation {
     private Long relatedContentId; // 관련 소식
 
     @Column(name = "relation_type", nullable = false, length = 50)
-    private String relationType; // 관계 종류 (지금은 'RELATED_NEWS' 만)
+    private String relationType; // 관계 종류: 'RELATED_NEWS'(기존) 또는 'REPRESENTATIVE_NEWS'(대표 기사)
 }
