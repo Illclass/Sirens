@@ -62,6 +62,17 @@ class StoreTests(unittest.TestCase):
             (50, "M2", "PRIMARY", "배정 규칙 LAW-SH"),
         ])
 
+    def test_siren_signal_reference_keeps_the_signal_sentence_as_its_reason(self):
+        record = {**PAYLOAD["evidence"]["siren:a"], "routing_signals": [
+            {"domain": "M3", "signal": "하청·협력업체 노동자 사고", "source": "관련 기사 document:7",
+             "quote": "하청업체 소속 노동자가 떨어졌다."}]}
+        payload = {"evidence": {"siren:a": record},
+                   "reports": {"M3": {"primary": [], "references": [{"evidence_id": "siren:a", "code": "LAW-DO"}], "review": []}}}
+        bundle = {"reports": {"M3": {"primary": [], "references": [{"evidence_id": "siren:a"}], "review": []}}}
+
+        self.assertEqual(_assignments(bundle, payload),
+                         [(10, "M3", "REF", "사이렌 신호: 하청·협력업체 노동자 사고 — 하청업체 소속 노동자가 떨어졌다.")])
+
     def test_analysis_summary_keeps_only_history_relevant_fields(self):
         summary = analysis_summary(BUNDLE["analyses"]["siren:a"])
 

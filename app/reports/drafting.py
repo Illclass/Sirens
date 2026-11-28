@@ -112,6 +112,13 @@ class RelatedNews(BaseModel):
     body_excerpt: str | None = None
 
 
+class RoutingSignal(BaseModel):
+    domain: str
+    signal: str
+    source: str
+    quote: str
+
+
 class RelatedLaw(BaseModel):
     law_name: str
     law_key: str
@@ -154,6 +161,7 @@ class EvidenceRecord(BaseModel):
     deadline_sources: list[DeadlineSource] | None = None
     chunks: list[SourceChunk] = Field(default_factory=list)
     related_news: list[RelatedNews] = Field(default_factory=list)
+    routing_signals: list[RoutingSignal] = Field(default_factory=list)
     related_laws: list[RelatedLaw] = Field(default_factory=list)
     similar_accidents: list[SimilarAccident] = Field(default_factory=list)
 
@@ -251,6 +259,10 @@ def _source_texts(record, domain):
         **{f"prevention_{index}": line for index, line in enumerate(record.prevention_measures or [], 1)},
         **{chunk.chunk_id: chunk.excerpt for chunk in record.chunks},
     }
+
+    # 사이렌을 이 분야 시각으로 다시 읽어 참조로 붙인 근거 문장(예: 기사 속 '하청업체 소속 노동자').
+    for index, signal in enumerate((item for item in record.routing_signals if item.domain == domain), 1):
+        values[f"signal_{index}"] = signal.quote
 
     if domain == "M6" and record.feed == "KOSHA_SIRENS":
         article = next(

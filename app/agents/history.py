@@ -18,7 +18,7 @@ from app.agents.writing import write_with_evidence
 
 
 FLOW_DAYS = 30
-SECTION_NAMES = {"incident": "현장 사고", "law": "법령·제도 변경", "policy": "정책·감독"}
+SECTION_NAMES = {"incident": "현장 사고", "law": "법령·제도 변경", "policy": "고용노동부 보도자료"}
 
 
 def _as_date(value):

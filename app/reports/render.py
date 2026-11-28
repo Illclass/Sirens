@@ -19,7 +19,7 @@ SIREN_URL_ENV = "REPORT_SIREN_URL_TEMPLATE"
 SECTIONS = {
     "incident": "현장 사고",
     "law": "법령·제도 변경",
-    "policy": "정책·감독 결과",
+    "policy": "고용노동부 보도자료",
 }
 SECTION_FEEDS = {
     "KOSHA_SIRENS": "incident", "MOEL_ACCIDENT_INVESTIGATION": "incident",
@@ -599,17 +599,18 @@ def _section(code, body, references=""):
   </section>"""
 
 
-MAX_PAGES = 5
-# 쪽수 추정 오차(최대 0.31쪽)를 감안해 MAX_PAGES에서 이만큼 뺀 값 이하로 추정되면 MAX_PAGES 안에 든다고 봅니다.
+# 쪽수 제한은 기본으로 두지 않습니다(심층 분석을 모두 가장 자세한 단계로 싣습니다). max_pages를 주면 그 안에 맞춥니다.
+MAX_PAGES = None
+# 쪽수 추정 오차(최대 0.31쪽)를 감안해 max_pages에서 이만큼 뺀 값 이하로 추정되면 max_pages 안에 든다고 봅니다.
 PAGE_MARGIN = 0.45
 DETAIL_STEPS = ("brief", "standard", "full")
 
 
 def render_daily_report(bundle, domain, *, siren_url=None, max_pages=MAX_PAGES):
-    """담당 분야 리포트를 공문서 양식으로 그립니다. '먼저 확인' 아래에 출처 기준 3개 섹션(현장 사고·법령·정책)을 둡니다.
+    """담당 분야 리포트를 공문서 양식으로 그립니다. '먼저 확인' 아래에 출처 기준 3개 섹션(현장 사고·법령·고용노동부 보도자료)을 둡니다.
 
     입력: bundle(reports.json 형식), domain(M1~M7), siren_url(프론트엔드 사이렌 상세 URL 규칙, 선택),
-          max_pages(A4 최대 쪽수)
+          max_pages(A4 최대 쪽수, None이면 제한 없음)
     출력: HTML 문자열. 항목이 없는 섹션은 '소식 없음'으로 표시합니다.
 
     심층 분석 분량은 A4 쪽수 추정으로 정합니다. 분석이 있는 항목을 analysis_priority 순서로 한 단계씩
@@ -618,13 +619,19 @@ def render_daily_report(bundle, domain, *, siren_url=None, max_pages=MAX_PAGES):
     article의 data-analysis-detail·data-estimated-pages에 남깁니다.
     """
 
-    budget = max_pages - PAGE_MARGIN
     report = bundle["reports"][domain]
     analyses = bundle.get("analyses", {})
     # 분량을 먼저 받을 순서는 routing.json의 analysis_priority 기준('먼저 확인', 주 담당, 인명 피해, 새 의무, 기한 등)입니다.
     order = analysis_order(report, bundle["evidence"], analyses, load_routing()["analysis_priority"], bundle["period"]["as_of"])
-    details = dict.fromkeys(order)
     compact = False
+
+    if max_pages is None:
+        details = dict.fromkeys(order, DETAIL_STEPS[-1])
+        budget = float("inf")
+    else:
+        details = dict.fromkeys(order)
+        budget = max_pages - PAGE_MARGIN
+
     markup = _render_domain(bundle, domain, siren_url, details, compact)
     pages = estimate_pages(markup)
 
@@ -632,7 +639,7 @@ def render_daily_report(bundle, domain, *, siren_url=None, max_pages=MAX_PAGES):
         compact = True
         markup = _render_domain(bundle, domain, siren_url, details, compact)
         pages = estimate_pages(markup)
-    else:
+    elif max_pages is not None:
         for step in DETAIL_STEPS:
             for key in order:
                 previous, details[key] = details[key], step

@@ -110,13 +110,16 @@ def _assignments(bundle, payload):
     for domain, report in bundle["reports"].items():
         for group, role in (("primary", "PRIMARY"), ("references", "REF")):
             for item in report[group]:
-                content_id = payload["evidence"].get(item["evidence_id"], {}).get("content_id")
+                record = payload["evidence"].get(item["evidence_id"], {})
+                content_id = record.get("content_id")
 
                 if not content_id:
                     continue
 
                 impact = item.get("ai_impact")
+                signal = next((signal for signal in record.get("routing_signals", []) if signal["domain"] == domain), None)
                 note = (f"AI 판단: {impact['task']} — {impact['reason']}" if impact
+                        else f"사이렌 신호: {signal['signal']} — {signal['quote']}" if signal
                         else f"배정 규칙 {codes.get((domain, item['evidence_id'])) or '-'}")
                 assignments.append((content_id, domain, role, note))
 

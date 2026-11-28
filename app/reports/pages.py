@@ -13,7 +13,7 @@ FULL_WIDTH = 680           # 좌우 여백 15mm를 뺀 본문 폭
 ENTRY_WIDTH = 680 - 132    # 항목 두 열 중 본문 열(구분 열 118px + 간격 14px 제외)
 # (글자 크기 px, 줄 높이 px, 블록 뒤 간격 px)
 STYLES = {
-    "entry": (12.0, 19.2, 15), "entry_li": (12.0, 19.2, 14), "entry_line": (12.0, 19.2, 7), "h1": (26.7, 40, 30), "h2": (16.7, 26, 30),
+    "entry": (12.0, 19.2, 15), "entry_li": (12.0, 19.2, 14), "entry_line": (12.0, 19.2, 12), "h1": (26.7, 40, 30), "h2": (16.7, 26, 30),
     "h3": (14.0, 22.4, 8), "date": (12.0, 19.2, 8), "body": (13.3, 21.3, 11), "row": (11.3, 18, 8),
     "group": (13.5, 21.6, 30),
 }
@@ -85,9 +85,12 @@ class _Layout(HTMLParser):
         if name == "dt":
             style, width = STYLES["group"], FULL_WIDTH
         elif self.entry_depth and name in ("dd", "li", "p"):
-            # 항목 안의 줄(p)은 본문 열 폭을 쓰고, 표지가 붙은 줄은 표지 폭(약 70px)만큼 좁습니다.
-            width = ENTRY_WIDTH - (70 if "report-line-sub" in classes else 0)
+            # 항목 안의 줄(p)은 본문 열 폭을 씁니다. 표지가 붙은 줄은 표지가 내용 위 한 줄(약 20px)을 더 차지합니다.
+            width = ENTRY_WIDTH
             style = STYLES["entry_li" if name == "li" else "entry_line" if name == "p" else "entry"]
+
+            if "report-line-sub" in classes:
+                self.height += 20
         elif name in ("h1", "h2", "h3"):
             style, width = STYLES[name], FULL_WIDTH
         elif name == "p" and "report-date" in classes:

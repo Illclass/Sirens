@@ -23,6 +23,10 @@ OFFICIAL_FEEDS = (
 )
 SOURCE_RULES = {SIREN_FEED: "NEWS-SI", "MOEL_ACCIDENT_INVESTIGATION": "NEWS-AC",
                 **dict.fromkeys(NEWS_FEEDS, "NEWS-AC")}
+# 사이렌 다시 읽기 신호(siren_signal)를 찾을 관련 기사 앞부분 길이와, 검토 후보가 아니라 참조로 붙는 배정 근거.
+NEWS_LEAD_CHARS = 800
+SENTENCE_MARKS = ("다.", ". ", "\n")
+REFERENCE_BASES = ("related_work", "siren_signal")
 FINDING_TERMS = ("주요 위반사항", "주요 지적사항", "산업안전 분야 감독 결과", "미수검", "미설치", "미접지", "미실시")
 NEWS_EVENT = re.compile(r"[①②③④⑤⑥⑦⑧⑨⑩]\s*(\d{1,2})\.(\d{1,2})\.\s*(\d{1,2}:\d{2})")
 
@@ -230,7 +234,8 @@ def _read_support(cur, official, sirens, *, include_news_body):
     cur.execute(
         """
         SELECT r.source_content_id, r.relation_type, d.document_id, d.title, d.source_url, f.code AS feed,
-               CASE WHEN %s AND r.relation_type = 'REPRESENTATIVE_NEWS' THEN d.body_text END AS body_text
+               CASE WHEN %s AND r.relation_type = 'REPRESENTATIVE_NEWS' THEN d.body_text END AS body_text,
+               left(d.body_text, %s) AS lead
         FROM public.content_relation r
         JOIN public.content_document cd ON cd.content_id = r.related_content_id AND cd.item_key = 'article'
         JOIN public.source_document d ON d.document_id = cd.document_id
@@ -239,7 +244,8 @@ def _read_support(cur, official, sirens, *, include_news_body):
           AND f.code = ANY(%s) AND d.document_kind = 'NEWS_ARTICLE'
         ORDER BY r.source_content_id, (r.relation_type = 'REPRESENTATIVE_NEWS') DESC, d.document_id
         """,
-        (include_news_body, [item["content_id"] for item in sirens], sorted(VERIFIED_RELATIONS), list(NEWS_FEEDS)),
+        (include_news_body, NEWS_LEAD_CHARS, [item["content_id"] for item in sirens], sorted(VERIFIED_RELATIONS),
+         list(NEWS_FEEDS)),
     )
     news_by_content = defaultdict(list)
     sirens_by_content = {item["content_id"]: item for item in sirens}
@@ -352,6 +358,59 @@ def _match_routes(source, rules):
     return codes, matches + _related_matches(source, rules, codes)
 
 
+def _sentence_at(text, match, limit=240):
+    """신호 단어가 든 문장을 원문 그대로 돌려줍니다(리포트 작성 단계에서 인용 근거로 씁니다)."""
+
+    starts = [position + len(mark) for mark in SENTENCE_MARKS if (position := text.rfind(mark, 0, match.start())) >= 0]
+    ends = [position + len(mark) for mark in SENTENCE_MARKS if (position := text.find(mark, match.end())) >= 0]
+    start, end = max(starts, default=0), min(ends, default=len(text))
+
+    if end - start > limit:
+        start, end = max(start, match.start() - limit // 2), min(end, match.end() + limit // 2)
+
+    return " ".join(text[start:end].split())
+
+
+def _siren_signals(source, related_news, rules, codes):
+    """사이렌 사고를 다른 분야 시각으로 다시 읽어, 신호가 있으면 그 분야를 참조로 붙입니다.
+
+    배정 규칙의 siren_signal(pattern, accident_types)을 사이렌 재해유형·사고 설명과 검증된 관련 기사의 제목·앞부분
+    (NEWS_LEAD_CHARS자)에서 찾습니다. 기사 뒤쪽은 다른 기사 목록·법 조문 설명이 섞여 오탐이 많아 보지 않습니다.
+    예: 기사에 '하청업체 소속 노동자' → M3(도급·관계수급사), 재해유형 '질식' → M4(산업보건).
+    출력: [{"code", "basis": "siren_signal", "signal", "keywords", "source", "quote"}] (근거 문장과 출처를 남김)
+    """
+
+    assigned = {rules[code]["primary"] for code in codes} | {domain for code in codes for domain in rules[code]["references"]}
+    texts = [("사이렌 사고 설명", source.get("description") or "")]
+    texts += [(f"관련 기사 document:{article['document_id']}", f"{article.get('title') or ''} {article.get('lead') or ''}")
+              for article in related_news]
+    found = []
+
+    for code, rule in rules.items():
+        signal = rule.get("siren_signal")
+
+        if not signal or rule["primary"] in assigned:
+            continue
+
+        if source.get("accident_type") in signal.get("accident_types", []):
+            found.append({"code": code, "basis": "siren_signal", "signal": signal["name"],
+                          "keywords": [source["accident_type"]], "source": "사이렌 재해유형", "quote": source["accident_type"]})
+            assigned.add(rule["primary"])
+            continue
+
+        for origin, text in texts:
+            match = re.search(signal["pattern"], text)
+
+            if match:
+                quote = _sentence_at(text, match)
+                found.append({"code": code, "basis": "siren_signal", "signal": signal["name"],
+                              "keywords": [match.group(0)], "source": origin, "quote": quote})
+                assigned.add(rule["primary"])
+                break
+
+    return found
+
+
 def _finding_terms(source):
     title = source.get("title") or ""
 
@@ -434,14 +493,14 @@ def _assign(reports, evidence_id, rules, codes, matches, *, reminder_days=None):
     for domain, report in reports.items():
         primary = next((code for code in codes if rules[code]["primary"] == domain), None)
         reference = next((code for code in codes if domain in rules[code]["references"]), None)
-        # '관련 업무 담당자'로 찾은 분야는 검토 후보가 아니라 참조로 둡니다.
+        # '관련 업무 담당자'나 사이렌 다시 읽기 신호로 찾은 분야는 검토 후보가 아니라 참조로 둡니다.
         reference = reference or next((
             match["code"] for match in matches
-            if match.get("basis") == "related_work" and rules[match["code"]]["primary"] == domain
+            if match.get("basis") in REFERENCE_BASES and rules[match["code"]]["primary"] == domain
         ), None)
         relevant = [
             match["code"] for match in matches
-            if match.get("basis") != "related_work"
+            if match.get("basis") not in REFERENCE_BASES
             and (domain == rules[match["code"]]["primary"] or domain in rules[match["code"]]["references"])
         ]
 
@@ -526,7 +585,14 @@ def collect_evidence(connection, config, domains, start, end, as_of, *, daily=Fa
         evidence_id = f"siren:{source['siren_id']}" if "siren_id" in source else f"document:{source['document_id']}"
         related_news = news[source["content_id"]]
         codes, matches = _match_routes(source, rules)
-        keywords = sorted({term for match in matches for term in match["keywords"]})
+
+        signals = _siren_signals(source, related_news, rules, codes) if "siren_id" in source else []
+        matches += signals
+
+        for article in related_news:
+            article.pop("lead", None)  # 배정 신호 판단에만 쓰고 근거 JSON에는 남기지 않습니다(대표 기사 대목은 body_excerpt).
+
+        keywords = sorted({term for match in matches if match["basis"] != "siren_signal" for term in match["keywords"]})
         attachments = _support_for(source, chunks[source["document_id"]], keywords)
         body = source.pop("body_text", None)
         findings = _finding_terms(source)
@@ -538,6 +604,9 @@ def collect_evidence(connection, config, domains, start, end, as_of, *, daily=Fa
             "body_excerpt": _excerpt(body, keywords, focus=findings,
                                      limit=1200 if findings else 650 if source["feed"] in NEWS_FEEDS else 560) if body else None,
             "chunks": attachments, "related_news": related_news,
+            # 다른 분야를 참조로 붙인 근거 문장. 그 분야 리포트를 쓸 때 원문 자료로 함께 넘깁니다.
+            "routing_signals": [{"domain": rules[match["code"]]["primary"], "signal": match["signal"],
+                                 "source": match["source"], "quote": match["quote"]} for match in signals],
             "related_laws": related_laws[:law_policy["max_items"]],
             "similar_accidents": similar.get(source.get("siren_id"), []),
         }

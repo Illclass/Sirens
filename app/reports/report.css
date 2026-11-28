@@ -220,15 +220,16 @@ html, body { margin: 0; background: #fff; }
 .report-sheet .report-entry-data dd .report-findings li + li { margin-top: 8px; }
 
 /* 심층 분석·개정 영향의 한 항목 안 줄: 머리(사례명·조문·조항) 한 줄, 그 아래 '공통점'·'현행' 같은 작은 표지와 내용.
-   내용이 길어 줄이 넘어가도 표지 아래로 파고들지 않고 내용 열에 맞춰 정렬합니다. 통계는 기간마다 한 줄입니다. */
+   표지와 내용은 모두 같은 왼쪽 선에 맞춥니다. 통계는 기간마다 한 줄입니다. */
 .report-sheet .report-entry-data dd p { margin: 0; }
 .report-sheet .report-entry-data dd p + p { margin-top: 4px; }
 .report-sheet .report-entry-data .report-line-head { font-weight: 600; }
-.report-sheet .report-entry-data .report-line-sub { display: flex; gap: 8px; }
+/* '현행'·'개정'·'실무 의미' 같은 표지는 내용 위 한 줄에 두고, 내용은 표지와 같은 왼쪽 선에서 시작합니다. */
 .report-sheet .report-entry-data .report-sub-label {
-  flex: 0 0 4.6em;
+  display: block;
+  margin-bottom: 2px;
   color: #555;
-  font: 600 11.5px/1.75 var(--document-gothic);
+  font: 600 11.5px/1.6 var(--document-gothic);
 }
 
 /* 내용 사이 간격: 목록 항목과 한 항목 안의 줄이 붙어 보이지 않도록 넓힙니다(링크 목록은 조금 좁게). */
@@ -236,7 +237,7 @@ html, body { margin: 0; background: #fff; }
 .report-sheet :is(.report-findings, .report-checks) li + li { margin-top: 12px; }
 .report-sheet .report-entry-data dd .report-findings li + li { margin-top: 14px; }
 .report-sheet :is(.report-source, .report-laws, .report-news-list) li + li { margin-top: 8px; }
-.report-sheet .report-entry-data dd p + p { margin-top: 7px; }
+.report-sheet .report-entry-data dd p + p { margin-top: 12px; }
 
 /*
  * 인쇄·PDF: A4 세로. 브라우저 인쇄와 PDF 변환 엔진이 같은 규칙을 쓰도록 인쇄 규칙은 이 블록에만 둡니다.

@@ -4,7 +4,7 @@ from unittest.mock import MagicMock
 
 from app.reports.evidence import (
     _assign, _match_routes, _matched_standalone_news, _news_excerpt, _read_standalone_sources, _selection,
-    _support_for, load_routing,
+    _siren_signals, _support_for, load_routing,
 )
 
 
@@ -92,6 +92,58 @@ class ReportEvidenceTests(unittest.TestCase):
         self.assertEqual([item["code"] for item in reports["M5"]["primary"]], ["NEWS-SI"])
         self.assertEqual(reports["M6"]["primary"], [])
         self.assertEqual([item["code"] for item in reports["M6"]["references"]], ["NEWS-SI"])
+
+    def test_siren_signals_add_subcontract_health_and_repeat_references_with_their_sentence(self):
+        siren = {"feed": "KOSHA_SIRENS", "accident_type": "질식", "description": "맨홀 내부에서 쓰러져 사망했다."}
+        news = [{"document_id": 7, "title": "건설사, 또 중대재해 발생",
+                 "lead": "관련 기사 목록. 용접 작업을 하던 하청업체 소속 60대 남성 A씨가 깔려 숨졌다. 경찰은 조사 중이다."}]
+        codes, matches = _match_routes(siren, self.rules)
+        signals = _siren_signals(siren, news, self.rules, codes)
+        reports = {domain: {"primary": [], "references": [], "review": []} for domain in ("M1", "M3", "M4", "M5", "M6")}
+
+        _assign(reports, "siren:1", self.rules, codes, matches + signals)
+
+        by_code = {signal["code"]: signal for signal in signals}
+        self.assertEqual(set(by_code), {"LAW-DO", "LAW-HL", "PLAN-KPI"})
+        self.assertEqual(by_code["LAW-DO"]["quote"], "용접 작업을 하던 하청업체 소속 60대 남성 A씨가 깔려 숨졌다.")
+        self.assertEqual(by_code["LAW-DO"]["source"], "관련 기사 document:7")
+        self.assertEqual(by_code["LAW-HL"]["source"], "사이렌 재해유형")
+        self.assertEqual({domain: [item["code"] for item in reports[domain]["references"]] for domain in ("M1", "M3", "M4")},
+                         {"M1": ["PLAN-KPI"], "M3": ["LAW-DO"], "M4": ["LAW-HL"]})
+        self.assertEqual([item["code"] for item in reports["M5"]["primary"]], ["NEWS-SI"])
+
+    def test_business_loss_and_executive_charges_are_m1_signals_but_routine_work_stops_are_not(self):
+        siren = {"feed": "KOSHA_SIRENS", "accident_type": "끼임", "description": "설비에 끼여 사망했다."}
+
+        for title in ("한솔제지, 또 근로자 사망사고로 주가하락", "건설사 대표 중대재해처벌법 위반 혐의로 송치"):
+            with self.subTest(title=title):
+                signals = _siren_signals(siren, [{"document_id": 1, "title": title}], self.rules, ["NEWS-SI"])
+                self.assertEqual([(item["code"], item["signal"]) for item in signals], [("PLAN-KPI", "반복 사고·경영 손실")])
+
+        routine = [{"document_id": 2, "title": "공장서 끼임 사망", "lead": "노동부는 작업중지 명령을 내렸다. 경찰은 B씨를 입건했다."}]
+        self.assertEqual(_siren_signals(siren, routine, self.rules, ["NEWS-SI"]), [])
+
+    def test_safety_budget_press_goes_to_m1_but_place_names_do_not(self):
+        self.assertEqual(_match_routes({"feed": "MOEL_PRESS", "title": "2027년 산재예방 예산 1조 편성"}, self.rules)[0], ["LAW-BU"])
+        self.assertEqual(_match_routes({"feed": "MOEL_PRESS", "title": "예산군 축제 안전관리"}, self.rules)[0], [])
+
+    def test_siren_signals_ignore_law_boilerplate_and_plain_accidents(self):
+        siren = {"feed": "KOSHA_SIRENS", "accident_type": "떨어짐", "description": "사다리에서 떨어져 사망했다."}
+        news = [{"document_id": 8, "title": "공장서 추락 사망",
+                 "lead": "급성중독 등 직업성 질병자가 3명 이상 발생한 경우 중대산업재해에 해당한다. 재발 방지 대책을 세운다."}]
+
+        self.assertEqual(_siren_signals(siren, news, self.rules, ["NEWS-SI"]), [])
+
+    def test_signal_sentence_is_source_text_only_for_the_signalled_domain(self):
+        from app.reports.drafting import EvidenceRecord, _source_texts
+
+        record = EvidenceRecord.model_validate({
+            "feed": "KOSHA_SIRENS", "title": "추락", "selection": ["published_in_period"],
+            "routing_signals": [{"domain": "M3", "signal": "하청·협력업체 노동자 사고", "source": "관련 기사 document:7",
+                                 "quote": "하청업체 소속 노동자가 떨어졌다."}]})
+
+        self.assertEqual(_source_texts(record, "M3")["signal_1"], "하청업체 소속 노동자가 떨어졌다.")
+        self.assertNotIn("signal_1", _source_texts(record, "M5"))
 
     def test_standalone_news_is_dropped_when_the_same_accident_has_a_published_siren(self):
         def news(title, municipality, kind):
