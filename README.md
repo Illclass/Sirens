@@ -535,10 +535,10 @@ S3 보관과 DB 적재를 완료한 MOEL 원본 첨부, 재해조사보고서 PD
 | --- | --- |
 | `GET /health` | 프로세스 확인(DB를 보지 않음). livenessProbe용 |
 | `GET /health/db` | DB `SELECT 1`. 실패하면 503. readinessProbe용 |
-| `GET /reports/daily?date=YYYY-MM-DD` | 일일 리포트 요약과 분야별 항목 수. `date`를 생략하면 가장 최근 리포트 |
-| `GET /reports/daily/{date}/{M1~M7}` | 한 분야의 리포트 항목(주 담당 → 참조, 검토 후보 제외) |
+| `GET /reports/daily?date=YYYY-MM-DD` | 전사 일일 리포트 요약, 분야별 항목 수, 분야별 최근 동향. `date`를 생략하면 가장 최근 리포트 |
+| `GET /reports/daily/{date}/{M1~M7}` | 분야 리포트의 제목·먼저 확인·최근 동향과 항목(주 담당 → 참조, 검토 후보 제외) |
 
-DB 연결은 요청마다 읽기 전용으로 열고, DB 오류는 오류 종류만 담아 503으로 돌려줍니다. 리포트는 `report` 테이블의 DAILY 리포트(`run_daily --store`로 적재)를 읽습니다.
+DB 연결은 요청마다 읽기 전용으로 열고, DB 오류는 오류 종류만 담아 503으로 돌려줍니다. 리포트는 `run_daily --store`가 적재한 `report` 테이블을 읽습니다. 전사는 DAILY(`domain_code` 없음), 분야는 CUSTOM(`domain_code`=M1~M7) 행이고, 분야별 행이 없는 이전 날짜는 DAILY에서 그 분야만 골라 돌려줍니다.
 
 배포는 배치와 같은 이미지를 Deployment로 띄웁니다. 인프라에서 준비할 항목은 다음과 같습니다.
 

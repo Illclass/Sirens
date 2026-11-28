@@ -4,8 +4,9 @@
 문서: /docs (Swagger UI)
 
 - 모든 경로는 읽기 전용입니다. 리포트 생성(run_daily)처럼 오래 걸리는 작업은 기존 크론잡이 맡습니다.
-- 리포트는 report 테이블의 DAILY 리포트(날짜당 한 건, domain_code 없음)를 읽고, 분야별 항목은
-  body_paragraphs 배열의 domain 값으로 나눕니다(app/reports/store.py가 적재하는 형식).
+- 리포트는 report 테이블을 읽습니다(app/reports/store.py가 적재하는 형식). 전사는 DAILY(domain_code 없음),
+  분야는 CUSTOM(domain_code=M1~M7) 행이고, body_paragraphs에는 '먼저 확인'(LEAD), '최근 동향'(SECTION),
+  리포트 항목(근거 ID가 있는 SECTION·OTHER) 블록이 섞여 있습니다.
 """
 from collections import Counter
 from datetime import date
@@ -53,52 +54,95 @@ def health_db(connection=Depends(get_connection)):
     return {"status": "ok"}
 
 
-def _daily_report(connection, report_date):
-    """report_date의 DAILY 리포트 한 건. report_date가 없으면 가장 최근 날짜입니다."""
+GROUP_ORDER = {"primary": 0, "references": 1}
+
+
+def _report(connection, report_date, domain=None):
+    """report_date의 리포트 한 건. domain이 없으면 DAILY(전사), 있으면 그 분야의 CUSTOM 리포트입니다.
+
+    report_date가 없으면 가장 최근 날짜입니다. 없으면 None을 돌려줍니다.
+    """
 
     row = connection.execute(
         """
         SELECT report_id, report_date, title, headline, summary, body_paragraphs
         FROM public.report
-        WHERE report_type = 'DAILY' AND domain_code IS NULL AND (%s::date IS NULL OR report_date = %s)
+        WHERE report_type = %s AND domain_code IS NOT DISTINCT FROM %s AND (%s::date IS NULL OR report_date = %s)
         ORDER BY report_date DESC, report_id DESC
         LIMIT 1
         """,
-        (report_date, report_date),
+        ("CUSTOM" if domain else "DAILY", domain, report_date, report_date),
     ).fetchone()
 
     if row is None:
-        raise HTTPException(status_code=404, detail="해당 날짜의 일일 리포트가 없습니다.")
+        return None
 
-    report_id, day, title, headline, summary, paragraphs = row
+    report_id, day, title, headline, summary, blocks = row
     return {"report_id": report_id, "report_date": day, "title": title, "headline": headline,
-            "summary": summary, "paragraphs": paragraphs or []}
+            "summary": summary, "blocks": blocks or []}
+
+
+def _items(blocks, domain=None):
+    """본문 블록 중 리포트 항목(근거 ID가 있는 블록). 주 담당 → 참조 순이고 검토 후보는 뺍니다."""
+
+    items = [block for block in blocks if block.get("evidence_id") and block.get("group") in GROUP_ORDER
+             and (domain is None or block.get("domain") == domain)]
+    return sorted(items, key=lambda block: GROUP_ORDER[block["group"]])
+
+
+def _trends(blocks, prefix=""):
+    """'최근 동향' 블록(항목이 아닌 SECTION 블록). prefix가 있으면 그 분야 것만 고르고 제목에서 분야를 뺍니다."""
+
+    found = []
+
+    for block in blocks:
+        if block.get("evidence_id") or block.get("kind") != "SECTION" or not block.get("title", "").startswith(prefix):
+            continue
+
+        found.append({"title": block["title"][len(prefix):].strip(), "body": block.get("body") or ""})
+
+    return found
 
 
 @app.get("/reports/daily", tags=["reports"], response_model=DailyReportSummary, responses={**NOT_FOUND, **ERRORS})
 def daily_report(date: date | None = None, connection=Depends(get_connection)):
-    """일일 리포트 요약: 제목, 분야별 항목 수(검토 후보 제외), 요약. date를 생략하면 가장 최근 리포트입니다."""
+    """전사 일일 리포트 요약: 제목, 분야별 항목 수(검토 후보 제외), '먼저 확인', 분야별 최근 동향.
+    date를 생략하면 가장 최근 리포트입니다."""
 
-    report = _daily_report(connection, date)
-    counts = Counter(paragraph.get("domain") for paragraph in report.pop("paragraphs")
-                     if paragraph.get("group") != "review")
-    return {**report, "domains": {domain: counts.get(domain, 0) for domain in DOMAINS}}
+    report = _report(connection, date)
+
+    if report is None:
+        raise HTTPException(status_code=404, detail="해당 날짜의 일일 리포트가 없습니다.")
+
+    blocks = report.pop("blocks")
+    counts = Counter(item["domain"] for item in _items(blocks))
+    return {**report, "domains": {domain: counts.get(domain, 0) for domain in DOMAINS}, "trends": _trends(blocks)}
 
 
 @app.get("/reports/daily/{report_date}/{domain}", tags=["reports"], response_model=DomainReport,
          responses={**NOT_FOUND, **ERRORS})
 def daily_domain_report(report_date: date, domain: str, connection=Depends(get_connection)):
-    """한 분야(M1~M7)의 리포트 항목. 주 담당·참조 순서이고, 검토 후보는 빼고 돌려줍니다."""
+    """한 분야(M1~M7)의 일일 리포트. 분야별 리포트(CUSTOM)를 읽고, 없으면 전사 리포트(DAILY)에서 그 분야만 고릅니다.
+    항목은 주 담당 → 참조 순이고 검토 후보는 뺍니다."""
 
     domain = domain.upper()
 
     if domain not in DOMAINS:
         raise HTTPException(status_code=404, detail=f"담당 분야는 {', '.join(DOMAINS)} 중 하나입니다.")
 
-    report = _daily_report(connection, report_date)
-    order = {"primary": 0, "references": 1}
-    items = sorted((paragraph for paragraph in report.pop("paragraphs")
-                    if paragraph.get("domain") == domain and paragraph.get("group") in order),
-                   key=lambda paragraph: order[paragraph["group"]])
-    return {"report_id": report["report_id"], "report_date": report["report_date"], "domain": domain,
-            "items": items}
+    report = _report(connection, report_date, domain)
+
+    if report is not None:
+        blocks = report.pop("blocks")
+        return {**report, "domain": domain, "trends": _trends(blocks), "items": _items(blocks)}
+
+    # 분야별 리포트를 따로 적재하기 전의 날짜는 전사 리포트에서 그 분야 항목과 최근 동향만 고릅니다.
+    daily = _report(connection, report_date)
+
+    if daily is None:
+        raise HTTPException(status_code=404, detail="해당 날짜의 일일 리포트가 없습니다.")
+
+    blocks = daily.pop("blocks")
+    return {"report_id": daily["report_id"], "report_date": daily["report_date"], "domain": domain,
+            "title": None, "headline": None, "summary": None,
+            "trends": _trends(blocks, prefix=domain), "items": _items(blocks, domain)}
