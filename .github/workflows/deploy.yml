@@ -13,6 +13,11 @@ permissions:
   id-token: write
   contents: read
 
+# 연속 머지 시 배포 순서 역전 방지 (앞 배포 완료 후 순차 실행)
+concurrency:
+  group: deploy-front
+  cancel-in-progress: false
+
 jobs:
   # 1단계: TypeScript 타입 검사 및 dist 정적 파일 생성 (CI - GitHub Runner)
   test:
@@ -29,7 +34,7 @@ jobs:
 
       - name: Install dependencies and build dist
         run: |
-          npm install
+          npm ci
           npm run build
 
       - name: Upload dist folder
@@ -81,6 +86,10 @@ jobs:
         env:
           IMAGE: ${{ steps.ecr.outputs.registry }}/teams/u2-3/app:frontend-${{ github.sha }}
         run: |
-          aws eks update-kubeconfig --name skala-us --region ap-northeast-2
+          set -euo pipefail
+          TMP_DIR=$(mktemp -d)
+          trap 'rm -rf "$TMP_DIR"' EXIT
+          export KUBECONFIG="$TMP_DIR/kubeconfig"
+          aws eks update-kubeconfig --name skala-us --region ap-northeast-2 --kubeconfig "$KUBECONFIG"
           kubectl -n u2-3 set image deployment/react-deploy react=$IMAGE
           kubectl -n u2-3 rollout status deployment/react-deploy --timeout=180s
