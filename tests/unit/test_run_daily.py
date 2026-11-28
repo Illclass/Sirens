@@ -42,8 +42,7 @@ class FakeSteps:
             folder = Path(argument(argv, "--output-dir"))
             folder.mkdir()
             (folder / "M5.html").write_text("<html></html>", encoding="utf-8")
-            bundle = self.report_bundle or {"draft_failures": [], "draft_omissions": [1],
-                                            "analyses": {"a": {}} if "--analyses" in argv else {}}
+            bundle = self.report_bundle or {"draft_failures": [], "draft_omissions": [1], "evidence": {}, "reports": {}}
             (folder / "reports.json").write_text(json.dumps(bundle), encoding="utf-8")
         return self.codes[2]
 
@@ -79,7 +78,7 @@ class RunDailyTests(unittest.TestCase):
         self.assertEqual(record["steps"]["pdf"]["status"], "skipped")
 
     def test_rerun_reuses_finished_steps_without_overwriting(self):
-        FakeSteps().run(self.root)
+        FakeSteps(analysis_result={"targets": ["a"], "analyses": {"a": {}}, "errors": {}}).run(self.root)
         again = FakeSteps()
 
         self.assertEqual(again.run(self.root), 0)
@@ -126,6 +125,25 @@ class RunDailyTests(unittest.TestCase):
         self.assertIn("심층 분석", (folder / "report" / "M6.html").read_text(encoding="utf-8"))
         self.assertFalse(pdf.exists())
 
+    def test_insights_only_retry_refreshes_the_report_and_retries_deferred_store(self):
+        bundle, _ = bundle_with({})
+        failed = {"targets": [], "analyses": {}, "insight_errors": {"M6": "실패"}}
+        recovered = {"targets": [], "analyses": {}, "insights": {
+            "M6": {"insights": [{"text": "회복된 최근 동향"}]}}}
+
+        with patch.object(run_daily, "store_daily_report", return_value={"status": "updated"}) as store, \
+                patch.object(run_daily.psycopg, "connect"), patch.dict("os.environ", {"DATABASE_URL": "postgresql://x/y"}):
+            self.assertEqual(FakeSteps(analysis_result=failed, report_bundle=bundle).run(self.root, "--store"), 1)
+            self.assertEqual(self.record()["steps"]["store"]["status"], "deferred")
+            store.assert_not_called()
+
+            self.assertEqual(FakeSteps(analysis_result=recovered).run(self.root, "--store"), 0)
+            self.assertEqual(self.record()["steps"]["report"]["status"], "refreshed")
+            self.assertEqual(self.record()["steps"]["store"]["status"], "updated")
+            store.assert_called_once()
+
+        self.assertIn("회복된 최근 동향", (self.root / "2026-11-13/report/M6.html").read_text(encoding="utf-8"))
+
     def test_analysis_configuration_error_still_produces_a_report(self):
         class MissingDatabase(FakeSteps):
             def analyze(self, argv):
@@ -170,7 +188,8 @@ class RunDailyTests(unittest.TestCase):
         stored = {"status": "stored", "report_id": 7, "paragraphs": 3, "contents": 2, "assignments": 2, "analyses": 1}
         with patch.object(run_daily, "store_daily_report", return_value=dict(stored)) as store, \
                 patch.object(run_daily.psycopg, "connect"), patch.dict("os.environ", {"DATABASE_URL": "postgresql://x/y"}):
-            self.assertEqual(FakeSteps().run(self.root, "--store"), 0)
+            self.assertEqual(FakeSteps(analysis_result={"targets": ["a"], "analyses": {"a": {}}, "errors": {}}
+                                       ).run(self.root, "--store"), 0)
 
         self.assertEqual(store.call_args.args[1], self.root / "2026-11-13")
         self.assertEqual(self.record()["steps"]["store"], {"status": "stored", "seconds": self.record()["steps"]["store"]["seconds"],

@@ -26,8 +26,8 @@ python -B -m scripts.reports.run_daily --report-date 2026-11-27
 발행일 전날(KST)의 게시 자료를 조회해 근거 수집 → 사고·법령 심층 분석 → M1~M7 및 전사 종합 리포트 생성을 실행합니다. 배정 규칙은 [routing.json](app/reports/routing.json)에 있습니다. 결과는 `data/reports/daily/<발행일>/`의 `report/index.html`에서 열 수 있고, 근거·분석 JSON과 단계별 실행 기록도 같은 날짜 폴더에 남습니다.
 
 - `--no-analysis`로 심층 분석을 건너뜁니다. 기본 실행을 다시 돌리면 완료된 결과를 재사용하고, 전부 실패했던 분석은 재시도합니다. 분석이 복구되면 저장된 초안으로 HTML을 갱신합니다.
-- `--pdf`로 PDF를 함께 출력합니다. Chrome 또는 Chromium이 필요하며, 경로는 `REPORT_CHROME_PATH`로 지정할 수 있습니다.
-- `--store`로 리포트·인용 근거·분야 배정을 DB에 저장합니다. 같은 날짜에 이미 적재된 리포트는 건너뛰며, 저장된 리포트는 다음 분석의 과거 기록과 최근 동향에 쓰입니다.
+- 영역별 HTML과 PDF는 기본 쪽수 제한 없이 출력합니다. `--pdf`로 PDF를 함께 출력합니다. Chrome 또는 Chromium이 필요하며, 경로는 `REPORT_CHROME_PATH`로 지정할 수 있습니다.
+- `--store`로 리포트·인용 근거·분야 배정을 DB에 저장합니다. 전사 DAILY와 분야별 CUSTOM을 저장하며, 같은 날짜를 재실행하면 바뀐 본문과 근거를 갱신합니다. 분석이나 최근 동향 생성에 실패하면 DB 적재를 보류합니다. 저장된 리포트는 다음 분석의 과거 기록과 최근 동향에 쓰입니다.
 
 ## 수집·적재
 

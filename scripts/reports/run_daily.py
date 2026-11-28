@@ -81,7 +81,7 @@ def print_pdfs(chrome, html_dir, pdf_dir):
     return sorted(path.name for path in pdf_dir.glob("*.pdf"))
 
 
-def run_analyses(evidence, analyses, model, workers):
+def run_analyses(evidence, analyses, model, workers, previous=None):
     """재시도 결과를 별도 파일에 완성한 뒤 마지막 분석 기록을 갱신합니다."""
 
     with tempfile.TemporaryDirectory(dir=analyses.parent, prefix=".analyses-") as staging:
@@ -95,22 +95,42 @@ def run_analyses(evidence, analyses, model, workers):
             if error.code != 2:
                 raise
 
-            return error.code, None
+            return error.code, previous
 
         if not output.exists():
-            return code, None
+            return code, previous
 
         result = json.loads(output.read_text(encoding="utf-8"))
+
+        if previous:
+            for output_key, error_key in (("analyses", "errors"), ("insights", "insight_errors")):
+                current = result.setdefault(output_key, {})
+                errors = result.setdefault(error_key, {})
+
+                for key, value in previous.get(output_key, {}).items():
+                    if key not in current and (key in errors or "*" in errors):
+                        current[key] = value
+                        if output_key == "analyses":
+                            errors.pop(key, None)
+
+            output.write_text(json.dumps(result, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+
         output.replace(analyses)
         return code, result
+
+
+def analysis_pending(result):
+    return (result is None or bool(set(result.get("targets", ())) - result.get("analyses", {}).keys())
+            or bool(result.get("insight_errors")))
 
 
 def refresh_report(report, pdf, bundle, result):
     """복구된 분석을 기존 초안에 붙이고, 새 HTML이 준비된 뒤 이전 산출물을 교체합니다."""
 
+    previous = (bundle.get("analyses", {}), bundle.get("insights", {}))
     attach_analyses(bundle, result)
 
-    if not bundle["analyses"]:
+    if (bundle["analyses"], bundle["insights"]) == previous:
         return False
 
     add_impact_references(bundle)
@@ -215,13 +235,13 @@ def run_day(args, folder):
         if analyses.exists():
             result = json.loads(analyses.read_text(encoding="utf-8"))
 
-        if result is not None and (not result["targets"] or result["analyses"]):
+        if result is not None and not analysis_pending(result):
             run.step("analyses", "reused", output=str(analyses))
             use_analyses = True
         else:
             started = time.monotonic()
-            code, result = run_analyses(evidence, analyses, args.model, args.workers)
-            use_analyses = result is not None and code == 0
+            code, result = run_analyses(evidence, analyses, args.model, args.workers, result)
+            use_analyses = bool(result and (result.get("analyses") or result.get("insights") or code == 0))
             counts = result or {}
             run.step("analyses", "done" if code == 0 else "failed", started,
                      output=str(analyses) if analyses.exists() else None, exit_code=code,
@@ -234,11 +254,10 @@ def run_day(args, folder):
         refreshed = False
 
         try:
-            if use_analyses and result["analyses"]:
+            if use_analyses and (result.get("analyses") or result.get("insights")):
                 bundle = json.loads((report / "reports.json").read_text(encoding="utf-8"))
 
-                if not bundle.get("analyses"):
-                    refreshed = refresh_report(report, pdf, bundle, result)
+                refreshed = refresh_report(report, pdf, bundle, result)
         except (OSError, ValueError) as error:
             run.step("report", "failed", started, error=type(error).__name__)
             print(f"경고: 복구한 분석을 리포트에 붙이지 못했습니다. ({error})", file=sys.stderr)
@@ -280,8 +299,12 @@ def run_day(args, folder):
             run.step("pdf", "done", started, output=str(pdf), files=files)
 
     # 5) DB 적재(선택). 다음 리포트의 에이전트가 과거 리포트로 읽습니다.
+    store_deferred = args.store and not args.no_analysis and analysis_pending(result)
+
     if not args.store:
         run.step("store", "skipped", reason="--store 없음")
+    elif store_deferred:
+        run.step("store", "deferred", reason="심층 분석 또는 최근 동향 미완료")
     else:
         started = time.monotonic()
         load_dotenv(ENV_FILE)
@@ -299,7 +322,7 @@ def run_day(args, folder):
     run.record["finished_at"] = datetime.now(timezone.utc).isoformat(timespec="seconds")
     run.save()
     print(folder)
-    return 0
+    return int(store_deferred)
 
 
 if __name__ == "__main__":

@@ -58,6 +58,19 @@ class TrendToolTests(unittest.TestCase):
             ToolRequest(tool="accident_trend", reason="", arguments_json="{}"), context, 1)
         self.assertIn("하나 이상", call.error)
 
+    def test_cutoff_prefers_report_date_and_skips_when_every_date_is_missing(self):
+        connection = MagicMock()
+        context = ToolContext(connection=connection, extra={"subject": {"published_date": None}})
+        trend = accident_trend_tool()
+        history = law_history_tool()
+
+        self.assertEqual(trend.run(trend.arguments(keyword="지붕"), context), [])
+        self.assertEqual(history.run(history.arguments(law_name="산업안전보건법"), context), [])
+        connection.execute.assert_not_called()
+        context.as_of = date(2026, 11, 18)
+        context.extra["subject"]["published_date"] = "2026-11-12"
+        self.assertEqual(context.cutoff_date(), date(2026, 11, 18))
+
     def test_law_history_lists_recent_documents_of_the_same_law(self):
         connection = MagicMock()
         connection.execute.return_value = SimpleNamespace(fetchall=lambda: [

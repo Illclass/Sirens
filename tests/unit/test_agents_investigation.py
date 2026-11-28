@@ -199,7 +199,7 @@ class IncidentAgentTests(unittest.TestCase):
         with patch("app.agents.incident.read_similar_accidents", return_value={}) as read:
             similar_accidents_tool().run(None, ToolContext(connection=MagicMock(), extra={"subject": subject}))
 
-        self.assertEqual(read.call_args.args[2], "2026-11-05")
+        self.assertEqual(str(read.call_args.args[2]), "2026-11-05")
 
     def test_statistics_lines_keep_period_and_kind(self):
         connection = MagicMock()

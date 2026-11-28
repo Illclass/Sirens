@@ -119,8 +119,10 @@ def load_siren(connection, siren_id):
     row = connection.execute(
         """
         SELECT s.id, s.content_id, s.title, s.region, s.industry, s.cause_object, s.accident_date, s.accident_time,
-               s.published_date, s.description, s.prevention_measures, s.source_image_url, t.name
+               COALESCE((c.content_date AT TIME ZONE 'Asia/Seoul')::date, s.published_date),
+               s.description, s.prevention_measures, s.source_image_url, t.name
         FROM public.sirens s LEFT JOIN public.accident_types t ON t.id = s.accident_type_id
+        LEFT JOIN public.content c ON c.content_id = s.content_id
         WHERE s.id = %s
         """,
         (siren_id,),
@@ -157,8 +159,13 @@ def similar_accidents_tool():
         seed = {"siren_id": key, "description": subject["description"], "region": subject["region"],
                 "cause_object": subject["cause_object"], "accident_type": subject["accident_type"]}
 
-        # 게시일이 비어 있으면 'published_date < NULL'로 항상 0건이 되므로 사고일, 그것도 없으면 오늘을 기준으로 삼습니다.
-        before = subject["published_date"] or subject["accident_date"] or date.today().isoformat()
+        dates = [date.fromisoformat(str(value)[:10]) for value in
+                 (context.cutoff_date(), subject.get("published_date")) if value]
+
+        if not dates:
+            return []
+
+        before = min(dates)
 
         with context.connection.cursor(row_factory=dict_row) as cur:
             similar = read_similar_accidents(cur, [seed], before)
@@ -334,7 +341,7 @@ def incident_toolbox(*, law_search=search_laws, embed=embed_texts):
 
 def investigate_incident(connection, siren_id, *, client=None, model=DEFAULT_MODEL,
                          limits=Limits(max_steps=4, max_calls_per_step=4, max_calls=12),
-                         law_search=search_laws, embed=embed_texts):
+                         law_search=search_laws, embed=embed_texts, as_of=None):
     """사이렌 사고 한 건을 조사해 브리핑과 조사 기록을 돌려줍니다.
 
     입력: connection(DB, 읽기만 함), siren_id, client·model(OpenAI), limits(조사 한도), law_search·embed(테스트 대체용)
@@ -342,7 +349,7 @@ def investigate_incident(connection, siren_id, *, client=None, model=DEFAULT_MOD
     """
 
     subject, seed = load_siren(connection, siren_id)
-    context = ToolContext(connection=connection, extra={"subject": subject})
+    context = ToolContext(connection=connection, as_of=as_of, extra={"subject": subject})
 
     # 받은 클라이언트는 호출한 쪽이 닫고, 여기서 만든 클라이언트는 실행이 끝나면 닫습니다.
     with nullcontext(client) if client else make_client(model) as active:

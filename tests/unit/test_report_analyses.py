@@ -2,6 +2,7 @@ import json
 import re
 import tempfile
 import unittest
+from datetime import date
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
@@ -88,6 +89,9 @@ class TargetTests(unittest.TestCase):
         self.assertEqual(list(result["analyses"]), [INCIDENT])
         self.assertEqual(result["errors"], {LAW: "ValueError: 문서를 찾을 수 없습니다: 1105"})
         self.assertEqual(runners["incident"].call_args.args[1], SIREN_ID)
+        as_of = date.fromisoformat(payload()["period"]["as_of"])
+        self.assertEqual(runners["incident"].call_args.kwargs["as_of"], as_of)
+        self.assertEqual(runners["law"].call_args.kwargs["as_of"], as_of)
         self.assertIn("elapsed_seconds", result["analyses"][INCIDENT])
 
 

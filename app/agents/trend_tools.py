@@ -61,7 +61,8 @@ def count_sirens(connection, as_of, *, accident_type=None, keyword=None, industr
             values[name] = connection.execute(
                 """
                 SELECT count(*) FROM public.sirens s LEFT JOIN public.accident_types t ON t.id = s.accident_type_id
-                WHERE s.published_date BETWEEN %s AND %s
+                LEFT JOIN public.content c ON c.content_id = s.content_id
+                WHERE COALESCE((c.content_date AT TIME ZONE 'Asia/Seoul')::date, s.published_date) BETWEEN %s AND %s
                   AND (%s::text IS NULL OR t.name = %s)
                   AND (%s::text IS NULL OR strpos(concat_ws(' ', s.description, s.cause_object), %s) > 0)
                   AND (%s::text IS NULL OR s.industry = %s)
@@ -87,7 +88,11 @@ def accident_trend_tool():
         if not (arguments.accident_type or arguments.keyword or arguments.industry):
             raise ValueError("재해유형, 작업·설비 단어, 업종 중 하나 이상을 지정하세요.")
 
-        as_of = context.as_of or date.fromisoformat(context.extra["subject"]["published_date"])
+        as_of = context.cutoff_date()
+
+        if as_of is None:
+            return []
+
         counts = count_sirens(context.connection, as_of, accident_type=arguments.accident_type,
                               keyword=arguments.keyword, industry=arguments.industry)
         condition = " · ".join(part for part in (arguments.industry, arguments.accident_type,
@@ -113,7 +118,11 @@ class LawHistoryArguments(BaseModel):
 def law_history_tool():
     def run(arguments, context):
         subject = context.extra["subject"]
-        as_of = context.as_of or date.fromisoformat(subject["published_date"])
+        as_of = context.cutoff_date()
+
+        if as_of is None:
+            return []
+
         rows = context.connection.execute(
             """
             SELECT d.document_id, d.title, d.published_date, d.source_url, f.code

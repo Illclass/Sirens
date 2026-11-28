@@ -23,6 +23,7 @@ VERDICT_QUERIES = (
 STAGE_WORDS = re.compile(r"선고|징역|집행유예|벌금|기소|송치|구형|실형|법정구속|무죄")
 TOPIC_WORDS = re.compile(r"중대재해|중처법|산업안전|산안법|노동자|근로자|작업자|사망|숨진|숨져|숨지")
 # 처분 단계. 1심 이상은 처벌 결과가 있고, 송치·기소·구형은 진행 중인 사건입니다.
+DECISION_LOOKBACK_DAYS = 7
 COURT_STAGES = ("1심", "항소심", "상고심")
 EARLY_STAGES = ("송치", "기소", "구형")
 STAGE_EVIDENCE = {"송치": r"송치", "기소": r"기소", "구형": r"구형",
@@ -96,28 +97,32 @@ def candidate_title(title, description=""):
 
 
 def case_key(company, stage, decision_date):
-    """같은 사건·단계 기사를 하나로 묶는 열쇠. 선고일이 없으면 회사·단계만 씁니다."""
+    """회사와 처분 단계, 비교 기준일을 정규화합니다."""
 
     return compact(company).lower(), stage, decision_date.isoformat() if decision_date else None
 
 
 def same_case(first, second, *, days=7):
-    """두 처분이 같은 사건의 같은 단계인지 봅니다. 회사·단계가 같고 처분일이 7일 안이거나 한쪽이 비어 있으면 같은 사건입니다.
-    (보도마다 처분일을 하루 이틀 다르게 적거나 비우는 일이 잦습니다.)"""
+    """두 처분이 같은 사건의 같은 단계인지 봅니다. 회사·단계가 같고 비교 기준일 차이가 7일 이내인지 확인합니다."""
 
     (company, stage, first_day), (other, other_stage, second_day) = first, second
     same = case_key(company, stage, None)[:2] == case_key(other, other_stage, None)[:2]
-    return same and (first_day is None or second_day is None or abs((first_day - second_day).days) <= days)
+    return same and first_day is not None and second_day is not None and abs((first_day - second_day).days) <= days
 
 
 def known_case_in_title(title, published, cases, *, days=7):
     """이미 저장한 사건(회사·단계·처분일)의 후속 보도 제목이면 본문을 읽지 않습니다."""
 
-    for company, stage, decision_date in cases:
-        near = decision_date is None or abs((published - decision_date).days) <= days
-        stage_word = STAGE_EVIDENCE[stage]
+    stage_markers = (("상고심", r"상고심|3심|대법원"), ("항소심", r"항소심|2심"), ("1심", r"1심|첫\s*선고"))
+    explicit = next((stage for stage, pattern in stage_markers if re.search(pattern, title)), None)
 
-        if near and compact(company) and compact(company) in compact(title) and re.search(stage_word, title or ""):
+    for company, stage, decision_date in cases:
+        if decision_date is None or abs((published - decision_date).days) > days or (explicit and stage != explicit):
+            continue
+
+        if compact(company) and compact(company) in compact(title) and (
+            stage == explicit or (stage in EARLY_STAGES and re.search(STAGE_EVIDENCE[stage], title))
+        ):
             return True
 
     return False
@@ -167,7 +172,10 @@ def extract_verdict(article, *, client, model=COLLECTION_MODEL):
 
     evidence = " ".join(parsed.evidence.split())
     company = parsed.company.strip()
-    decision = parsed.decision_date if parsed.decision_date and parsed.decision_date <= published else None
+    decision = parsed.decision_date
+
+    if decision and not 0 <= (published - decision).days <= DECISION_LOOKBACK_DAYS:
+        return None
 
     pending = any("예정" in (item.outcome or "") for item in parsed.defendants)
 

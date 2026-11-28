@@ -1,9 +1,10 @@
 import unittest
 from datetime import date, datetime
 from types import SimpleNamespace
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, patch
 from zoneinfo import ZoneInfo
 
+from app.db.news import verdicts as verdict_store
 from app.db.news.verdicts import matching_accidents
 from app.news.verdicts import (
     Defendant, VerdictAccident, VerdictExtraction, candidate_title, extract_verdict, known_case_in_title, same_case,
@@ -50,16 +51,43 @@ class VerdictExtractionTests(unittest.TestCase):
             with self.subTest(changes=changes):
                 self.assertIsNone(extract_verdict(ARTICLE, client=client_returning(extraction(**changes))))
 
-    def test_same_case_tolerates_missing_or_nearby_dates_and_titles_skip_known_cases(self):
+    def test_same_case_requires_nearby_dates_and_preserves_different_stages(self):
         case = ("세아베스틸", "1심", date(2026, 11, 24))
 
-        self.assertTrue(same_case(case, ("세아 베스틸", "1심", None)))
+        self.assertFalse(same_case(case, ("세아 베스틸", "1심", None)))
         self.assertTrue(same_case(case, ("세아베스틸", "1심", date(2026, 11, 26))))
         self.assertFalse(same_case(case, ("세아베스틸", "기소", date(2026, 11, 23))))
         self.assertTrue(known_case_in_title("'노동자 5명 사망' 세아베스틸 전 대표 1심 집행유예", date(2026, 11, 25), [case]))
         self.assertFalse(known_case_in_title("세아베스틸 전 대표 추가 기소", date(2026, 11, 25), [case]))
         self.assertTrue(candidate_title("세아베스틸 전 대표 집행유예", "노동자 5명 사망"))
         self.assertFalse(candidate_title("세아베스틸 3분기 실적 발표"))
+        self.assertFalse(known_case_in_title("세아베스틸 1심 뒤집은 항소심 선고", date(2026, 11, 25), [case]))
+        self.assertFalse(known_case_in_title("세아베스틸 1심 선고", date(2027, 11, 25), [case]))
+        self.assertFalse(known_case_in_title("세아베스틸 1심 선고", date(2027, 11, 25), [(case[0], case[1], None)]))
+
+    def test_old_or_future_dispositions_are_not_current_news(self):
+        for day in (date(2026, 10, 1), date(2026, 12, 1)):
+            with self.subTest(day=day):
+                self.assertIsNone(extract_verdict(ARTICLE, client=client_returning(extraction(decision_date=day))))
+
+        self.assertIsNotNone(extract_verdict(ARTICLE, client=client_returning(extraction(decision_date=None))))
+
+    def test_collection_stops_model_calls_when_save_limit_is_met(self):
+        verdict = extract_verdict(ARTICLE, client=client_returning(extraction()))
+        candidates = [{**ARTICLE, "url": "https://example.test/a"},
+                      {**ARTICLE, "url": "https://example.test/b", "title": "다른 회사의 판결"}]
+
+        with patch.dict("os.environ", {"DATABASE_URL": "postgresql://example.test/db"}), \
+                patch.object(verdict_store.psycopg, "connect"), patch.object(verdict_store, "OpenAI"), \
+                patch.object(verdict_store, "known_cases", return_value=[]), \
+                patch.object(verdict_store, "read_verdict_candidates", return_value=iter(candidates)), \
+                patch.object(verdict_store, "extract_verdict", return_value=verdict) as extract, \
+                patch.object(verdict_store, "store_verdict", return_value=10), \
+                patch.object(verdict_store, "link_verdicts", return_value={}):
+            result = verdict_store.collect_verdict_news(candidates, limit=1)
+
+        self.assertEqual(len(result["saved"]), 1)
+        extract.assert_called_once()
 
 
 class VerdictMatchingTests(unittest.TestCase):

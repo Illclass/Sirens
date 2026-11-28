@@ -19,7 +19,7 @@ WRITER_RULES = """너는 산업안전 조사 결과를 작성한다. subject와 
 - 원인처럼 확정되지 않은 내용은 '추정'임을 밝힌다. 사내 현황을 추정하지 않는다.
 - 근거가 없어 확인하지 못한 점은 gaps에 쓴다. 근거가 없는 목록은 빈 배열로 둔다.
 - 리포트 본문 항목은 담당자가 무엇을 조심하고 무엇을 특별히 신경 써야 하는지로 쓴다. "근거는 없다", "확인되지 않는다",
-  "판단할 수 없다", "단정할 수 없다", "~로 해석하지 않아야 한다" 같은 한계·불확실성 문장은 본문에 쓰지 않고 gaps에만 쓴다.
+  "판단할 수 없다", "단정할 수 없다", "~로 해석하지 않아야 한다" 같은 자료 부족 문장은 gaps에 쓴다. 법령의 검토 쟁점은 인용 근거로 확인되는 해석 차이를 쓸 수 있다.
 작성 목표:
 """
 NUMBER = re.compile(r"\d+(?:[.,]\d+)*")
@@ -83,7 +83,7 @@ def unsupported_numbers(text, cited):
     return list(dict.fromkeys(missing))
 
 
-def check_item(item, trace):
+def check_item(item, trace, *, allow_uncertainty=False):
     """항목 하나의 공통 검사. 문제가 없으면 None, 있으면 사유 문자열."""
 
     ids = item.evidence_ids
@@ -109,7 +109,7 @@ def check_item(item, trace):
     if unsupported:
         return f"인용한 근거에 없는 수치입니다: {', '.join(unsupported)}"
 
-    hedge = HEDGE.search(_item_text(item))
+    hedge = None if allow_uncertainty else HEDGE.search(_item_text(item))
 
     if hedge:
         return (f"본문에 한계·불확실성 문장('{hedge.group(0)}')이 있습니다. 그 내용은 gaps로 옮기고, "
@@ -123,7 +123,10 @@ def _problems(result, trace, extra_check):
 
     for name, items in _item_lists(result):
         for index, item in enumerate(items):
-            problem = check_item(item, trace) or (extra_check(name, item, trace) if extra_check else None)
+            problem = check_item(item, trace, allow_uncertainty=name == "issues")
+
+            if not problem and extra_check:
+                problem = extra_check(name, item, trace)
 
             if problem:
                 problems[name, index] = problem

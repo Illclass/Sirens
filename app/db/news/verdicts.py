@@ -35,7 +35,7 @@ def known_cases(connection):
     rows = connection.execute(
         """
         SELECT metadata->'verdict_news'->>'company', metadata->'verdict_news'->>'stage',
-               (metadata->'verdict_news'->>'decision_date')::date
+               COALESCE((metadata->'verdict_news'->>'decision_date')::date, published_date)
         FROM public.source_document WHERE document_kind = 'NEWS_ARTICLE' AND metadata ? 'verdict_news'
         """
     ).fetchall()
@@ -47,7 +47,7 @@ def store_verdict(connection, article, verdict):
 
     with connection.transaction():
         lock_articles(connection)
-        key = (verdict.company, verdict.stage, verdict.decision_date)
+        key = (verdict.company, verdict.stage, verdict.decision_date or article["published_at"].date())
 
         if any(same_case(key, case) for case in known_cases(connection)):
             return None
@@ -189,15 +189,21 @@ def read_verdict_candidates(articles, *, limit, cases, connection=None):
     candidates = remove_saved_candidates(connection, unique) if connection is not None else list(unique.values())
     candidates = candidates[:limit]
 
-    with ThreadPoolExecutor(max_workers=5) as pool:
-        for article, page in zip(candidates, pool.map(read_article, (item["url"] for item in candidates)), strict=True):
-            if not page:
-                continue
+    workers = 5
 
-            body = page[1].replace("\x00", "").strip()
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        for offset in range(0, len(candidates), workers):
+            batch = candidates[offset:offset + workers]
+            pages = pool.map(read_article, (item["url"] for item in batch))
 
-            if len(body) >= 80:
-                yield {**article, "published_at": article["published_at"].astimezone(SEOUL), "body_text": body}
+            for article, page in zip(batch, pages, strict=True):
+                if not page:
+                    continue
+
+                body = page[1].replace("\x00", "").strip()
+
+                if len(body) >= 80:
+                    yield {**article, "published_at": article["published_at"].astimezone(SEOUL), "body_text": body}
 
 
 def collect_verdict_news(articles, *, max_candidates=80, limit=15):
@@ -241,10 +247,10 @@ def collect_verdict_news(articles, *, max_candidates=80, limit=15):
                 continue
 
             result["confirmed"] += 1
-            key = (verdict.company, verdict.stage, verdict.decision_date)
+            key = (verdict.company, verdict.stage, verdict.decision_date or published)
 
-            if any(same_case(key, case) for case in cases) or len(result["saved"]) >= limit:
-                result["duplicates"] += any(same_case(key, case) for case in cases)
+            if any(same_case(key, case) for case in cases):
+                result["duplicates"] += 1
                 continue
 
             try:
@@ -253,14 +259,16 @@ def collect_verdict_news(articles, *, max_candidates=80, limit=15):
                 result["errors"].append({"stage": "verdict_save", "error": type(error).__name__})
                 continue
 
-            cases.append(key)
-
             if news_id is None:
                 result["duplicates"] += 1
                 continue
 
+            cases.append(key)
             result["saved"].append({"content_id": news_id, "title": article["title"], "url": article["url"],
                                     "summary": verdict_summary(verdict)})
+
+            if len(result["saved"]) >= limit:
+                break
 
         try:
             result["links"] = link_verdicts(connection)

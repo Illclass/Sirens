@@ -88,7 +88,11 @@ def past_reports_tool():
         if not (arguments.keyword or arguments.accident_type):
             raise ValueError("찾을 단어나 재해유형 중 하나를 지정하세요.")
 
-        as_of = context.as_of or context.extra["subject"]["published_date"]
+        as_of = context.cutoff_date()
+
+        if as_of is None:
+            return []
+
         items = past_paragraphs(context.connection, as_of, keyword=arguments.keyword,
                                 accident_type=arguments.accident_type, days=arguments.days, limit=5)
         return [paragraph_evidence(item) for item in items]

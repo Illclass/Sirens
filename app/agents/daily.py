@@ -5,6 +5,7 @@ generate_daily가 이 파일을 받아 리포트 항목에 붙입니다. 한 항
 """
 import time
 from concurrent.futures import ThreadPoolExecutor
+from datetime import date
 
 import psycopg
 from openai import OpenAIError
@@ -45,15 +46,15 @@ def _connect(database_url):
     return connection
 
 
-def _run_one(key, record, database_url, model, runners):
+def _run_one(key, record, database_url, model, runners, as_of):
     started = time.monotonic()
 
     with _connect(database_url) as connection:
         # 근거 ID가 대상을 가리킵니다: 'siren:<UUID>', 'document:<문서 ID>'.
         if record["feed"] == "KOSHA_SIRENS":
-            output = runners["incident"](connection, key.removeprefix("siren:"), model=model)
+            output = runners["incident"](connection, key.removeprefix("siren:"), model=model, as_of=as_of)
         else:
-            output = runners["law"](connection, int(key.removeprefix("document:")), model=model)
+            output = runners["law"](connection, int(key.removeprefix("document:")), model=model, as_of=as_of)
 
     return {**output, "elapsed_seconds": round(time.monotonic() - started, 1)}
 
@@ -95,10 +96,12 @@ def run_daily_analyses(payload, *, database_url, model=DEFAULT_MODEL, workers=3,
     runners = runners or {"incident": investigate_incident, "law": analyze_law_change}
     targets = analysis_targets(payload)[:limit]
     analyses, errors = {}, {}
+    raw_date = payload["period"].get("as_of")
+    as_of = date.fromisoformat(str(raw_date)[:10]) if raw_date else None
 
     def run(key):
         try:
-            return key, _run_one(key, payload["evidence"][key], database_url, model, runners), None
+            return key, _run_one(key, payload["evidence"][key], database_url, model, runners, as_of), None
         except (psycopg.Error, OpenAIError, AgentModelError, CitationError, ValueError) as error:
             return key, None, f"{type(error).__name__}: {error}"
 

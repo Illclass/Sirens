@@ -25,6 +25,11 @@ class ToolContext:
     as_of: date | None = None
     extra: dict[str, Any] = field(default_factory=dict)
 
+    def cutoff_date(self):
+        subject = self.extra.get("subject", {})
+        value = self.as_of or subject.get("published_date") or subject.get("accident_date")
+        return date.fromisoformat(str(value)[:10]) if value else None
+
 
 @dataclass(frozen=True)
 class Tool:

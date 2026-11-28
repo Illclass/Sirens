@@ -47,13 +47,26 @@ class StoreTests(unittest.TestCase):
         self.assertEqual(siren["analysis"]["trends"], ["최근 30일 지붕 사고 6건"])
         self.assertEqual(paragraphs[1]["ai_impact"], {"task": "위험성평가 고도화", "reason": "신고 대상 확대"})
         self.assertEqual(paragraphs[2]["section"], "law")
+        self.assertEqual(siren["kind"], "SECTION")
+        self.assertEqual(siren["imageContentId"], 10)
+        self.assertIn("위험성평가 재검토 — 채광창 덮개", siren["body"])
+        self.assertEqual(paragraphs[2]["citations"][0]["chunk_id"], "c-1")
 
-    def test_citations_are_listed_once_per_source_and_chunk(self):
+    def test_citations_are_listed_once_per_content(self):
         rows = _citation_rows(BUNDLE, PAYLOAD)
 
-        self.assertEqual([(row["content_id"], row["chunk_id"]) for row in rows], [(10, None), (50, None), (50, "c-1")])
-        self.assertEqual(rows[2]["page_number"], 2)
-        self.assertEqual(rows[2]["source_url_snapshot"], "https://moel.test/5.pdf")
+        self.assertEqual([(row["content_id"], row["chunk_id"]) for row in rows], [(10, None), (50, "c-1")])
+        self.assertEqual(rows[1]["page_number"], 2)
+        self.assertEqual(rows[1]["source_url_snapshot"], "https://moel.test/5.pdf")
+
+    def test_unlinked_content_keeps_paragraph_and_omits_citation_table_row(self):
+        from copy import deepcopy
+
+        payload = deepcopy(PAYLOAD)
+        payload["evidence"]["document:5"]["content_id"] = None
+
+        self.assertEqual([row["content_id"] for row in _citation_rows(BUNDLE, payload)], [10])
+        self.assertEqual(build_paragraphs(BUNDLE, payload)[2]["citations"][0]["chunk_id"], "c-1")
 
     def test_assignments_record_role_and_reason_without_review_candidates(self):
         self.assertEqual(_assignments(BUNDLE, PAYLOAD), [

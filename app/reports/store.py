@@ -1,14 +1,4 @@
-"""일일 리포트 실행 결과를 DB의 report·report_content·content_domain에 적재합니다(ERD 변경 없음).
-
-ERD에서 DAILY 리포트는 날짜당 한 건(domain_code 없음)이므로, 분야별 항목은 body_paragraphs 배열에 분야·섹션·구분을
-붙여 담습니다. 분야별 과거 리포트는 이 배열을 분야로 걸러 읽습니다.
-
-- 같은 날짜의 DAILY 리포트가 이미 있으면 아무것도 바꾸지 않고 건너뜁니다(덮어쓰지 않음).
-- work_domain(M1~M7)은 없을 때만 넣습니다.
-- content_domain은 소식별 배정입니다. 이미 있는 배정은 바꾸지 않고, 주 담당은 소식당 하나만 둡니다.
-- content.analysis는 비어 있을 때만 심층 분석 요약으로 채웁니다.
-- 한 트랜잭션으로 넣어, 중간에 실패하면 아무것도 남기지 않습니다.
-"""
+"""전사·분야별 리포트와 인용 근거를 한 트랜잭션으로 적재합니다."""
 import json
 from pathlib import Path
 
@@ -41,6 +31,42 @@ def analysis_summary(analysis):
             "obligations": texts("obligations"), "history": texts("history"), "issues": texts("issues")}
 
 
+def analysis_text(summary):
+    """소식 상세에서 읽을 수 있도록 구조화된 분석을 한국어 문단으로 바꿉니다."""
+
+    if not summary:
+        return None
+
+    labels = {"causes": "사고 원인", "rules": "관련 법령", "similar": "유사 사고", "trends": "최근 동향",
+              "history": "이력", "background": "개정 배경", "changes": "바뀐 내용", "obligations": "새 의무",
+              "issues": "검토 쟁점"}
+    lines = []
+
+    for key, label in labels.items():
+        values = summary.get(key, [])
+
+        if key == "changes":
+            values = [" ".join(filter(None, (item["what"], item.get("meaning")))) for item in values]
+
+        if values:
+            lines.append(f"{label} — " + " / ".join(values))
+
+    return "\n".join(lines) or None
+
+
+def _paragraph_citations(item, record):
+    chunks = {chunk["chunk_id"]: chunk for chunk in record.get("chunks", [])}
+    citations = []
+
+    for citation in item.get("fact_citations", []) + item.get("action_citations", []):
+        chunk = chunks.get(citation["source"], {})
+        citations.append({**citation, "chunk_id": chunk.get("chunk_id"),
+                          "page_number": chunk.get("page_start"),
+                          "source_url": chunk.get("attachment_url") or record.get("source_url")})
+
+    return citations
+
+
 def build_paragraphs(bundle, payload):
     """리포트 항목을 body_paragraphs 배열로 바꿉니다. 이력 조회에 쓰도록 원천 ID와 사고 속성을 함께 둡니다."""
 
@@ -51,53 +77,63 @@ def build_paragraphs(bundle, payload):
             for item in report[group]:
                 key = item["evidence_id"]
                 record = payload["evidence"].get(key, {})
-                analysis = bundle.get("analyses", {}).get(key)
+                analysis = analysis_summary(bundle.get("analyses", {}).get(key))
+                details = [detail for detail in item.get("details", []) if detail["label"] not in ASSIGNMENT_LABELS]
+                action = item.get("action") if not item.get("details") else None
+                parts = [item["facts"], *(f"{detail['label']} — {detail['text']}" for detail in details),
+                         action, analysis_text(analysis)]
                 paragraphs.append({
+                    "kind": "OTHER" if group == "review" else "SECTION",
+                    "body": "\n\n".join(filter(None, parts)),
+                    "imageContentId": record.get("content_id") if record.get("feed") == "KOSHA_SIRENS" else None,
                     "domain": domain, "group": group, "section": SECTION_FEEDS.get(record.get("feed"), "policy"),
                     "evidence_id": key, "content_id": record.get("content_id"), "feed": record.get("feed"),
                     "title": item["title"], "facts": item["facts"],
-                    "details": [detail for detail in item.get("details", []) if detail["label"] not in ASSIGNMENT_LABELS],
+                    "details": details, "citations": _paragraph_citations(item, record),
                     "priority_line": item.get("priority_line") or "",
                     "ai_impact": ({"task": item["ai_impact"]["task"], "reason": item["ai_impact"]["reason"]}
                                   if item.get("ai_impact") else None),
                     "accident_date": record.get("accident_date"), "published_date": record.get("published_date"),
                     "accident_type": record.get("accident_type"), "region": record.get("region"),
                     "cause_object": record.get("cause_object"), "source_url": record.get("source_url"),
-                    "analysis": analysis_summary(analysis),
+                    "analysis": analysis,
                 })
 
     return paragraphs
 
 
 def _citation_rows(bundle, payload):
-    """report_content 행: 항목마다 원천 소식 한 행과, 인용한 문서 청크마다 한 행."""
+    """상세 API에 소식당 한 행을 보냅니다. 추가 인용은 본문 JSON에 남깁니다."""
 
-    rows, seen = [], set()
+    rows = {}
 
     for report in bundle["reports"].values():
         for group in GROUPS:
             for item in report[group]:
                 record = payload["evidence"].get(item["evidence_id"], {})
-                citations = item.get("fact_citations", []) + item.get("action_citations", [])
-                chunks = {chunk["chunk_id"]: chunk for chunk in record.get("chunks", [])}
-                base = (record.get("content_id"), record.get("document_id"))
+                content_id = record.get("content_id")
+                document_id = record.get("document_id")
 
-                if base[0] and (base, None) not in seen:
-                    seen.add((base, None))
-                    rows.append({"content_id": base[0], "document_id": base[1], "chunk_id": None, "page_number": None,
-                                 "quote": citations[0]["quote"] if citations else None,
-                                 "source_url_snapshot": record.get("source_url")})
+                if not content_id:
+                    continue
 
-                for citation in citations:
-                    chunk = chunks.get(citation["source"])
+                citations = _paragraph_citations(item, record)
+                cited = next((value for value in citations if document_id and value["chunk_id"]), None)
+                cited = cited or next(iter(citations), {})
 
-                    if chunk and base[1] and (base, chunk["chunk_id"]) not in seen:
-                        seen.add((base, chunk["chunk_id"]))
-                        rows.append({"content_id": base[0], "document_id": base[1], "chunk_id": chunk["chunk_id"],
-                                     "page_number": chunk.get("page_start"), "quote": citation["quote"],
-                                     "source_url_snapshot": chunk.get("attachment_url") or record.get("source_url")})
+                current = rows.get(content_id)
 
-    return rows
+                if current and (bool(current["chunk_id"]), bool(current["quote"])) >= (
+                    bool(document_id and cited.get("chunk_id")), bool(cited.get("quote"))
+                ):
+                    continue
+
+                rows[content_id] = {"content_id": content_id, "document_id": document_id,
+                                    "chunk_id": cited.get("chunk_id") if document_id else None,
+                                    "page_number": cited.get("page_number"), "quote": cited.get("quote"),
+                                    "source_url_snapshot": cited.get("source_url") or record.get("source_url")}
+
+    return list(rows.values())
 
 
 def _assignments(bundle, payload):
@@ -126,20 +162,85 @@ def _assignments(bundle, payload):
     return assignments
 
 
-def store_daily_report(connection, folder):
-    """실행 폴더(evidence.json, report/reports.json)를 DB에 적재합니다.
+def _save_report(connection, report_type, report_date, domain, title, headline, summary, paragraphs, rows):
+    selected = connection.execute(
+        """
+        SELECT report_id FROM public.report
+        WHERE report_type = %s AND report_date = %s AND domain_code IS NOT DISTINCT FROM %s
+        FOR UPDATE
+        """,
+        (report_type, report_date, domain),
+    ).fetchone()
+    body = json.dumps(paragraphs, ensure_ascii=False, default=str)
+    values = (title, headline, summary, body)
 
-    입력: connection(쓰기 가능한 DB 연결), folder(run_daily 결과 폴더)
-    출력: {"status": "stored"|"exists", "report_id", "paragraphs", "contents", "assignments", "analyses"}
-    """
+    if selected is None:
+        report_id = connection.execute(
+            """
+            INSERT INTO public.report (report_type, report_date, domain_code, title, headline, summary, body_paragraphs)
+            VALUES (%s, %s, %s, %s, %s, %s, %s::jsonb) RETURNING report_id
+            """,
+            (report_type, report_date, domain, *values),
+        ).fetchone()[0]
+        status = "stored"
+    else:
+        report_id = selected[0]
+        changed = connection.execute(
+            """
+            UPDATE public.report
+            SET title = %s, headline = %s, summary = %s, body_paragraphs = %s::jsonb, updated_at = now()
+            WHERE report_id = %s
+              AND (title, headline, summary, body_paragraphs) IS DISTINCT FROM (%s, %s, %s, %s::jsonb)
+            """,
+            (*values, report_id, *values),
+        ).rowcount
+        status = "updated" if changed else "exists"
+
+    desired = [(row["content_id"], row["document_id"], str(row["chunk_id"]) if row["chunk_id"] else None, order,
+                row["page_number"] if (row["page_number"] or 0) > 0 else None,
+                row["quote"], row["source_url_snapshot"]) for order, row in enumerate(rows)]
+    current = connection.execute(
+        """
+        SELECT content_id, document_id, chunk_id::text, sort_order, page_number, quote, source_url_snapshot
+        FROM public.report_content WHERE report_id = %s ORDER BY sort_order
+        """,
+        (report_id,),
+    ).fetchall()
+
+    if current != desired:
+        connection.execute("DELETE FROM public.report_content WHERE report_id = %s", (report_id,))
+
+        for row in desired:
+            connection.execute(
+                """
+                INSERT INTO public.report_content (report_id, content_id, document_id, chunk_id, sort_order,
+                                                   page_number, quote, source_url_snapshot)
+                VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
+                """,
+                (report_id, *row),
+            )
+
+        if status == "exists":
+            status = "updated"
+
+    return report_id, status
+
+
+def store_daily_report(connection, folder):
+    """날짜별 DAILY와 분야별 CUSTOM을 같은 트랜잭션에서 저장하거나 갱신합니다."""
 
     folder = Path(folder)
     payload = json.loads((folder / "evidence.json").read_text(encoding="utf-8"))
     bundle = json.loads((folder / "report" / "reports.json").read_text(encoding="utf-8"))
     report_date = bundle["period"]["as_of"]
     domains = load_routing()["domains"]
+    paragraphs = build_paragraphs(bundle, payload)
+    results = {}
+    content_count = 0
 
     with connection.transaction():
+        connection.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))", (f"sirens.report:{report_date}",))
+
         for code, spec in domains.items():
             connection.execute(
                 """
@@ -149,41 +250,27 @@ def store_daily_report(connection, folder):
                 (code, spec["name"], ", ".join(spec["tasks"])),
             )
 
-        existing = connection.execute(
-            "SELECT report_id FROM public.report WHERE report_type = 'DAILY' AND report_date = %s AND domain_code IS NULL",
-            (report_date,),
-        ).fetchone()
+        for domain in (None, *bundle["reports"]):
+            reports = bundle["reports"] if domain is None else {domain: bundle["reports"][domain]}
+            items = [paragraph for paragraph in paragraphs if domain is None or paragraph["domain"] == domain]
+            priorities = [f"{code} · {item['title']}" if domain is None else item["title"]
+                          for code, report in reports.items() for item in report.get("priorities", [])]
+            summary = "\n".join(priorities) or None
+            counts = {code: sum(len(report[group]) for group in GROUPS) for code, report in reports.items()}
+            headline = " · ".join(f"{code} {count}건" for code, count in counts.items())
+            title = (f"안전보건 일일 리포트 {report_date}" if domain is None
+                     else f"{domain} {domains[domain]['name']} 일일 리포트 {report_date}")
+            trends = [{"kind": "SECTION", "title": "최근 동향" if domain else f"{code} 최근 동향",
+                       "body": "\n".join(item["text"] for item in flow["insights"])}
+                      for code, flow in bundle.get("insights", {}).items() if code in reports and flow.get("insights")]
+            blocks = ([{"kind": "LEAD", "text": summary}] if summary else []) + trends + items
+            rows = _citation_rows({"reports": reports}, payload)
 
-        if existing:
-            return {"status": "exists", "report_id": existing[0]}
+            if domain is None:
+                content_count = len(rows)
 
-        paragraphs = build_paragraphs(bundle, payload)
-        priorities = [f"{domain} · {item['title']}" for domain, report in bundle["reports"].items()
-                      for item in report.get("priorities", [])]
-        counts = {domain: sum(len(report[group]) for group in GROUPS) for domain, report in bundle["reports"].items()}
-        report_id = connection.execute(
-            """
-            INSERT INTO public.report (report_type, report_date, domain_code, title, headline, summary, body_paragraphs)
-            VALUES ('DAILY', %s, NULL, %s, %s, %s, %s::jsonb) RETURNING report_id
-            """,
-            (report_date, f"안전보건 일일 리포트 {report_date}",
-             " · ".join(f"{domain} {count}건" for domain, count in counts.items())[:200],
-             "\n".join(priorities) or None, json.dumps(paragraphs, ensure_ascii=False, default=str)),
-        ).fetchone()[0]
-
-        rows = _citation_rows(bundle, payload)
-
-        for order, row in enumerate(rows):
-            connection.execute(
-                """
-                INSERT INTO public.report_content (report_id, content_id, document_id, chunk_id, sort_order, page_number,
-                                                   quote, source_url_snapshot)
-                VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
-                """,
-                (report_id, row["content_id"], row["document_id"], row["chunk_id"], order,
-                 row["page_number"] if row["page_number"] and row["page_number"] > 0 else None,
-                 row["quote"], row["source_url_snapshot"]),
-            )
+            results[domain] = _save_report(connection, "CUSTOM" if domain else "DAILY", report_date, domain,
+                                           title, headline, summary, blocks, rows)
 
         assigned = 0
 
@@ -191,7 +278,7 @@ def store_daily_report(connection, folder):
             if role == "PRIMARY" and connection.execute(
                     "SELECT 1 FROM public.content_domain WHERE content_id = %s AND domain_role = 'PRIMARY'",
                     (content_id,)).fetchone():
-                role = "REF"  # 소식당 주 담당은 하나입니다(uq_content_domain_primary). 먼저 배정된 분야를 유지합니다.
+                role = "REF"
 
             assigned += connection.execute(
                 """
@@ -205,12 +292,17 @@ def store_daily_report(connection, folder):
 
         for key, analysis in bundle.get("analyses", {}).items():
             content_id = payload["evidence"].get(key, {}).get("content_id")
+            text = analysis_text(analysis_summary(analysis))
 
-            if content_id:
+            if content_id and text:
                 filled += connection.execute(
                     "UPDATE public.content SET analysis = %s WHERE content_id = %s AND analysis IS NULL",
-                    (json.dumps(analysis_summary(analysis), ensure_ascii=False), content_id),
+                    (text, content_id),
                 ).rowcount
 
-    return {"status": "stored", "report_id": report_id, "paragraphs": len(paragraphs), "contents": len(rows),
-            "assignments": assigned, "analyses": filled}
+    report_id, daily_status = results.pop(None)
+    statuses = {status for _, status in results.values()} | {daily_status}
+    status = "stored" if "stored" in statuses else "updated" if "updated" in statuses else "exists"
+
+    return {"status": status, "report_id": report_id, "custom_reports": {code: id_ for code, (id_, _) in results.items()},
+            "paragraphs": len(paragraphs), "contents": content_count, "assignments": assigned, "analyses": filled}

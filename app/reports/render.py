@@ -751,7 +751,7 @@ def _brief(code, key, entry, siren_template):
 
 
 def render_index(bundle, *, siren_url=None):
-    """전사 일일 종합 리포트를 분야별 리포트와 같은 공문서 양식·출처 기준 3개 섹션으로 그립니다.
+    """전사 일일 종합 리포트를 분야별 리포트와 같은 공문서 양식·출처 기준 4개 섹션으로 그립니다.
 
     입력: bundle(reports.json 형식), siren_url(프론트엔드 사이렌 상세 URL 규칙, 선택)
     출력: HTML 문자열. 여러 분야에 배정된 소식은 한 번만 표시하고 각 분야 리포트의 항목에 연결합니다.
