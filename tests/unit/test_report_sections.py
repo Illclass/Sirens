@@ -11,7 +11,7 @@ def sections(markup):
     parts = {}
     rest = markup.split('id="incident-title"', 1)[1]
 
-    for current, following in (("incident", "law"), ("law", "policy")):
+    for current, following in (("incident", "law"), ("law", "verdict"), ("verdict", "policy")):
         parts[current], rest = rest.split(f'id="{following}-title"', 1)
 
     parts["policy"] = rest

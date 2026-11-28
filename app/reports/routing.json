@@ -1,5 +1,5 @@
 {
-  "version": 16,
+  "version": 17,
   "daily_deadline_days": [7, 3, 1, 0],
   "law_reference_policy": {
     "max_items": 3,
@@ -154,6 +154,7 @@
     "LAW-EM": {"match_terms": ["비상대응", "사고대응", "비상훈련", "비상대피", "재난대응", "중대재해 대응 매뉴얼"], "name": "비상대응·훈련", "primary": "M5", "references": ["M4"], "keywords": ["비상대응", "사고대응", "매뉴얼", "훈련", "대피", "재난"], "action": "매뉴얼·훈련 가이드 개정 필요성 검토"},
     "LAW-IN": {"name": "이행점검·안전보건체계", "primary": "M2", "references": ["M4", "M5"], "keywords": ["이행점검", "체크리스트", "안전보건관리체계", "경영책임자"], "action": "점검표·증적·경영진 보고 영향 검토"},
     "NEWS-AC": {"name": "중대재해 사고사례", "primary": "M6", "references": ["M5"], "additional_references": "관련 업무 담당자", "keywords": ["사망사고", "추락", "끼임", "감전", "화재·폭발", "질식"], "action": "유사 작업·사고 예방조치 확인 및 사례 전파"},
+    "NEWS-VD": {"name": "산업재해 송치·기소·판결", "primary": "M1", "references": ["M2"], "keywords": ["중대재해처벌법", "선고", "집행유예", "기소", "송치"], "action": "경영책임자 처벌 수준·쟁점의 경영진 보고 및 안전보건 체계 점검"},
     "NEWS-SI": {"name": "중대재해 사이렌", "primary": "M5", "references": ["M6"], "keywords": ["중대재해 사이렌", "재해사례", "사고 이미지"], "action": "사례 분석·월간 공유 및 유사 위험 점검"},
     "GOV-PO": {"match_terms": ["고용노동부 정책", "근로감독", "노동감독", "산업안전보건감독", "산업안전감독", "합동 감독", "특별점검", "안전보건공단 공지", "불시점검", "감독 결과", "감독·점검 결과"], "name": "정부 정책·감독 동향", "primary": "M2", "references": [], "additional_references": "관련 업무 담당자", "keywords": ["고용노동부 정책", "감독", "특별점검", "안전보건공단 공지"], "action": "정책 영향 및 내부 공유 필요성 판단"},
     "GOV-PR": {"match_terms": ["언론 대응", "대외 발표", "안전보건 캠페인", "안전 캠페인"], "name": "대외 보도·PR", "primary": "M2", "references": ["M5"], "keywords": ["보도자료", "언론 대응", "대외 발표", "캠페인"], "action": "대외 메시지·내부 커뮤니케이션 검토"},

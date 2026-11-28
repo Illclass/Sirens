@@ -37,6 +37,7 @@ python -B -m scripts.reports.run_daily --report-date 2026-11-27
 | --- | --- |
 | KOSHA 사이렌 | `scripts.sirens.run` |
 | 독립 중대재해 뉴스 | `scripts.news.collect --save --days 3` |
+| 송치·기소·판결 뉴스 | `scripts.news.collect --save --verdicts --days 7 --max-pages 2` |
 | 고용노동부 보도자료 | `scripts.moel.press.run` |
 | 최근 제·개정 법령 / 입법·행정예고 | `scripts.moel.revision.run` / `scripts.moel.lawmaking.run` |
 | 훈령·예규·고시 / 재해조사보고서 | `scripts.moel.instruction.run` / `scripts.moel.investigation.run pipeline` |
@@ -44,6 +45,8 @@ python -B -m scripts.reports.run_daily --report-date 2026-11-27
 | 국가법령정보센터 현행 법령 원문 | `scripts.laws.run` |
 
 사이렌을 처음 수집할 때는 `python -B -m scripts.checks.local_ocr --prepare-models`로 로컬 OCR 모델을 준비합니다. 사이렌 배치는 신규 사고를 적재한 뒤 관련 법령과 검증 기사를 연결하고, 최근 3일의 독립 뉴스를 확인합니다. OCR 구조화·뉴스 처리·리포트는 `gpt-6-luna`, 신규 임베딩은 `text-embedding-3-small`(1,536차원)을 사용합니다.
+
+판결 뉴스는 같은 사건 보도를 한 건만 남기고, 기사에 다시 적힌 원래 사고(날짜·지역·재해유형)로 사이렌과 독립 사고 기사에 `VERDICT_NEWS` 관계로 연결합니다. 리포트에서는 '판결·수사' 섹션에 1심 이상은 M1 주 담당·M2 참조, 송치·기소·구형은 M1 참조로 나오고, 사고 심층 분석은 유사 사고에 연결된 처분을 함께 봅니다.
 
 수집 상태와 로컬 산출물은 [데이터 안내](data/README.md), 배정·분석·렌더링은 [리포트 코드](app/reports), 수집 배치 배포는 [GitHub Actions](.github/workflows/deploy.yml)에서 확인할 수 있습니다.
 

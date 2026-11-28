@@ -32,7 +32,7 @@ STATISTIC_CATEGORIES = (
     "화재·폭발·파열", "감전", "빠짐·익사", "절단·베임·찔림", "이상온도 접촉", "기타", "합계",
 )
 # 과거 기록으로 인정하는 근거: 과거 유사 사이렌, 재해조사 사례, 과거 리포트 항목
-HISTORY_KINDS = {"similar_siren", "investigation_case", "document_chunk:siren", "past_report"}
+HISTORY_KINDS = {"similar_siren", "investigation_case", "document_chunk:siren", "past_report", "verdict"}
 CASE_TYPES = (
     "떨어짐", "깔림·뒤집힘", "끼임", "맞음", "화재·폭발", "중독", "이상온도 접촉", "부딪힘", "익사", "온열질환",
     "중독·질식", "무너짐", "감전",
@@ -56,6 +56,7 @@ WRITE_GOAL = """사고 브리핑을 쓴다.
 - applicable_rules: 이 사고 작업에 적용되는 법령 조문. rule에 법령명과 조문 번호·제목, requirement에 조문이 요구하는 것,
   relevance에 이 사고와의 연결을 쓴다. 조문 근거(법령 조문 또는 법령 원문)를 반드시 인용한다.
 - similar_cases: 과거 유사 사고나 재해조사 사례와 이 사고의 공통점과 차이점. 그 사례의 근거를 반드시 인용한다.
+  그 사례에 송치·기소·판결 근거가 있으면 누가 어떤 혐의로 어떤 처분을 받았는지 한 줄 덧붙인다(근거에 적힌 그대로).
 - statistics: 같은 재해유형 사망사고 통계(기간·범위를 함께). 통계 근거를 반드시 인용한다.
 - prevention_points: 재발 방지를 위해 현장에서 확인할 점. 공식 예방대책·조문·재해조사 대책에서 고른다.
 - trends: 최근 같은 유형·작업 사고의 추세 1~2개. 추세 근거의 건수와 판정(증가·감소·비슷)을 그대로 쓰고, 그 추세를 기준으로
@@ -162,13 +163,41 @@ def similar_accidents_tool():
         with context.connection.cursor(row_factory=dict_row) as cur:
             similar = read_similar_accidents(cur, [seed], before)
 
-        return [Evidence(evidence_id=f"siren:{item['siren_id']}", kind="similar_siren",
-                         title=f"과거 유사 사고(사이렌) {item['accident_date']}", text=item["summary"],
-                         source_url=item["source_url"], metadata={"accident_date": str(item["accident_date"])})
-                for item in similar.get(key, [])]
+        found = [Evidence(evidence_id=f"siren:{item['siren_id']}", kind="similar_siren",
+                          title=f"과거 유사 사고(사이렌) {item['accident_date']}", text=item["summary"],
+                          source_url=item["source_url"], metadata={"accident_date": str(item["accident_date"])})
+                 for item in similar.get(key, [])]
+        return found + _verdicts_for(context.connection, [item["siren_id"] for item in similar.get(key, [])])
 
-    return Tool("find_similar_sirens", "이 사고와 같은 재해유형·비슷한 작업의 과거 사이렌 사고를 찾는다(인자 없음).",
+    return Tool("find_similar_sirens", "이 사고와 같은 재해유형·비슷한 작업의 과거 사이렌 사고를 찾는다(인자 없음). "
+                                       "그 사고에 송치·기소·판결 기사가 연결돼 있으면 함께 돌려준다.",
                 NoArguments, run)
+
+
+def _verdicts_for(connection, siren_ids):
+    """유사 사고에 연결된 송치·기소·판결 기사(VERDICT_NEWS)를 근거로 돌려줍니다. 처분 요약과 원문 대목을 함께 둡니다."""
+
+    if not siren_ids:
+        return []
+
+    rows = connection.execute(
+        """
+        SELECT s.id, s.accident_date, d.document_id, d.title, d.source_url, d.summary,
+               d.metadata->'verdict_news'->>'evidence'
+        FROM public.sirens s
+        JOIN public.content_relation r ON r.source_content_id = s.content_id AND r.relation_type = 'VERDICT_NEWS'
+        JOIN public.content_document cd ON cd.content_id = r.related_content_id AND cd.item_key = 'article'
+        JOIN public.source_document d ON d.document_id = cd.document_id
+        WHERE s.id = ANY(%s)
+        ORDER BY s.accident_date DESC, d.document_id
+        """,
+        (list(siren_ids),),
+    ).fetchall()
+    return [Evidence(evidence_id=f"verdict:{document_id}", kind="verdict",
+                     title=f"과거 유사 사고({accident_date})의 송치·기소·판결 · {title}",
+                     text=clip(f"{summary or ''}\n{quote or ''}", 900), source_url=url,
+                     metadata={"siren_id": str(siren_id), "accident_date": str(accident_date)})
+            for siren_id, accident_date, document_id, title, url, summary, quote in rows]
 
 
 def investigation_cases_tool():

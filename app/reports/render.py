@@ -8,7 +8,7 @@ from tempfile import TemporaryDirectory
 from urllib.parse import quote, urlsplit
 
 from app.reports.allocation import analysis_order
-from app.reports.evidence import NEWS_FEEDS, load_routing
+from app.reports.evidence import NEWS_FEEDS, VERDICT_FEED, load_routing
 from app.reports.pages import estimate_pages
 
 
@@ -19,12 +19,13 @@ SIREN_URL_ENV = "REPORT_SIREN_URL_TEMPLATE"
 SECTIONS = {
     "incident": "현장 사고",
     "law": "법령·제도 변경",
+    "verdict": "판결·수사",
     "policy": "고용노동부 보도자료",
 }
 SECTION_FEEDS = {
     "KOSHA_SIRENS": "incident", "MOEL_ACCIDENT_INVESTIGATION": "incident",
     "MOEL_REVISION": "law", "MOEL_LAWMAKING": "law", "MOEL_INSTRUCTION": "law",
-    **dict.fromkeys(NEWS_FEEDS, "incident"),
+    **dict.fromkeys(NEWS_FEEDS, "incident"), VERDICT_FEED: "verdict",
 }
 GROUP_LABELS = {"primary": "주 담당", "references": "참조", "review": "검토 후보"}
 
@@ -76,7 +77,7 @@ def _citations(item, record, domain, analysis=None):
     is_siren = record["feed"] == "KOSHA_SIRENS"
     label = "KOSHA 중대재해 사이렌 · 사고 개요 및 예방대책" if is_siren else "고용노동부 원문"
 
-    if record["feed"] in NEWS_FEEDS:
+    if record["feed"] in (*NEWS_FEEDS, VERDICT_FEED):
         label = "언론사 원문"
 
     if record.get("notice_number"):
@@ -607,7 +608,7 @@ DETAIL_STEPS = ("brief", "standard", "full")
 
 
 def render_daily_report(bundle, domain, *, siren_url=None, max_pages=MAX_PAGES):
-    """담당 분야 리포트를 공문서 양식으로 그립니다. '먼저 확인' 아래에 출처 기준 3개 섹션(현장 사고·법령·고용노동부 보도자료)을 둡니다.
+    """담당 분야 리포트를 공문서 양식으로 그립니다. '먼저 확인' 아래에 출처 기준 4개 섹션(현장 사고·법령·판결·수사·고용노동부 보도자료)을 둡니다.
 
     입력: bundle(reports.json 형식), domain(M1~M7), siren_url(프론트엔드 사이렌 상세 URL 규칙, 선택),
           max_pages(A4 최대 쪽수, None이면 제한 없음)

@@ -175,6 +175,23 @@ class IncidentAgentTests(unittest.TestCase):
         self.assertEqual(read.call_args.args[1][0]["siren_id"], UUID(SIREN_ID))
         self.assertEqual(found[0].evidence_id, "siren:b")
 
+    def test_similar_accidents_bring_their_linked_verdicts(self):
+        subject = {"siren_id": SIREN_ID, "description": "", "region": "서울 강서구", "cause_object": None,
+                   "accident_type": "떨어짐", "published_date": "2026-11-17"}
+        similar = {UUID(SIREN_ID): [{"siren_id": "b", "accident_date": date(2024, 6, 25), "summary": "맨홀 사다리 추락",
+                                     "source_url": "https://example.test/b"}]}
+        connection = MagicMock()
+        connection.execute.return_value = result(fetchall=[
+            ("b", date(2024, 6, 25), 3820, "맨홀 참변…원청·대표 송치", "https://news.test/3820",
+             "T사 송치: 대표 기소 의견 송치", "건설업체 T사와 대표를 중대재해처벌법 위반 혐의로 기소 의견 송치했다.")])
+
+        with patch("app.agents.incident.read_similar_accidents", return_value=similar):
+            found = similar_accidents_tool().run(None, ToolContext(connection=connection, extra={"subject": subject}))
+
+        self.assertEqual([(item.evidence_id, item.kind) for item in found], [("siren:b", "similar_siren"), ("verdict:3820", "verdict")])
+        self.assertIn("기소 의견 송치", found[1].text)
+        self.assertEqual(connection.execute.call_args.args[1], (["b"],))
+
     def test_similar_accidents_fall_back_to_the_accident_date_without_a_publish_date(self):
         subject = {"siren_id": SIREN_ID, "description": "", "region": "", "cause_object": None,
                    "accident_type": "질식", "published_date": None, "accident_date": "2026-11-05"}
