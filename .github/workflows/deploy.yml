@@ -13,6 +13,11 @@ permissions:
   id-token: write
   contents: read
 
+# 연속 머지 시 대용량 AI 이미지 빌드·배포 충돌 방지 (순차 실행)
+concurrency:
+  group: deploy-ai
+  cancel-in-progress: false
+
 jobs:
   # 1단계: 외부 연결 차단 단위 테스트 검증 (CI - GitHub Runner)
   test:
@@ -78,6 +83,10 @@ jobs:
         env:
           IMAGE: ${{ steps.ecr.outputs.registry }}/teams/u2-3/app:ai-${{ github.sha }}
         run: |
-          aws eks update-kubeconfig --name skala-us --region ap-northeast-2
+          set -euo pipefail
+          TMP_DIR=$(mktemp -d)
+          trap 'rm -rf "$TMP_DIR"' EXIT
+          export KUBECONFIG="$TMP_DIR/kubeconfig"
+          aws eks update-kubeconfig --name skala-us --region ap-northeast-2 --kubeconfig "$KUBECONFIG"
           kubectl -n u2-3 set image cronjob/sirens-batch-cron sirens-batch=$IMAGE
           kubectl -n u2-3 set image cronjob/moel-batch-cron moel-batch=$IMAGE
