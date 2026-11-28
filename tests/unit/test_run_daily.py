@@ -217,18 +217,37 @@ class RunDailyTests(unittest.TestCase):
         render.assert_called_once()
         self.assertEqual(store.call_args.kwargs, {"pdf_keys": keys})
 
-    def test_publish_failure_keeps_unverified_pdf_keys_out_of_database(self):
+    def test_publish_failure_stores_report_without_unverified_pdf_keys(self):
         bundle, _ = bundle_with({})
 
-        with patch.object(run_daily, "upload_report_pdfs", side_effect=OSError("upload failed")), \
+        with patch.dict("os.environ", {"DATABASE_URL": "postgresql://x/y"}), \
+                patch.object(run_daily, "upload_report_pdfs", side_effect=OSError("upload failed")), \
                 patch.object(run_daily, "find_chrome", return_value="chromium"), \
                 patch.object(run_daily, "print_pdfs", return_value=["index.pdf", "M6.pdf"]), \
-                patch.object(run_daily, "store_daily_report") as store, patch("sys.stderr"):
+                patch.object(run_daily.psycopg, "connect"), \
+                patch.object(run_daily, "store_daily_report", return_value={"status": "stored"}) as store, \
+                patch("sys.stderr"):
             code = FakeSteps(report_bundle=bundle).run(self.root, "--store", "--no-analysis", "--publish-pdf")
 
         self.assertEqual(code, 1)
-        self.assertEqual(self.record()["steps"]["store"]["status"], "failed")
-        store.assert_not_called()
+        self.assertEqual(self.record()["steps"]["publish"]["status"], "failed")
+        self.assertEqual(self.record()["steps"]["store"]["status"], "stored")
+        self.assertEqual(store.call_args.kwargs, {})
+
+    def test_missing_chrome_with_publication_still_stores_the_report(self):
+        bundle, _ = bundle_with({})
+
+        with patch.dict("os.environ", {"DATABASE_URL": "postgresql://x/y", "REPORT_PUBLISH_PDF": "1"}), \
+                patch.object(run_daily, "find_chrome", return_value=None), \
+                patch.object(run_daily.psycopg, "connect"), \
+                patch.object(run_daily, "store_daily_report", return_value={"status": "stored"}) as store, \
+                patch("sys.stderr"):
+            code = FakeSteps(report_bundle=bundle).run(self.root, "--store", "--no-analysis")
+
+        self.assertEqual(code, 1)
+        self.assertEqual(self.record()["steps"]["pdf"]["status"], "skipped")
+        self.assertEqual(self.record()["steps"]["publish"]["status"], "failed")
+        self.assertEqual(store.call_args.kwargs, {})
 
     def test_pdf_upload_validates_all_files_and_reuses_identical_objects(self):
         s3 = S3()

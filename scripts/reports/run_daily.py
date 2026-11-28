@@ -13,6 +13,7 @@
 - 근거 수집이나 초안 생성이 실패하면 멈추고 1을 돌려줍니다.
 - --store는 같은 날짜의 리포트가 바뀌면 DB를 갱신하고, 요청한 분석이 미완료면 적재를 보류합니다.
 - --pdf는 Chromium으로 로컬 파일을 생성합니다. --publish-pdf는 --store와 함께 S3에 업로드하고 PDF 키를 저장합니다.
+  PDF가 없거나 업로드에 실패하면 리포트는 PDF 키 없이 적재하고 1을 돌려줍니다.
 - 서버 수집 배치가 끝난 뒤 실행해야 전날 자료가 들어갑니다.
 """
 import argparse
@@ -315,25 +316,36 @@ def run_day(args, folder):
 
     # 5) DB 적재(선택). 다음 리포트의 에이전트가 과거 리포트로 읽습니다.
     store_deferred = args.store and not args.no_analysis and analysis_pending(result)
+    publish_failed = False
 
     if not args.store:
         run.step("store", "skipped", reason="--store 없음")
     elif store_deferred:
         run.step("store", "deferred", reason="심층 분석 또는 최근 동향 미완료")
     else:
-        started = time.monotonic()
         load_dotenv(ENV_FILE)
+        store_options = {}
 
-        try:
-            store_options = {}
+        # PDF 발행이 실패해도 리포트 본문은 적재합니다. PDF 키는 업로드가 확인된 경우에만 넘깁니다.
+        if args.publish_pdf:
+            started = time.monotonic()
 
-            if args.publish_pdf:
+            try:
                 bundle = json.loads((report / "reports.json").read_text(encoding="utf-8"))
                 store_options["pdf_keys"] = upload_report_pdfs(pdf, args.report_date, bundle["reports"])
+            except (KeyError, OSError, ValueError, BotoCoreError, ClientError) as error:
+                publish_failed = True
+                run.step("publish", "failed", started, error=f"{type(error).__name__}: {error}")
+                print(f"경고: 리포트 PDF 발행 실패 ({type(error).__name__}). PDF 키 없이 적재합니다.", file=sys.stderr)
+            else:
+                run.step("publish", "done", started, files=len(store_options["pdf_keys"]))
 
+        started = time.monotonic()
+
+        try:
             with psycopg.connect(os.environ["DATABASE_URL"], connect_timeout=5) as connection:
                 stored = store_daily_report(connection, folder, **store_options)
-        except (KeyError, OSError, ValueError, psycopg.Error, BotoCoreError, ClientError) as error:
+        except (KeyError, OSError, ValueError, psycopg.Error) as error:
             run.step("store", "failed", started, error=f"{type(error).__name__}: {error}")
             print(f"경고: 리포트 DB 적재 실패 ({type(error).__name__})", file=sys.stderr)
             return 1
@@ -343,7 +355,8 @@ def run_day(args, folder):
     run.record["finished_at"] = datetime.now(timezone.utc).isoformat(timespec="seconds")
     run.save()
     print(folder)
-    return int(store_deferred)
+    # PDF 발행 실패는 본문을 적재한 뒤에도 실패 코드로 알려 배치 모니터링에 보이게 합니다.
+    return int(store_deferred or publish_failed)
 
 
 if __name__ == "__main__":
