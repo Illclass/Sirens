@@ -1,0 +1,104 @@
+# ==========================================================
+# FastAPI 조회 API Deployment & Service (읽기 전용 일일 리포트 조회 · 헬스체크)
+# ==========================================================
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: fastapi-deploy
+  namespace: u2-3
+  labels:
+    app: fastapi
+spec:
+  replicas: 1
+  revisionHistoryLimit: 2
+  selector:
+    matchLabels:
+      app: fastapi
+
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 1        # 새 파드 Ready 확인 후 기존 파드 종료 (무중단)
+      maxUnavailable: 0
+
+  template:
+    metadata:
+      labels:
+        app: fastapi
+    spec:
+      terminationGracePeriodSeconds: 30
+      containers:
+        - name: fastapi
+          # 최초 배포 전, ai 레포 main 배포로 ECR에 푸시된 fastapi-<sha> 태그로 교체하세요.
+          image: 123456789012.dkr.ecr.ap-northeast-2.amazonaws.com/teams/u2-3/app:fastapi-7435d9708c77398f2f6f54ff9b1648dfc4fbb872
+          imagePullPolicy: Always
+          ports:
+            - containerPort: 8000
+
+          env:
+            - name: TZ
+              value: "Asia/Seoul"
+            - name: APP_NAME
+              value: "safesiren-ai-api"
+            - name: LOG_FORMAT
+              value: "json"
+
+          envFrom:
+            - secretRef:
+                name: rds-credentials
+            - secretRef:
+                name: app-secret
+                optional: true
+
+          resources:
+            requests:
+              cpu: "50m"
+              memory: "96Mi"
+            limits:
+              cpu: "200m"
+              memory: "256Mi"
+
+          startupProbe:
+            httpGet:
+              path: /ai/health
+              port: 8000
+            periodSeconds: 5
+            failureThreshold: 12
+
+          readinessProbe:
+            httpGet:
+              path: /ai/health/db
+              port: 8000
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 3
+
+          livenessProbe:
+            httpGet:
+              path: /ai/health
+              port: 8000
+            periodSeconds: 20
+            timeoutSeconds: 3
+            failureThreshold: 3
+
+          lifecycle:
+            preStop:
+              exec:
+                command: ["sh", "-c", "sleep 5"]
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: fastapi-svc
+  namespace: u2-3
+  labels:
+    app: fastapi
+spec:
+  type: ClusterIP
+  selector:
+    app: fastapi
+  ports:
+    - name: http
+      protocol: TCP
+      port: 8000
+      targetPort: 8000
