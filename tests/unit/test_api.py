@@ -10,11 +10,17 @@ from app.api.db import get_connection
 from app.api.main import DOMAINS, app
 
 
+def paragraph(key, domain, group, title, section="incident", **extra):
+    return {"evidence_id": key, "domain": domain, "group": group, "section": section, "title": title,
+            "facts": f"{title} 내용", **extra}
+
+
 PARAGRAPHS = [
-    {"domain": "M5", "group": "references", "title": "참조 사고", "facts": "참조"},
-    {"domain": "M5", "group": "primary", "title": "추락 사고", "facts": "지붕에서 떨어졌다."},
-    {"domain": "M5", "group": "review", "title": "검토 후보", "facts": "검토"},
-    {"domain": "M1", "group": "primary", "title": "예산안", "facts": "예산 확정"},
+    paragraph("siren:b", "M5", "references", "참조 사고"),
+    paragraph("siren:a", "M5", "primary", "추락 사고", accident_type="떨어짐",
+              analysis={"kind": "incident", "causes": ["추정: 덮개 미설치"]}),
+    paragraph("siren:c", "M5", "review", "검토 후보"),
+    paragraph("document:9", "M1", "primary", "예산안", section="policy"),
 ]
 ROW = (7, date(2026, 11, 10), "안전보건 일일 리포트 2026-11-10", "M1 1건 · M5 2건", "M5 · 추락 사고", PARAGRAPHS)
 
@@ -73,6 +79,18 @@ class ApiTests(unittest.TestCase):
 
         self.assertEqual(body["domain"], "M5")
         self.assertEqual([item["title"] for item in body["items"]], ["추락 사고", "참조 사고"])
+        # 적재 형식의 필드(심층 분석 요약 등)는 그대로 돌려줍니다.
+        self.assertEqual(body["items"][0]["analysis"]["causes"], ["추정: 덮개 미설치"])
+        self.assertEqual(body["items"][0]["accident_type"], "떨어짐")
+
+    def test_swagger_documents_every_path_with_examples(self):
+        spec = self.client.get("/openapi.json").json()
+
+        self.assertEqual(set(spec["paths"]), {"/health", "/health/db", "/reports/daily", "/reports/daily/{report_date}/{domain}"})
+        self.assertIn("503", spec["paths"]["/health/db"]["get"]["responses"])
+        self.assertIn("examples", spec["components"]["schemas"]["ReportItem"])
+        self.assertEqual(self.client.get("/docs").status_code, 200)
+        self.assertEqual(self.client.get("/", follow_redirects=False).headers["location"], "/docs")
 
     def test_unknown_domain_bad_date_and_missing_report(self):
         self.use(connection_returning(None))

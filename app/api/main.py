@@ -12,9 +12,10 @@ from datetime import date
 
 import psycopg
 from fastapi import Depends, FastAPI, HTTPException
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, RedirectResponse
 
 from app.api.db import get_connection
+from app.api.schemas import ERRORS, NOT_FOUND, DailyReportSummary, DomainReport, HealthResponse
 from app.reports.evidence import load_routing
 
 
@@ -30,14 +31,21 @@ def database_unavailable(request, error):
     return JSONResponse(status_code=503, content={"status": "error", "error": type(error).__name__})
 
 
-@app.get("/health", tags=["health"])
+@app.get("/", include_in_schema=False)
+def root():
+    """주소만 열었을 때 API 문서(스웨거)로 보냅니다."""
+
+    return RedirectResponse("/docs")
+
+
+@app.get("/health", tags=["health"], response_model=HealthResponse)
 def health():
     """프로세스가 살아 있는지만 확인합니다(DB를 보지 않음). 쿠버네티스 livenessProbe용."""
 
     return {"status": "ok"}
 
 
-@app.get("/health/db", tags=["health"])
+@app.get("/health/db", tags=["health"], response_model=HealthResponse, responses=ERRORS)
 def health_db(connection=Depends(get_connection)):
     """DB에 연결해 SELECT 1을 실행합니다. 쿠버네티스 readinessProbe용. 실패하면 503입니다."""
 
@@ -67,7 +75,7 @@ def _daily_report(connection, report_date):
             "summary": summary, "paragraphs": paragraphs or []}
 
 
-@app.get("/reports/daily", tags=["reports"])
+@app.get("/reports/daily", tags=["reports"], response_model=DailyReportSummary, responses={**NOT_FOUND, **ERRORS})
 def daily_report(date: date | None = None, connection=Depends(get_connection)):
     """일일 리포트 요약: 제목, 분야별 항목 수(검토 후보 제외), 요약. date를 생략하면 가장 최근 리포트입니다."""
 
@@ -77,7 +85,8 @@ def daily_report(date: date | None = None, connection=Depends(get_connection)):
     return {**report, "domains": {domain: counts.get(domain, 0) for domain in DOMAINS}}
 
 
-@app.get("/reports/daily/{report_date}/{domain}", tags=["reports"])
+@app.get("/reports/daily/{report_date}/{domain}", tags=["reports"], response_model=DomainReport,
+         responses={**NOT_FOUND, **ERRORS})
 def daily_domain_report(report_date: date, domain: str, connection=Depends(get_connection)):
     """한 분야(M1~M7)의 리포트 항목. 주 담당·참조 순서이고, 검토 후보는 빼고 돌려줍니다."""
 
