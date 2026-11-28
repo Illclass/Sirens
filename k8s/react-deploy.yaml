@@ -15,8 +15,8 @@ spec:
   strategy:
     type: RollingUpdate
     rollingUpdate:
-      maxSurge: 0
-      maxUnavailable: 1
+      maxSurge: 1        # 새 파드 Ready 확인 후 기존 파드 종료 (무중단)
+      maxUnavailable: 0
 
   template:
     metadata:
