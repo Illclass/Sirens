@@ -42,12 +42,15 @@ jobs:
           # 중간 명령 실패·미선언 변수·파이프 오류 발생 시 즉시 중단
           set -euo pipefail
 
-          # EKS 클러스터 접속용 kubeconfig 갱신 (gha-u2-3 OIDC Role 권한 사용)
-          aws eks update-kubeconfig --name skala-us --region ap-northeast-2
-
-          # 원본 k8s/ 파일은 건드리지 않고 임시 폴더에 복사해 적용 (종료 시 자동 삭제)
+          # 임시 폴더 생성 (스크립트 종료 시 자동 삭제)
           TMP_DIR=$(mktemp -d)
           trap 'rm -rf "$TMP_DIR"' EXIT
+
+          # 러너 PC의 개인 ~/.kube/config를 덮어쓰지 않도록 임시 kubeconfig 사용
+          export KUBECONFIG="$TMP_DIR/kubeconfig"
+          aws eks update-kubeconfig --name skala-us --region ap-northeast-2 --kubeconfig "$KUBECONFIG"
+
+          # 원본 k8s/ 파일은 건드리지 않고 임시 폴더에 복사해 적용
           cp -r k8s/* "$TMP_DIR/"
 
           # 클러스터에 현재 실행 중인 최신 앱 이미지를 조회해 임시 YAML의 image 줄만 치환하는 함수
@@ -93,6 +96,7 @@ jobs:
             '{.spec.jobTemplate.spec.template.spec.containers[?(@.name=="moel-batch")].image}'
 
           # 2) 최신 이미지가 유지된 임시 YAML 5종을 u2-3 네임스페이스에 적용
+          #    (servicemonitor.yaml은 OIDC Role 권한 밖이므로 캠퍼스 kubectl로 별도 관리)
           kubectl -n u2-3 apply \
             -f "$TMP_DIR/spring-deploy.yaml" \
             -f "$TMP_DIR/react-deploy.yaml" \
@@ -100,14 +104,6 @@ jobs:
             -f "$TMP_DIR/ai-batch-cronjob.yaml" \
             -f "$TMP_DIR/ingress.yaml"
 
-          # 3) OIDC Role에 ServiceMonitor 권한이 있을 때만 적용 (권한 없으면 배포 실패 없이 경고 후 스킵)
-          if kubectl -n u2-3 auth can-i create servicemonitors.monitoring.coreos.com >/dev/null 2>&1 \
-            && kubectl -n u2-3 auth can-i patch servicemonitors.monitoring.coreos.com >/dev/null 2>&1; then
-            kubectl -n u2-3 apply -f "$TMP_DIR/servicemonitor.yaml"
-          else
-            echo "[WARN] OIDC Role에 ServiceMonitor 권한 없음 → servicemonitor.yaml 건너뜀 (캠퍼스 kubectl로 수동 적용)"
-          fi
-
-          # 4) 웹·API Deployment 새 파드가 정상 Ready 될 때까지 최대 3분간 검증
+          # 3) 웹·API Deployment 새 파드가 정상 Ready 될 때까지 최대 3분간 검증
           kubectl -n u2-3 rollout status deployment/spring-deploy --timeout=180s
           kubectl -n u2-3 rollout status deployment/react-deploy --timeout=180s
