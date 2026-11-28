@@ -6,16 +6,12 @@ from tests.unit.test_report_drafting import ENTRY, INCIDENT, evidence_payload, m
 
 
 def sections(markup):
-    """섹션별 HTML을 순서대로 나눕니다."""
+    """섹션별 HTML을 나눕니다. 분야마다 섹션 순서가 다르고 빈 섹션은 없으므로 화면에 나온 순서대로 자릅니다."""
 
-    parts = {}
-    rest = markup.split('id="incident-title"', 1)[1]
-
-    for current, following in (("incident", "law"), ("law", "policy")):
-        parts[current], rest = rest.split(f'id="{following}-title"', 1)
-
-    parts["policy"] = rest
-    return parts
+    found = sorted((markup.index(f'id="{code}-title"'), code) for code in ("incident", "law", "verdict", "policy")
+                   if f'id="{code}-title"' in markup)
+    ends = [position for position, _ in found[1:]] + [len(markup)]
+    return {code: markup[position:end] for (position, code), end in zip(found, ends)}
 
 
 def siren(base, key, accident_date, accident_time, title):
@@ -23,12 +19,12 @@ def siren(base, key, accident_date, accident_time, title):
 
 
 class SectionLayoutTests(unittest.TestCase):
-    def test_empty_day_marks_every_section_as_no_news(self):
+    def test_empty_day_leaves_out_every_section_in_a_domain_report(self):
         bundle = generate_daily_reports(evidence_payload(section=None))
-        parts = sections(render_daily_report(bundle, "M6"))
+        markup = render_daily_report(bundle, "M6")
 
-        for code, part in parts.items():
-            self.assertIn("소식 없음", part, code)
+        self.assertEqual(sections(markup), {})
+        self.assertIn("새로 배정된 소식이 없습니다", markup)
 
     def test_items_are_split_by_source_and_deadlines_stay_in_the_header(self):
         bundle = generate_daily_reports(evidence_payload(reminder=True), client=model_client(ENTRY))
@@ -36,12 +32,19 @@ class SectionLayoutTests(unittest.TestCase):
         header = markup.split('id="priority-title"', 1)[0]
         parts = sections(markup)
 
-        self.assertIn(f"○ {ENTRY['title']} <span class=\"review-label\">· 주 담당</span>", parts["incident"])
+        self.assertIn(ENTRY["title"], parts["incident"])
+        self.assertNotIn("· 주 담당", parts["incident"])
         self.assertIn("주요 마감일 · 의견 제출", header)
         self.assertIn('id="deadline-1"', header)
-        self.assertIn("소식 없음", parts["law"])
-        self.assertIn("소식 없음", parts["policy"])
+        self.assertEqual(list(parts), ["incident"])  # 소식이 없는 법령·판결·보도자료 섹션은 싣지 않습니다.
         self.assertNotIn("report-badge", markup)
+
+    def test_domains_order_sections_by_role(self):
+        from app.reports.render import section_order
+
+        self.assertEqual(section_order("M1"), ["verdict", "incident", "law", "policy"])
+        self.assertEqual(section_order("M2")[0], "law")
+        self.assertEqual(section_order(), ["incident", "law", "verdict", "policy"])
 
     def test_sirens_are_ordered_by_accident_date_and_time(self):
         bundle = generate_daily_reports(evidence_payload(), client=model_client(ENTRY))
@@ -152,8 +155,8 @@ class CompanyIndexTests(unittest.TestCase):
         self.assertEqual(parts["incident"].count('class="report-item report-brief"'), 1)
         self.assertIn(ENTRY["title"], parts["incident"])
         self.assertNotIn("참조용 제목", parts["incident"])
-        self.assertIn('href="M6.html#incident-1">M6 주 담당</a>', parts["incident"])
-        self.assertIn('href="M5.html#incident-1">M5 참조</a>', parts["incident"])
+        self.assertIn('href="M6.html#incident-1">M6</a>', parts["incident"])
+        self.assertIn('href="M5.html#incident-1">M5</a>', parts["incident"])
         self.assertIn('id="incident-1"', render_daily_report(bundle, "M5"))
 
     def test_deadline_and_priority_link_to_the_domain_report(self):

@@ -1,4 +1,4 @@
-"""사이렌을 적재하고 관련 법령과 사고 뉴스를 처리합니다."""
+"""사이렌을 적재하고 관련 법령과 사고 뉴스, 송치·기소·판결 뉴스를 처리합니다."""
 import argparse
 import fcntl
 import json
@@ -15,7 +15,7 @@ from app.db.sirens.insert import main as run_insert
 from app.db.sirens.law_links import process_pending_law_links
 from app.db.sirens.schema import check_database_schema
 from app.db.news.siren_search import process_pending_news
-from scripts.news.collect import collect_recent_news
+from scripts.news.collect import collect_recent_news, collect_recent_verdicts
 
 
 LOCK_PATH = DATA_DIR / "sirens/pipeline.lock"
@@ -95,12 +95,14 @@ def run_pipeline(
 
     # 사이렌을 먼저 적재하고 연결한 뒤, 사이렌에 없는 기사만 별도로 수집합니다.
     standalone_news = collect_recent_news()
+    # 송치·기소·판결 기사는 원래 사고(사이렌·사고 기사)가 적재된 뒤 거꾸로 연결합니다.
+    verdict_news = collect_recent_verdicts()
 
     has_errors = bool(
         collection.errors or collection.failed or ocr["failed"] or ocr["held"]
         or database["failed"] or database["held"] or (images and images["failed"])
         or law_links["status"] == "partial" or news["status"] == "partial"
-        or standalone_news["status"] == "partial"
+        or standalone_news["status"] == "partial" or verdict_news["status"] == "partial"
     )
 
     summary = {
@@ -118,6 +120,7 @@ def run_pipeline(
         "law_links": law_links,
         "news": news,
         "standalone_news": standalone_news,
+        "verdict_news": verdict_news,
     }
 
     if has_errors:

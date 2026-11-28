@@ -10,6 +10,7 @@ from app.news.article_kinds import is_roundup
 from app.news.discovery import SAME_ACCIDENT_DAYS, AccidentNews, same_siren_accident
 from app.news.pipeline import VERIFIED_RELATIONS
 from app.news.siren import accident_clues
+from app.news.verdicts import COURT_STAGES
 from app.reports.law_references import law_mentions, read_articles
 from app.reports.similar_accidents import read_similar_accidents
 
@@ -21,8 +22,14 @@ OFFICIAL_FEEDS = (
     "MOEL_PRESS", "MOEL_REVISION", "MOEL_LAWMAKING", "MOEL_INSTRUCTION",
     "MOEL_ACCIDENT_INVESTIGATION",
 )
+# 송치·기소·판결 기사(metadata.verdict_news)는 같은 뉴스 피드라도 리포트에서 따로 다루도록 이 이름으로 구분합니다.
+VERDICT_FEED = "NEWS_VERDICT"
 SOURCE_RULES = {SIREN_FEED: "NEWS-SI", "MOEL_ACCIDENT_INVESTIGATION": "NEWS-AC",
                 **dict.fromkeys(NEWS_FEEDS, "NEWS-AC")}
+# 사이렌 다시 읽기 신호(siren_signal)를 찾을 관련 기사 앞부분 길이와, 검토 후보가 아니라 참조로 붙는 배정 근거.
+NEWS_LEAD_CHARS = 800
+SENTENCE_MARKS = ("다.", ". ", "\n")
+REFERENCE_BASES = ("related_work", "siren_signal", "early_stage")
 FINDING_TERMS = ("주요 위반사항", "주요 지적사항", "산업안전 분야 감독 결과", "미수검", "미설치", "미접지", "미실시")
 NEWS_EVENT = re.compile(r"[①②③④⑤⑥⑦⑧⑨⑩]\s*(\d{1,2})\.(\d{1,2})\.\s*(\d{1,2}:\d{2})")
 
@@ -75,30 +82,83 @@ def _read_sources(cur, start, end, as_of, deadline_offsets):
     )
     official = cur.fetchall()
     official.extend(_read_standalone_sources(cur, start, end))
+    official.extend(_read_verdict_sources(cur, start, end))
     cur.execute(
         """
         SELECT 'KOSHA_SIRENS' AS feed, s.id AS siren_id, s.content_id, s.title,
-               s.published_date, s.accident_date, s.accident_time, s.region, s.industry,
+               board.news_date AS published_date, s.published_date AS card_published_date,
+               s.accident_date, s.accident_time, s.region, s.industry,
                s.cause_object, t.name AS accident_type, s.description, s.prevention_measures,
                COALESCE(s.source_image_url, d.source_url) AS source_url,
                d.document_id, d.external_id, d.document_kind, d.fetched_at, d.processing_status
         FROM public.sirens s
+        LEFT JOIN public.content c ON c.content_id = s.content_id
         LEFT JOIN public.accident_types t ON t.id = s.accident_type_id
+        CROSS JOIN LATERAL (
+            SELECT COALESCE((c.content_date AT TIME ZONE 'Asia/Seoul')::date, s.published_date) AS news_date
+        ) board
         LEFT JOIN LATERAL (
             SELECT d.*
             FROM public.content_document cd
             JOIN public.source_document d USING (document_id)
             JOIN public.source_feed f USING (feed_id)
             WHERE cd.content_id = s.content_id AND f.code = 'KOSHA_SIRENS'
-            ORDER BY (d.document_kind = 'SIREN_POST') DESC, d.document_id
+            ORDER BY EXISTS (
+                SELECT 1 FROM public.document_chunks ch
+                WHERE ch.document_id = d.document_id AND ch.content_id = s.content_id AND ch.is_current
+            ) DESC, (d.document_kind = 'SIREN_POST') DESC, d.document_id
             LIMIT 1
         ) d ON true
-        WHERE s.published_date BETWEEN %s AND %s
-        ORDER BY s.published_date DESC, s.id
+        WHERE board.news_date BETWEEN %s AND %s
+        ORDER BY board.news_date DESC, s.id
         """,
         (start, end),
     )
     return official, cur.fetchall()
+
+
+def _read_verdict_sources(cur, start, end):
+    """기간에 보도된 송치·기소·판결 기사와, 그 기사가 연결된 원래 사고(사이렌·사고 기사)를 읽습니다.
+
+    본문 대신 추출한 처분 요약과 원문 대목, 연결된 사고 설명을 근거 본문으로 씁니다(모두 저장된 원문에서 온 값).
+    """
+
+    cur.execute(
+        """
+        SELECT %s AS feed, d.document_id, d.external_id, d.title, d.document_kind, d.source_url, d.published_date,
+               d.fetched_at, d.processing_status, cd.content_id, d.summary, d.metadata->'verdict_news' AS verdict_news,
+               COALESCE((
+                   SELECT jsonb_agg(jsonb_build_object(
+                       'kind', CASE WHEN s.id IS NULL THEN 'news' ELSE 'siren' END,
+                       'accident_date', COALESCE(s.accident_date::text, a.metadata->'accident_news'->>'accident_date'),
+                       'region', COALESCE(s.region, concat_ws(' ', a.metadata->'accident_news'->>'province',
+                                                              a.metadata->'accident_news'->>'municipality')),
+                       'text', left(COALESCE(s.description, a.summary, a.title), 200)) ORDER BY r.source_content_id)
+                   FROM public.content_relation r
+                   LEFT JOIN public.sirens s ON s.content_id = r.source_content_id
+                   LEFT JOIN public.content_document acd ON acd.content_id = r.source_content_id AND acd.item_key = 'article'
+                   LEFT JOIN public.source_document a ON a.document_id = acd.document_id
+                   WHERE r.related_content_id = cd.content_id AND r.relation_type = 'VERDICT_NEWS'
+               ), '[]'::jsonb) AS verdict_accidents
+        FROM public.source_document d
+        JOIN public.source_feed f USING (feed_id)
+        JOIN public.content_document cd ON cd.document_id = d.document_id AND cd.item_key = 'article'
+        WHERE f.code = ANY(%s) AND d.document_kind = 'NEWS_ARTICLE'
+          AND d.processing_status = 'processed' AND d.metadata ? 'verdict_news'
+          AND d.published_date BETWEEN %s AND %s
+        ORDER BY d.published_date DESC, d.document_id
+        """,
+        (VERDICT_FEED, list(NEWS_FEEDS), start, end),
+    )
+    rows = []
+
+    for row in cur.fetchall():
+        verdict = row["verdict_news"]
+        linked = [f"연결된 원래 사고: {item['accident_date']} {item['region']} · {item['text']}"
+                  for item in row["verdict_accidents"]]
+        rows.append({**row, "body_text": "\n".join([row.pop("summary") or "", verdict["evidence"], *linked]).strip()})
+
+    return rows
 
 
 def _read_standalone_sources(cur, start, end):
@@ -118,8 +178,9 @@ def _read_standalone_sources(cur, start, end):
           AND d.published_date BETWEEN %s AND %s
           AND NOT EXISTS (
               SELECT 1 FROM public.content_relation r JOIN public.sirens s ON s.content_id = r.source_content_id
+              LEFT JOIN public.content c ON c.content_id = s.content_id
               WHERE r.related_content_id = cd.content_id AND r.relation_type = ANY(%s)
-                AND s.published_date <= %s
+                AND COALESCE((c.content_date AT TIME ZONE 'Asia/Seoul')::date, s.published_date) <= %s
           )
         ORDER BY d.published_date DESC, d.document_id
         """,
@@ -137,7 +198,9 @@ def _read_standalone_sources(cur, start, end):
         """
         SELECT s.accident_date, s.region, t.name AS kind
         FROM public.sirens s LEFT JOIN public.accident_types t ON t.id = s.accident_type_id
-        WHERE s.published_date <= %s AND s.accident_date BETWEEN %s::date - %s AND %s::date + %s
+        LEFT JOIN public.content c ON c.content_id = s.content_id
+        WHERE COALESCE((c.content_date AT TIME ZONE 'Asia/Seoul')::date, s.published_date) <= %s
+          AND s.accident_date BETWEEN %s::date - %s AND %s::date + %s
         """,
         (end, min(days), SAME_ACCIDENT_DAYS, max(days), SAME_ACCIDENT_DAYS),
     )
@@ -148,7 +211,8 @@ def _read_standalone_sources(cur, start, end):
         event = AccidentNews.model_validate(row.pop("accident_news"))
 
         if not any(same_siren_accident(event, siren["accident_date"], siren["region"], siren["kind"]) for siren in sirens):
-            kept.append(row)
+            # 기사에서 뽑은 재해유형을 남겨 분야 신호(질식·중독 → M4)와 과거 리포트 조회에 씁니다.
+            kept.append({**row, "accident_type": event.kind})
 
     return kept
 
@@ -219,7 +283,8 @@ def _read_support(cur, official, sirens, *, include_news_body):
     cur.execute(
         """
         SELECT r.source_content_id, r.relation_type, d.document_id, d.title, d.source_url, f.code AS feed,
-               CASE WHEN %s AND r.relation_type = 'REPRESENTATIVE_NEWS' THEN d.body_text END AS body_text
+               CASE WHEN %s AND r.relation_type = 'REPRESENTATIVE_NEWS' THEN d.body_text END AS body_text,
+               left(d.body_text, %s) AS lead
         FROM public.content_relation r
         JOIN public.content_document cd ON cd.content_id = r.related_content_id AND cd.item_key = 'article'
         JOIN public.source_document d ON d.document_id = cd.document_id
@@ -228,7 +293,8 @@ def _read_support(cur, official, sirens, *, include_news_body):
           AND f.code = ANY(%s) AND d.document_kind = 'NEWS_ARTICLE'
         ORDER BY r.source_content_id, (r.relation_type = 'REPRESENTATIVE_NEWS') DESC, d.document_id
         """,
-        (include_news_body, [item["content_id"] for item in sirens], sorted(VERIFIED_RELATIONS), list(NEWS_FEEDS)),
+        (include_news_body, NEWS_LEAD_CHARS, [item["content_id"] for item in sirens], sorted(VERIFIED_RELATIONS),
+         list(NEWS_FEEDS)),
     )
     news_by_content = defaultdict(list)
     sirens_by_content = {item["content_id"]: item for item in sirens}
@@ -295,6 +361,13 @@ def _related_matches(source, rules, codes):
 def _match_routes(source, rules):
     forced = SOURCE_RULES.get(source["feed"])
 
+    if source["feed"] == VERDICT_FEED:
+        # 1심 이상 판결은 M1 주 담당·M2 참조, 송치·기소·구형은 아직 처벌 결과가 없어 M1 참조로만 둡니다.
+        if source["verdict_news"]["stage"] in COURT_STAGES:
+            return ["NEWS-VD"], [{"code": "NEWS-VD", "basis": "source", "keywords": []}]
+
+        return [], [{"code": "NEWS-VD", "basis": "early_stage", "keywords": []}]
+
     if forced:
         # 사이렌은 설계대로 M5 주 담당·M6 참조(NEWS-SI)입니다. 관련 기사가 있어도 M6 주 담당으로 올리지 않습니다.
         codes = [forced]
@@ -339,6 +412,59 @@ def _match_routes(source, rules):
         codes = base + codes + [code for code in by_detail if code not in codes]
 
     return codes, matches + _related_matches(source, rules, codes)
+
+
+def _sentence_at(text, match, limit=240):
+    """신호 단어가 든 문장을 원문 그대로 돌려줍니다(리포트 작성 단계에서 인용 근거로 씁니다)."""
+
+    starts = [position + len(mark) for mark in SENTENCE_MARKS if (position := text.rfind(mark, 0, match.start())) >= 0]
+    ends = [position + len(mark) for mark in SENTENCE_MARKS if (position := text.find(mark, match.end())) >= 0]
+    start, end = max(starts, default=0), min(ends, default=len(text))
+
+    if end - start > limit:
+        start, end = max(start, match.start() - limit // 2), min(end, match.end() + limit // 2)
+
+    return " ".join(text[start:end].split())
+
+
+def _siren_signals(source, related_news, rules, codes, *, own_label="사이렌 사고 설명", type_label="사이렌 재해유형"):
+    """사고(사이렌 또는 독립 사고 기사)를 다른 분야 시각으로 다시 읽어, 신호가 있으면 그 분야를 참조로 붙입니다.
+
+    배정 규칙의 siren_signal(pattern, accident_types)을 사이렌 재해유형·사고 설명과 검증된 관련 기사의 제목·앞부분
+    (NEWS_LEAD_CHARS자)에서 찾습니다. 기사 뒤쪽은 다른 기사 목록·법 조문 설명이 섞여 오탐이 많아 보지 않습니다.
+    예: 기사에 '하청업체 소속 노동자' → M3(도급·관계수급사), 재해유형 '질식' → M4(산업보건).
+    출력: [{"code", "basis": "siren_signal", "signal", "keywords", "source", "quote"}] (근거 문장과 출처를 남김)
+    """
+
+    assigned = {rules[code]["primary"] for code in codes} | {domain for code in codes for domain in rules[code]["references"]}
+    texts = [(own_label, source.get("description") or "")]
+    texts += [(f"관련 기사 document:{article['document_id']}", f"{article.get('title') or ''} {article.get('lead') or ''}")
+              for article in related_news]
+    found = []
+
+    for code, rule in rules.items():
+        signal = rule.get("siren_signal")
+
+        if not signal or rule["primary"] in assigned:
+            continue
+
+        if source.get("accident_type") in signal.get("accident_types", []):
+            found.append({"code": code, "basis": "siren_signal", "signal": signal["name"],
+                          "keywords": [source["accident_type"]], "source": type_label, "quote": source["accident_type"]})
+            assigned.add(rule["primary"])
+            continue
+
+        for origin, text in texts:
+            match = re.search(signal["pattern"], text)
+
+            if match:
+                quote = _sentence_at(text, match)
+                found.append({"code": code, "basis": "siren_signal", "signal": signal["name"],
+                              "keywords": [match.group(0)], "source": origin, "quote": quote})
+                assigned.add(rule["primary"])
+                break
+
+    return found
 
 
 def _finding_terms(source):
@@ -423,14 +549,14 @@ def _assign(reports, evidence_id, rules, codes, matches, *, reminder_days=None):
     for domain, report in reports.items():
         primary = next((code for code in codes if rules[code]["primary"] == domain), None)
         reference = next((code for code in codes if domain in rules[code]["references"]), None)
-        # '관련 업무 담당자'로 찾은 분야는 검토 후보가 아니라 참조로 둡니다.
+        # '관련 업무 담당자'나 사이렌 다시 읽기 신호로 찾은 분야는 검토 후보가 아니라 참조로 둡니다.
         reference = reference or next((
             match["code"] for match in matches
-            if match.get("basis") == "related_work" and rules[match["code"]]["primary"] == domain
+            if match.get("basis") in REFERENCE_BASES and rules[match["code"]]["primary"] == domain
         ), None)
         relevant = [
             match["code"] for match in matches
-            if match.get("basis") != "related_work"
+            if match.get("basis") not in REFERENCE_BASES
             and (domain == rules[match["code"]]["primary"] or domain in rules[match["code"]]["references"])
         ]
 
@@ -515,7 +641,22 @@ def collect_evidence(connection, config, domains, start, end, as_of, *, daily=Fa
         evidence_id = f"siren:{source['siren_id']}" if "siren_id" in source else f"document:{source['document_id']}"
         related_news = news[source["content_id"]]
         codes, matches = _match_routes(source, rules)
-        keywords = sorted({term for match in matches for term in match["keywords"]})
+
+        signals = []
+
+        if "siren_id" in source:
+            signals = _siren_signals(source, related_news, rules, codes)
+        elif source["feed"] in NEWS_FEEDS:
+            # 사이렌에 없는 독립 사고 기사도 같은 신호로 다시 읽습니다. 기사 제목과 저장된 사고 대목(본문 근거)을 봅니다.
+            article = {"accident_type": source.get("accident_type"),
+                       "description": f"{source.get('title') or ''} {source.get('body_text') or ''}"}
+            signals = _siren_signals(article, [], rules, codes, own_label="사고 기사", type_label="기사 재해유형")
+        matches += signals
+
+        for article in related_news:
+            article.pop("lead", None)  # 배정 신호 판단에만 쓰고 근거 JSON에는 남기지 않습니다(대표 기사 대목은 body_excerpt).
+
+        keywords = sorted({term for match in matches if match["basis"] != "siren_signal" for term in match["keywords"]})
         attachments = _support_for(source, chunks[source["document_id"]], keywords)
         body = source.pop("body_text", None)
         findings = _finding_terms(source)
@@ -525,8 +666,12 @@ def collect_evidence(connection, config, domains, start, end, as_of, *, daily=Fa
             **source, "selection": selection, "rule_matches": matches, "suggested_routes": codes,
             # 독립 기사의 근거 대목은 저장 단계에서 650자 이내로 검증되므로 끝(피해·경위)이 잘리지 않게 그대로 둡니다.
             "body_excerpt": _excerpt(body, keywords, focus=findings,
-                                     limit=1200 if findings else 650 if source["feed"] in NEWS_FEEDS else 560) if body else None,
+                                     limit=1200 if findings else 1100 if source["feed"] == VERDICT_FEED
+                                     else 650 if source["feed"] in NEWS_FEEDS else 560) if body else None,
             "chunks": attachments, "related_news": related_news,
+            # 다른 분야를 참조로 붙인 근거 문장. 그 분야 리포트를 쓸 때 원문 자료로 함께 넘깁니다.
+            "routing_signals": [{"domain": rules[match["code"]]["primary"], "signal": match["signal"],
+                                 "source": match["source"], "quote": match["quote"]} for match in signals],
             "related_laws": related_laws[:law_policy["max_items"]],
             "similar_accidents": similar.get(source.get("siren_id"), []),
         }

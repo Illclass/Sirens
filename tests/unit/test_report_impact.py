@@ -84,12 +84,12 @@ class ImpactInReportTests(unittest.TestCase):
         self.assertEqual(reference["ai_impact"]["task"], "도급·발주 구조")
         self.assertEqual(bundle["impact_references"][0]["domain"], "M3")
         markup = render_daily_report(bundle, "M3")
-        self.assertIn("· AI 판단", markup)
-        self.assertIn('<h2 id="incident-title">현장 사고 · 참조</h2>', markup)
-        self.assertNotIn("· 참조</span>", markup)
+        self.assertNotIn("· AI 판단", markup)
+        self.assertIn('<h2 id="incident-title">현장 사고</h2>', markup)
+        self.assertNotIn("· 참조", markup)
         self.assertNotIn("<dt>배정 이유</dt>", markup)
 
-    def test_primary_and_reference_items_get_separate_subheadings(self):
+    def test_primary_and_reference_items_share_the_source_section(self):
         judgment = ImpactBatch(items=[ItemImpact(item_id=1, impacts=[impact(domain="M5", task="사이렌 사례", ids=(2,))])])
         payload = payload_with_m3()
         payload["reports"]["M5"] = {"primary": [], "references": [], "review": [], "deadline_reminders": []}
@@ -104,10 +104,12 @@ class ImpactInReportTests(unittest.TestCase):
 
         markup = render_daily_report(bundle, "M5")
 
-        main, rest = markup.split('<h2 id="incident-title">현장 사고</h2>', 1)[1].split(
-            '<h2 id="incident-references-title">현장 사고 · 참조</h2>', 1)
-        self.assertIn("· 주 담당", main)
-        self.assertIn("· AI 판단", rest.split('id="law-title"', 1)[0])
+        incident = markup.split('<h2 id="incident-title">현장 사고</h2>', 1)[1].split("</section>", 1)[0]
+        self.assertIn('id="incident-1"', incident)
+        self.assertIn('id="incident-2"', incident)
+        self.assertNotIn("· AI 판단", incident)
+        self.assertNotIn("· 주 담당", markup)
+        self.assertNotIn("· 참조", markup)
 
     def test_failed_ai_reference_draft_keeps_the_assignment_reason(self):
         judgment = ImpactBatch(items=[ItemImpact(item_id=1, impacts=[impact(ids=(2,))])])
@@ -125,7 +127,7 @@ class ImpactInReportTests(unittest.TestCase):
 
         self.assertTrue(reference["draft_failed"])
         self.assertEqual(reference["ai_impact"]["task"], "도급·발주 구조")
-        self.assertIn("· AI 판단", markup)
+        self.assertNotIn("· AI 판단", markup)
         self.assertNotIn("<dt>배정 이유</dt>", markup)
 
     def test_judgment_failure_keeps_the_keyword_assignments(self):

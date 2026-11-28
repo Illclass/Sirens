@@ -48,18 +48,21 @@ def read_similar_accidents(cur, sirens, before):
         """
         SELECT seed.id AS seed_id, neighbor.* FROM public.sirens seed
         LEFT JOIN public.accident_types seed_type ON seed_type.id = seed.accident_type_id
+        LEFT JOIN public.content seed_content ON seed_content.content_id = seed.content_id
         CROSS JOIN LATERAL (
             SELECT s.id AS siren_id, s.accident_date, s.accident_time, s.region, s.cause_object,
                    s.description, s.source_image_url AS source_url,
                    1 - (s.embedding <=> seed.embedding) AS similarity
             FROM public.sirens s
             LEFT JOIN public.accident_types candidate_type ON candidate_type.id = s.accident_type_id
+            LEFT JOIN public.content c ON c.content_id = s.content_id
             WHERE seed.embedding IS NOT NULL AND s.embedding IS NOT NULL
               AND s.id <> seed.id
               AND (s.accident_type_id = seed.accident_type_id
                    OR (seed_type.name = ANY(%(confined_types)s) AND candidate_type.name = ANY(%(confined_types)s)))
-              AND s.published_date < %(before)s
-              AND s.accident_date < COALESCE(seed.accident_date, seed.published_date)
+              AND COALESCE((c.content_date AT TIME ZONE 'Asia/Seoul')::date, s.published_date) < %(before)s
+              AND s.accident_date < COALESCE(seed.accident_date,
+                  (seed_content.content_date AT TIME ZONE 'Asia/Seoul')::date, seed.published_date)
               AND s.source_image_url ~* '^https?://'
             ORDER BY s.embedding <=> seed.embedding, s.id
             LIMIT %(limit)s

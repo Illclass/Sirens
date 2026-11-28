@@ -6,7 +6,7 @@ from unittest.mock import MagicMock, patch
 from openai import LengthFinishReasonError
 from pydantic import ValidationError
 
-from app.reports.drafting import GeneratedBatch, ReportDraftError, generate_daily_reports
+from app.reports.drafting import EvidenceRecord, _siren_title, _whole_sentences, GeneratedBatch, ReportDraftError, generate_daily_reports
 from app.reports.render import render_daily_report
 
 
@@ -90,7 +90,8 @@ class DailyReportDraftTests(unittest.TestCase):
         self.assertEqual(entry["title"], payload["evidence"][INCIDENT]["description"])
         self.assertEqual(entry["priority"], "none")
         markup = render_daily_report(bundle, domain)
-        self.assertIn("자동 요약 실패(원문 발췌)", markup)
+        self.assertNotIn("자동 요약 실패", markup)
+        self.assertIn(entry["facts"], markup)
 
         for line in entry["prevention_checks"]:
             self.assertIn(line, markup)
@@ -135,7 +136,8 @@ class DailyReportDraftTests(unittest.TestCase):
         self.assertFalse(request["store"])
 
         markup = render_daily_report(bundle, "M6")
-        self.assertIn("<dt class=\"report-group\">확인·조치 <span class=\"report-ai-tag\">AI 제안</span></dt>", markup)
+        self.assertIn('<span class="report-ai-tag">AI 제안</span></dd>', markup)
+        self.assertNotIn('class="report-group">확인·조치', markup)
         self.assertNotIn("<dt>업무 영향</dt>", markup)
         self.assertIn("https://example.test/kosha", markup)
         self.assertIn("https://example.test/deadline", markup)
@@ -571,7 +573,7 @@ class DailyReportDraftTests(unittest.TestCase):
             self.assertEqual([detail["text"] for detail in details], entry["details"])
         self.assertEqual(bundle["reports"]["M6"]["primary"][0]["details"][0]["label"], "전달 대상")
         markup = render_daily_report(bundle, "M6")
-        self.assertIn("<dt>전달 대상</dt><dd>사다리 작업자</dd>", markup)
+        self.assertIn('<dt>전달 대상</dt><dd>사다리 작업자 <span class="report-ai-tag">AI 제안</span></dd>', markup)
         for domain in ("M5", "M6"):
             self.assertEqual(bundle["reports"][domain]["primary"][0]["prevention_checks"], SOURCE["prevention_measures"])
         request = json.loads(client.chat.completions.parse.call_args.kwargs["messages"][1]["content"])
@@ -653,3 +655,25 @@ class DailyReportDraftTests(unittest.TestCase):
 
         self.assertIn('<ul class="report-findings"><li>컨베이어 — 안전검사 미실시</li>', markup)
         self.assertIn("<li>믹서기 — 방호울 미설치</li></ul>", markup)
+
+
+class FallbackExcerptTests(unittest.TestCase):
+    def test_fallback_facts_keep_whole_sentences_without_ellipsis(self):
+        excerpt = "…예산 39억 원이 확정됐다고 밝혔다. 저소득 노동자가 지원대상이다. " + "가" * 30 + "다. 이번 제도는 일하는 모든"
+
+        facts = _whole_sentences(excerpt, limit=60)
+
+        self.assertEqual(facts, "예산 39억 원이 확정됐다고 밝혔다. 저소득 노동자가 지원대상이다.")
+        self.assertNotIn("…", facts)
+        self.assertIn(facts, excerpt)
+        # 첫 문장이 길어도 자르지 않습니다.
+        self.assertEqual(_whole_sentences("가" * 80 + "다. 둘째 문장이다.", limit=40), "가" * 80 + "다.")
+
+    def test_siren_fallback_title_is_built_from_fields_instead_of_cutting_the_description(self):
+        base = {"feed": "KOSHA_SIRENS", "title": "(261117)중대재해 발생 알림(3)", "selection": ["published_in_period"]}
+        record = EvidenceRecord.model_validate({**base, "region": "경북 경주시", "cause_object": "클램프", "accident_type": "맞음"})
+
+        self.assertEqual(_siren_title(record), "경북 경주시 클램프 맞음 사고")
+        self.assertIsNone(_siren_title(EvidenceRecord.model_validate(base)))
+        self.assertIsNone(_siren_title(EvidenceRecord.model_validate({**base, "feed": "MOEL_PRESS", "region": "서울",
+                                                                       "accident_type": "떨어짐"})))

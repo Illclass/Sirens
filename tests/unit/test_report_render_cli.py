@@ -31,7 +31,11 @@ class RenderDailyCommandTests(unittest.TestCase):
         code, _ = self.run_command("--input", str(self.source), "--output-dir", str(output))
 
         self.assertEqual(code, 0)
-        self.assertEqual({path.name for path in output.iterdir()}, {"M6.html", "index.html", "reports.json"})
+        self.assertEqual({path.name for path in output.iterdir()}, {"M6.html", "index.html", "reports.json", "fonts"})
+        font = output / "fonts/PretendardVariable.woff2"
+        with font.open("rb") as stream:
+            self.assertEqual(stream.read(4), b"wOF2")
+        self.assertTrue((output / "fonts/OFL-Pretendard.txt").is_file())
         self.assertEqual((output / "M6.html").read_text(encoding="utf-8"), render_daily_report(self.bundle, "M6"))
         self.assertEqual((output / "index.html").read_text(encoding="utf-8"), render_index(self.bundle))
         self.assertEqual(json.loads((output / "reports.json").read_text(encoding="utf-8")), self.bundle)

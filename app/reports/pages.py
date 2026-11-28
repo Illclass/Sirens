@@ -10,17 +10,17 @@ from html.parser import HTMLParser
 
 PAGE_HEIGHT = 1005         # A4 297mm에서 위아래 여백 31mm를 뺀 높이(96dpi px)
 FULL_WIDTH = 680           # 좌우 여백 15mm를 뺀 본문 폭
-ENTRY_WIDTH = 680 - 132    # 항목 두 열 중 본문 열(구분 열 118px + 간격 14px 제외)
+ENTRY_WIDTH = FULL_WIDTH - 132  # 구분 열 118px와 열 사이 간격 14px를 뺀 폭
 # (글자 크기 px, 줄 높이 px, 블록 뒤 간격 px)
 STYLES = {
-    "entry": (12.0, 19.2, 15), "entry_li": (12.0, 19.2, 8), "entry_line": (12.0, 19.2, 4), "h1": (26.7, 40, 30), "h2": (16.7, 26, 30),
-    "h3": (14.0, 22.4, 8), "date": (12.0, 19.2, 8), "body": (13.3, 21.3, 6), "row": (11.3, 18, 8),
-    "group": (13.5, 21.6, 30),
+    "entry": (12.0, 20.6, 20), "entry_li": (12.0, 20.6, 16), "entry_line": (12.0, 20.6, 16),
+    "h1": (26.7, 40, 30), "h2": (16.7, 26, 39), "h3": (14.0, 22.4, 8),
+    "date": (12.0, 19.2, 14), "body": (13.3, 21.3, 14), "row": (11.3, 18, 8),
+    "group": (12.0, 21.0, 28),
 }
-ITEM_GAP = 48              # 항목 사이 구분선과 위아래 간격
-# 크롬 PDF 인쇄로 보정: 실제 = 1.125 × 추정 − 0.237. 분야 리포트 28건(1~6쪽, 심층 분석·행 간격 넓힌 뒤)에서
-# 최대 오차 0.33쪽, RMSE 0.11쪽. 짧은 리포트의 고정 여백과 긴 리포트의 쪽 나눔 빈칸 차이를 맞춥니다.
-CALIBRATION = (1.125, -0.237)
+ITEM_GAP = 58              # 항목 사이 구분선과 위아래 간격
+# 기존 크롬 PDF 표본의 보정 계수로 고정 여백과 쪽 나눔 빈칸 차이를 맞춥니다.
+CALIBRATION = (1.021, -0.165)
 
 
 def _text_width(text, size):
@@ -72,11 +72,11 @@ class _Layout(HTMLParser):
         text = " ".join("".join(parts).split())
 
         if name == "dt" and "report-group" not in classes:
-            return  # 구분 열은 같은 행의 본문 열 높이에 포함됩니다.
+            return  # 구분 열의 높이는 같은 행의 본문에 포함됩니다.
 
-        if not text and name == "dd" and self.entry_depth:
-            # 목록·줄로만 채운 행도 행 사이 간격은 차지합니다(글 높이는 안쪽 li·p에서 셉니다).
-            self.height += STYLES["entry"][2]
+        if not text and name in ("dd", "li") and self.entry_depth:
+            # 목록·줄로만 채운 행과 목록 항목도 간격은 차지합니다(글 높이는 안쪽 li·p에서 셉니다).
+            self.height += STYLES["entry" if name == "dd" else "entry_li"][2]
             return
 
         if not text and name != "tr":
@@ -85,9 +85,12 @@ class _Layout(HTMLParser):
         if name == "dt":
             style, width = STYLES["group"], FULL_WIDTH
         elif self.entry_depth and name in ("dd", "li", "p"):
-            # 항목 안의 줄(p)은 본문 열 폭을 쓰고, 표지가 붙은 줄은 표지 폭(약 70px)만큼 좁습니다.
-            width = ENTRY_WIDTH - (70 if "report-line-sub" in classes else 0)
+            # 항목 안의 줄(p)은 본문 열 폭을 씁니다. 표지가 붙은 줄은 표지가 내용 위 한 줄(약 20px)을 더 차지합니다.
+            width = ENTRY_WIDTH
             style = STYLES["entry_li" if name == "li" else "entry_line" if name == "p" else "entry"]
+
+            if "report-line-sub" in classes:
+                self.height += 20
         elif name in ("h1", "h2", "h3"):
             style, width = STYLES[name], FULL_WIDTH
         elif name == "p" and "report-date" in classes:

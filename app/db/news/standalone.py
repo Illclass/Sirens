@@ -119,7 +119,7 @@ def store_standalone_article(connection, article, event, summary):
                 published_date = COALESCE(d.published_date, %s),
                 published_time = COALESCE(d.published_time, %s),
                 updated_at = now()
-            WHERE d.document_id = %s AND NOT d.metadata ? 'accident_news'
+            WHERE d.document_id = %s AND NOT d.metadata ? 'accident_news' AND NOT d.metadata ? 'verdict_news'
               AND NOT EXISTS (
                   SELECT 1 FROM public.content_relation r WHERE r.related_content_id = %s
                     AND r.relation_type IN ('RELATED_NEWS', 'REPRESENTATIVE_NEWS')

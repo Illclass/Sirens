@@ -1,0 +1,89 @@
+import unittest
+from datetime import date
+from types import SimpleNamespace
+from unittest.mock import MagicMock
+
+from app.agents.history import DomainFlow, FlowInsight, domain_flow, past_paragraphs, past_reports_tool
+from app.agents.tools import ToolContext
+
+
+PAST = {"evidence_id": "siren:old", "domain": "M5", "group": "primary", "section": "incident", "title": "지붕 채광창 추락",
+        "facts": "물류창고 지붕에서 떨어져 사망했다.", "accident_type": "떨어짐", "content_id": 9,
+        "source_url": "https://kosha.test/old", "analysis": {"kind": "incident", "causes": ["덮개 미설치 추정"]}}
+PAYLOAD = {"period": {"as_of": "2026-11-13"},
+           "reports": {"M5": {"primary": [{"evidence_id": "siren:a"}], "references": []},
+                       "M1": {"primary": [], "references": []}},
+           "evidence": {"siren:a": {"title": "김해 채광창 추락", "description": "지붕 위 이동 중 채광창을 밟고 떨어져 사망",
+                                    "accident_type": "떨어짐", "source_url": "https://kosha.test/a"}}}
+
+
+def database(past_rows, count=5):
+    """과거 리포트 조회에는 past_rows를, 사이렌 건수 조회에는 count를 돌려주는 가짜 연결."""
+
+    connection = MagicMock()
+
+    def execute(sql, params):
+        if "jsonb_array_elements" in sql:
+            return SimpleNamespace(fetchall=lambda: past_rows)
+        return SimpleNamespace(fetchone=lambda: (count,))
+
+    connection.execute.side_effect = execute
+    return connection
+
+
+def parsed(value):
+    return SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(parsed=value))])
+
+
+class PastReportTests(unittest.TestCase):
+    def test_same_item_is_returned_once_from_the_latest_report(self):
+        rows = [(3, date(2026, 11, 12), PAST), (2, date(2026, 11, 11), PAST), (2, date(2026, 11, 11), {**PAST, "evidence_id": "x"})]
+
+        found = past_paragraphs(database(rows), "2026-11-13", domain="M5")
+
+        self.assertEqual([(item["report_id"], item["paragraph"]["evidence_id"]) for item in found], [(3, "siren:old"), (2, "x")])
+
+    def test_tool_evidence_points_back_to_the_source(self):
+        context = ToolContext(connection=database([(3, date(2026, 11, 12), PAST)]),
+                              extra={"subject": {"published_date": "2026-11-13"}})
+        tool = past_reports_tool()
+
+        found = tool.run(tool.arguments(keyword="채광창"), context)
+
+        self.assertEqual(found[0].evidence_id, "pastreport:3:siren:old")
+        self.assertEqual(found[0].kind, "past_report")
+        self.assertEqual((found[0].source_url, found[0].metadata["content_id"]), ("https://kosha.test/old", 9))
+        self.assertIn("덮개 미설치 추정", found[0].text)
+
+
+class DomainFlowTests(unittest.TestCase):
+    def test_flow_keeps_insights_that_cite_history_or_trends(self):
+        client = MagicMock()
+        client.chat.completions.parse.return_value = parsed(DomainFlow(insights=[
+            FlowInsight(text="최근 30일 떨어짐 사고 5건으로 증가했고, 지난 11-12에도 지붕 채광창 추락을 다뤘다.",
+                        evidence_ids=["pastreport:3:siren:old", "trend:" + __import__("hashlib").sha256("떨어짐".encode()).hexdigest()[:10]]),
+            FlowInsight(text="오늘 김해에서 추락 사고가 났다.", evidence_ids=["today:siren:a"]),
+        ], gaps=[]))
+        client.chat.completions.parse.side_effect = None
+
+        flow = domain_flow(database([(3, date(2026, 11, 12), PAST)], count=5), client, "gpt-6-luna", PAYLOAD, "M5",
+                           "2026-11-13")
+
+        self.assertEqual(len(flow["insights"]), 1)
+        self.assertEqual(flow["dropped"][0]["field"], "insights")
+        self.assertIn("pastreport:3:siren:old", flow["sources"])
+        payload = __import__("json").loads(client.chat.completions.parse.call_args.kwargs["messages"][1]["content"])
+        kinds = {item["kind"] for item in payload["evidence"]}
+        self.assertEqual(kinds, {"today", "past_report", "flow_counts", "trend"})
+
+    def test_domains_without_items_or_history_do_not_call_the_model(self):
+        client = MagicMock()
+
+        self.assertIsNone(domain_flow(database([]), client, "m", PAYLOAD, "M1", "2026-11-13"))
+        no_types = {**PAYLOAD, "evidence": {"siren:a": {**PAYLOAD["evidence"]["siren:a"], "accident_type": None}}}
+        self.assertIsNone(domain_flow(database([]), client, "m", no_types, "M5", "2026-11-13"))
+        client.chat.completions.parse.assert_not_called()
+
+
+if __name__ == "__main__":
+    unittest.main()

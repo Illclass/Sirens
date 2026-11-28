@@ -71,6 +71,8 @@ def attach_analyses(bundle, analyses):
             attached[key] = compact_analysis(output)
 
     bundle["analyses"] = attached
+    # 분야별 흐름 인사이트는 리포트에 있는 분야만 붙입니다.
+    bundle["insights"] = {domain: flow for domain, flow in analyses.get("insights", {}).items() if domain in bundle["reports"]}
     return skipped
 
 
