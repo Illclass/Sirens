@@ -1,0 +1,48 @@
+{
+  "report_date": "2026-11-10",
+  "runs": 1,
+  "started_at": "2026-11-28T07:16:00+00:00",
+  "steps": {
+    "evidence": {
+      "status": "done",
+      "seconds": 0.1,
+      "output": "data/reports/daily-v4/2026-11-10/evidence.json"
+    },
+    "analyses": {
+      "status": "done",
+      "seconds": 67.6,
+      "output": "data/reports/daily-v4/2026-11-10/analyses.json",
+      "exit_code": 0,
+      "targets": 3,
+      "completed": 3,
+      "errors": 0
+    },
+    "report": {
+      "status": "done",
+      "seconds": 109.3,
+      "output": "data/reports/daily-v4/2026-11-10/report",
+      "draft_failures": 1,
+      "draft_omissions": 0
+    },
+    "pdf": {
+      "status": "done",
+      "seconds": 5.3,
+      "output": "data/reports/daily-v4/2026-11-10/pdf",
+      "files": [
+        "M1.pdf",
+        "M2.pdf",
+        "M3.pdf",
+        "M4.pdf",
+        "M5.pdf",
+        "M6.pdf",
+        "M7.pdf",
+        "index.pdf"
+      ]
+    },
+    "store": {
+      "status": "skipped",
+      "reason": "--store 없음"
+    }
+  },
+  "finished_at": "2026-11-28T07:19:03+00:00"
+}
