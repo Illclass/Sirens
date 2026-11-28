@@ -303,6 +303,13 @@ class SourceStorageTests(unittest.TestCase):
             self.assertEqual(updated["report_id"], original["report_id"])
             self.assertEqual(updated["custom_reports"], original["custom_reports"])
             self.assertEqual(store_daily_report(self.connection, root)["status"], "exists")
+            pdf_keys = {None: "reports/index.pdf", "M2": "reports/M2.pdf", "M5": "reports/M5.pdf"}
+            self.assertEqual(store_daily_report(self.connection, root, pdf_keys=pdf_keys)["status"], "updated")
+            self.assertEqual(store_daily_report(self.connection, root, pdf_keys=pdf_keys)["status"], "exists")
+            self.assertEqual(store_daily_report(self.connection, root)["status"], "exists")
+
+        stored_keys = dict(self.connection.execute("SELECT domain_code, pdf_key FROM report").fetchall())
+        self.assertEqual(stored_keys, pdf_keys)
 
         rows = self.connection.execute(
             "SELECT domain_code, body_paragraphs FROM report WHERE report_type='CUSTOM' ORDER BY domain_code"

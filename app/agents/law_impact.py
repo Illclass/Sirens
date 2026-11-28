@@ -22,7 +22,6 @@ from app.agents.history import past_reports_tool
 from app.agents.trend_tools import law_history_tool
 from app.agents.writing import write_with_evidence
 from app.embeddings import embed_texts
-from app.rag.laws.retriever import search_laws
 from app.reports.evidence import load_routing
 
 
@@ -246,9 +245,9 @@ def _impact_check(domains):
     return check
 
 
-def law_impact_toolbox(*, law_search=search_laws, embed=embed_texts):
+def law_impact_toolbox(*, law_search=None, embed=embed_texts):
     return ToolBox([
-        subject_document_tool(), law_search_tool(search=law_search),
+        subject_document_tool(), law_search_tool(search=law_search, embed=embed),
         document_search_tool(("instruction", "revision", "lawmaking", "press", "statute"), embed=embed),
         law_history_tool(), past_reports_tool(),
     ])
@@ -256,7 +255,7 @@ def law_impact_toolbox(*, law_search=search_laws, embed=embed_texts):
 
 def analyze_law_change(connection, document_id, *, client=None, model=DEFAULT_MODEL,
                        limits=Limits(max_steps=4, max_calls_per_step=4, max_calls=14),
-                       law_search=search_laws, embed=embed_texts, routing=None, as_of=None):
+                       law_search=None, embed=embed_texts, routing=None, as_of=None):
     """개정 문서 한 건의 영향을 분석해 결과와 조사 기록을 돌려줍니다.
 
     입력: connection(DB, 읽기만 함), document_id, client·model, limits, law_search·embed·routing(테스트 대체용)

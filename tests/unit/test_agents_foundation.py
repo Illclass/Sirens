@@ -1,5 +1,6 @@
 import json
 import unittest
+from datetime import date
 from types import SimpleNamespace
 from unittest.mock import MagicMock
 
@@ -48,6 +49,24 @@ def cited_writer(state):
 
 
 class LawToolTests(unittest.TestCase):
+    def test_default_search_uses_the_database_and_report_date(self):
+        connection = MagicMock()
+        cur = connection.cursor.return_value.__enter__.return_value
+        cur.fetchall.return_value = [{**LAW_ROWS[0], "chunk_id": "split-part",
+                                       "source_url": "https://www.law.go.kr/법령"}]
+        embed = MagicMock(return_value=[[1.0] + [0.0] * 1535])
+        as_of = date(2026, 11, 29)
+        call, found = ToolBox([law_search_tool(embed=embed)]).call(
+            request(query="밀폐공간", top_k=2), ToolContext(connection=connection, as_of=as_of), 1,
+        )
+
+        self.assertIsNone(call.error)
+        self.assertEqual(found[0].evidence_id, "law:split-part")
+        self.assertEqual(found[0].source_url, cur.fetchall.return_value[0]["source_url"])
+        self.assertEqual(cur.execute.call_args.args[1]["as_of"], as_of)
+        self.assertEqual(cur.execute.call_args.args[1]["limit"], 2)
+        embed.assert_called_once_with(["밀폐공간"])
+
     def test_search_results_become_traceable_evidence(self):
         call, found = toolbox().call(request(query="밀폐공간 산소농도 측정", top_k=2), ToolContext(), 1)
 

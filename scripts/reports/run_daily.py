@@ -12,8 +12,8 @@
 - 심층 분석이 실패해도 리포트를 만듭니다. 분석이 복구되면 저장된 초안에 붙여 HTML을 다시 만들고 PDF도 갱신 대상으로 둡니다.
 - 근거 수집이나 초안 생성이 실패하면 멈추고 1을 돌려줍니다.
 - --store는 같은 날짜의 리포트가 바뀌면 DB를 갱신하고, 요청한 분석이 미완료면 적재를 보류합니다.
-- PDF는 크롬(크로미움)으로 인쇄합니다. REPORT_CHROME_PATH 또는 PATH에서 찾고, 없으면 PDF 단계만 건너뜁니다.
-- 스케줄과 서버 환경(크롬 설치, 비밀값)은 인프라에서 정합니다. 서버 수집 배치가 끝난 뒤 실행해야 전날 자료가 들어갑니다.
+- --pdf는 Chromium으로 로컬 파일을 생성합니다. --publish-pdf는 --store와 함께 S3에 업로드하고 PDF 키를 저장합니다.
+- 서버 수집 배치가 끝난 뒤 실행해야 전날 자료가 들어갑니다.
 """
 import argparse
 import fcntl
@@ -28,11 +28,13 @@ from datetime import date, datetime, timezone
 from pathlib import Path
 
 import psycopg
+from botocore.exceptions import BotoCoreError, ClientError
 from dotenv import load_dotenv
 
 from app.paths import DATA_DIR, ENV_FILE
 from app.reports.analyses import add_impact_references, attach_analyses
 from app.reports.evidence import load_routing
+from app.reports.pdf_storage import upload_report_pdfs
 from app.reports.render import SIREN_URL_ENV, check_siren_url_template, write_report_files
 from app.reports.store import store_daily_report
 from scripts.reports import analyze_daily, collect_evidence, generate_daily
@@ -67,9 +69,13 @@ def print_pdfs(chrome, html_dir, pdf_dir):
 
     with tempfile.TemporaryDirectory(dir=pdf_dir.parent, prefix=".pdf-") as staging, \
             tempfile.TemporaryDirectory(prefix="report-chrome-") as profile:
+        flags = ["--headless=new", "--disable-gpu", "--disable-dev-shm-usage", "--no-pdf-header-footer"]
+        if os.getenv("REPORT_CHROME_NO_SANDBOX") == "1":
+            flags.append("--no-sandbox")
+
         for page in sorted(html_dir.glob("*.html")):
             target = Path(staging) / f"{page.stem}.pdf"
-            subprocess.run([chrome, "--headless=new", "--disable-gpu", "--no-pdf-header-footer",
+            subprocess.run([chrome, *flags,
                             f"--user-data-dir={profile}", f"--print-to-pdf={target}", page.resolve().as_uri()],
                            check=True, capture_output=True, timeout=120)
 
@@ -188,7 +194,17 @@ def main(argv=None):
     parser.add_argument("--no-analysis", action="store_true", help="심층 분석 없이 리포트를 만듭니다")
     parser.add_argument("--pdf", action="store_true", help="크롬으로 분야별 PDF를 만듭니다")
     parser.add_argument("--store", action="store_true", help="리포트를 DB(report·report_content·content_domain)에 적재합니다")
+    parser.add_argument("--publish-pdf", action=argparse.BooleanOptionalAction,
+                        help="PDF를 S3에 올리고 DB에 키를 저장합니다. --store와 함께 사용합니다.")
     args = parser.parse_args(argv)
+
+    if args.publish_pdf is None:
+        args.publish_pdf = args.store and os.getenv("REPORT_PUBLISH_PDF") == "1"
+
+    if args.publish_pdf and not args.store:
+        parser.error("--publish-pdf는 --store와 함께 사용하세요.")
+
+    args.pdf = args.pdf or args.publish_pdf
 
     if not args.no_analysis and args.workers < 1:
         parser.error("--workers는 1 이상이어야 합니다.")
@@ -309,9 +325,15 @@ def run_day(args, folder):
         load_dotenv(ENV_FILE)
 
         try:
+            store_options = {}
+
+            if args.publish_pdf:
+                bundle = json.loads((report / "reports.json").read_text(encoding="utf-8"))
+                store_options["pdf_keys"] = upload_report_pdfs(pdf, args.report_date, bundle["reports"])
+
             with psycopg.connect(os.environ["DATABASE_URL"], connect_timeout=5) as connection:
-                stored = store_daily_report(connection, folder)
-        except (KeyError, OSError, ValueError, psycopg.Error) as error:
+                stored = store_daily_report(connection, folder, **store_options)
+        except (KeyError, OSError, ValueError, psycopg.Error, BotoCoreError, ClientError) as error:
             run.step("store", "failed", started, error=f"{type(error).__name__}: {error}")
             print(f"경고: 리포트 DB 적재 실패 ({type(error).__name__})", file=sys.stderr)
             return 1

@@ -4,8 +4,11 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
+from app.reports.pdf_storage import upload_report_pdfs
+from app.storage.s3_client import S3BucketSettings
 from scripts.reports import run_daily
 from tests.unit.test_report_analyses import INCIDENT, bundle_with, incident_output
+from tests.unit.test_siren_images import S3
 
 
 def argument(argv, name):
@@ -197,6 +200,56 @@ class RunDailyTests(unittest.TestCase):
 
         self.assertIn("크롬", self.record()["steps"]["pdf"]["reason"])
         self.assertEqual(self.record()["steps"]["analyses"]["status"], "skipped")
+
+    def test_batch_pdf_publication_passes_confirmed_keys_to_the_store(self):
+        bundle, _ = bundle_with({})
+        keys = {None: "reports/index.pdf", "M6": "reports/M6.pdf"}
+        result = {"targets": [], "analyses": {}}
+        env = {"DATABASE_URL": "postgresql://x/y", "REPORT_PUBLISH_PDF": "1"}
+
+        with patch.dict("os.environ", env), patch.object(run_daily, "find_chrome", return_value="chromium"), \
+                patch.object(run_daily, "print_pdfs", return_value=["index.pdf", "M6.pdf"]) as render, \
+                patch.object(run_daily, "upload_report_pdfs", return_value=keys), \
+                patch.object(run_daily.psycopg, "connect"), patch.object(run_daily, "store_daily_report",
+                                                                        return_value={"status": "stored"}) as store:
+            self.assertEqual(FakeSteps(analysis_result=result, report_bundle=bundle).run(self.root, "--store"), 0)
+
+        render.assert_called_once()
+        self.assertEqual(store.call_args.kwargs, {"pdf_keys": keys})
+
+    def test_publish_failure_keeps_unverified_pdf_keys_out_of_database(self):
+        bundle, _ = bundle_with({})
+
+        with patch.object(run_daily, "upload_report_pdfs", side_effect=OSError("upload failed")), \
+                patch.object(run_daily, "find_chrome", return_value="chromium"), \
+                patch.object(run_daily, "print_pdfs", return_value=["index.pdf", "M6.pdf"]), \
+                patch.object(run_daily, "store_daily_report") as store, patch("sys.stderr"):
+            code = FakeSteps(report_bundle=bundle).run(self.root, "--store", "--no-analysis", "--publish-pdf")
+
+        self.assertEqual(code, 1)
+        self.assertEqual(self.record()["steps"]["store"]["status"], "failed")
+        store.assert_not_called()
+
+    def test_pdf_upload_validates_all_files_and_reuses_identical_objects(self):
+        s3 = S3()
+        settings = S3BucketSettings("offline-reports", "ap-northeast-2")
+        (self.root / "index.pdf").write_bytes(b"%PDF-1.7 test daily")
+        (self.root / "M6.pdf").write_bytes(b"<html>")
+
+        def upload():
+            return upload_report_pdfs(self.root, "2026-11-13", ["M6"], client=s3, settings=settings)
+
+        with self.assertRaises(ValueError):
+            upload()
+        self.assertEqual(s3.puts, [])
+
+        (self.root / "M6.pdf").write_bytes(b"%PDF-1.7 test custom")
+        keys = upload()
+        self.assertEqual(keys, upload())
+        self.assertEqual(len(s3.puts), 2)
+        self.assertTrue(keys[None].endswith("/index.pdf"))
+        self.assertTrue(keys["M6"].endswith("/M6.pdf"))
+        self.assertTrue(all(item["ContentType"] == "application/pdf" for item in s3.puts))
 
     def test_store_runs_only_when_asked_and_records_its_result(self):
         FakeSteps().run(self.root)
