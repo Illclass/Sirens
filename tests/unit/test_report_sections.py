@@ -32,7 +32,8 @@ class SectionLayoutTests(unittest.TestCase):
         header = markup.split('id="priority-title"', 1)[0]
         parts = sections(markup)
 
-        self.assertIn(f"○ {ENTRY['title']} <span class=\"review-label\">· 주 담당</span>", parts["incident"])
+        self.assertIn(ENTRY["title"], parts["incident"])
+        self.assertNotIn("· 주 담당", parts["incident"])
         self.assertIn("주요 마감일 · 의견 제출", header)
         self.assertIn('id="deadline-1"', header)
         self.assertEqual(list(parts), ["incident"])  # 소식이 없는 법령·판결·보도자료 섹션은 싣지 않습니다.
@@ -154,8 +155,8 @@ class CompanyIndexTests(unittest.TestCase):
         self.assertEqual(parts["incident"].count('class="report-item report-brief"'), 1)
         self.assertIn(ENTRY["title"], parts["incident"])
         self.assertNotIn("참조용 제목", parts["incident"])
-        self.assertIn('href="M6.html#incident-1">M6 주 담당</a>', parts["incident"])
-        self.assertIn('href="M5.html#incident-1">M5 참조</a>', parts["incident"])
+        self.assertIn('href="M6.html#incident-1">M6</a>', parts["incident"])
+        self.assertIn('href="M5.html#incident-1">M5</a>', parts["incident"])
         self.assertIn('id="incident-1"', render_daily_report(bundle, "M5"))
 
     def test_deadline_and_priority_link_to_the_domain_report(self):

@@ -267,9 +267,9 @@ class LawImpactInReportTests(unittest.TestCase):
     def test_law_agent_impact_replaces_the_draft_action_rows(self):
         markup = render_daily_report(self.law_bundle(), "M6")
 
-        self.assertIn('확인·조치 <span class="report-ai-tag">AI 조사</span>', markup)
         # 담당자에게 일을 배정하는 '할 일'은 싣지 않고 업무 영향만 씁니다.
-        self.assertIn("<dt>업무 영향</dt><dd>공유 자료 변경</dd>", markup)
+        self.assertIn('<dt>업무 영향</dt><dd>공유 자료 변경 <span class="report-ai-tag">AI 조사</span></dd>', markup)
+        self.assertNotIn('class="report-group">확인·조치', markup)
         self.assertNotIn("<dt>할 일</dt>", markup)
         self.assertNotIn("<dt>전달 대상</dt>", markup)
 
@@ -303,7 +303,8 @@ class LawImpactInReportTests(unittest.TestCase):
         markup = render_daily_report(bundle, "M6")
 
         self.assertIn("<dt>전달 대상</dt>", markup)
-        self.assertIn('확인·조치 <span class="report-ai-tag">AI 제안</span>', markup)
+        self.assertIn('<span class="report-ai-tag">AI 제안</span></dd>', markup)
+        self.assertNotIn('class="report-group">확인·조치', markup)
 
     def test_domains_the_agent_found_affected_get_the_change_as_a_reference(self):
         bundle = self.law_bundle()
@@ -319,8 +320,8 @@ class LawImpactInReportTests(unittest.TestCase):
         reference = bundle["reports"]["M5"]["references"][0]
         self.assertEqual((reference["priority"], reference["ai_impact"]["task"]), ("none", "중대재해 대응 매뉴얼"))
         markup = render_daily_report(bundle, "M5")
-        self.assertIn("· AI 판단", markup)
-        self.assertIn("<dt>업무 영향</dt><dd>신고 대상 확대</dd>", markup)
+        self.assertNotIn("· AI 판단", markup)
+        self.assertIn('<dt>업무 영향</dt><dd>신고 대상 확대 <span class="report-ai-tag">AI 조사</span></dd>', markup)
 
 
 class AnalysisPriorityTests(unittest.TestCase):

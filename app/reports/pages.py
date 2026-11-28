@@ -10,16 +10,16 @@ from html.parser import HTMLParser
 
 PAGE_HEIGHT = 1005         # A4 297mm에서 위아래 여백 31mm를 뺀 높이(96dpi px)
 FULL_WIDTH = 680           # 좌우 여백 15mm를 뺀 본문 폭
-ENTRY_WIDTH = 680 - 132    # 항목 두 열 중 본문 열(구분 열 118px + 간격 14px 제외)
+ENTRY_WIDTH = FULL_WIDTH - 132  # 구분 열 118px와 열 사이 간격 14px를 뺀 폭
 # (글자 크기 px, 줄 높이 px, 블록 뒤 간격 px)
 STYLES = {
-    "entry": (12.0, 19.2, 15), "entry_li": (12.0, 19.2, 14), "entry_line": (12.0, 19.2, 12), "h1": (26.7, 40, 30), "h2": (16.7, 26, 30),
-    "h3": (14.0, 22.4, 8), "date": (12.0, 19.2, 8), "body": (13.3, 21.3, 11), "row": (11.3, 18, 8),
-    "group": (13.5, 21.6, 30),
+    "entry": (12.0, 20.6, 20), "entry_li": (12.0, 20.6, 16), "entry_line": (12.0, 20.6, 16),
+    "h1": (26.7, 40, 30), "h2": (16.7, 26, 39), "h3": (14.0, 22.4, 8),
+    "date": (12.0, 19.2, 14), "body": (13.3, 21.3, 14), "row": (11.3, 18, 8),
+    "group": (12.0, 21.0, 28),
 }
-ITEM_GAP = 48              # 항목 사이 구분선과 위아래 간격
-# 크롬 PDF 인쇄로 보정: 실제 = 1.021 × 추정 − 0.165. 분야 리포트 28건(1~5쪽, 목록·줄 간격 넓힌 뒤)에서
-# 최대 오차 0.31쪽, RMSE 0.10쪽. 짧은 리포트의 고정 여백과 긴 리포트의 쪽 나눔 빈칸 차이를 맞춥니다.
+ITEM_GAP = 58              # 항목 사이 구분선과 위아래 간격
+# 기존 크롬 PDF 표본의 보정 계수로 고정 여백과 쪽 나눔 빈칸 차이를 맞춥니다.
 CALIBRATION = (1.021, -0.165)
 
 
@@ -72,7 +72,7 @@ class _Layout(HTMLParser):
         text = " ".join("".join(parts).split())
 
         if name == "dt" and "report-group" not in classes:
-            return  # 구분 열은 같은 행의 본문 열 높이에 포함됩니다.
+            return  # 구분 열의 높이는 같은 행의 본문에 포함됩니다.
 
         if not text and name in ("dd", "li") and self.entry_depth:
             # 목록·줄로만 채운 행과 목록 항목도 간격은 차지합니다(글 높이는 안쪽 li·p에서 셉니다).
