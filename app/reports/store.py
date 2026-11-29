@@ -109,8 +109,8 @@ def build_paragraphs(bundle, payload):
 def unassigned_paragraphs(bundle, payload):
     """전사 브리핑에는 실리지만 어느 분야에도 배정되지 않은 보고 대상일 소식입니다(DAILY 본문 전용).
 
-    전사 브리핑(render_company.render_index)과 같은 기준·문장을 씁니다. group이 'unassigned'라서
-    분야별 항목 조회(주 담당·참조)와 인용 테이블에는 섞이지 않습니다.
+    전사 브리핑(render_company.render_index)과 같은 기준·문장을 씁니다. kind·group을 따로 둬서
+    분야별 항목 조회(주 담당·참조), 백엔드 리포트 상세(LEAD·SECTION·OTHER), 과거 리포트 검색에 섞이지 않습니다.
     """
 
     assigned = {item["evidence_id"] for report in bundle["reports"].values() for group in GROUPS
@@ -124,9 +124,11 @@ def unassigned_paragraphs(bundle, payload):
             continue
 
         facts = record.get("description") or record.get("major_changes") or record.get("body_excerpt")
+        # reports.json의 근거에는 content_id가 없어 원본 근거(evidence.json)에서 가져옵니다(소식 상세 이동용).
+        source = payload["evidence"].get(key, {})
         paragraphs.append({
-            "kind": "OTHER", "group": "unassigned", "domain": None, "evidence_id": key,
-            "content_id": record.get("content_id"), "feed": record.get("feed"),
+            "kind": "BRIEFING_ITEM", "group": "unassigned", "domain": None, "evidence_id": key,
+            "content_id": source.get("content_id", record.get("content_id")), "feed": record.get("feed"),
             "title": record.get("title") or COMPANY_SECTIONS[code], "facts": facts,
             "accident_date": record.get("accident_date"), "published_date": record.get("published_date"),
             "accident_type": record.get("accident_type"), "region": record.get("region"),

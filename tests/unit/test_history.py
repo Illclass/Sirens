@@ -43,6 +43,14 @@ class PastReportTests(unittest.TestCase):
 
         self.assertEqual([(item["report_id"], item["paragraph"]["evidence_id"]) for item in found], [(3, "siren:old"), (2, "x")])
 
+    def test_only_domain_items_are_searched(self):
+        connection = MagicMock()
+        connection.execute.return_value.fetchall.return_value = []
+        past_paragraphs(connection, "2026-11-13")
+
+        # 검토 후보와 전사 브리핑 전용 미배정 소식(domain 없음)은 과거 리포트 근거로 쓰지 않습니다.
+        self.assertIn("->>'group' IN ('primary', 'references')", connection.execute.call_args.args[0])
+
     def test_tool_evidence_points_back_to_the_source(self):
         context = ToolContext(connection=database([(3, date(2026, 11, 12), PAST)]),
                               extra={"subject": {"published_date": "2026-11-13"}})

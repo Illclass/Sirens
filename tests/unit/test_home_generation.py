@@ -141,7 +141,10 @@ class HomeBatchTests(unittest.TestCase):
         key = self.bundle["reports"]["M6"]["primary"][0]["evidence_id"]
         self.bundle["evidence"]["siren:unassigned"] = {**self.bundle["evidence"][key], "title": "미배정 사고"}
         (self.folder / "report" / "reports.json").write_text(json.dumps(self.bundle), encoding="utf-8")
-        (self.folder / "evidence.json").write_text(json.dumps(self.bundle), encoding="utf-8")
+        # 원본 근거(evidence.json)에만 content_id가 있습니다(reports.json 근거에는 없음).
+        payload = json.loads(json.dumps(self.bundle))
+        payload["evidence"]["siren:unassigned"]["content_id"] = 77
+        (self.folder / "evidence.json").write_text(json.dumps(payload), encoding="utf-8")
         self.source = home_source(self.bundle, self.bundle)
         self.assertEqual(len(self.source["items"]), 2)
         result = {"source": self.source, "model": "m", "overview": "요약", "topics": []}
@@ -167,8 +170,9 @@ class HomeBatchTests(unittest.TestCase):
         self.assertIn(("CUSTOM", "M6"), saved)
         self.assertTrue(all(block["kind"] != HOME_SUMMARY_KIND and block.get("group") != "unassigned"
                             for (kind, _), blocks in saved.items() if kind == "CUSTOM" for block in blocks))
-        self.assertEqual([block["evidence_id"] for block in saved["DAILY", None] if block.get("group") == "unassigned"],
-                         ["siren:unassigned"])
+        self.assertEqual([(block["kind"], block["evidence_id"], block["content_id"])
+                          for block in saved["DAILY", None] if block.get("group") == "unassigned"],
+                         [("BRIEFING_ITEM", "siren:unassigned", 77)])
 
 
 if __name__ == "__main__":

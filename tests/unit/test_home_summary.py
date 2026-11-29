@@ -35,7 +35,7 @@ class HomeSummaryTests(unittest.TestCase):
         base = payload["evidence"][INCIDENT]
 
         for index in range(3):
-            payload["evidence"][f"siren:new-{index}"] = {**base, "title": f"미배정 사고 {index}",
+            payload["evidence"][f"siren:new-{index}"] = {**base, "title": f"미배정 사고 {index}", "content_id": 100 + index,
                                                          "description": f"작업자가 떨어져 사망. 사례 {index}"}
 
         bundle = generate_daily_reports(payload, client=model_client(ENTRY))
@@ -50,8 +50,12 @@ class HomeSummaryTests(unittest.TestCase):
             self.assertIn(f">{escape(item['title'])}</a></h3>", markup)
             self.assertIn(escape(item["summary"]), markup)
 
-        # 미배정 블록은 분야별 항목 조회(주 담당·참조)에 섞이지 않도록 별도 그룹입니다.
-        self.assertEqual({block["group"] for block in unassigned_paragraphs(bundle, payload)}, {"unassigned"})
+        # 미배정 블록은 분야별 항목 조회(주 담당·참조)와 백엔드 리포트 상세(LEAD·SECTION·OTHER)에 섞이지 않습니다.
+        unassigned = unassigned_paragraphs(bundle, payload)
+        self.assertEqual({(block["kind"], block["group"]) for block in unassigned}, {("BRIEFING_ITEM", "unassigned")})
+        # reports.json 근거에는 content_id가 없어도 원본 근거의 값으로 소식 상세에 이동할 수 있습니다.
+        self.assertNotIn("content_id", bundle["evidence"]["siren:new-0"])
+        self.assertEqual(sorted(block["content_id"] for block in unassigned), [100, 101, 102])
 
     def test_long_and_file_name_siren_titles_match_the_briefing(self):
         description = ("'26년 11월 12일(목) 10:12경 부산 부산진구 소재 대학교 내에서 "
@@ -125,6 +129,17 @@ class HomeSummaryTests(unittest.TestCase):
         self.assertEqual((result["status"], result["total"], result["topic_count"]), ("ready", 0, 0))
         self.assertEqual([section["count"] for section in result["sections"]], [0, 0, 0, 0])
         self.assertEqual(result["collection"], "새로 모은 소식이 없습니다.")
+
+    def test_only_accident_news_is_marked_fatal(self):
+        blocks = [
+            block("document:1", "MOEL_PRESS", "중대재해 사망사고 감축 대책 발표", "사망사고를 줄이기 위한 대책을 발표했다."),
+            block("document:2", "MOEL_LAWMAKING", "집무규정 행정예고", "규정을 정비한다."),
+            block("siren:a", "KOSHA_SIRENS", "지게차 부딪힘 사고", "작업자가 다쳤다."),
+        ]
+        topics = home_summary(date(2026, 11, 29), {"report_id": 1, "blocks": blocks})["topics"]
+
+        self.assertEqual([(topic["section"], topic["fatal"]) for topic in topics],
+                         [("siren", False), ("law", False), ("moel", False)])
 
     def test_missing_daily_report_is_preparing(self):
         connection = MagicMock()

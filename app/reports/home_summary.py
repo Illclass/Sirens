@@ -20,6 +20,7 @@ from app.reports.render_company import (
 # 홈 화면의 소식 목록·도넛과 같은 이름과 순서입니다.
 HOME_SECTIONS = {"news": "중대재해 뉴스", "siren": "사이렌", "law": "법령", "moel": "고용노동부 소식"}
 FATAL = re.compile(r"사망|숨[지진졌져]")
+ACCIDENT_SECTIONS = {"siren", "news"}
 # 일일 리포트 배치가 만든 AI 요약(app/reports/home_generation.py)은 실행 폴더의 이 파일에 남고,
 # DB 적재 때 DAILY 본문에 이 종류의 블록으로 붙습니다.
 HOME_SUMMARY_FILE = "home_summary.json"
@@ -77,7 +78,8 @@ def briefing_items(blocks, target_date):
             "evidence_id": key, "content_id": block.get("content_id"),
             "siren_id": _evidence_siren_id(key) if code == "siren" else None,
             "source_url": block.get("source_url"),
-            "fatal": bool(FATAL.search(title) or FATAL.search(summary)),
+            # 사고 소식(사이렌·중대재해 뉴스)만 사망 여부를 봅니다. '사망사고 감축 대책' 같은 보도자료는 제외합니다.
+            "fatal": code in ACCIDENT_SECTIONS and bool(FATAL.search(title) or FATAL.search(summary)),
             "accident_date": block.get("accident_date"),
         })
 
