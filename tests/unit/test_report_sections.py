@@ -148,56 +148,106 @@ class DeadlineTableTests(unittest.TestCase):
 
 
 class CompanyIndexTests(unittest.TestCase):
-    def test_shared_item_is_listed_once_with_links_to_each_domain_card(self):
-        bundle = shared_bundle()
-        parts = sections(render_index(bundle))
-
-        self.assertEqual(parts["incident"].count('class="report-item report-brief"'), 1)
-        self.assertIn(ENTRY["title"], parts["incident"])
-        self.assertNotIn("참조용 제목", parts["incident"])
-        self.assertIn('href="M6.html#incident-1">M6</a>', parts["incident"])
-        self.assertIn('href="M5.html#incident-1">M5</a>', parts["incident"])
-        self.assertIn('id="incident-1"', render_daily_report(bundle, "M5"))
-
-    def test_deadline_and_priority_link_to_the_domain_report(self):
-        markup = render_index(shared_bundle())
-        parts = sections(markup)
-
-        header = markup.split('id="priority-title"', 1)[0]
-        self.assertIn("주요 마감일 · 의견 제출", header)
-        self.assertIn('href="M6.html#deadline-1">M6</a>', header)
-        self.assertIn("<span class=\"deadline-dday\">D-1</span>", header)
-        self.assertNotIn("의견 제출 안내", parts["law"])
-        priority = markup.split('id="priority-title"', 1)[1].split('id="incident-title"', 1)[0]
-        self.assertIn('href="M6.html#incident-1">M6</a>', priority)
-        self.assertIn('href="M6.html#deadline-1">M6</a>', priority)
-
-    def test_shared_priority_ranks_the_strongest_reason_and_keeps_both_links(self):
+    def test_shared_siren_uses_the_primary_summary_once(self):
         bundle = shared_bundle()
         reports = bundle["reports"]
-        work_priority = next(item for item in reports["M6"]["priorities"] if item["evidence_id"] == INCIDENT)
-        reports["M5"]["priorities"] = [{**work_priority, "reason": "operational_change", "text": "나중에 점검표 변경"}]
+        reports["M5"]["references"][0] = {**reports["M5"]["references"][0], "facts": "참조 분야만의 요약"}
         bundle["reports"] = {"M5": reports["M5"], "M6": reports["M6"]}
+        markup = render_index(bundle)
+        lead = reports["M6"]["primary"][0]
 
-        priority = render_index(bundle).split('id="priority-title"', 1)[1].split('id="incident-title"', 1)[0]
+        self.assertEqual(markup.count(ENTRY["title"]), 1)
+        self.assertIn(lead["facts"], markup)
+        self.assertNotIn("참조 분야만의 요약", markup)
+        self.assertIn('href="https://example.test/kosha"', markup)
+        self.assertIn('id="siren-title">사이렌 <span>1건</span>', markup)
 
-        self.assertLess(priority.index(ENTRY["priority_line"]), priority.index("공식 의견 제출"))
-        self.assertNotIn("나중에 점검표 변경", priority)
-        self.assertIn('href="M5.html#incident-1">M5</a>', priority)
-        self.assertIn('href="M6.html#incident-1">M6</a>', priority)
+    def test_company_design_and_four_source_panels_are_separate_from_domain_reports(self):
+        bundle = shared_bundle()
+        record = bundle["evidence"][INCIDENT]
+        entries = bundle["reports"]["M6"]["primary"]
 
-    def test_empty_day_shows_no_news_in_every_section(self):
+        for feed, title in (("NAVER_NEWS", "사고 기사"), ("NEWS_VERDICT", "판결 기사"),
+                            ("MOEL_REVISION", "법령 개정"), ("MOEL_PRESS", "고용노동부 발표")):
+            bundle["evidence"][feed] = {**record, "feed": feed}
+            entries.append({**entries[0], "evidence_id": feed, "title": title})
+
+        markup = render_index(bundle)
+        panels = {}
+
+        for code in ("siren", "news", "law", "moel"):
+            fragment = markup.split(f'id="{code}-title"', 1)[1]
+            panels[code] = fragment.split("</section>", 1)[0]
+
+        self.assertIn("사고 기사", panels["news"])
+        self.assertNotIn("판결 기사", panels["news"])
+        self.assertIn("법령 개정", panels["law"])
+        self.assertIn("고용노동부 발표", panels["moel"])
+        self.assertNotRegex(markup, r"\bM[1-7]\b")
+        self.assertNotIn("먼저 확인", markup)
+        self.assertNotIn("주요 마감일", markup)
+        self.assertNotIn(".report-sheet", markup)
+
+        domain_markup = render_daily_report(bundle, "M6")
+        self.assertIn("먼저 확인", domain_markup)
+        self.assertIn("M6", domain_markup)
+        self.assertNotIn(".company-panels", domain_markup)
+
+    def test_empty_day_keeps_the_four_panels(self):
         markup = render_index(generate_daily_reports(evidence_payload(section=None)))
 
-        for code, part in sections(markup).items():
-            self.assertIn("소식 없음", part, code)
+        for code in ("siren", "news", "law", "moel"):
+            self.assertIn(f'id="{code}-title"', markup)
 
-        self.assertIn("새로 배정된 소식이 없습니다", markup)
+        self.assertEqual(markup.count("새 소식 없음"), 4)
+
+    def test_company_shows_all_in_period_sirens_even_without_domain_assignments(self):
+        payload = evidence_payload()
+        base = payload["evidence"][INCIDENT]
+
+        for index in range(3):
+            key = f"siren:new-{index}"
+            payload["evidence"][key] = {**base, "title": f"미배정 사고 {index}"}
+
+        bundle = generate_daily_reports(payload, client=model_client(ENTRY))
+        markup = render_index(bundle)
+        sirens = markup.split('id="siren-title"', 1)[1].split("</section>", 1)[0]
+
+        self.assertEqual(sirens.count("<h3>"), 4)
+        self.assertIn("미배정 사고 2", sirens)
+
+    def test_siren_includes_the_image_related_news_and_prevention_law(self):
+        bundle = shared_bundle()
+        record = bundle["evidence"][INCIDENT]
+        record["source_image_url"] = "https://example.test/card.png"
+        record["related_news"] = [{"source_url": "https://example.test/article", "title": "관련 사고 기사",
+                                   "relation_type": "REPRESENTATIVE_NEWS"}]
+        record["related_laws"] = [{"law_name": "산업안전보건기준에 관한 규칙", "article_number": "제44조",
+                                   "source_url": "https://example.test/law", "basis": "related_work"}]
+
+        markup = render_index(bundle)
+
+        self.assertIn('<img src="https://example.test/card.png"', markup)
+        self.assertIn("관련 사고 기사 · 대표 기사", markup)
+        self.assertIn("제44조 · 예방 참고", markup)
+
+    def test_company_labels_all_four_law_publication_types(self):
+        bundle = shared_bundle()
+        record = bundle["evidence"][INCIDENT]
+
+        for index, (feed, kind) in enumerate((("MOEL_LAWMAKING", "입법"), ("MOEL_LAWMAKING", "행정"),
+                                               ("MOEL_REVISION", None), ("MOEL_INSTRUCTION", None))):
+            bundle["evidence"][str(index)] = {**record, "feed": feed, "notice_kind": kind}
+
+        markup = render_index(bundle)
+
+        for label in ("입법예고", "행정예고", "최근 제·개정", "훈령·예규·고시"):
+            self.assertIn(f'<p class="company-kind">{label}</p>', markup)
 
     def test_index_siren_link_uses_the_frontend_template(self):
         markup = render_index(shared_bundle(), siren_url="https://app.example.test/sirens/{siren_id}")
 
-        self.assertIn('href="https://app.example.test/sirens/example"', sections(markup)["incident"])
+        self.assertIn('href="https://app.example.test/sirens/example"', markup)
 
 
 if __name__ == "__main__":

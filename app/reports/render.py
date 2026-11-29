@@ -15,6 +15,7 @@ from app.reports.pages import estimate_pages
 
 
 STYLE_PATH = Path(__file__).with_name("report.css")
+COMPANY_STYLE_PATH = STYLE_PATH.with_name("company_report.css")
 FONT_DIR = STYLE_PATH.with_name("fonts")
 SIREN_ID_FIELD = "{siren_id}"
 SIREN_URL_ENV = "REPORT_SIREN_URL_TEMPLATE"
@@ -37,23 +38,25 @@ def _day(value, *, year=False):
     return date.fromisoformat(value).strftime("%Y. %m. %d." if year else "%m. %d.")
 
 
+def _safe_http_url(url):
+    try:
+        parsed = urlsplit(url or "")
+        return parsed.scheme in {"http", "https"} and parsed.hostname and not parsed.username and not parsed.password
+    except ValueError:
+        return False
+
+
 def _link(url, title):
     safe_title = escape(title)
 
-    try:
-        parsed = urlsplit(url or "")
-        safe = parsed.scheme in {"http", "https"} and parsed.hostname and not parsed.username and not parsed.password
-    except ValueError:
-        safe = False
-
-    if not safe:
+    if not _safe_http_url(url):
         return safe_title
 
     return f'<a href="{escape(url, quote=True)}" target="_blank" rel="noopener noreferrer">{safe_title}</a>'
 
 
-def _document(title, article):
-    style = STYLE_PATH.read_text(encoding="utf-8")
+def _document(title, article, *, style_path=STYLE_PATH):
+    style = style_path.read_text(encoding="utf-8")
     return f"""<!doctype html>
 <html lang="ko">
 <head>
@@ -710,149 +713,158 @@ def _render_domain(bundle, domain, siren_url, details, compact_others):
 </article>""")
 
 
-def _domain_link(domain, anchor):
-    """분야 리포트의 해당 항목으로 연결합니다."""
+COMPANY_SECTIONS = {
+    "siren": "사이렌",
+    "news": "중대재해 뉴스",
+    "law": "법령·제도 동향",
+    "moel": "고용노동부 신규소식",
+}
+COMPANY_SECTION_FEEDS = {
+    "KOSHA_SIRENS": "siren",
+    **dict.fromkeys(NEWS_FEEDS, "news"),
+    **{feed: "law" for feed, section in SECTION_FEEDS.items() if section == "law"},
+    "MOEL_PRESS": "moel",
+    "MOEL_ACCIDENT_INVESTIGATION": "moel",
+}
 
-    href = escape(f"{domain}.html#{anchor}", quote=True)
-    return f'<a class="report-domain-link" href="{href}">{escape(domain)}</a>'
+
+def _company_excerpt(text):
+    """첫 문장을 사용하고, 한 칸에 담기 어려운 문장은 원문 링크로 이어 줍니다."""
+
+    lines = (re.sub(r"^(?:[가-하]|\d+)\.(?:\s+|$)", "", line.strip()) for line in text.splitlines())
+    line = next((line for line in lines if line), "")
+    sentence = re.split(r"(?<=[가-힣][.!?])\s+", line, maxsplit=1)[0]
+    return sentence if len(sentence) <= 240 else ""
 
 
-def _brief(code, key, entry, siren_template):
-    """전사 종합 섹션의 한 소식: 제목, 날짜, 원문 링크, 배정된 분야 리포트 링크."""
+def _company_law_kind(record):
+    if record["feed"] == "MOEL_REVISION":
+        return "최근 제·개정"
 
-    record = entry["record"]
-    title = escape(entry["title"])
+    if record["feed"] == "MOEL_INSTRUCTION":
+        return "훈령·예규·고시"
 
-    if record["feed"] == "KOSHA_SIRENS":
-        detail = _siren_url(siren_template, _evidence_siren_id(key), None)
-        title = _link(detail, entry["title"]) if detail else title
+    kind = record.get("notice_kind") or ""
+    title = record.get("title") or ""
 
-    meta = []
+    for value in ("입법", "행정"):
+        if kind == value or f"{value}예고" in title:
+            return f"{value}예고"
 
-    if record.get("accident_date"):
-        meta.append("사고일 " + _day(record["accident_date"]))
-    elif record.get("published_date"):
-        meta.append("게시일 " + _day(record["published_date"]))
+    return "입법·행정예고"
 
-    if record.get("opinion_end_date"):
-        meta.append("공식 의견 제출 " + _deadline(record))
 
-    if record.get("source_url"):
-        meta.append(_link(record["source_url"], "원문"))
+def _company_siren_details(record):
+    image = record.get("source_image_url")
+    source = record.get("source_url") or ""
 
-    links = " · ".join(_domain_link(domain, anchor) for domain, anchor in entry["links"])
-    news = _news_rows(record, siren_template)
+    if not image and "portal.kosha.or.kr/api/portal24/bizA/p/files/downloadAtchFile?" in source:
+        image = source  # 기존 reports.json에는 카드의 URL이 source_url에만 들어 있습니다.
+
+    image_markup = (f'<a class="company-siren-image" href="{escape(image, quote=True)}">'
+                    f'<img src="{escape(image, quote=True)}" alt="중대재해 사이렌 원본 카드"></a>'
+                    if _safe_http_url(image) else "")
+    news = {}
+
+    for article in record.get("related_news", []):
+        label = " · 대표 기사" if article.get("relation_type") == "REPRESENTATIVE_NEWS" else ""
+        news.setdefault(article["source_url"], _link(article["source_url"], article["title"] + label))
+
+    laws = []
+
+    for law in record.get("related_laws", []):
+        title = " ".join(part for part in (law["law_name"], law["article_number"], law.get("article_title")) if part)
+        basis = " · 예방 참고" if law.get("basis") == "related_work" else ""
+        laws.append(_link(law["source_url"], title + basis))
+
+    notes = "".join(f'<div class="company-references"><h4>{heading}</h4>'
+                    f'<ul>{"".join(f"<li>{link}</li>" for link in links)}</ul></div>'
+                    for heading, links in (("관련 뉴스", tuple(news.values())), ("관련 법령", laws)) if links)
+    return image_markup + notes
+
+
+def _company_panel(code, title, entries, siren_template):
+    rows = []
+
+    for key, (_, item, record) in entries:
+        url = record.get("source_url")
+        supporting = ""
+        kind = ""
+
+        if code == "siren":
+            url = _siren_url(siren_template, _evidence_siren_id(key), url)
+            supporting = _company_siren_details(record)
+        elif code == "law":
+            kind = f'<p class="company-kind">{_company_law_kind(record)}</p>'
+
+        summary = _company_excerpt(item["facts"] or "")
+        detail = f'<p>{escape(summary)}</p>' if summary else ""
+        rows.append(f'<li>{kind}<h3>{_link(url, item["title"])}</h3>{detail}{supporting}</li>')
+
+    body = f'<ul class="company-items">{"".join(rows)}</ul>' if rows else '<p class="company-empty">새 소식 없음</p>'
     return f"""
-    <article class="report-item report-brief" id="all-{code}-{entry['index']}">
-      <h3>{title}</h3>
-      <p class="report-date">{" · ".join(meta)}</p>
-      <p class="report-domain-links">분야 리포트 · {links}</p>{f'<dl class="report-entry-data">{news}</dl>' if news else ""}
-    </article>"""
+    <section aria-labelledby="{code}-title">
+      <h2 id="{code}-title">{title} <span>{len(entries)}건</span></h2>
+      {body}
+    </section>"""
 
 
 def render_index(bundle, *, siren_url=None):
-    """전사 일일 종합 리포트를 분야별 리포트와 같은 공문서 양식·출처 기준 4개 섹션으로 그립니다.
-
-    입력: bundle(reports.json 형식), siren_url(프론트엔드 사이렌 상세 URL 규칙, 선택)
-    출력: HTML 문자열. 여러 분야에 배정된 소식은 한 번만 표시하고 각 분야 리포트의 항목에 연결합니다.
-    LLM을 다시 호출하지 않고 분야별 결과만 모읍니다.
-    """
+    """보고 대상일에 게시된 근거를 출처별 네 칸에 모아 전사 브리핑을 만듭니다."""
 
     siren_template = check_siren_url_template(siren_url)
     evidence = bundle["evidence"]
     period = bundle["period"]
-    group_rank = {group: index for index, group in enumerate(GROUP_ORDER)}
-    reason_rank = {"before_work": 0, "due_soon": 1, "operational_change": 2}
-    combined = {code: {} for code in SECTIONS}
-    deadline_links, priorities, rows = {}, {}, []
+    combined = {code: {} for code in COMPANY_SECTIONS}
 
-    for domain, report in bundle["reports"].items():
-        layout = _domain_layout(report, evidence, period["as_of"])
-        assigned = len(layout["entries"])
-        reminders = len(report["deadline_reminders"])
-        rows.append(
-            f'<tr><th scope="row"><a href="{escape(domain, quote=True)}.html">{escape(domain)}</a></th>'
-            f'<td>{escape(report["name"])}</td><td>{assigned}건</td><td>{reminders}건</td></tr>'
-        )
+    for report in bundle["reports"].values():
+        for rank, group in enumerate(GROUP_ORDER):
+            for item in report[group]:
+                key = item["evidence_id"]
+                record = evidence[key]
 
-        for code, bucket in layout["buckets"].items():
-            for anchor, group, item, record in bucket:
-                entry = combined[code].setdefault(item["evidence_id"], {
-                    "record": record, "title": item["title"], "rank": group_rank[group], "links": [],
-                })
+                if record.get("published_date") != period["end"]:
+                    continue
 
-                # 여러 분야에 배정되면 주 담당 분야에서 작성한 제목을 우선합니다.
-                if group_rank[group] < entry["rank"]:
-                    entry.update(title=item["title"], rank=group_rank[group])
+                code = COMPANY_SECTION_FEEDS.get(record["feed"])
 
-                entry["links"].append((domain, anchor))
+                if code is None:
+                    continue
 
-        for key, anchor in layout["deadlines"].items():
-            deadline_links.setdefault(key, []).append((domain, anchor))
+                entries = combined[code]
+                previous = entries.get(key)
 
-        for item in report["priorities"]:
-            key = item["evidence_id"]
-            anchor = layout["deadlines"][key] if item["reason"] == "due_soon" else layout["anchors"][key]
-            priority = priorities.setdefault(key, {**item, "links": []})
+                # 같은 소식은 한 번만 싣고, 주 담당 분야에서 검토한 요약을 우선합니다.
+                if previous is None or rank < previous[0]:
+                    entries[key] = (rank, item, record)
 
-            if reason_rank.get(item["reason"], len(reason_rank)) < reason_rank.get(priority["reason"], len(reason_rank)):
-                priority.update(reason=item["reason"], title=item["title"], text=item["text"])
+    for key, record in evidence.items():
+        code = COMPANY_SECTION_FEEDS.get(record["feed"])
 
-            priority["links"].append((domain, anchor))
+        if code is None or record.get("published_date") != period["end"] or key in combined[code]:
+            continue
 
-    bodies = {}
+        summary = record.get("description") or record.get("major_changes") or record.get("body_excerpt")
+        combined[code][key] = (len(GROUP_ORDER), {"title": record.get("title") or COMPANY_SECTIONS[code],
+                                                 "facts": summary}, record)
 
-    for code, entries in combined.items():
-        ordered = _newest_first(entries.items(), lambda pair: pair[1]["record"], lambda pair: pair[0], code)
-        cards = []
+    panels = []
 
-        for index, (key, entry) in enumerate(ordered, 1):
-            entry["index"] = index
-            cards.append(_brief(code, key, entry, siren_template))
+    for code, title in COMPANY_SECTIONS.items():
+        ordered = _newest_first(combined[code].items(), lambda pair: pair[1][2], lambda pair: pair[0], code)
+        panels.append(_company_panel(code, title, ordered, siren_template))
 
-        bodies[code] = "".join(cards)
-
-    deadline_rows = []
-
-    for key in sorted(deadline_links, key=lambda key: (evidence[key]["opinion_end_date"], key)):
-        record = evidence[key]
-        days = (date.fromisoformat(record["opinion_end_date"]) - date.fromisoformat(period["as_of"])).days
-        links = " · ".join(_domain_link(domain, anchor) for domain, anchor in deadline_links[key])
-        title = _link(record["source_url"], record["title"] or "의견 제출 안내")
-        deadline_rows.append(_deadline_row(None, record, days, title, links))
-
-    priority_lines = []
-
-    for key, item in sorted(priorities.items(), key=lambda pair: reason_rank.get(pair[1]["reason"], len(reason_rank))):
-        text = "공식 의견 제출 " + _deadline(evidence[key]) if item["reason"] == "due_soon" else escape(item["text"])
-        links = " · ".join(_domain_link(domain, anchor) for domain, anchor in item["links"])
-        priority_lines.append(f'<li><strong>{escape(item["title"])}</strong> — {text} ({links})</li>')
-
-    if priority_lines:
-        priority_body = f'<ul>{"".join(priority_lines)}</ul>'
-    elif any(combined.values()):
-        priority_body = "<p>우선 조치 항목이 없습니다.</p>"
-    else:
-        priority_body = "<p>전날 게시분 기준으로 새로 배정된 소식이 없습니다.</p>"
-
-    sections = "".join(_section(code, bodies[code]) for code in SECTIONS)
-    return _document("안전보건 일일 종합 리포트", f"""
-<main class="report-sheet" aria-labelledby="report-title">
+    target_date = _day(period["end"], year=True)
+    issue_date = _day(period["as_of"], year=True)
+    title = "안전보건 일일 브리핑"
+    return _document(title, f"""
+<main class="report-company" aria-labelledby="report-title">
   <header>
-    <div class="report-meta report-meta-stack">
-      <table aria-label="담당 분야별 리포트">
-        <thead><tr><th>담당자</th><th>업무명</th><th>본문</th><th>마감 알림</th></tr></thead>
-        <tbody>{"".join(rows)}</tbody>
-      </table>
-    </div>
-    <h1 id="report-title">안전보건 일일 종합 리포트</h1>
-    <p class="report-aside">{_day(period["as_of"], year=True)}</p>
-  </header>{_deadline_table("".join(deadline_rows))}
-  <section aria-labelledby="priority-title">
-    <h2 id="priority-title">먼저 확인</h2>
-    <div class="report-item report-priority">{priority_body}</div>
-  </section>{sections}
-</main>""")
+    <h1 id="report-title">{title}</h1>
+    <p>보고 대상일 {target_date} <span>·</span> 발행일 {issue_date}</p>
+  </header>
+  <div class="company-panels">{"".join(panels)}</div>
+</main>""", style_path=COMPANY_STYLE_PATH)
 
 
 def write_report_files(output_dir, bundle, *, siren_url=None):

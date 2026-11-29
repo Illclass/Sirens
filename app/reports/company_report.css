@@ -1,0 +1,75 @@
+@font-face {
+  font-family: "Pretendard Variable";
+  src: url("./fonts/PretendardVariable.woff2") format("woff2");
+  font-weight: 45 920;
+  font-display: swap;
+}
+
+html, body { margin: 0; background: #fff; color: #162625; }
+.report-company {
+  box-sizing: border-box;
+  max-width: 880px;
+  margin: 0 auto;
+  padding: 40px 32px;
+  font: 15px/1.7 "Pretendard Variable", "Apple SD Gothic Neo", "Malgun Gothic", sans-serif;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+.report-company header { padding-top: 18px; border-top: 4px solid #1d625b; margin-bottom: 26px; }
+.report-company h1 { margin: 0; font-size: 34px; font-weight: 800; letter-spacing: -.045em; line-height: 1.25; }
+.report-company header p { margin: 8px 0 0; color: #455956; font-size: 13px; }
+.report-company header p span { margin-inline: 5px; }
+.company-panels section { border: 1px solid #c6d8d4; border-radius: 10px; padding: 20px 24px 24px; }
+.company-panels section + section { margin-top: 22px; }
+.company-panels h2 {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 0;
+  padding-bottom: 10px;
+  border-bottom: 1px solid #c6d8d4;
+  color: #18544e;
+  font-size: 18px;
+  line-height: 1.35;
+}
+.company-panels h2 span { color: #455956; font-size: 12px; white-space: nowrap; font-weight: 600; }
+.company-panels ul { margin: 0; padding: 0; list-style: none; }
+.company-items { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px 30px; }
+.company-items > li { padding-top: 16px; }
+.company-items > li:nth-child(n + 3) { border-top: 1px solid #e0e9e7; }
+.company-items > li:only-child { grid-column: 1 / -1; }
+.company-panels h3 { margin: 0; font-size: 16px; line-height: 1.55; }
+.company-panels h3 a { color: inherit; text-decoration: none; }
+.company-panels h3 a:is(:hover, :focus-visible) { color: #18544e; text-decoration: underline; }
+.company-panels p { margin: 10px 0 0; color: #354846; font-size: 14px; }
+.company-panels .company-empty { margin-top: 12px; color: #455956; }
+.company-panels .company-kind { margin: 0 0 8px; color: #18544e; font-size: 12px; font-weight: 700; }
+.company-siren-image { display: block; margin-top: 18px; }
+.company-siren-image img { display: block; width: auto; max-width: 100%; max-height: 480px; }
+.company-items > li:only-child .company-siren-image img { max-height: 600px; }
+.company-references { margin-top: 17px; font-size: 13px; }
+.company-references h4 { margin: 0 0 7px; color: #18544e; }
+.company-references ul { padding-inline-start: 14px; list-style: disc; }
+.company-references li + li { margin-top: 7px; }
+.company-references a { color: #354846; text-decoration: underline; text-underline-offset: 2px; }
+
+@media screen and (max-width: 540px) {
+  .report-company { padding: 24px 18px; }
+  .company-items { grid-template-columns: minmax(0, 1fr); }
+  .company-items > li + li { border-top: 1px solid #e0e9e7; }
+  .report-company h1 { font-size: 28px; }
+}
+
+@page {
+  size: A4;
+  margin: 16mm 15mm;
+}
+@media print {
+  .report-company { padding: 0; }
+  .company-panels :is(h2, h3, h4) { break-after: avoid; }
+  .company-items { column-gap: 24px; }
+  .company-items > li { break-inside: avoid; }
+  .company-siren-image img { max-height: 430px; }
+  .company-items > li:only-child .company-siren-image img { max-height: 520px; }
+}

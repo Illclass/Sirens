@@ -145,6 +145,7 @@ class EvidenceRecord(BaseModel):
     title: str | None = None
     feed: str
     source_url: str | None = None
+    source_image_url: str | None = None
     selection: list[str]
     published_date: date | None = None
     accident_date: date | None = None
@@ -158,6 +159,7 @@ class EvidenceRecord(BaseModel):
     purpose: str | None = None
     major_changes: str | None = None
     notice_number: str | None = None
+    notice_kind: str | None = None
     opinion_end_date: date | None = None
     deadline_time: str | None = None
     deadline_not_elapsed: bool = False
@@ -911,5 +913,6 @@ def generate_daily_reports(payload, *, client=None, model=DEFAULT_MODEL, impact=
         "draft_omissions": omissions,
         "impact_references": impact_added,
         "impact_error": impact_error,
-        "evidence": {key: record.model_dump(mode="json") for key, record in bundle.evidence.items() if key in retained},
+        "evidence": {key: record.model_dump(mode="json") for key, record in bundle.evidence.items()
+                     if key in retained or "published_in_period" in record.selection},
     }
