@@ -10,11 +10,12 @@ from app.collectors.moel.law_board import (
 from app.storage.originals import OriginalIntegrityError, store_original_bytes
 
 
-MIME_TYPES = {".pdf": "application/pdf", ".hwpx": "application/hwp+zip", ".hwp": "application/x-hwp"}
+MIME_TYPES = {".pdf": "application/pdf", ".hwpx": "application/hwp+zip", ".hwp": "application/x-hwp",
+              ".xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"}
 
 
 def validate_storage_key(key, *, board="press"):
-    suffix = "pdf" if board == "investigation" else "(?:pdf|hwp|hwpx)"
+    suffix = {"investigation": "pdf", "instruction": "(?:pdf|hwp|hwpx|xlsx)"}.get(board, "(?:pdf|hwp|hwpx)")
 
     if (board not in {"press", "revision", "lawmaking", "instruction", "investigation"} or not isinstance(key, str)
             or not re.fullmatch(rf"moel/{board}/originals/[0-9]+/[0-9]+/[a-f0-9]{{64}}\.{suffix}", key)):
@@ -86,7 +87,7 @@ def resolve_original_keys(prepared, post_id, *, board, settings=None, client=Non
     keys = {}
 
     for source, suffix, item in prepared:
-        if suffix not in MIME_TYPES:
+        if suffix not in MIME_TYPES or (suffix == ".xlsx" and board != "instruction"):
             continue
 
         file_id = item["external_file_key"]

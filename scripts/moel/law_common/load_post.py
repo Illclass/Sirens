@@ -3,6 +3,7 @@ import hashlib
 import json
 from pathlib import Path
 
+from app.collectors.moel.instruction import CHUNKED_FORMATS
 from app.collectors.moel.law_board import (
     AttachmentIntegrityError, numeric_id, read_file, validate_collection_manifest,
 )
@@ -45,7 +46,9 @@ def prepare_attachment(root, post, attachment, expected_chunks, *, board="revisi
     source, suffix, item = prepare_original(root, post_id, attachment, board=board, restore_missing=archive_originals,
                                            settings=settings, client=client)
 
-    if suffix not in {".pdf", ".hwpx"}:
+    formats = CHUNKED_FORMATS if board == "instruction" else {".pdf", ".hwpx"}
+
+    if suffix not in formats:
         return source, suffix, item
 
     structured, chunked, chunk_raw = read_verified_chunks(

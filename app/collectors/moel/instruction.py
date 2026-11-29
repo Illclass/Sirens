@@ -9,6 +9,7 @@ from .law_board import collect_board, parse_detail
 BOARD_URL = ORIGIN + '/info/lawinfo/instruction/list.do'
 DEFAULT_ROOT = DATA_DIR / 'moel' / 'instruction'
 REFRESH_PAGES = 2
+CHUNKED_FORMATS = frozenset({".pdf", ".hwpx", ".hwp", ".xlsx"})
 
 
 def parse_instruction(html, post):
