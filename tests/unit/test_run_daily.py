@@ -4,8 +4,13 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
+from dotenv.main import load_dotenv as real_load_dotenv
+
+from app.reports.pdf_storage import upload_report_pdfs
+from app.storage.s3_client import S3BucketSettings
 from scripts.reports import run_daily
 from tests.unit.test_report_analyses import INCIDENT, bundle_with, incident_output
+from tests.unit.test_siren_images import S3
 
 
 def argument(argv, name):
@@ -197,6 +202,118 @@ class RunDailyTests(unittest.TestCase):
 
         self.assertIn("크롬", self.record()["steps"]["pdf"]["reason"])
         self.assertEqual(self.record()["steps"]["analyses"]["status"], "skipped")
+
+    def test_batch_pdf_publication_passes_confirmed_keys_to_the_store(self):
+        bundle, _ = bundle_with({})
+        keys = {None: "reports/index.pdf", "M6": "reports/M6.pdf"}
+        result = {"targets": [], "analyses": {}}
+        env = {"DATABASE_URL": "postgresql://x/y", "REPORT_PUBLISH_PDF": "1"}
+
+        with patch.dict("os.environ", env), patch.object(run_daily, "find_chrome", return_value="chromium"), \
+                patch.object(run_daily, "print_pdfs", return_value=["index.pdf", "M6.pdf"]) as render, \
+                patch.object(run_daily, "upload_report_pdfs", return_value=keys), \
+                patch.object(run_daily.psycopg, "connect"), patch.object(run_daily, "store_daily_report",
+                                                                        return_value={"status": "stored"}) as store:
+            self.assertEqual(FakeSteps(analysis_result=result, report_bundle=bundle).run(self.root, "--store"), 0)
+
+        render.assert_called_once()
+        self.assertEqual(store.call_args.kwargs, {"pdf_keys": keys})
+
+    def test_pdf_settings_are_loaded_from_dotenv_before_printing(self):
+        chrome = self.root / "test-chromium"
+        chrome.touch()
+        dotenv = self.root / ".env"
+        dotenv.write_text(f"DATABASE_URL=postgresql://x/y\nREPORT_PUBLISH_PDF=1\n"
+                          f"REPORT_CHROME_PATH={chrome}\nREPORT_CHROME_NO_SANDBOX=1\n", encoding="utf-8")
+        keys = {None: "reports/index.pdf"}
+
+        def print_page(command, **kwargs):
+            target = Path(next(flag.split("=", 1)[1] for flag in command if flag.startswith("--print-to-pdf=")))
+            target.write_bytes(b"%PDF-1.7 test")
+
+        with patch.dict("os.environ", {}, clear=True), patch.object(run_daily, "ENV_FILE", dotenv), \
+                patch.object(run_daily, "load_dotenv", real_load_dotenv), \
+                patch.object(run_daily.subprocess, "run", side_effect=print_page) as chromium, \
+                patch.object(run_daily, "upload_report_pdfs", return_value=keys) as upload, \
+                patch.object(run_daily.psycopg, "connect"), \
+                patch.object(run_daily, "store_daily_report", return_value={"status": "stored"}):
+            self.assertEqual(FakeSteps().run(self.root, "--store", "--no-analysis"), 0)
+
+        chromium.assert_called_once()
+        command = chromium.call_args.args[0]
+        self.assertEqual(command[0], str(chrome))
+        self.assertIn("--no-sandbox", command)
+        upload.assert_called_once()
+
+    def test_deferred_publication_prints_only_when_local_pdf_was_requested(self):
+        for flags, status in (((), "deferred"), (("--pdf",), "done")):
+            with self.subTest(flags=flags), patch.object(run_daily, "find_chrome", return_value="chromium"), \
+                    patch.object(run_daily, "print_pdfs", return_value=["M5.pdf"]) as render, \
+                    patch.object(run_daily, "upload_report_pdfs") as upload, \
+                    patch.object(run_daily, "store_daily_report") as store:
+                root = self.root / status
+                code = FakeSteps(analysis_code=1).run(root, "--store", "--publish-pdf", *flags)
+                record = json.loads((root / "2026-11-13" / "run.json").read_text(encoding="utf-8"))
+
+                self.assertEqual(code, 1)
+                self.assertEqual(record["steps"]["pdf"]["status"], status)
+                self.assertEqual(record["steps"]["store"]["status"], "deferred")
+                self.assertEqual(render.call_count, int(bool(flags)))
+                upload.assert_not_called()
+                store.assert_not_called()
+
+    def test_publish_failure_stores_report_without_unverified_pdf_keys(self):
+        bundle, _ = bundle_with({})
+
+        with patch.dict("os.environ", {"DATABASE_URL": "postgresql://x/y"}), \
+                patch.object(run_daily, "upload_report_pdfs", side_effect=OSError("upload failed")), \
+                patch.object(run_daily, "find_chrome", return_value="chromium"), \
+                patch.object(run_daily, "print_pdfs", return_value=["index.pdf", "M6.pdf"]), \
+                patch.object(run_daily.psycopg, "connect"), \
+                patch.object(run_daily, "store_daily_report", return_value={"status": "stored"}) as store, \
+                patch("sys.stderr"):
+            code = FakeSteps(report_bundle=bundle).run(self.root, "--store", "--no-analysis", "--publish-pdf")
+
+        self.assertEqual(code, 1)
+        self.assertEqual(self.record()["steps"]["publish"]["status"], "failed")
+        self.assertEqual(self.record()["steps"]["store"]["status"], "stored")
+        self.assertEqual(store.call_args.kwargs, {})
+
+    def test_missing_chrome_with_publication_still_stores_the_report(self):
+        bundle, _ = bundle_with({})
+
+        with patch.dict("os.environ", {"DATABASE_URL": "postgresql://x/y", "REPORT_PUBLISH_PDF": "1"}), \
+                patch.object(run_daily, "find_chrome", return_value=None), \
+                patch.object(run_daily.psycopg, "connect"), \
+                patch.object(run_daily, "store_daily_report", return_value={"status": "stored"}) as store, \
+                patch("sys.stderr"):
+            code = FakeSteps(report_bundle=bundle).run(self.root, "--store", "--no-analysis")
+
+        self.assertEqual(code, 1)
+        self.assertEqual(self.record()["steps"]["pdf"]["status"], "skipped")
+        self.assertEqual(self.record()["steps"]["publish"]["status"], "failed")
+        self.assertEqual(store.call_args.kwargs, {})
+
+    def test_pdf_upload_validates_all_files_and_reuses_identical_objects(self):
+        s3 = S3()
+        settings = S3BucketSettings("offline-reports", "ap-northeast-2")
+        (self.root / "index.pdf").write_bytes(b"%PDF-1.7 test daily")
+        (self.root / "M6.pdf").write_bytes(b"<html>")
+
+        def upload():
+            return upload_report_pdfs(self.root, "2026-11-13", ["M6"], client=s3, settings=settings)
+
+        with self.assertRaises(ValueError):
+            upload()
+        self.assertEqual(s3.puts, [])
+
+        (self.root / "M6.pdf").write_bytes(b"%PDF-1.7 test custom")
+        keys = upload()
+        self.assertEqual(keys, upload())
+        self.assertEqual(len(s3.puts), 2)
+        self.assertTrue(keys[None].endswith("/index.pdf"))
+        self.assertTrue(keys["M6"].endswith("/M6.pdf"))
+        self.assertTrue(all(item["ContentType"] == "application/pdf" for item in s3.puts))
 
     def test_store_runs_only_when_asked_and_records_its_result(self):
         FakeSteps().run(self.root)

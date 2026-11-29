@@ -1,0 +1,310 @@
+{
+  "source_file": "data/moel/lawmaking/attachments/20261000001/20261000003_산업안전보건법 시행령 일부개정령안 조문별제개정이유서.hwpx",
+  "source_format": "hwpx",
+  "source_sha256": "0347151074ff1ec9c4f66022bc44050681e71a751c2dae6fcd97b35c94ea617f",
+  "mime_type": "application/hwp+zip",
+  "extraction_version": "hwpx-v3",
+  "section_count": 1,
+  "sections": [
+    {
+      "section_index": 0,
+      "source_section": "Contents/section0.xml",
+      "elements": [
+        {
+          "type": "table",
+          "text": null,
+          "element_id": "s0_p0_e0",
+          "source_table_id": "s0_p0_e0",
+          "source_table_xml_id": "1559453306",
+          "status": "unverified",
+          "row_count": 1,
+          "col_count": 1,
+          "rows": [
+            {
+              "row_index": 0,
+              "cells": [
+                {
+                  "column_index": 0,
+                  "text": "조문별 제개정이유서",
+                  "cell_id": "s0_p0_e0_r0_c0",
+                  "row_span": 1,
+                  "col_span": 1,
+                  "covered_by": null,
+                  "elements": [
+                    {
+                      "type": "paragraph",
+                      "text": "조문별 제개정이유서",
+                      "spans": [
+                        {
+                          "text": "조문별 제개정이유서",
+                          "char_style_id": "2",
+                          "bold": true,
+                          "font_size": 16.0
+                        }
+                      ],
+                      "font_size": 16.0,
+                      "bold": true,
+                      "element_id": "s0_p0_e0_r0_c0_p0_e0",
+                      "source_paragraph_id": "2147483648",
+                      "reading_order": 0
+                    }
+                  ]
+                }
+              ]
+            }
+          ],
+          "source_paragraph_id": "0",
+          "reading_order": 0,
+          "section_index": 0,
+          "source_section": "Contents/section0.xml"
+        },
+        {
+          "type": "paragraph",
+          "text": "1. 보조·지원 취소 사유 자진신고 시 추가 환수 면제(안 제109조의2제3항)",
+          "spans": [
+            {
+              "text": "1. 보조·지원 취소 사유 자진신고 시 추가 환수 면제(안 제109조의2제3항)",
+              "char_style_id": "12",
+              "bold": true,
+              "font_size": 14.0
+            }
+          ],
+          "font_size": 14.0,
+          "bold": true,
+          "element_id": "s0_p1_e0",
+          "source_paragraph_id": "2147483648",
+          "reading_order": 1,
+          "section_index": 0,
+          "source_section": "Contents/section0.xml"
+        },
+        {
+          "type": "paragraph",
+          "text": "가. 제․개정 이유",
+          "spans": [
+            {
+              "text": "가. 제․개정 이유",
+              "char_style_id": "6",
+              "bold": true,
+              "font_size": 14.0
+            }
+          ],
+          "font_size": 14.0,
+          "bold": true,
+          "element_id": "s0_p2_e0",
+          "source_paragraph_id": "2147483648",
+          "reading_order": 2,
+          "section_index": 0,
+          "source_section": "Contents/section0.xml"
+        },
+        {
+          "type": "paragraph",
+          "text": "ㅇ 산업재해 예방사업의 보조·지원 취소 사유 은폐 억제 및 자발적 시정을 장려·유도하기 위해 자진신고시 인센티브 부여 필요",
+          "spans": [
+            {
+              "text": "ㅇ",
+              "char_style_id": "11",
+              "bold": false,
+              "font_size": 14.0
+            },
+            {
+              "text": " 산업재해 예방사업의 보조·지원 취소 사유 은폐 억제 및 자발적 시정을 장려·유도하기 위해 자진신고시 인센티브 부여 필요",
+              "char_style_id": "7",
+              "bold": false,
+              "font_size": 14.0
+            }
+          ],
+          "font_size": 14.0,
+          "bold": false,
+          "element_id": "s0_p3_e0",
+          "source_paragraph_id": "2147483648",
+          "reading_order": 3,
+          "section_index": 0,
+          "source_section": "Contents/section0.xml"
+        },
+        {
+          "type": "paragraph",
+          "text": "나. 제․개정 내용",
+          "spans": [
+            {
+              "text": "나. 제․개정 내용",
+              "char_style_id": "6",
+              "bold": true,
+              "font_size": 14.0
+            }
+          ],
+          "font_size": 14.0,
+          "bold": true,
+          "element_id": "s0_p4_e0",
+          "source_paragraph_id": "2147483648",
+          "reading_order": 4,
+          "section_index": 0,
+          "source_section": "Contents/section0.xml"
+        },
+        {
+          "type": "paragraph",
+          "text": "ㅇ 거짓이나 부정한 방법 등으로 보조·지원을 받은 자가 조사를 받기 전에 자진신고하고 해당 금액 또는 지원에 상응하는 금액을 모두 반환한 경우 추가 환수 면제",
+          "spans": [
+            {
+              "text": "ㅇ ",
+              "char_style_id": "11",
+              "bold": false,
+              "font_size": 14.0
+            },
+            {
+              "text": "거짓이나 부정한 방법 등으로 보조·지원을 받은 자가 조사를 받기 전에 자진신고하고 해당 금액 또는 지원에 상응하는 금액을 모두 반환한 경우 추가 환수 면제",
+              "char_style_id": "7",
+              "bold": false,
+              "font_size": 14.0
+            }
+          ],
+          "font_size": 14.0,
+          "bold": false,
+          "element_id": "s0_p5_e0",
+          "source_paragraph_id": "2147483648",
+          "reading_order": 5,
+          "section_index": 0,
+          "source_section": "Contents/section0.xml"
+        },
+        {
+          "type": "paragraph",
+          "text": "다. 입법추진 과정에서 논의된 주요내용",
+          "spans": [
+            {
+              "text": "다. 입법추진 과정에서 논의된 주요내용",
+              "char_style_id": "9",
+              "bold": true,
+              "font_size": 14.0
+            }
+          ],
+          "font_size": 14.0,
+          "bold": true,
+          "element_id": "s0_p6_e0",
+          "source_paragraph_id": "2147483648",
+          "reading_order": 6,
+          "section_index": 0,
+          "source_section": "Contents/section0.xml"
+        },
+        {
+          "type": "paragraph",
+          "text": "ㅇ 해당 없음",
+          "spans": [
+            {
+              "text": "ㅇ ",
+              "char_style_id": "11",
+              "bold": false,
+              "font_size": 14.0
+            },
+            {
+              "text": "해당 없음",
+              "char_style_id": "10",
+              "bold": false,
+              "font_size": 14.0
+            }
+          ],
+          "font_size": 14.0,
+          "bold": false,
+          "element_id": "s0_p7_e0",
+          "source_paragraph_id": "2147483648",
+          "reading_order": 7,
+          "section_index": 0,
+          "source_section": "Contents/section0.xml"
+        },
+        {
+          "type": "paragraph",
+          "text": "라. 입법효과",
+          "spans": [
+            {
+              "text": "라. 입법효과",
+              "char_style_id": "6",
+              "bold": true,
+              "font_size": 14.0
+            }
+          ],
+          "font_size": 14.0,
+          "bold": true,
+          "element_id": "s0_p8_e0",
+          "source_paragraph_id": "2147483648",
+          "reading_order": 8,
+          "section_index": 0,
+          "source_section": "Contents/section0.xml"
+        },
+        {
+          "type": "paragraph",
+          "text": "ㅇ 거짓이나 부정한 방법 등으로 보조·지원을 받은 자의 자진신고를 유도하여 관련 행정 인력 및 산재 기금의 효율적 운용 기대",
+          "spans": [
+            {
+              "text": "ㅇ ",
+              "char_style_id": "8",
+              "bold": false,
+              "font_size": 14.0
+            },
+            {
+              "text": "거짓이나 부정한 방법 등으로 보조·지원을 받은 자의 자진신고를 유도하여 관련 행정 인력 및 산재 기금의 효율적 운용 기대",
+              "char_style_id": "11",
+              "bold": false,
+              "font_size": 14.0
+            }
+          ],
+          "font_size": 14.0,
+          "bold": false,
+          "element_id": "s0_p9_e0",
+          "source_paragraph_id": "2147483648",
+          "reading_order": 9,
+          "section_index": 0,
+          "source_section": "Contents/section0.xml"
+        },
+        {
+          "type": "paragraph",
+          "text": "마. 그 밖의 참고사항",
+          "spans": [
+            {
+              "text": "마. 그 밖의 참고사항",
+              "char_style_id": "9",
+              "bold": true,
+              "font_size": 14.0
+            }
+          ],
+          "font_size": 14.0,
+          "bold": true,
+          "element_id": "s0_p10_e0",
+          "source_paragraph_id": "2147483648",
+          "reading_order": 10,
+          "section_index": 0,
+          "source_section": "Contents/section0.xml"
+        },
+        {
+          "type": "paragraph",
+          "text": "ㅇ 해당 없음",
+          "spans": [
+            {
+              "text": "ㅇ ",
+              "char_style_id": "11",
+              "bold": false,
+              "font_size": 14.0
+            },
+            {
+              "text": "해당 없음",
+              "char_style_id": "10",
+              "bold": false,
+              "font_size": 14.0
+            }
+          ],
+          "font_size": 14.0,
+          "bold": false,
+          "element_id": "s0_p11_e0",
+          "source_paragraph_id": "2147483648",
+          "reading_order": 11,
+          "section_index": 0,
+          "source_section": "Contents/section0.xml"
+        }
+      ]
+    }
+  ],
+  "external_id": "20261000001",
+  "attachment_file_id": "20261000003",
+  "source_url": "https://www.moel.go.kr/info/lawinfo/lawmaking/view.do?bbs_seq=20261000001",
+  "attachment_source_url": "https://www.moel.go.kr/common/downloadFile.do?file_seq=20261000003&bbs_seq=20261000001&bbs_id=18&file_ext=hwpx",
+  "original_filename": "산업안전보건법 시행령 일부개정령안 조문별제개정이유서.hwpx",
+  "title": "「산업안전보건법 시행령」 일부개정령(안) 입법예고",
+  "registered_at": "2026-10-01"
+}
