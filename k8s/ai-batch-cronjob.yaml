@@ -27,6 +27,32 @@ spec:
         spec:
           serviceAccountName: s3-access
           restartPolicy: Never
+          securityContext:
+            fsGroup: 1000
+          volumes:
+            - name: sirens-data
+              persistentVolumeClaim:
+                claimName: sirens-data-pvc
+          initContainers:
+            # 이미지 내 /app/data/sirens/all_accidents.json 보존을 위해 하위 5개 폴더만 subPath 마운트하며 권한(uid 1000) 보장
+            - name: init-sirens-pvc
+              image: busybox:1.36
+              securityContext:
+                runAsUser: 0
+              command:
+                - sh
+                - -c
+                - mkdir -p /pvc/collection /pvc/failures /pvc/downloaded_cards /pvc/raw_local /pvc/structured && chown -R 1000:1000 /pvc
+              volumeMounts:
+                - name: sirens-data
+                  mountPath: /pvc
+              resources:
+                requests:
+                  cpu: "10m"
+                  memory: "16Mi"
+                limits:
+                  cpu: "50m"
+                  memory: "32Mi"
           containers:
             - name: sirens-batch
               image: 123456789012.dkr.ecr.ap-northeast-2.amazonaws.com/teams/u2-3/app:ai-7435d9708c77398f2f6f54ff9b1648dfc4fbb872
@@ -51,6 +77,22 @@ spec:
                     name: s3-config
                 - secretRef:
                     name: app-secret
+              volumeMounts:
+                - name: sirens-data
+                  mountPath: /app/data/sirens/collection
+                  subPath: collection
+                - name: sirens-data
+                  mountPath: /app/data/sirens/failures
+                  subPath: failures
+                - name: sirens-data
+                  mountPath: /app/data/sirens/downloaded_cards
+                  subPath: downloaded_cards
+                - name: sirens-data
+                  mountPath: /app/data/sirens/raw_local
+                  subPath: raw_local
+                - name: sirens-data
+                  mountPath: /app/data/sirens/structured
+                  subPath: structured
               resources:
                 requests:
                   cpu: "200m"
@@ -60,7 +102,7 @@ spec:
                   memory: "1536Mi"
 ---
 # ==========================================================
-# 2. MOEL(보도자료 · 제·개정 법령 · 입법·행정예고) 일일 배치 CronJob (매일 새벽 01:40 KST)
+# 2. MOEL(보도자료 · 제·개정 법령 · 입법·행정예고 · 훈령·예규·고시 · 재해조사보고서) 일일 배치 CronJob (매일 새벽 01:40 KST)
 # ==========================================================
 apiVersion: batch/v1
 kind: CronJob
@@ -100,13 +142,15 @@ spec:
               image: 123456789012.dkr.ecr.ap-northeast-2.amazonaws.com/teams/u2-3/app:ai-7435d9708c77398f2f6f54ff9b1648dfc4fbb872
               imagePullPolicy: Always
               command: ["/bin/sh", "-c"]
-              # 3개 소스를 모두 실행하되 어느 하나라도 실패하면 종료코드 1을 반환해 Job 실패로 감지
+              # 5개 소스를 모두 실행하되 어느 하나라도 실패하면 종료코드 1을 반환해 Job 실패로 감지
               args:
                 - |
                   rc=0
                   python -B -m scripts.moel.press.run || rc=1
                   python -B -m scripts.moel.revision.run || rc=1
                   python -B -m scripts.moel.lawmaking.run || rc=1
+                  python -B -m scripts.moel.instruction.run --baseline-size 10 || rc=1
+                  python -B -m scripts.moel.investigation.run pipeline --baseline-size 10 || rc=1
                   exit $rc
               env:
                 - name: TZ
@@ -136,7 +180,7 @@ spec:
                   memory: "1024Mi"
 ---
 # ==========================================================
-# 3. 안전보건 일일 리포트(M1~M7 · 전사 DAILY) 생성 및 DB 적재 CronJob (매일 새벽 02:20 KST)
+# 3. 안전보건 일일 리포트(M1~M7 · 전사 DAILY) 생성 · PDF S3 발행 · DB 적재 CronJob (매일 새벽 02:20 KST)
 # ==========================================================
 apiVersion: batch/v1
 kind: CronJob
@@ -146,7 +190,7 @@ metadata:
   labels:
     app: ai-batch
 spec:
-  # 수집 배치(01:00, 01:40) 완료 후 전날(D-1) 게시분 기준으로 일일 리포트 생성·DB 적재
+  # 수집 배치(01:00, 01:40) 완료 후 전날(D-1) 게시분 기준으로 일일 리포트 생성·PDF 발행·DB 적재
   schedule: "20 2 * * *"
   timeZone: "Asia/Seoul"
   concurrencyPolicy: Forbid
@@ -155,14 +199,16 @@ spec:
   startingDeadlineSeconds: 600
   jobTemplate:
     spec:
-      backoffLimit: 1
-      activeDeadlineSeconds: 2400
+      # 컨테이너 내부 쉘에서 같은 파드 캐시를 재사용해 1회 재시도하므로 새 파드 중복 실행(LLM 과금) 방지
+      backoffLimit: 0
+      activeDeadlineSeconds: 3600
       template:
         metadata:
           labels:
             app: ai-batch
             job: daily-report
         spec:
+          serviceAccountName: s3-access
           restartPolicy: Never
           containers:
             - name: daily-report
@@ -180,9 +226,19 @@ spec:
                   value: "Asia/Seoul"
                 - name: OMP_NUM_THREADS
                   value: "1"
+                - name: MALLOC_ARENA_MAX
+                  value: "1"
+                - name: MALLOC_TRIM_THRESHOLD_
+                  value: "65536"
+                - name: REPORT_PUBLISH_PDF
+                  value: "1"
+                - name: REPORT_CHROME_NO_SANDBOX
+                  value: "1"
               envFrom:
                 - secretRef:
                     name: rds-credentials
+                - configMapRef:
+                    name: s3-config
                 - secretRef:
                     name: app-secret
               resources:
@@ -191,4 +247,4 @@ spec:
                   memory: "192Mi"
                 limits:
                   cpu: "400m"
-                  memory: "512Mi"
+                  memory: "1536Mi"
