@@ -24,6 +24,8 @@ dist/
 
 # 로컬 백업 및 임시 파일
 /archive/
+/docs/
+/tests/
 .DS_Store
 .vscode/
 .idea/
