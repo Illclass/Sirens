@@ -2,6 +2,7 @@
 
 사용:
   .venv/bin/python -m scripts.agents.run incident --siren-id <사이렌 UUID> --output <새 JSON 경로>
+  .venv/bin/python -m scripts.agents.run news --document-id <독립 사고 기사 문서 ID> --output <새 JSON 경로>
   .venv/bin/python -m scripts.agents.run law --document-id <문서 ID> --output <새 JSON 경로>
 
 DB 세션을 읽기 전용으로 열고, 기존 파일은 덮어쓰지 않습니다.
@@ -17,7 +18,7 @@ import psycopg
 from dotenv import load_dotenv
 from openai import OpenAIError
 
-from app.agents.incident import investigate_incident
+from app.agents.incident import investigate_incident, investigate_news_incident
 from app.agents.law_impact import analyze_law_change
 from app.agents.llm import DEFAULT_MODEL, AgentModelError
 from app.paths import ENV_FILE
@@ -28,10 +29,12 @@ def main(argv=None):
     commands = parser.add_subparsers(dest="agent", required=True)
     incident = commands.add_parser("incident", help="중대재해 사고 심층 조사")
     incident.add_argument("--siren-id", type=UUID, required=True)
+    news = commands.add_parser("news", help="사이렌에 없는 독립 사고 기사 심층 조사")
+    news.add_argument("--document-id", type=int, required=True)
     law = commands.add_parser("law", help="법령·고시 개정 영향 분석")
     law.add_argument("--document-id", type=int, required=True)
 
-    for command in (incident, law):
+    for command in (incident, news, law):
         command.add_argument("--output", type=Path, required=True, help="새 결과 JSON 경로(기존 파일은 덮어쓰지 않음)")
         command.add_argument("--model", default=DEFAULT_MODEL)
 
@@ -59,6 +62,8 @@ def main(argv=None):
 
             if args.agent == "incident":
                 result = investigate_incident(connection, str(args.siren_id), model=args.model)
+            elif args.agent == "news":
+                result = investigate_news_incident(connection, args.document_id, model=args.model)
             else:
                 result = analyze_law_change(connection, args.document_id, model=args.model)
     except (psycopg.Error, OpenAIError, AgentModelError, ValueError) as error:

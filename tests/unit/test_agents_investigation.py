@@ -12,7 +12,8 @@ import numpy as np
 from app.agents.document_tools import document_search_tool
 from app.agents.evidence import Evidence, Trace
 from app.agents.incident import (
-    CaseComparison, Finding, IncidentBriefing, RuleFinding, _rule_check, investigate_incident, linked_news_tool, load_siren,
+    CaseComparison, Finding, IncidentBriefing, RuleFinding, _rule_check, incident_toolbox, investigate_incident, linked_news_tool,
+    load_news, load_siren,
     similar_accidents_tool, statistics_tool,
 )
 from app.agents.law_impact import (
@@ -162,6 +163,33 @@ class IncidentAgentTests(unittest.TestCase):
 
         self.assertEqual(subject["accident_type"], "질식")
         self.assertEqual([item.evidence_id for item in seed], [f"siren:{SIREN_ID}", f"siren:{SIREN_ID}:prevention"])
+
+    def test_standalone_news_becomes_subject_and_seed_evidence(self):
+        facts = {"accident_date": "2026-11-12", "province": "경기", "municipality": "여주시", "locality": "산북면",
+                 "kind": "끼임", "severity": "사망", "evidence": "콘크리트 피니셔  부품 분리 중 끼임"}
+        row = (2810, "고속도로 공사현장 노동자 사망", "https://example.test/news", date(2026, 11, 17), "기사 본문", facts)
+        connection = MagicMock()
+        connection.execute.return_value = result(fetchone=row)
+
+        subject, seed = load_news(connection, 2810)
+
+        self.assertEqual((subject["document_id"], subject["accident_type"], subject["region"], subject["accident_date"]),
+                         (2810, "끼임", "경기 여주시 산북면", "2026-11-12"))
+        self.assertEqual(subject["description"], "콘크리트 피니셔 부품 분리 중 끼임")
+        self.assertEqual([(item.evidence_id, item.kind, item.text) for item in seed], [("news:2810", "accident_news", "기사 본문")])
+
+    def test_standalone_news_is_investigated_without_siren_only_tools(self):
+        names = set(incident_toolbox(law_search=lambda query, top_k: [], siren=False).tools)
+
+        self.assertNotIn("find_similar_sirens", names)
+        self.assertNotIn("get_linked_news", names)
+        self.assertIn("accident_trend", names)
+
+    def test_similar_case_cannot_cite_only_the_subject_article(self):
+        trace = trace_of(evidence("news:2810", "accident_news"))
+        item = CaseComparison(case="같은 사고", common="끼임", different="없음", evidence_ids=["news:2810"])
+
+        self.assertIsNotNone(_rule_check("similar_cases", item, trace))
 
     def test_similar_accidents_are_looked_up_by_uuid(self):
         subject = {"siren_id": SIREN_ID, "description": "", "region": "울산 울주군", "cause_object": None,

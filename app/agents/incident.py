@@ -1,6 +1,6 @@
 """중대재해 사고 심층 조사 에이전트입니다.
 
-사이렌 사고 한 건을 받아, 사고마다 필요한 조사를 계획 모델이 골라 실행합니다(법령 조문, 같은 유형 재해조사
+사이렌 사고 한 건(또는 사이렌에 없는 독립 사고 기사 한 건)을 받아, 사고마다 필요한 조사를 계획 모델이 골라 실행합니다(법령 조문, 같은 유형 재해조사
 보고서, 과거 유사 사고, 재해유형 통계, 연결된 기사, 고시·보도자료). 근거가 모이면 사고 브리핑을 쓰고,
 항목마다 인용 근거와 수치를 검사합니다. DB는 읽기만 합니다.
 """
@@ -32,6 +32,8 @@ STATISTIC_CATEGORIES = (
 )
 # 과거 기록으로 인정하는 근거: 과거 유사 사이렌, 재해조사 사례, 과거 리포트 항목
 HISTORY_KINDS = {"similar_siren", "investigation_case", "document_chunk:siren", "past_report", "verdict"}
+# 조사 대상 자신의 근거. 유사 사례 비교는 이것 말고 그 사례의 근거를 인용해야 합니다.
+SUBJECT_KINDS = {"siren", "siren_prevention", "accident_news"}
 CASE_TYPES = (
     "떨어짐", "깔림·뒤집힘", "끼임", "맞음", "화재·폭발", "중독", "이상온도 접촉", "부딪힘", "익사", "온열질환",
     "중독·질식", "무너짐", "감전",
@@ -45,7 +47,7 @@ PLAN_GOAL = """이 사고(subject)에 대해 다음을 근거로 정리할 수 �
 원인 추정에는 사고 설명만으로 부족하다. 같은 작업·설비·유형의 재해조사보고서에서 실제로 확인된 원인(설비 결함, 작업 방법,
 작업계획·관리감독 공백 등)과 검증 기사의 작업 경위를 찾아, 이 사고에서 무엇이 빠졌을 가능성이 큰지 판단할 근거를 모은다."""
 WRITE_GOAL = """사고 브리핑을 쓴다.
-- overview: 공식 사고 설명으로 확인되는 사고 개요(언제·어디서·어떤 작업 중·피해) 1~2개.
+- overview: 공식 사고 설명(사이렌이 없는 사고는 사고 기사)으로 확인되는 사고 개요(언제·어디서·어떤 작업 중·피해) 1~2개.
 - suspected_causes: 원인 추정 1개. 여러 위험 요인을 따로 늘어놓지 말고 하나의 분석으로 묶는다(3~5문장).
   ① 직접 원인(어떤 설비·작업 방법·보호구의 무엇이 빠졌거나 잘못됐을지)과 ② 그것을 허용한 작업계획·관리감독의 공백을
   한 흐름으로 잇고, ③ 그렇게 보는 근거(같은 유형 재해조사보고서에서 확인된 원인, 유사 사고, 기사 속 작업 경위, 조문이 요구하는 조치)를 대고,
@@ -62,7 +64,8 @@ WRITE_GOAL = """사고 브리핑을 쓴다.
 - prevention_points: 재발 방지를 위해 현장에서 확인할 점. 공식 예방대책·조문·재해조사 대책에서 고른다.
 - trends: 최근 같은 유형·작업 사고의 추세 1~2개. 추세 근거의 건수와 판정(증가·감소·비슷)을 그대로 쓰고, 그 추세를 기준으로
   무엇을 조심하고 특별히 신경 써야 하는지 덧붙인다(예: "최근 30일 증가했으므로 ~ 작업 전 ~을 점검한다").
-  판정이 '표본 적음'인 추세는 쓰지 않는다. 판정을 바꾸거나 과장하지 않는다. 추세 근거를 반드시 인용한다.
+  판정이 '표본 적음'인 기간은 쓰지 않고, '증감을 판단하지 않는다'처럼 판단을 미루는 문장도 쓰지 않는다. 의미 있는 추세가 없으면
+  빈 배열로 둔다. 판정을 바꾸거나 과장하지 않는다. 추세 근거를 반드시 인용한다.
 - history: 이 사고와 이어지는 과거 기록(같은 사업장·작업의 과거 사고, 앞서 리포트에서 다룬 같은 유형 사고) 0~2개. 근거가 있을 때만 쓰고, '기록이 없다'는 문장은 쓰지 않는다."""
 
 
@@ -149,6 +152,39 @@ def load_siren(connection, siren_id):
         seed.append(Evidence(evidence_id=f"siren:{key}:prevention", kind="siren_prevention",
                              title="KOSHA 중대재해 사이렌 · 공식 예방대책", text="\n".join(measures), source_url=url))
 
+    return subject, seed
+
+
+def load_news(connection, document_id):
+    """사이렌에 없는 독립 사고 기사 한 건을 조사 대상과 시작 근거로 읽습니다.
+
+    출력: (subject dict, seed Evidence 목록). 근거는 기사 본문이고, 사고일·지역·유형은 기사 저장 때 뽑은 값입니다.
+    """
+
+    row = connection.execute(
+        """
+        SELECT d.document_id, d.title, d.source_url, d.published_date, d.body_text, d.metadata->'accident_news'
+        FROM public.source_document d
+        WHERE d.document_id = %s AND d.metadata ? 'accident_news'
+        """,
+        (document_id,),
+    ).fetchone()
+
+    if row is None:
+        raise ValueError(f"독립 사고 기사를 찾을 수 없습니다: {document_id}")
+
+    key, title, url, published, body, facts = row
+    facts = facts or {}
+    region = " ".join(part for part in (facts.get("province"), facts.get("municipality"), facts.get("locality")) if part)
+    subject = {
+        "document_id": key, "title": title, "accident_type": facts.get("kind"), "region": region or None,
+        "industry": None, "cause_object": None, "accident_date": facts.get("accident_date"), "accident_time": None,
+        "published_date": str(published) if published else None,
+        "description": " ".join((facts.get("evidence") or "").split()),
+    }
+    meta = {"accident_date": subject["accident_date"], "region": subject["region"], "accident_type": subject["accident_type"]}
+    seed = [Evidence(evidence_id=f"news:{key}", kind="accident_news", title=f"사고 기사 · {title}",
+                     text=clip(body or subject["description"], 1500), source_url=url, metadata=meta)]
     return subject, seed
 
 
@@ -316,7 +352,7 @@ def _rule_check(field, item, trace):
     if field == "applicable_rules" and not kinds & {"law_article", "document_chunk:statute"}:
         return "적용 법령 항목은 법령 조문 근거를 인용해야 합니다."
 
-    if field == "similar_cases" and not kinds - {"siren", "siren_prevention"}:
+    if field == "similar_cases" and not kinds - SUBJECT_KINDS:
         return "유사 사례 비교는 그 사례의 근거를 인용해야 합니다."
 
     if field == "statistics" and "statistics" not in kinds:
@@ -331,25 +367,42 @@ def _rule_check(field, item, trace):
     return None
 
 
-def incident_toolbox(*, law_search=None, embed=embed_texts):
+def incident_toolbox(*, law_search=None, embed=embed_texts, siren=True):
+    """siren=False(독립 사고 기사)면 사이렌에만 있는 유사 사고·연결 기사 도구를 뺍니다."""
+
     return ToolBox([
         law_search_tool(search=law_search, embed=embed),
         document_search_tool(("investigation", "instruction", "press", "statute", "siren"), embed=embed),
-        investigation_cases_tool(), similar_accidents_tool(), statistics_tool(), linked_news_tool(),
-        accident_trend_tool(), past_reports_tool(),
+        investigation_cases_tool(), *([similar_accidents_tool()] if siren else []), statistics_tool(),
+        *([linked_news_tool()] if siren else []), accident_trend_tool(), past_reports_tool(),
     ])
 
 
-def investigate_incident(connection, siren_id, *, client=None, model=DEFAULT_MODEL,
-                         limits=Limits(max_steps=4, max_calls_per_step=4, max_calls=12),
-                         law_search=None, embed=embed_texts, as_of=None):
+INCIDENT_LIMITS = Limits(max_steps=4, max_calls_per_step=4, max_calls=12)
+
+
+def investigate_incident(connection, siren_id, **options):
     """사이렌 사고 한 건을 조사해 브리핑과 조사 기록을 돌려줍니다.
 
-    입력: connection(DB, 읽기만 함), siren_id, client·model(OpenAI), limits(조사 한도), law_search·embed(테스트 대체용)
+    입력: connection(DB, 읽기만 함), siren_id, options(client·model·limits·law_search·embed·as_of, _investigate 참고)
     출력: {"agent", "model", "subject", "briefing", "dropped", "stop_reason", "assessments", "trace"}
     """
 
     subject, seed = load_siren(connection, siren_id)
+    return _investigate(connection, subject, seed, siren=True, **options)
+
+
+def investigate_news_incident(connection, document_id, **options):
+    """사이렌에 없는 독립 사고 기사 한 건을 사이렌 사고와 같은 브리핑 형식으로 조사합니다. 출력은 investigate_incident와 같습니다."""
+
+    subject, seed = load_news(connection, document_id)
+    return _investigate(connection, subject, seed, siren=False, **options)
+
+
+def _investigate(connection, subject, seed, *, siren, client=None, model=DEFAULT_MODEL, limits=INCIDENT_LIMITS,
+                 law_search=None, embed=embed_texts, as_of=None):
+    """입력: client·model(OpenAI), limits(조사 한도), law_search·embed(테스트 대체용), as_of(조사 기준일)"""
+
     context = ToolContext(connection=connection, as_of=as_of, extra={"subject": subject})
 
     # 받은 클라이언트는 호출한 쪽이 닫고, 여기서 만든 클라이언트는 실행이 끝나면 닫습니다.
@@ -358,7 +411,7 @@ def investigate_incident(connection, siren_id, *, client=None, model=DEFAULT_MOD
             return write_with_evidence(active, model, WRITE_GOAL, state, IncidentBriefing, extra_check=_rule_check)
 
         state = run_research(subject, planner=llm_planner(active, model, PLAN_GOAL), writer=writer,
-                             toolbox=incident_toolbox(law_search=law_search, embed=embed), context=context,
+                             toolbox=incident_toolbox(law_search=law_search, embed=embed, siren=siren), context=context,
                              limits=limits, seed=seed)
     briefing, dropped = state["result"]
     return {

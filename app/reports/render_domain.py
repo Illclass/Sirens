@@ -27,7 +27,7 @@ from app.reports.render_common import (
 SENTENCE = re.compile(r"(?<=[.!?])\s+")
 CAUSE_PREFIX = re.compile(r"^\s*추정\s*[:：]\s*")
 # 사고별 최근 추세에서 표본이 적어 판단하지 않는다는 문장은 정보가 없으므로 뺍니다.
-TREND_NOISE = re.compile(r"표본\s*적음|증감\s*판단을\s*하지\s*않")
+TREND_NOISE = re.compile(r"표본\s*적음")
 FLAT_TREND = re.compile(r"(?:비슷|감소|표본\s*적음)\S*\s*(?:판정|으로 판정|이다)|판정(?:은|이)?\s*['‘]?(?:비슷|감소|표본\s*적음)")
 
 
@@ -53,7 +53,8 @@ def _citations(item, record, domain, analysis=None):
     label = "KOSHA 중대재해 사이렌 · 사고 개요 및 예방대책" if is_siren else "고용노동부 원문"
 
     if record["feed"] in (*NEWS_FEEDS, VERDICT_FEED):
-        label = "언론사 원문"
+        # 사이렌의 '출처 · 내용'과 같은 형식으로 기사 제목을 함께 보여줍니다.
+        label = f'보도 기사 · {record["title"]}'
 
     if record.get("notice_number"):
         label += f' · {record["notice_number"]}'

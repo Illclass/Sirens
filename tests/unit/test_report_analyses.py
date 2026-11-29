@@ -78,6 +78,22 @@ class TargetTests(unittest.TestCase):
     def test_only_assigned_sirens_and_law_changes_are_analyzed_once(self):
         self.assertEqual(analysis_targets(payload()), [INCIDENT, LAW])
 
+    def test_standalone_accident_article_is_analyzed_by_document_id(self):
+        data = payload()
+        data["evidence"]["document:2810"] = {"feed": "NAVER_NEWS", "document_id": 2810, "title": "독립 사고 기사"}
+        data["reports"]["M6"]["primary"].append({"evidence_id": "document:2810"})
+        news = {**incident_output(), "subject": {"document_id": 2810}}
+        runners = {"incident": MagicMock(return_value=incident_output()), "news": MagicMock(return_value=news),
+                   "law": MagicMock(return_value=law_output())}
+
+        self.assertIn("document:2810", analysis_targets(data))
+
+        with patch("app.agents.daily._connect", return_value=MagicMock()):
+            result = run_daily_analyses(data, database_url="postgresql://example.test/db", runners=runners, flows=False)
+
+        self.assertEqual(runners["news"].call_args.args[1], 2810)
+        self.assertIn("document:2810", result["analyses"])
+
     def test_one_failed_item_does_not_stop_the_others(self):
         runners = {"incident": MagicMock(return_value=incident_output()),
                    "law": MagicMock(side_effect=ValueError("문서를 찾을 수 없습니다: 1105"))}
@@ -117,6 +133,17 @@ class AttachTests(unittest.TestCase):
         self.assertEqual(skipped, [])
         self.assertEqual(list(bundle["analyses"][INCIDENT]["sources"]), [INCIDENT, "law:a", "case:1"])
         self.assertNotIn("trace", bundle["analyses"][INCIDENT])
+
+    def test_standalone_article_analysis_is_attached_by_document_id(self):
+        data = evidence_payload(section="references")
+        bundle = generate_daily_reports(data, client=model_client(ENTRY))
+        bundle["evidence"]["document:2810"] = {"feed": "NAVER_NEWS", "document_id": 2810}
+        news = {**incident_output(), "subject": {"document_id": 2810}}
+
+        skipped = attach_analyses(bundle, {"analyses": {"document:2810": news}})
+
+        self.assertEqual(skipped, [])
+        self.assertEqual(bundle["analyses"]["document:2810"]["kind"], "incident")
 
     def test_analysis_of_another_subject_or_missing_item_is_not_attached(self):
         other = {**incident_output(), "subject": {"siren_id": "other"}}

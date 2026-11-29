@@ -103,7 +103,7 @@ class SectionLayoutTests(unittest.TestCase):
         part = sections(render_daily_report(bundle, "M6"))["incident"]
 
         self.assertIn(entry["title"], part)
-        self.assertIn("언론사 원문", part)
+        self.assertIn(f"보도 기사 · {record['title']}", part)
         self.assertIn('href="https://example.test/publisher"', part)
 
     def test_invalid_siren_url_template_is_rejected(self):
