@@ -10,7 +10,7 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 
 WORKDIR /app
 
-# PaddlePaddle / OpenCV / 타임존 필수 시스템 패키지 설치
+# PaddlePaddle / OpenCV / 타임존 / 리포트 PDF 생성(Chromium · 한글 폰트) 필수 시스템 패키지 설치
 RUN apt-get update && apt-get install -y --no-install-recommends \
     libgomp1 \
     libgl1 \
@@ -20,6 +20,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     libxrender1 \
     tzdata \
     ca-certificates \
+    chromium \
+    fonts-noto-cjk \
     && rm -rf /var/lib/apt/lists/*
 
 # Python 의존성 설치
