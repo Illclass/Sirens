@@ -36,8 +36,7 @@ public interface ContentRepository extends JpaRepository<Content, Long> {
 
     /**
      * CONTENT-01 목록 한 페이지 (정렬: 게시일 최신순 → 번호 큰 순)
-     * sourceUrl: 사이렌은 null, 나머지는 첫 원문(document_id 가장 작은 것) 주소
-     * select 안에서 같이 가져와서 한 페이지를 쿼리 한 번으로 조회 (N+1 없음)
+     * 원문 주소는 목록에서 주지 않음 → 상세(CONTENT-02~05)의 sourceUrl 사용 (홈도 상세를 거쳐 원문으로 이동)
      * 주의: pageable 에 Sort 를 넣으면 order by 중복으로 SQL 오류
      */
     @Query(value = """
@@ -45,15 +44,7 @@ public interface ContentRepository extends JpaRepository<Content, Long> {
                    c.content_type as "contentType",
                    c.title        as "title",
                    c.preview      as "preview",
-                   c.content_date as "contentDate",
-                   case when c.content_type = 'SIREN' then null
-                        else (select d.source_url
-                              from content_document cd
-                              join source_document d on d.document_id = cd.document_id
-                              where cd.content_id = c.content_id
-                              order by d.document_id
-                              limit 1)
-                   end            as "sourceUrl"
+                   c.content_date as "contentDate"
             from content c
             where (cast(:type as text) is null or c.content_type = cast(:type as text))
               and (lower(c.title) like :pattern escape '!'

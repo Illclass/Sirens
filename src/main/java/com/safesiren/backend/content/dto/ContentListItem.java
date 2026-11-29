@@ -10,8 +10,8 @@ public record ContentListItem(
         ContentType contentType,
         String title,
         String preview, // 지금 화면에는 안 보임 (없으면 null)
-        OffsetDateTime contentDate, // "2026-11-18T08:10:00+09:00"
-        String sourceUrl) { // 원문 주소. 사이렌·원문 없음은 null
+        OffsetDateTime contentDate) { // "2026-11-18T08:10:00+09:00"
+         
 
     private static final ZoneId SEOUL = ZoneId.of("Asia/Seoul");
 
@@ -22,7 +22,6 @@ public record ContentListItem(
                 ContentType.valueOf(r.getContentType()),
                 r.getTitle(),
                 r.getPreview(),
-                r.getContentDate().atZone(SEOUL).toOffsetDateTime(),
-                r.getSourceUrl());
+                r.getContentDate().atZone(SEOUL).toOffsetDateTime());
     }
 }

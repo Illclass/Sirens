@@ -96,10 +96,10 @@ class ContentServiceTest {
     // ===== 결과 변환 =====
 
     @Test
-    void 목록_한_줄은_sourceUrl_을_그대로_담고_시각은_한국시간으로_바꿈() {
+    void 목록_한_줄은_종류를_enum_으로_시각을_한국시간으로_바꿈() {
         // DB 시각 2026-11-17 23:10 (UTC) = 한국 2026-11-18 08:10
-        ContentListRow news = row(601L, "NEWS", Instant.parse("2026-11-17T23:10:00Z"), "https://news.example/1");
-        ContentListRow siren = row(602L, "SIREN", Instant.parse("2026-11-17T23:00:00Z"), null); // 사이렌은 쿼리가 null 을 줌
+        ContentListRow news = row(601L, "NEWS", Instant.parse("2026-11-17T23:10:00Z"));
+        ContentListRow siren = row(602L, "SIREN", Instant.parse("2026-11-17T23:00:00Z"));
         given(contentRepository.search(any(), any(), any(), any(), any()))
                 .willReturn(new PageImpl<>(List.of(news, siren), PageRequest.of(0, 10), 2));
         given(contentRepository.countByType(any(), any(), any())).willReturn(List.of());
@@ -110,8 +110,7 @@ class ContentServiceTest {
         assertThat(first.contentId()).isEqualTo(601L);
         assertThat(first.contentType()).isEqualTo(ContentType.NEWS); // 글자 → enum
         assertThat(first.contentDate()).isEqualTo(OffsetDateTime.parse("2026-11-18T08:10:00+09:00")); // +09:00
-        assertThat(first.sourceUrl()).isEqualTo("https://news.example/1");
-        assertThat(res.page().items().get(1).sourceUrl()).isNull(); // 사이렌
+        assertThat(res.page().items().get(1).contentType()).isEqualTo(ContentType.SIREN);
         assertThat(res.page().totalElements()).isEqualTo(2);
     }
 
@@ -142,14 +141,13 @@ class ContentServiceTest {
     }
 
     /** 가짜 목록 한 줄 (interface 라서 익명 클래스로 만듦) */
-    private static ContentListRow row(Long id, String type, Instant date, String sourceUrl) {
+    private static ContentListRow row(Long id, String type, Instant date) {
         return new ContentListRow() {
             public Long getContentId() { return id; }
             public String getContentType() { return type; }
             public String getTitle() { return "제목 " + id; }
             public String getPreview() { return null; }
             public Instant getContentDate() { return date; }
-            public String getSourceUrl() { return sourceUrl; }
         };
     }
 
