@@ -8,6 +8,7 @@ import {
   getCounts,
   getDetail,
   getList,
+  getRelated,
   getTodayCount,
   isServerNews,
   lastKnownPages,
@@ -89,6 +90,38 @@ function attachmentList(files) {
     .join("");
   return items ? `<div class="notice-attachments"><h3>첨부파일</h3><ul>${items}</ul></div>` : "";
 }
+const httpUrl = (url) => (/^https?:\/\//i.test(url || "") ? url : "");
+const originLink = (url, label) =>
+  httpUrl(url) ? `<a class="related-link" href="${safe(url)}" target="_blank" rel="noopener noreferrer">${label} ↗</a>` : "";
+// 사이렌 상세의 관련 뉴스(오른쪽 열)와 관련 법령(사진 아래). 없으면 "없습니다", 실패하면 짧게 안내합니다
+function relatedState(part, empty) {
+  if (part.status === "loading") return '<p class="small muted related-empty">불러오는 중…</p>';
+  if (part.status === "error") return '<p class="small muted related-empty">불러오지 못했어요.</p>';
+  return part.items.length ? "" : `<p class="small muted related-empty">${empty}</p>`;
+}
+function sirenNews(n) {
+  const part = getRelated(n).news;
+  const list = part.items
+    .map((i) => {
+      const date = String(i.contentDate || "").slice(0, 10).replaceAll("-", ".");
+      const meta = [date ? `<time>${safe(date)}</time>` : "", originLink(i.sourceUrl, "원문 링크")].filter(Boolean).join(" · ");
+      return `<li><span class="related-title">${safe(i.title)}</span>${meta ? `<span class="related-meta">${meta}</span>` : ""}</li>`;
+    })
+    .join("");
+  return `<section class="siren-related siren-related-news"><h3>관련 뉴스</h3>${list ? `<ul>${list}</ul>` : relatedState(part, "관련 뉴스가 없습니다.")}</section>`;
+}
+function sirenLaws(n) {
+  const part = getRelated(n).laws;
+  const list = part.items
+    .map((i) => {
+      const link = originLink(i.sourceUrl, "법령 원문");
+      return `<li><div class="law-row"><span class="related-title">${safe(i.articleTitle)}</span>${link}</div>${
+        i.content ? `<details class="law-text"><summary>조문 보기</summary><div class="law-text-body" data-lenis-prevent>${safe(i.content)}</div></details>` : ""
+      }</li>`;
+    })
+    .join("");
+  return `<section class="siren-related siren-related-laws"><h3>관련 법령</h3>${list ? `<ul>${list}</ul>` : relatedState(part, "관련 법령이 없습니다.")}</section>`;
+}
 function serverDetail(n) {
   const { status, data: d } = getDetail(n);
   if (status === "loading") return '<p class="small muted">불러오는 중…</p>';
@@ -98,13 +131,11 @@ function serverDetail(n) {
     const body = d.bodyText
       ? `<section class="original-reading-column"><h3>기사 원문</h3>${paragraphs(d.bodyText)}<p class="small muted">${safe(d.licenseNote || "")}</p></section>`
       : "";
-    // 원문을 직접 보여 줄 수 없어서 요약 아래에 원문 링크를 둔다
-    const link = /^https?:\/\//i.test(d.sourceUrl || "")
-      ? `<p class="original-link-row"><a class="origin-link-bottom" href="${safe(d.sourceUrl)}" target="_blank" rel="noopener noreferrer">원문 링크 가기 ↗</a></p>`
-      : "";
+    // 원문 링크는 화면 위쪽 버튼(원문 링크 가기 ↗)이 맡는다
+    const hasLink = /^https?:\/\//i.test(d.sourceUrl || "");
     if (!summary && !d.bodyText)
-      return `<p class="small muted">요약 정보가 아직 없습니다.${link ? " 아래 원문 링크에서 내용을 확인해 주세요." : ""}</p>${link}`;
-    return section("기사 요약", paragraphs(summary)) + link + body;
+      return `<p class="small muted">요약 정보가 아직 없습니다.${hasLink ? " 위쪽 원문 링크에서 내용을 확인해 주세요." : ""}</p>`;
+    return section("기사 요약", paragraphs(summary)) + body;
   }
   if (n.type === "MOEL") {
     const body = d.bodyText || d.summary || n.body;
@@ -120,8 +151,8 @@ function serverDetail(n) {
     ].join("");
     const prevention = (d.preventionMeasures || []).map((m) => `<li>${safe(m)}</li>`).join("");
     const image = d.imageUrl || d.sourceImageUrl;
-    return `<div class="synced-siren">${image ? `<button type="button" class="poster-button" data-poster="server" data-poster-src="${safe(image)}" data-poster-title="${safe(d.title || n.title)}" aria-label="사이렌 원본 이미지 확대"><img src="${safe(image)}" alt="${safe(d.title || n.title)}" loading="lazy"><span>원본 이미지 크게 보기</span></button>` : ""}
-      <div class="siren-context">${section("사고 개요", paragraphs(d.description || n.body) + (facts ? `<ul class="plain-list">${facts}</ul>` : ""))}${section("예방 대책", prevention ? `<ul>${prevention}</ul>` : "")}</div></div>`;
+    return `<div class="synced-siren"><div class="siren-poster-col">${image ? `<button type="button" class="poster-button" data-poster="server" data-poster-src="${safe(image)}" data-poster-title="${safe(d.title || n.title)}" aria-label="사이렌 원본 이미지 확대"><img src="${safe(image)}" alt="${safe(d.title || n.title)}" loading="lazy"><span>원본 이미지 크게 보기</span></button>` : ""}${sirenLaws(n)}</div>
+      <div class="siren-context">${section("사고 개요", paragraphs(d.description || n.body) + (facts ? `<ul class="plain-list">${facts}</ul>` : ""))}${section("예방 대책", prevention ? `<ul>${prevention}</ul>` : "")}${sirenNews(n)}</div></div>`;
   }
   if (d.kind === "PUBLICATION") {
     const items = (d.items || [])
@@ -139,7 +170,7 @@ function serverDetail(n) {
   return (dates ? `<ul class="plain-list">${dates}</ul>` : "") + section("개정 이유", paragraphs(d.purpose)) + section("주요 내용", paragraphs(d.majorChanges)) || paragraphs(n.body);
 }
 function articleUrl(n) {
-  return n.server ? getDetail(n).data?.sourceUrl || "" : n.url;
+  return n.server ? httpUrl(getDetail(n).data?.sourceUrl) : n.url;
 }
 function newsCount(kind) {
   if (!isServerNews()) {
