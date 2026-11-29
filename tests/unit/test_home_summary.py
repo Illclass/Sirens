@@ -28,6 +28,34 @@ class HomeSummaryTests(unittest.TestCase):
         self.assertNotIn("참조용 제목", items[0]["title"])
         self.assertEqual(items[0]["siren_id"], "example")
 
+    def test_long_and_file_name_siren_titles_match_the_briefing(self):
+        description = ("'26년 11월 12일(목) 10:12경 부산 부산진구 소재 대학교 내에서 "
+                       "재해자가 펌프실 옥상 낙엽 청소를 위해 이동 중 옥상 단부로 떨어져 사망.")
+        expected = "펌프실 옥상 낙엽 청소 중 추락 사고"
+
+        for case in ("file_name", "draft_failed"):
+            with self.subTest(case=case):
+                bundle = shared_bundle()
+                key = bundle["reports"]["M6"]["primary"][0]["evidence_id"]
+                bundle["evidence"][key].update(description=description, accident_type="떨어짐")
+                item = bundle["reports"]["M6"]["primary"][0]
+
+                if case == "file_name":
+                    item["title"] = "(261113)중대재해 발생 알림(1)_기타001"
+                else:  # 초안이 실패하면 제목·본문이 원문 사고 설명으로 대체됩니다.
+                    item["title"] = item["facts"] = description
+
+                blocks = build_paragraphs(bundle, bundle)
+                target = date.fromisoformat(bundle["period"]["end"])
+
+                self.assertIn(f">{expected}</a></h3>", render_index(bundle))
+                self.assertEqual(briefing_items(blocks, target)[0]["title"], expected)
+
+                if case == "draft_failed":
+                    # 원문 사고 설명을 저장하기 전에 적재된 본문도 같은 제목이 됩니다.
+                    legacy = [{key: value for key, value in block.items() if key != "description"} for block in blocks]
+                    self.assertEqual(briefing_items(legacy, target)[0]["title"], expected)
+
     def test_selected_date_reads_the_previous_day_and_picks_one_per_section(self):
         blocks = [
             {"kind": "LEAD", "text": "먼저 확인"},

@@ -69,6 +69,13 @@ class HomeGenerationTests(unittest.TestCase):
 
         self.assertIn("사이렌 1건", result["overview"])
 
+        target = date.fromisoformat(self.source["target_date"])
+        for overview in (f"{target.year}년 {target.month}월 소식 총 {len(self.source['items'])}건을 모았습니다.",
+                         f"'{target.year % 100}년 소식입니다."):
+            with self.subTest(overview=overview):
+                self.assertEqual(validate_home(GeneratedHome.model_validate(self.written(overview=overview)),
+                                               self.source)["overview"], overview)
+
     def test_day_without_news_does_not_call_the_model(self):
         client = MagicMock()
         result = generate_home_summary({**self.source, "items": [], "topic_ids": []}, client=client, model="m")

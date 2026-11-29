@@ -61,7 +61,8 @@ def briefing_items(blocks, target_date):
         facts = block.get("facts") or ""
 
         if code == "siren":
-            title = _company_siren_title(title, block)
+            # 원문 사고 설명이 없는 이전 적재분은 본문 문장으로 대신합니다(초안 실패 시 두 값이 같음).
+            title = _company_siren_title(title, {**block, "description": block.get("description") or facts})
             facts = SIREN_DATE_PREFIX.sub("", facts.strip())
 
         summary = _company_excerpt(facts)

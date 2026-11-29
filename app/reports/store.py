@@ -97,6 +97,8 @@ def build_paragraphs(bundle, payload):
                     "accident_date": record.get("accident_date"), "published_date": record.get("published_date"),
                     "accident_type": record.get("accident_type"), "region": record.get("region"),
                     "cause_object": record.get("cause_object"), "source_url": record.get("source_url"),
+                    # 전사 브리핑은 파일명·긴 제목 사이렌의 제목을 원문 사고 설명으로 다시 만듭니다(홈 요약도 같은 규칙).
+                    "description": record.get("description") if record.get("feed") == "KOSHA_SIRENS" else None,
                     "analysis": analysis,
                 })
 

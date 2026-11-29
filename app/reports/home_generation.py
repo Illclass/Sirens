@@ -68,9 +68,10 @@ def validate_home(parsed, source):
     """모델 응답을 검사해 저장할 dict로 바꿉니다. 문제가 있으면 HomeSummaryError를 냅니다."""
 
     allowed = set().union(*(_source_numbers(f"{item['title']} {item['summary']}") for item in source["items"]))
-    allowed |= {str(count) for count in source["counts"].values()}
+    # 섹션별·전체 건수와 보고 대상일(연·월·일)은 모델이 요약에 쓸 수 있는 숫자입니다.
+    allowed |= {str(count) for count in source["counts"].values()} | {str(len(source["items"]))}
     target = date.fromisoformat(source["target_date"])
-    allowed |= {str(target.month), str(target.day)}
+    allowed |= {str(target.year), str(target.year % 100), str(target.month), str(target.day)}
     problems = []
 
     def check(label, text, limit):
