@@ -32,9 +32,10 @@ jobs:
           node-version: '22'
           cache: 'npm'
 
-      - name: Install dependencies and build dist
+      - name: Install dependencies, lint, and build dist
         run: |
           npm ci
+          npm run lint --if-present
           npm run build
 
       - name: Upload dist folder
