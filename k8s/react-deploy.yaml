@@ -6,7 +6,6 @@ metadata:
   labels:
     app: react
 spec:
-  replicas: 1 # 리소스 절약 및 기본 1대 운영 설정
   revisionHistoryLimit: 2
   selector:
     matchLabels:

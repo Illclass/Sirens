@@ -108,7 +108,8 @@ jobs:
             -f "$TMP_DIR/redis-deploy.yaml" \
             -f "$TMP_DIR/fastapi-deploy.yaml" \
             -f "$TMP_DIR/ai-batch-cronjob.yaml" \
-            -f "$TMP_DIR/ingress.yaml"
+            -f "$TMP_DIR/ingress.yaml" \
+            -f "$TMP_DIR/hpa.yaml"
 
           # 3) 웹·API Deployment 새 파드가 정상 Ready 될 때까지 최대 3분간 검증
           kubectl -n u2-3 rollout status deployment/spring-deploy --timeout=180s

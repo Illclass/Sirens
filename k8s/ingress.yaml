@@ -5,6 +5,9 @@ metadata:
   namespace: u2-3
   annotations:
     nginx.ingress.kubernetes.io/whitelist-source-range: "203.0.113.0/28,198.51.100.0/28"
+    nginx.ingress.kubernetes.io/limit-rps: "25"
+    nginx.ingress.kubernetes.io/limit-burst-multiplier: "4"
+    nginx.ingress.kubernetes.io/limit-connections: "40"
 spec:
   ingressClassName: nginx
   tls:
@@ -22,14 +25,6 @@ spec:
                 name: spring-svc
                 port:
                   number: 8080
-
-          - path: /ai
-            pathType: Prefix
-            backend:
-              service:
-                name: fastapi-svc
-                port:
-                  number: 8000
 
           - path: /
             pathType: Prefix
