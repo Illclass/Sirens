@@ -16,85 +16,66 @@ import java.time.LocalDate;
 
 public interface NotificationRepository extends JpaRepository<Notification, Long> {
 
-    /** MAIL-01: 받은 메일 목록 조회 (발송 완료 + 미숨김 DISPATCH, emailed_at 최신순) */
+    /** 받은 소식 공통 조건: 내 메일 + 리포트 메일 + 발송 성공 + 숨기지 않음 */
+    String INBOX_WHERE = """
+            where n.user_id = :userId
+              and n.notification_type = 'REPORT'
+              and n.email_status = 'SENT'
+              and n.hidden_at is null
+            """;
+
+    /** MAIL-01 필터: type(null 이면 전체), unreadOnly(true 면 안 읽은 것만) */
+    String INBOX_FILTER = """
+              and (cast(:type as text) is null or r.report_type = cast(:type as text))
+              and (:unreadOnly = false or n.read_at is null)
+            """;
+
+    /**
+     * MAIL-01: 받은 소식 목록
+     * 정렬: 리포트 날짜 최신 → 같은 날 DAILY 먼저 → 발송 최신 → 번호 큰 순
+     */
     @Query(value = """
-            SELECT
-                n.notification_id AS notificationId,
-                n.dispatch_id     AS dispatchId,
-                (
-                    SELECT c.content_type
-                    FROM dispatch_item di
-                    JOIN content c ON c.content_id = di.content_id
-                    WHERE di.dispatch_id = n.dispatch_id
-                    ORDER BY di.sort_order ASC, di.content_id ASC
-                    LIMIT 1
-                )                 AS contentType,
-                d.title           AS subject,
-                n.emailed_at      AS receivedAt,
-                (n.read_at IS NOT NULL) AS isRead
-            FROM notification n
-            JOIN dispatch d ON d.dispatch_id = n.dispatch_id
-            WHERE n.user_id = :userId
-              AND n.notification_type = 'DISPATCH'
-              AND n.email_status = 'SENT'
-              AND n.hidden_at IS NULL
-            ORDER BY n.emailed_at DESC, n.notification_id DESC
+            select n.notification_id       as "notificationId",
+                   r.report_id             as "reportId",
+                   r.report_type           as "reportType",
+                   r.report_date           as "reportDate",
+                   r.domain_code           as "domainCode",
+                   wd.name                 as "domainName",
+                   r.title                 as "subject",
+                   n.emailed_at            as "receivedAt",
+                   (n.read_at is not null) as "isRead"
+            from notification n
+            join report r on r.report_id = n.report_id
+            left join work_domain wd on wd.domain_code = r.domain_code
+            """ + INBOX_WHERE + INBOX_FILTER + """
+            order by r.report_date desc,
+                     case when r.report_type = 'DAILY' then 0 else 1 end,
+                     n.emailed_at desc,
+                     n.notification_id desc
             """, countQuery = """
-            SELECT COUNT(*)
-            FROM notification n
-            WHERE n.user_id = :userId
-              AND n.notification_type = 'DISPATCH'
-              AND n.email_status = 'SENT'
-              AND n.hidden_at IS NULL
-            """, nativeQuery = true)
-    Page<MailListProjection> findInboxMails(@Param("userId") Long userId, Pageable pageable);
+            select count(*)
+            from notification n
+            join report r on r.report_id = n.report_id
+            """ + INBOX_WHERE + INBOX_FILTER, nativeQuery = true)
+    Page<InboxMailRow> findInboxReportMails(
+            @Param("userId") Long userId,
+            @Param("type") String type,
+            @Param("unreadOnly") boolean unreadOnly,
+            Pageable pageable);
 
-    /** MAIL-02: 받은 메일 상세 조회 (본인 소유 + DISPATCH + 미숨김) */
+    /** MAIL-01: 안 읽은 수 + 종류별 건수 (필터와 상관없이 전체 기준) */
     @Query(value = """
-            SELECT
-                n.notification_id AS notificationId,
-                n.dispatch_id     AS dispatchId,
-                d.title           AS subject,
-                u.name            AS senderName,
-                u.email           AS senderEmail,
-                n.emailed_at      AS receivedAt,
-                d.message         AS body
-            FROM notification n
-            JOIN dispatch d ON d.dispatch_id = n.dispatch_id
-            LEFT JOIN users u ON u.user_id = d.sender_id
-            WHERE n.notification_id = :notificationId
-              AND n.user_id = :userId
-              AND n.notification_type = 'DISPATCH'
-              AND n.hidden_at IS NULL
-            """, nativeQuery = true)
-    Optional<MailDetailProjection> findInboxMailDetail(
-            @Param("notificationId") Long notificationId,
-            @Param("userId") Long userId);
+            select count(*) filter (where n.read_at is null)        as "unreadCount",
+                   count(*) filter (where r.report_type = 'DAILY')  as "dailyCount",
+                   count(*) filter (where r.report_type = 'CUSTOM') as "customCount"
+            from notification n
+            join report r on r.report_id = n.report_id
+            """ + INBOX_WHERE, nativeQuery = true)
+    InboxCountRow countInbox(@Param("userId") Long userId);
 
-    /** MAIL-02: 메일에 담긴 소식 목록 (sort_order 오름차순) */
-    @Query(value = """
-            SELECT
-                c.content_id   AS contentId,
-                c.content_type AS contentType,
-                c.title        AS title,
-                c.preview      AS summary
-            FROM dispatch_item di
-            JOIN content c ON c.content_id = di.content_id
-            WHERE di.dispatch_id = :dispatchId
-            ORDER BY di.sort_order ASC, di.content_id ASC
-         """, nativeQuery = true)
-    List<MailContentProjection> findDispatchContents(@Param("dispatchId") Long dispatchId);
-
-    /** MAIL-02 읽음 갱신 및 MAIL-03 일괄 처리용 엔티티 조회 */
-    List<Notification> findAllByIdInAndUserIdAndNotificationTypeAndHiddenAtIsNull(
-            Collection<Long> ids,
-            Long userId,
-            String notificationType);
-
-    Optional<Notification> findByIdAndUserIdAndNotificationTypeAndHiddenAtIsNull(
-            Long id,
-            Long userId,
-            String notificationType);
+    /** MAIL-02: 내 메일 1건 (읽음 처리용 엔티티) */
+    Optional<Notification> findByIdAndUserIdAndNotificationTypeAndEmailStatusAndHiddenAtIsNull(
+            Long id, Long userId, String notificationType, String emailStatus);
 
     /**
      * 배치 A: 그날 리포트마다 받는 사람별 메일 기록(PENDING) 생성
@@ -276,12 +257,19 @@ public interface NotificationRepository extends JpaRepository<Notification, Long
             @Param("statuses") Collection<String> statuses,
             Pageable pageable);
 
-    interface MailListProjection {
+    /** MAIL-01 목록 한 줄 (getter 이름 = 쿼리 별칭) */
+    interface InboxMailRow {
         Long getNotificationId();
 
-        Long getDispatchId();
+        Long getReportId();
 
-        String getContentType();
+        String getReportType(); // "DAILY" / "CUSTOM"
+
+        LocalDate getReportDate();
+
+        String getDomainCode(); // DAILY 면 null
+
+        String getDomainName(); // DAILY 면 null
 
         String getSubject();
 
@@ -290,30 +278,13 @@ public interface NotificationRepository extends JpaRepository<Notification, Long
         Boolean getIsRead();
     }
 
-    interface MailDetailProjection {
-        Long getNotificationId();
+    /** MAIL-01 건수 */
+    interface InboxCountRow {
+        Long getUnreadCount();
 
-        Long getDispatchId();
+        Long getDailyCount();
 
-        String getSubject();
-
-        String getSenderName();
-
-        String getSenderEmail();
-
-        Instant getReceivedAt();
-
-        String getBody();
-    }
-
-    interface MailContentProjection {
-        Long getContentId();
-
-        String getContentType();
-
-        String getTitle();
-
-        String getSummary();
+        Long getCustomCount();
     }
 
     /** ADMIN-01 리포트별 집계 한 줄 (getter 이름 = 쿼리 별칭) */

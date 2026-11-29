@@ -1,23 +1,12 @@
 package com.safesiren.backend.notification.dto;
 
+import com.safesiren.backend.report.dto.ReportDetailResponse;
 import java.time.OffsetDateTime;
-import java.util.List;
 
-/** MAIL-02 받은 메일 상세 응답 */
+/** MAIL-02 받은 소식 상세 응답 */
 public record MailDetailResponse(
         Long notificationId,
-        Long dispatchId,
-        String subject,
-        String senderName,
-        String senderEmail,
-        OffsetDateTime receivedAt,
-        String body,
-        List<ContentItem> contents) {
-
-    public record ContentItem(
-            Long contentId,
-            String contentType,
-            String title,
-            String summary) {
-    }
+        OffsetDateTime receivedAt, // 발송 성공 시각 (KST)
+        boolean isRead, // 이 호출로 읽음 처리되므로 항상 true
+        ReportDetailResponse report) { // 리포트 본문
 }
