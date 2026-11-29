@@ -211,8 +211,10 @@ def parse_detail(html, post):
     return record
 
 
-def discover(client, known, *, limit=None, max_pages=1000, board_url, refresh_pages=0):
+def discover(client, known, *, limit=None, max_pages=1000, board_url, refresh_pages=0, baseline_ids=None):
     selected, seen, pages = [], set(), set()
+    baseline = known if baseline_ids is None else baseline_ids
+    boundary = min(map(int, baseline), default=None) if refresh_pages else None
 
     for page in range(1, max_pages + 1):
         rows = parse_list(client.html(f'{board_url}?pageIndex={page}'), board_url=board_url)
@@ -228,8 +230,15 @@ def discover(client, known, *, limit=None, max_pages=1000, board_url, refresh_pa
 
             pages.add(signature)
 
+        reached_baseline = False
+
         for post in rows:
             key = post['post_id']
+
+            # 고정 글 등으로 페이지 안에 과거 글이 섞여 있어도 남은 신규 글을 확인합니다.
+            if boundary is not None and int(key) < boundary:
+                reached_baseline = True
+                continue
 
             if not refresh_pages and key in known:
                 return selected
@@ -250,8 +259,9 @@ def discover(client, known, *, limit=None, max_pages=1000, board_url, refresh_pa
             if limit is not None and len(selected) >= limit:
                 return selected
 
-        if refresh_pages and page >= min(refresh_pages, max_pages) and all(post['post_id'] in known for post in rows):
-            return selected
+        if refresh_pages and page >= min(refresh_pages, max_pages):
+            if reached_baseline or all(post['post_id'] in known for post in rows):
+                return selected
 
     raise CollectionError('revision_page_limit_reached')
 
@@ -343,7 +353,7 @@ def collect_board(board, board_url, parse_post, *, root, client=None, baseline_s
         initial = not state['baseline_ids']
         selected = discover(client, set(state['posts']),
                             limit=baseline_size if initial else None, max_pages=max_pages, board_url=board_url,
-                            refresh_pages=0 if initial else refresh_pages)
+                            refresh_pages=0 if initial else refresh_pages, baseline_ids=state['baseline_ids'])
         refresh = set()
         discovered = 0
 
