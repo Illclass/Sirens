@@ -70,13 +70,17 @@ def spreadsheet_groups(source):
                         value = "=" + formula
 
                     if value.strip():
-                        cells.append(f"{cell.get('r')}: {value.strip()}")
+                        # 셀·행 번호(r)는 선택 속성이라 없으면 번호 없이 값만 남깁니다.
+                        ref = cell.get("r")
+                        cells.append(f"{ref}: {value.strip()}" if ref else value.strip())
 
                 if cells:
-                    rows.append({"marker": f"행 {row.get('r')}: ", "text": " | ".join(cells)})
+                    number = row.get("r")
+                    rows.append({"marker": f"행 {number}: " if number else "", "text": " | ".join(cells)})
 
             if rows:
-                yield ["시트 " + sheet.get("name"), rows]
+                name = sheet.get("name")
+                yield [f"시트 {name}" if name else "시트", rows]
 
 
 def extract_legacy(source, suffix):

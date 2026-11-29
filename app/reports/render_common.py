@@ -107,13 +107,13 @@ def _evidence_siren_id(key):
 def _newest_first(items, record_of, key_of, code):
     """섹션 안의 항목을 최신순으로 정렬합니다. 같은 값이면 근거 ID 순서입니다.
 
-    현장 사고는 사고일·시각, 그 외 섹션은 게시일을 기준으로 합니다.
+    현장 사고·사이렌·뉴스는 사고일·시각, 그 외 섹션은 게시일을 기준으로 합니다.
     """
 
     def moment(item):
         record = record_of(item)
 
-        if code == "incident":
+        if code in {"incident", "siren", "news"}:
             return record.get("accident_date") or record.get("published_date") or "", record.get("accident_time") or ""
 
         return record.get("published_date") or "", ""

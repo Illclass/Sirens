@@ -113,7 +113,8 @@ def _company_siren_details(record):
     if not image and "portal.kosha.or.kr/api/portal24/bizA/p/files/downloadAtchFile?" in source:
         image = source  # 기존 reports.json에는 카드의 URL이 source_url에만 들어 있습니다.
 
-    image_markup = (f'<a class="company-siren-image" href="{escape(image, quote=True)}">'
+    image_markup = (f'<a class="company-siren-image" href="{escape(image, quote=True)}" '
+                    f'target="_blank" rel="noopener noreferrer">'
                     f'<img src="{escape(image, quote=True)}" alt="중대재해 사이렌 원본 카드"></a>'
                     if _safe_http_url(image) else "")
     news = {}

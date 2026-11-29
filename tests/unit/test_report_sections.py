@@ -220,6 +220,31 @@ class CompanyIndexTests(unittest.TestCase):
         self.assertEqual(sirens.count("<h3>"), 4)
         self.assertIn("미배정 사고 2", sirens)
 
+    def test_company_sirens_are_ordered_by_accident_date_and_time(self):
+        payload = evidence_payload()
+        base = payload["evidence"][INCIDENT]
+        # 근거 ID 오름차순(a→c)과 사고 시각 최신순이 서로 다르도록 둡니다.
+        for key, accident_date, accident_time, title in (
+                ("siren:a", "2026-11-20", "15:00:00", "오래된 사고"),
+                ("siren:b", "2026-11-23", "09:00:00", "오전 사고"),
+                ("siren:c", "2026-11-23", "18:30:00", "저녁 사고")):
+            payload["evidence"][key] = {**base, "title": title, "accident_date": accident_date,
+                                        "accident_time": accident_time}
+
+        markup = render_index(generate_daily_reports(payload, client=model_client(ENTRY)))
+        sirens = markup.split('id="siren-title"', 1)[1].split("</section>", 1)[0]
+        positions = [sirens.index(title) for title in ("저녁 사고", "오전 사고", "오래된 사고")]
+
+        self.assertEqual(positions, sorted(positions))
+
+    def test_company_siren_image_link_opens_in_a_new_tab(self):
+        bundle = shared_bundle()
+        bundle["evidence"][INCIDENT]["source_image_url"] = "https://example.test/card.png"
+        markup = render_index(bundle)
+
+        self.assertIn('<a class="company-siren-image" href="https://example.test/card.png" '
+                      'target="_blank" rel="noopener noreferrer">', markup)
+
     def test_company_siren_headlines_use_description_when_source_title_is_a_file_name(self):
         bundle = shared_bundle()
         source_title = "(261113)중대재해 발생 알림(1)_기타001"
