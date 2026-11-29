@@ -118,6 +118,12 @@
   margin: 12px 0 0;
   border-radius: 6px;
 }
+#app .rv-text-item .rv-caption {
+  display: block;
+  margin-top: 6px;
+  color: #535f73;
+  font-size: 12.5px;
+}
 
 /* 데일리: 사이렌 2열 카드 */
 #app .rv-siren-grid {

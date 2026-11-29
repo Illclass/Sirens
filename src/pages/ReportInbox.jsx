@@ -46,6 +46,7 @@ function Notice({ title, children, action }) {
 export default function ReportInbox() {
   const store = useMailStore();
   const [filter, setFilter] = useState("all");
+  const [pdfMsg, setPdfMsg] = useState("");
   // 홈·마이페이지에서 특정 메일을 눌러 들어오면 그 메일을 먼저 연다.
   const [selectedId, setSelectedId] = useState(() => state.inboxSelected ?? null);
   useEffect(() => {
@@ -62,19 +63,33 @@ export default function ReportInbox() {
   const detail = selected && selected.kind !== "wip" ? store.details[selected.id] : null;
   // 화면에 열려 있는 메일은 서버에서 읽음 처리된다(MAIL-02).
   useEffect(() => {
+    setPdfMsg("");
     if (selected && selected.kind !== "wip") ensureDetail(selected.id);
   }, [selected?.id]);
   const unread = (r) => !r.isRead && r.id !== selected?.id;
   const total = { all: counts.DAILY + counts.CUSTOM, daily: counts.DAILY, mine: counts.CUSTOM };
   const pdfReady = detail?.status === "ok" && !!detail.pdfUrl;
   const openPdf = async () => {
+    setPdfMsg("");
     // 비동기 호출 뒤에는 팝업이 막힐 수 있어서 창을 먼저 열어 둔다
     const win = window.open("", "_blank");
-    const url = await freshPdfUrl(selected.id);
-    if (url && win) {
-      win.opener = null;
-      win.location.href = url;
-    } else win?.close();
+    if (!win) {
+      setPdfMsg("팝업이 막혀 있어요. 브라우저의 팝업 차단을 풀고 다시 눌러 주세요.");
+      return;
+    }
+    try {
+      const url = await freshPdfUrl(selected.id);
+      if (url && /^https?:\/\//i.test(url)) {
+        win.opener = null;
+        win.location.href = url;
+        return;
+      }
+      win.close();
+      setPdfMsg("PDF를 아직 열 수 없어요. 잠시 후 다시 시도해 주세요.");
+    } catch {
+      win.close();
+      setPdfMsg("PDF 주소를 새로 받지 못했어요. 네트워크를 확인하고 다시 시도해 주세요.");
+    }
   };
   return (
     <>
@@ -117,6 +132,11 @@ export default function ReportInbox() {
                 </button>
               )}
             </header>
+            {pdfMsg && (
+              <p role="status" style={{ margin: "8px 12px 0", color: "#b42318", fontSize: 13 }}>
+                {pdfMsg}
+              </p>
+            )}
             <div role="group" aria-label="리포트 종류" style={{ display: admin ? "none" : "flex", gap: 6, flexWrap: "wrap", padding: "14px 12px 12px" }}>
               {chips.map(([id, name]) => (
                 <button

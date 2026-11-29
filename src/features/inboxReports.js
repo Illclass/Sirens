@@ -15,6 +15,11 @@ let snap = fresh();
 let token;
 const listeners = new Set();
 const pending = new Set();
+// 이 화면에서 읽은 메일. 먼저 보낸 목록 응답이 늦게 도착해도 읽음 표시가 되돌아가지 않게 한다.
+const readIds = new Set();
+// 목록·미리보기 요청 순번: 가장 나중에 보낸 요청의 응답만 반영한다
+let listSeq = 0;
+let previewSeq = 0;
 
 function fresh() {
   return {
@@ -33,7 +38,12 @@ const subscribe = (fn) => {
   listeners.add(fn);
   return () => listeners.delete(fn);
 };
-export const useMailStore = () => useSyncExternalStore(subscribe, () => snap);
+const EMPTY = fresh();
+export function useMailStore() {
+  const current = useSyncExternalStore(subscribe, () => snap);
+  // 계정이 바뀐 직후 첫 화면에서 이전 사용자의 메일이 잠깐 보이지 않게 한다
+  return token !== undefined && currentKey() !== token ? EMPTY : current;
+}
 
 function readToken() {
   try {
@@ -42,23 +52,30 @@ function readToken() {
     return "";
   }
 }
+const currentKey = () => (demoMode ? String(state.demoUser?.id ?? "") : readToken());
+function resetAll() {
+  pending.clear();
+  readIds.clear();
+  listSeq += 1; // 진행 중이던 요청의 응답은 버린다
+  previewSeq += 1;
+  snap = fresh();
+  listeners.forEach((fn) => fn());
+}
 // 로그아웃·재로그인으로 사용자가 바뀌면 이전 사용자의 메일이 남지 않게 비운다
 function syncUser() {
-  const key = demoMode ? String(state.demoUser?.id ?? "") : readToken();
+  const key = currentKey();
   if (token === undefined) token = key;
   if (key !== token) {
     token = key;
-    pending.clear();
-    snap = fresh();
-    listeners.forEach((fn) => fn());
+    resetAll();
   }
 }
 export function clearMailCache() {
   token = undefined;
-  pending.clear();
-  snap = fresh();
-  listeners.forEach((fn) => fn());
+  resetAll();
 }
+// 로그인이 풀리면(토큰 재발급 실패) 받은 소식도 비운다
+if (typeof window !== "undefined") window.addEventListener("auth-expired", clearMailCache);
 
 export const mailKind = (item) => (item.reportType === "DAILY" ? "daily" : "mine");
 export const mailDay = (item) => Number(String(item.reportDate).slice(8, 10));
@@ -95,18 +112,27 @@ export async function ensureList(force = false) {
     return;
   }
   const mine = token;
+  const seq = ++listSeq;
   // 이미 받은 목록이 있으면 새로 고치는 동안에도 계속 보여준다
   set({ list: { ...cur, status: cur.status === "ok" ? "ok" : "loading" } });
   try {
     const data = await fetchMails({ type: "ALL", page: 1, size: LIST_SIZE });
-    if (mine !== token) return;
+    if (mine !== token || seq !== listSeq) return;
+    const raw = data.items || [];
+    // 요청을 보낸 뒤에 읽은 메일은 응답이 늦게 와도 읽음으로 유지한다
+    const stale = raw.filter((m) => !m.isRead && readIds.has(m.notificationId)).length;
     set({
-      list: { status: "ok", items: data.items || [], at: Date.now(), total: data.totalElements },
+      list: {
+        status: "ok",
+        items: raw.map((m) => (readIds.has(m.notificationId) ? { ...m, isRead: true } : m)),
+        at: Date.now(),
+        total: data.totalElements,
+      },
       counts: { DAILY: data.countByType?.DAILY ?? 0, CUSTOM: data.countByType?.CUSTOM ?? 0 },
-      unreadCount: data.unreadCount ?? 0,
+      unreadCount: Math.max(0, (data.unreadCount ?? 0) - stale),
     });
   } catch (error) {
-    if (mine !== token) return;
+    if (mine !== token || seq !== listSeq) return;
     set({ list: { status: "error", items: cur.items, at: 0, code: error?.response?.status } });
   }
 }
@@ -127,22 +153,26 @@ export async function ensurePreview(force = false) {
     return;
   }
   const mine = token;
+  const seq = ++previewSeq;
   set({ preview: { ...cur, status: cur.status === "ok" ? "ok" : "loading" } });
   try {
     const data = await fetchMails({ unread: true, page: 1, size: PREVIEW_SIZE });
-    if (mine !== token) return;
+    if (mine !== token || seq !== previewSeq) return;
+    const raw = data.items || [];
+    const stale = raw.filter((m) => readIds.has(m.notificationId)).length;
     set({
-      preview: { status: "ok", items: data.items || [], at: Date.now() },
-      unreadCount: data.unreadCount ?? 0,
+      preview: { status: "ok", items: raw.filter((m) => !readIds.has(m.notificationId)), at: Date.now() },
+      unreadCount: Math.max(0, (data.unreadCount ?? 0) - stale),
     });
   } catch {
-    if (mine !== token) return;
+    if (mine !== token || seq !== previewSeq) return;
     set({ preview: { status: "error", items: cur.items, at: 0 } });
   }
 }
 
 // ---- 상세 (MAIL-02): 처음 열면 서버가 읽음 처리한다 ----
 function markRead(id) {
+  readIds.add(id);
   const wasUnread =
     snap.list.items.some((m) => m.notificationId === id && !m.isRead) ||
     snap.preview.items.some((m) => m.notificationId === id);
@@ -191,6 +221,8 @@ export async function ensureDetail(id, force = false) {
     markRead(id);
   } catch (error) {
     if (mine !== token) return;
+    // 이미 열려 있던 본문은 다시 받기에 실패해도 그대로 둔다
+    if (cur?.status === "ok") return;
     setDetail({ status: "error", code: error?.response?.status });
   } finally {
     pending.delete(key);
@@ -200,6 +232,19 @@ export async function ensureDetail(id, force = false) {
 export async function freshPdfUrl(id) {
   const cur = snap.details[id];
   if (cur?.status === "ok" && cur.pdfUrl && Date.now() - cur.at < ((cur.pdfExpiresIn || 600) - 30) * 1000) return cur.pdfUrl;
-  await ensureDetail(id, true);
-  return snap.details[id]?.pdfUrl || null;
+  if (demoMode) return null;
+  // 본문은 그대로 두고 PDF 주소만 새로 받는다. 실패하면 오류를 던져서 화면이 안내하게 한다.
+  const mine = token;
+  const data = await fetchMail(id);
+  const report = data.report || {};
+  const prev = snap.details[id];
+  if (mine === token && prev?.status === "ok") {
+    set({
+      details: {
+        ...snap.details,
+        [id]: { ...prev, pdfUrl: report.pdfUrl || null, pdfExpiresIn: report.pdfExpiresIn || 600, at: Date.now() },
+      },
+    });
+  }
+  return report.pdfUrl || null;
 }

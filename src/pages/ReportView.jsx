@@ -1,5 +1,6 @@
 import { setMobileNewsDetail, state } from "../features/session";
 import { setCurrentNewsPage, setPinnedArticle, setShowArticleAnalysis } from "../features/news";
+import { isServerNews } from "../features/newsApi";
 import { render } from "../features/workspace";
 import "./reportView.css";
 
@@ -17,7 +18,8 @@ function openContent({ contentId, contentType, title }) {
   state.search = "";
   setCurrentNewsPage(1);
   state.current = contentId;
-  setPinnedArticle({ id: contentId, kind, title });
+  // 아카이빙 상세가 쓰는 필드를 모두 채워 둔다(date가 없으면 상세 화면에서 오류가 난다)
+  setPinnedArticle({ id: contentId, type: contentType, kind, title: title || "", date: "", body: "", server: isServerNews() });
   setMobileNewsDetail(true);
   state.page = "news";
   render();
@@ -291,14 +293,27 @@ export function CustomReport({ view }) {
   );
 }
 
+// 서버의 image는 { contentId, url, caption } 객체이고, 문자열(주소)로 오는 경우도 함께 받는다
+function sectionImage(image) {
+  if (!image) return null;
+  const img = typeof image === "string" ? { url: image } : image;
+  return img.url ? { url: img.url, caption: img.caption || "" } : null;
+}
+
 function BasicSection({ section }) {
+  const image = sectionImage(section.image);
   return (
     <div className="rv-text-item">
       <h4>{section.title}</h4>
       {paragraphs(section.body).map((p, i) => (
         <p key={i}>{p}</p>
       ))}
-      {section.image && <img src={section.image} alt="" loading="lazy" />}
+      {image && (
+        <>
+          <img src={image.url} alt={image.caption} loading="lazy" />
+          {image.caption && <small className="rv-caption">{image.caption}</small>}
+        </>
+      )}
     </div>
   );
 }

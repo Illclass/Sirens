@@ -26,7 +26,9 @@ export type MailList = {
   countByType: { DAILY: number; CUSTOM: number };
 };
 
-export type MailSection = { title: string; body: string; image: string | null };
+// REPORT-02의 Section.image는 객체다. 문자열(주소)로 오는 경우도 받는다.
+export type MailImage = { contentId?: number | null; url: string; caption?: string | null };
+export type MailSection = { title: string; body: string; image: string | MailImage | null };
 
 // REPORT-02와 같은 모양
 export type MailReport = {
