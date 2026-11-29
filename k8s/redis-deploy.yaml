@@ -25,13 +25,13 @@ spec:
       containers:
         - name: redis
           image: redis:7-alpine
-          # 컨테이너 메모리 limit(64Mi) 초과 OOMKilled 방지를 위해 48MB 상한 및 LRU 축출 설정
+          # 컨테이너 메모리 limit(64Mi) 초과 OOMKilled 방지를 위해 48MB 상한 및 TTL 키 대상 LRU 축출 설정
           args:
             - "redis-server"
             - "--maxmemory"
             - "48mb"
             - "--maxmemory-policy"
-            - "allkeys-lru"
+            - "volatile-lru"
           ports:
             - containerPort: 6379
           resources:
@@ -65,6 +65,7 @@ spec:
   selector:
     app: redis
   ports:
-    - protocol: TCP
+    - name: redis
+      protocol: TCP
       port: 6379
       targetPort: 6379
