@@ -46,9 +46,6 @@ spec:
           envFrom:
             - secretRef:
                 name: rds-credentials
-            - secretRef:
-                name: app-secret
-                optional: true
 
           resources:
             requests:
