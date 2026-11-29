@@ -137,6 +137,13 @@ class HomeBatchTests(unittest.TestCase):
         self.assertFalse((self.folder / HOME_SUMMARY_FILE).exists())
 
     def test_store_attaches_the_summary_to_the_daily_report_only(self):
+        # 어느 분야에도 배정되지 않은 보고 대상일 사이렌도 전사 본문에만 저장됩니다.
+        key = self.bundle["reports"]["M6"]["primary"][0]["evidence_id"]
+        self.bundle["evidence"]["siren:unassigned"] = {**self.bundle["evidence"][key], "title": "미배정 사고"}
+        (self.folder / "report" / "reports.json").write_text(json.dumps(self.bundle), encoding="utf-8")
+        (self.folder / "evidence.json").write_text(json.dumps(self.bundle), encoding="utf-8")
+        self.source = home_source(self.bundle, self.bundle)
+        self.assertEqual(len(self.source["items"]), 2)
         result = {"source": self.source, "model": "m", "overview": "요약", "topics": []}
         (self.folder / HOME_SUMMARY_FILE).write_text(json.dumps(result), encoding="utf-8")
         connection = MagicMock()
@@ -158,8 +165,10 @@ class HomeBatchTests(unittest.TestCase):
         self.assertEqual([block["kind"] for block in saved["DAILY", None] if block["kind"] == HOME_SUMMARY_KIND],
                          [HOME_SUMMARY_KIND])
         self.assertIn(("CUSTOM", "M6"), saved)
-        self.assertTrue(all(block["kind"] != HOME_SUMMARY_KIND
+        self.assertTrue(all(block["kind"] != HOME_SUMMARY_KIND and block.get("group") != "unassigned"
                             for (kind, _), blocks in saved.items() if kind == "CUSTOM" for block in blocks))
+        self.assertEqual([block["evidence_id"] for block in saved["DAILY", None] if block.get("group") == "unassigned"],
+                         ["siren:unassigned"])
 
 
 if __name__ == "__main__":

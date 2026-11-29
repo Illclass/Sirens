@@ -24,6 +24,8 @@ FATAL = re.compile(r"사망|숨[지진졌져]")
 # DB 적재 때 DAILY 본문에 이 종류의 블록으로 붙습니다.
 HOME_SUMMARY_FILE = "home_summary.json"
 HOME_SUMMARY_KIND = "HOME_SUMMARY"
+# 분야 배정 문장(주 담당 → 참조 → 검토)을 먼저 쓰고, 어느 분야에도 없는 소식은 원문 문장으로 싣습니다.
+BRIEFING_GROUPS = (*GROUP_ORDER, "unassigned")
 
 
 def home_summary_block(result):
@@ -46,10 +48,10 @@ def briefing_items(blocks, target_date):
         key = block.get("evidence_id")
         code = COMPANY_SECTION_FEEDS.get(block.get("feed"))
 
-        if not key or code is None or block.get("group") not in GROUP_ORDER or block.get("published_date") != target:
+        if not key or code is None or block.get("group") not in BRIEFING_GROUPS or block.get("published_date") != target:
             continue
 
-        rank = GROUP_ORDER.index(block["group"])
+        rank = BRIEFING_GROUPS.index(block["group"])
 
         if key not in chosen or rank < chosen[key][0]:
             chosen[key] = (rank, code, block)

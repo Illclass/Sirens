@@ -14,7 +14,7 @@ from pydantic import BaseModel
 
 from app.reports.drafting import _completion_options, _is_reasoning_model, _numbers, _source_numbers
 from app.reports.home_summary import HOME_SECTIONS, briefing_items, pick_highlights
-from app.reports.store import build_paragraphs
+from app.reports.store import build_paragraphs, unassigned_paragraphs
 
 OVERVIEW_CHARS = 120
 TITLE_CHARS = 30
@@ -52,7 +52,7 @@ def home_source(bundle, payload):
     """모델 입력. DB에 적재될 DAILY 본문으로 브리핑 소식과 대표 소식을 고릅니다(홈 조회와 같은 함수)."""
 
     target = date.fromisoformat(bundle["period"]["end"])
-    items = briefing_items(build_paragraphs(bundle, payload), target)
+    items = briefing_items(build_paragraphs(bundle, payload) + unassigned_paragraphs(bundle, payload), target)
     topics = pick_highlights(items)
     counts = {label: sum(item["section"] == code for item in items) for code, label in HOME_SECTIONS.items()}
     return {

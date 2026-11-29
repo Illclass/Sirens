@@ -3,9 +3,11 @@ from datetime import date
 from html import escape
 from unittest.mock import MagicMock
 
+from app.reports.drafting import generate_daily_reports
 from app.reports.home_summary import briefing_items, home_summary, load_home_summary
 from app.reports.render import render_index
-from app.reports.store import build_paragraphs
+from app.reports.store import build_paragraphs, unassigned_paragraphs
+from tests.unit.test_report_drafting import ENTRY, INCIDENT, evidence_payload, model_client
 from tests.unit.test_report_sections import shared_bundle
 
 
@@ -27,6 +29,29 @@ class HomeSummaryTests(unittest.TestCase):
         self.assertIn(escape(items[0]["summary"]), markup)
         self.assertNotIn("참조용 제목", items[0]["title"])
         self.assertEqual(items[0]["siren_id"], "example")
+
+    def test_unassigned_news_in_the_briefing_is_included(self):
+        payload = evidence_payload()
+        base = payload["evidence"][INCIDENT]
+
+        for index in range(3):
+            payload["evidence"][f"siren:new-{index}"] = {**base, "title": f"미배정 사고 {index}",
+                                                         "description": f"작업자가 떨어져 사망. 사례 {index}"}
+
+        bundle = generate_daily_reports(payload, client=model_client(ENTRY))
+        blocks = build_paragraphs(bundle, payload) + unassigned_paragraphs(bundle, payload)
+        markup = render_index(bundle)
+        items = briefing_items(blocks, date.fromisoformat(bundle["period"]["end"]))
+
+        self.assertEqual(len(items), 4)  # 배정된 사이렌 1건 + 미배정 3건, 브리핑의 '사이렌 4건'과 같습니다.
+        self.assertIn('id="siren-title">사이렌 <span>4건</span>', markup)
+
+        for item in items:
+            self.assertIn(f">{escape(item['title'])}</a></h3>", markup)
+            self.assertIn(escape(item["summary"]), markup)
+
+        # 미배정 블록은 분야별 항목 조회(주 담당·참조)에 섞이지 않도록 별도 그룹입니다.
+        self.assertEqual({block["group"] for block in unassigned_paragraphs(bundle, payload)}, {"unassigned"})
 
     def test_long_and_file_name_siren_titles_match_the_briefing(self):
         description = ("'26년 11월 12일(목) 10:12경 부산 부산진구 소재 대학교 내에서 "
