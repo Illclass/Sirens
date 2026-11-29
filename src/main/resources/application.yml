@@ -1,6 +1,8 @@
 server:
   port: ${SERVER_PORT}
   shutdown: graceful
+  # Nginx Ingress 뒤에서 X-Forwarded-Proto(https)·X-Forwarded-For(실제 클라이언트 IP) 인식
+  forward-headers-strategy: native
   tomcat:
     threads:
       max: 50
@@ -28,6 +30,13 @@ spring:
     username: ${SPRING_DATASOURCE_USERNAME}
     password: ${SPRING_DATASOURCE_PASSWORD}
     driver-class-name: org.postgresql.Driver
+    # 롤링 배포(파드 2대)·FastAPI·배치가 같은 RDS를 공유하므로 풀 크기 제한 및 빠른 실패 설정
+    hikari:
+      pool-name: safesiren-hikari
+      maximum-pool-size: 8
+      minimum-idle: 2
+      connection-timeout: 5000
+      keepalive-time: 300000
 
   jpa:
     hibernate:
