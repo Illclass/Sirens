@@ -5,6 +5,7 @@ from pathlib import Path
 from unittest.mock import mock_open, patch
 
 from app.collectors.moel.client import CollectionError
+from app.collectors.moel.instruction import collect as collect_instruction
 from app.collectors.moel.law_board import attachment_format
 from app.collectors.moel.revision import collect, discover, parse_detail, parse_list
 from app.collectors.moel.state import read_state
@@ -29,6 +30,7 @@ class FakeClient:
     def __init__(self, keys):
         self.keys = keys
         self.details = []
+        self.pages = []
         self.fail = set()
         self.downloads = 0
 
@@ -38,6 +40,7 @@ class FakeClient:
 
         if 'pageIndex' in query:
             page = int(query['pageIndex'][0])
+            self.pages.append(page)
             return list_html(self.keys[(page - 1) * 10:page * 10])
 
         key = query['bbs_seq'][0]
@@ -105,6 +108,39 @@ class RevisionTests(unittest.TestCase):
             self.assertEqual(result['collected'], 0)
             self.assertEqual(result['total_complete'], 102)
 
+    def test_instruction_small_baseline_does_not_backfill_old_pages(self):
+        class InstructionClient(FakeClient):
+            def html(self, url):
+                return super().html(url).replace('&amp;bbs_seq=', '&amp;bbs_id=19&amp;bbs_seq=')
+
+        for baseline_size, removed in ((10, None), (20, '39')):
+            with self.subTest(baseline=baseline_size), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                keys = [str(i) for i in range(40, 0, -1)]
+                client = InstructionClient(keys)
+                self.assertEqual(collect_instruction(root=root, client=client, baseline_size=baseline_size)['collected'],
+                                 baseline_size)
+
+                if removed:
+                    client.keys.remove(removed)
+
+                client.pages.clear()
+                client.details.clear()
+                report = collect_instruction(root=root, client=client, baseline_size=baseline_size)
+                state = read_state(root / 'collection/state.json', board='instruction')
+                self.assertEqual((report['discovered'], report['collected']), (0, 0))
+                self.assertEqual(client.pages, [1, 2])
+                self.assertEqual(len(state['posts']), baseline_size)
+                self.assertTrue(set(client.details) <= set(state['baseline_ids']))
+
+                client.keys.insert(0, '41')
+                client.pages.clear()
+                report = collect_instruction(root=root, client=client, baseline_size=baseline_size)
+                state = read_state(root / 'collection/state.json', board='instruction')
+                self.assertEqual((report['discovered'], report['collected']), (1, 1))
+                self.assertLessEqual(len(client.pages), 3)
+                self.assertEqual(set(state['posts']), {*state['baseline_ids'], '41'})
+
     def test_failure_keeps_original_baseline_and_retries(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -119,8 +155,9 @@ class RevisionTests(unittest.TestCase):
             state = read_state(root / 'collection/state.json')
             self.assertEqual(state['baseline_ids'], ['3', '2'])
             self.assertTrue(result['baseline_complete'])
-            self.assertEqual(result['collected'], 3)
-            self.assertEqual(state['posts']['1']['status'], 'complete')
+            self.assertEqual(result['collected'], 2)
+            self.assertEqual(state['posts']['2']['status'], 'complete')
+            self.assertNotIn('1', state['posts'])
 
     def test_missing_and_corrupt_attachment_are_repaired(self):
         with tempfile.TemporaryDirectory() as tmp:

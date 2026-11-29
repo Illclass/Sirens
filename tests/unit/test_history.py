@@ -76,6 +76,21 @@ class DomainFlowTests(unittest.TestCase):
         kinds = {item["kind"] for item in payload["evidence"]}
         self.assertEqual(kinds, {"today", "past_report", "flow_counts", "trend"})
 
+    def test_flow_drops_insights_without_repetition_or_rising_trend(self):
+        trend = "trend:" + __import__("hashlib").sha256("떨어짐".encode()).hexdigest()[:10]
+        client = MagicMock()
+        client.chat.completions.parse.return_value = parsed(DomainFlow(insights=[
+            # 기간마다 같은 건수라 추세 판정은 '비슷'이고, 리포트 항목 수 집계만으로는 인사이트가 아닙니다.
+            FlowInsight(text="떨어짐 게시 건수는 직전 기간과 비슷하다.", evidence_ids=[trend]),
+            FlowInsight(text="최근 30일 M5 리포트에 사고 항목이 이어졌다.", evidence_ids=["flow:M5"]),
+        ], gaps=[]))
+
+        flow = domain_flow(database([(3, date(2026, 11, 12), PAST)], count=5), client, "gpt-6-luna", PAYLOAD, "M5",
+                           "2026-11-13")
+
+        self.assertEqual(flow["insights"], [])
+        self.assertEqual({item["field"] for item in flow["dropped"]}, {"insights"})
+
     def test_domains_without_items_or_history_do_not_call_the_model(self):
         client = MagicMock()
 

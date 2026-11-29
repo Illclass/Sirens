@@ -103,13 +103,16 @@ def past_reports_tool():
                 PastReportArguments, run)
 
 
-FLOW_GOAL = """이 담당 분야 리포트 맨 위에 둘 '최근 동향' 인사이트를 쓴다.
-- insights: 2~3개. 오늘 소식을 최근 30일 이 분야 리포트와 추세에 이어서, 담당자가 놓치기 쉬운 동향을 짚는다.
-  예: 같은 유형 사고가 최근 늘었는지, 같은 회사·작업 사고가 반복되는지, 오늘 개정이 앞서 다룬 개정의 후속인지.
-- 건수·증감은 근거(집계·추세)에 적힌 값과 판정을 그대로 쓰고, 판정이 '표본 적음'인 추세는 쓰지 않는다.
-- 각 인사이트는 지금 추세와 과거 기록을 기준으로 무엇을 조심하고 무엇을 특별히 신경 써야 하는지로 끝맺는다.
-  "~로 해석할 근거는 없다", "~는 확인되지 않는다", "~로 합산해 해석하지 않아야 한다" 같은 한계 문장은 쓰지 않는다.
-- 오늘 소식만 요약하는 문장은 쓰지 않는다. 과거 기록이나 추세와 연결되지 않으면 그 인사이트는 쓰지 않는다."""
+FLOW_GOAL = """이 담당 분야 리포트 맨 위에 둘 '최근 동향' 인사이트를 쓴다. 쓸 만한 인사이트가 없으면 빈 목록이 정답이다.
+- insights: 0~2개. 아래 중 하나에 해당할 때만 쓴다.
+  ① 오늘 소식과 같은 회사·사업장·작업·설비의 사고나 소식이 최근 리포트(past_report)에 있어 반복되고 있다.
+  ② 오늘 사고 유형의 사이렌 게시 추세 판정이 '증가'다.
+  ③ 오늘 법령·제도 소식이 앞서 리포트에서 다룬 개정·예고의 후속이다.
+  추세 판정이 '비슷'·'감소'·'표본 적음'이거나, 리포트 항목 수를 센 집계만 있으면 쓰지 않는다.
+- 건수는 다시 나열하지 않는다(각 사고의 '통계·추세'에 이미 나온다). 무엇이 반복·증가하는지와 그래서 담당자가
+  이번 주에 무엇을 먼저 점검·공유해야 하는지를 한두 문장으로 쓴다.
+- "~로 해석할 근거는 없다", "~는 확인되지 않는다", "~로 합산해 해석하지 않아야 한다" 같은 한계 문장과
+  오늘 소식만 요약하는 문장은 쓰지 않는다."""
 
 
 class FlowInsight(BaseModel):
@@ -123,10 +126,13 @@ class DomainFlow(BaseModel):
 
 
 def _flow_check(field, item, trace):
-    kinds = {trace.evidence[key].kind for key in item.evidence_ids}
+    cited = [trace.evidence[key] for key in item.evidence_ids]
+    kinds = {source.kind for source in cited}
+    rising = any(source.kind == "trend" and "증가" in source.text for source in cited)
 
-    if not kinds & {"past_report", "trend", "flow_counts"}:
-        return "최근 동향은 과거 리포트·집계·추세 근거를 하나 이상 인용해야 합니다."
+    # 과거 리포트와 이어지거나 실제로 증가한 추세일 때만 인사이트로 봅니다(리포트 항목 수 집계만으로는 쓰지 않음).
+    if "past_report" not in kinds and not rising:
+        return "최근 동향은 반복을 보여주는 과거 리포트나 '증가' 판정 추세를 인용해야 합니다. 없으면 이 인사이트를 빼세요."
 
     return None
 

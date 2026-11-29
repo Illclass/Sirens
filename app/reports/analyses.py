@@ -3,6 +3,7 @@
 리포트에는 화면에 필요한 결과와 실제로 인용된 근거의 제목·링크만 남기고, 전체 조사 기록은 분석 JSON에 둡니다.
 분석 대상이 리포트의 근거와 같은 사고·문서인지 확인한 뒤에만 붙입니다(다른 날짜의 분석 파일을 잘못 넣는 경우 대비).
 """
+from app.reports.evidence import NEWS_FEEDS
 
 
 def _subject_matches(key, record, output):
@@ -11,6 +12,10 @@ def _subject_matches(key, record, output):
     subject = output.get("subject") or {}
 
     if output.get("agent") == "incident_investigation":
+        # 독립 사고 기사는 문서 ID로 조사합니다('document:<ID>').
+        if record.get("feed") in NEWS_FEEDS:
+            return key == f"document:{subject.get('document_id')}"
+
         return record.get("feed") == "KOSHA_SIRENS" and key == f"siren:{subject.get('siren_id')}"
 
     if output.get("agent") == "law_impact":

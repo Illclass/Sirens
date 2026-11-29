@@ -1,5 +1,7 @@
 import unittest
+from io import BytesIO
 from types import SimpleNamespace
+from zipfile import ZipFile
 from unittest.mock import patch
 
 import pymupdf
@@ -7,6 +9,7 @@ import pymupdf
 from app.documents.chunkers.instruction import chunk_document
 from app.documents.chunkers.instruction_layout import delegation_table_header
 from app.documents.chunkers.legal import PDF_FOOTER, table_items
+from app.documents.instruction_legacy import extract_legacy
 from app.documents.pdf.moel.instruction import comparison_continuations, landscape_reading_order
 from app.documents.pdf.moel.instruction_tables import detect_instruction_tables, link_merged_cells
 
@@ -127,3 +130,23 @@ class InstructionDocumentTests(unittest.TestCase):
         self.assertEqual(table["rows"][1]["cells"][0]["covered_by"], "p1_t0_r0_c0")
         self.assertEqual(later["text"], "열 1: 크레인 | 열 2: 50톤")
         self.assertEqual(later["cell_ids"], ["p1_t0_r0_c0", "p1_t0_r1_c1"])
+
+    def test_xlsx_without_optional_sheet_row_and_cell_refs_is_still_extracted(self):
+        ns = 'xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"'
+        source = BytesIO()
+
+        with ZipFile(source, "w") as workbook:
+            workbook.writestr("xl/workbook.xml", f'<workbook {ns} xmlns:r="http://schemas.openxmlformats.org/'
+                                                 'officeDocument/2006/relationships"><sheets>'
+                                                 '<sheet r:id="rId1"/></sheets></workbook>')
+            workbook.writestr("xl/_rels/workbook.xml.rels", '<Relationships><Relationship Id="rId1" Type="http://'
+                                                            'schemas.openxmlformats.org/officeDocument/2006/'
+                                                            'relationships/worksheet" Target="worksheets/'
+                                                            'sheet1.xml"/></Relationships>')
+            workbook.writestr("xl/worksheets/sheet1.xml", f'<worksheet {ns}><sheetData><row><c t="inlineStr">'
+                                                          '<is><t>안전보건과</t></is></c><c r="B1"><v>2</v></c>'
+                                                          '</row></sheetData></worksheet>')
+
+        groups = extract_legacy(source, ".xlsx")["text_groups"]
+
+        self.assertEqual(groups, [["시트", [{"marker": "", "text": "안전보건과 | B1: 2"}]]])

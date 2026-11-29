@@ -9,6 +9,7 @@ from app.collectors.moel.instruction import BOARD_URL, DEFAULT_ROOT
 from app.collectors.moel.law_board import AttachmentIntegrityError, stored_post_body
 from app.collectors.moel.state import locked
 from app.documents.chunkers.instruction import chunk_document
+from app.documents.instruction_legacy import LEGACY_EXTRACTION_VERSIONS
 from scripts.moel.instruction.structure import PDF_VERSION
 from scripts.moel.law_common.structure_attachment import HWPX_VERSION
 from scripts.moel.law_common.cli import print_result
@@ -24,7 +25,8 @@ FEED = {
 
 
 def expected_chunks(structured, attachment, *, post):
-    version = PDF_VERSION if structured["source_format"] == "pdf" else HWPX_VERSION
+    versions = {".pdf": PDF_VERSION, ".hwpx": HWPX_VERSION, **LEGACY_EXTRACTION_VERSIONS}
+    version = versions["." + structured["source_format"]]
     expected = {"title": post["title"], "registered_at": post["registered_at"],
                 "original_filename": attachment["filename"], "extraction_version": version}
 

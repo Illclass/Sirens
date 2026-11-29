@@ -45,6 +45,8 @@ DRAFT_PROMPT = """안전보건 담당자에게 전달할 한국어 일일 리포
 - 원문에서 확인한 사실만 쓴다. 사내 현황, 적용 여부, 회사에 있다고 확인되지 않은 문서·절차는 추정하지 않는다.
 - 같은 소식이라도 perspective(분야별 관점)와 tasks에 따라 이 분야가 할 일을 쓴다. tasks와 guidance의 문장을 그대로 옮기지 않는다.
 - 원문의 추정·미확인 표현과 예방대책의 적용 조건·'또는' 대안은 원문 그대로 유지한다.
+- "~는 확인되지 않는다", "~가 제시되지 않아 덧붙이지 않는다"처럼 자료에 없다는 사실만 밝히는 문장은 쓰지 않는다.
+  쓸 내용이 없으면 원문 예방대책이나 사고 작업에서 이 분야가 점검할 점을 쓴다.
 - 숫자는 원문에 적힌 것만 쓰고 원문에 없는 연도를 덧붙이지 않는다. 사고일·의견 제출 마감일·링크는 코드가 붙이므로 쓰지 않는다. 시행일·공포일처럼 문서 내용에 해당하는 날짜는 원문 표현대로 쓰되, 원문이 '시행'이라고 적은 날짜만 시행일로 쓴다.
 
 [필드]
@@ -145,6 +147,7 @@ class EvidenceRecord(BaseModel):
     title: str | None = None
     feed: str
     source_url: str | None = None
+    source_image_url: str | None = None
     selection: list[str]
     published_date: date | None = None
     accident_date: date | None = None
@@ -158,6 +161,7 @@ class EvidenceRecord(BaseModel):
     purpose: str | None = None
     major_changes: str | None = None
     notice_number: str | None = None
+    notice_kind: str | None = None
     opinion_end_date: date | None = None
     deadline_time: str | None = None
     deadline_not_elapsed: bool = False
@@ -911,5 +915,6 @@ def generate_daily_reports(payload, *, client=None, model=DEFAULT_MODEL, impact=
         "draft_omissions": omissions,
         "impact_references": impact_added,
         "impact_error": impact_error,
-        "evidence": {key: record.model_dump(mode="json") for key, record in bundle.evidence.items() if key in retained},
+        "evidence": {key: record.model_dump(mode="json") for key, record in bundle.evidence.items()
+                     if key in retained or "published_in_period" in record.selection},
     }

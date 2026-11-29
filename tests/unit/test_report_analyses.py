@@ -12,7 +12,9 @@ from app.reports.analyses import add_impact_references, attach_analyses
 from app.reports.drafting import generate_daily_reports
 from app.reports.evidence import load_routing
 from app.reports.pages import estimate_pages
+from app.agents.incident import _case_title
 from app.reports.render import PAGE_MARGIN, _render_domain, _statistics_lines, render_daily_report
+from app.reports.render_domain import _case_name, _source_name
 from scripts.reports.generate_daily import main as generate_daily
 from tests.unit.test_report_drafting import ENTRY, INCIDENT, evidence_payload, model_client
 
@@ -78,6 +80,22 @@ class TargetTests(unittest.TestCase):
     def test_only_assigned_sirens_and_law_changes_are_analyzed_once(self):
         self.assertEqual(analysis_targets(payload()), [INCIDENT, LAW])
 
+    def test_standalone_accident_article_is_analyzed_by_document_id(self):
+        data = payload()
+        data["evidence"]["document:2810"] = {"feed": "NAVER_NEWS", "document_id": 2810, "title": "독립 사고 기사"}
+        data["reports"]["M6"]["primary"].append({"evidence_id": "document:2810"})
+        news = {**incident_output(), "subject": {"document_id": 2810}}
+        runners = {"incident": MagicMock(return_value=incident_output()), "news": MagicMock(return_value=news),
+                   "law": MagicMock(return_value=law_output())}
+
+        self.assertIn("document:2810", analysis_targets(data))
+
+        with patch("app.agents.daily._connect", return_value=MagicMock()):
+            result = run_daily_analyses(data, database_url="postgresql://example.test/db", runners=runners, flows=False)
+
+        self.assertEqual(runners["news"].call_args.args[1], 2810)
+        self.assertIn("document:2810", result["analyses"])
+
     def test_one_failed_item_does_not_stop_the_others(self):
         runners = {"incident": MagicMock(return_value=incident_output()),
                    "law": MagicMock(side_effect=ValueError("문서를 찾을 수 없습니다: 1105"))}
@@ -118,6 +136,17 @@ class AttachTests(unittest.TestCase):
         self.assertEqual(list(bundle["analyses"][INCIDENT]["sources"]), [INCIDENT, "law:a", "case:1"])
         self.assertNotIn("trace", bundle["analyses"][INCIDENT])
 
+    def test_standalone_article_analysis_is_attached_by_document_id(self):
+        data = evidence_payload(section="references")
+        bundle = generate_daily_reports(data, client=model_client(ENTRY))
+        bundle["evidence"]["document:2810"] = {"feed": "NAVER_NEWS", "document_id": 2810}
+        news = {**incident_output(), "subject": {"document_id": 2810}}
+
+        skipped = attach_analyses(bundle, {"analyses": {"document:2810": news}})
+
+        self.assertEqual(skipped, [])
+        self.assertEqual(bundle["analyses"]["document:2810"]["kind"], "incident")
+
     def test_analysis_of_another_subject_or_missing_item_is_not_attached(self):
         other = {**incident_output(), "subject": {"siren_id": "other"}}
         bundle, skipped = bundle_with({INCIDENT: other, LAW: law_output()})
@@ -133,18 +162,65 @@ class RenderTests(unittest.TestCase):
         markup = render_daily_report(bundle, "M6")
 
         self.assertIn('심층 분석 <span class="report-ai-tag">AI 조사</span>', markup)
-        # 짧은 리포트는 가장 자세한 단계로 그려 조문 요구사항과 사고와의 연결까지 보여줍니다.
+        # 짧은 리포트는 가장 자세한 단계로 그립니다. 적용 법령은 조문 이름 아래에 조문이 정한 내용만 씁니다.
         self.assertIn(f'data-analysis-detail="{INCIDENT}=full"', markup)
-        self.assertIn('<dt>적용 기준</dt><dd><p class="report-line-head">안전보건기준규칙 제619조의2</p>'
-                      '<p class="report-line-sub"><span class="report-sub-label">요구</span><span>작업 전 산소 농도 측정.</span></p>'
-                      '<p class="report-line-sub"><span class="report-sub-label">이 사고</span><span>사다리 작업</span></p></dd>', markup)
+        self.assertIn('<dt>적용 법령</dt><dd><p class="report-line-head">안전보건기준규칙 제619조의2</p>'
+                      '<p class="report-line-sub">작업 전 산소 농도 측정.</p></dd>', markup)
+        self.assertNotIn("사다리 작업", markup.split("<dt>적용 법령</dt>", 1)[1].split("</dd>", 1)[0])
         self.assertNotIn("…", markup)
         self.assertIn('<span class="report-sub-label">공통점</span><span>내부 작업</span></p>'
                       '<p class="report-line-sub"><span class="report-sub-label">차이점</span><span>보수 작업</span>', markup)
         self.assertIn('<a href="https://example.test/c"', markup)
         self.assertNotIn("인용 안 된 근거", markup)
-        self.assertNotIn("<dt>관련 통계</dt>", markup)
+        self.assertNotIn("<dt>통계·추세</dt>", markup)
         self.assertNotIn("<dt>확인 못한 점</dt>", markup)
+
+    def test_recent_similar_sirens_join_the_similar_cases_row(self):
+        bundle, _ = bundle_with({INCIDENT: incident_output()})
+        bundle["evidence"][INCIDENT]["similar_accidents"] = [
+            {"siren_id": "old", "accident_date": "2026-03-13", "summary": "탱크 내부 질식", "source_url": "https://example.test/old"}]
+
+        markup = render_daily_report(bundle, "M6")
+        row = markup.split("<dt>유사 사례</dt>", 1)[1].split("</dd>", 1)[0]
+
+        # 분석한 사례 아래에 최근 비슷한 사고가 작은 표지로 붙고, 따로 행을 두지 않습니다.
+        self.assertLess(row.index("군산 탱크 사고"), row.index("최근 비슷한 사고"))
+        self.assertIn('href="https://example.test/old"', row)
+        self.assertEqual(markup.count("<dt>유사 사례</dt>"), 1)
+
+    def test_causes_show_as_one_analysis_without_limit_sentences(self):
+        output = incident_output()
+        output["briefing"]["suspected_causes"] = [
+            {"text": "추정: 덮개가 없었을 가능성이 크다. 이 사고에서 덮개 설치 여부는 확인되지 않았다.", "evidence_ids": [INCIDENT]},
+            {"text": "작업계획에 이동 경로가 빠졌을 가능성이 있다.", "evidence_ids": [INCIDENT]},
+        ]
+        bundle, _ = bundle_with({INCIDENT: output})
+
+        markup = render_daily_report(bundle, "M6")
+
+        # 여러 원인은 글머리표 없이 한 덩어리로, 앞의 '추정:'과 자료 한계 문장은 빼고 보여줍니다.
+        self.assertIn("<dt>원인 추정</dt><dd><p>덮개가 없었을 가능성이 크다.</p>"
+                      "<p>작업계획에 이동 경로가 빠졌을 가능성이 있다.</p></dd>", markup)
+        self.assertNotIn("확인되지 않았다", markup)
+
+    def test_linked_laws_merge_into_the_analysis_rules_once(self):
+        bundle, _ = bundle_with({INCIDENT: incident_output()})
+        law = {"law_name": "안전보건기준규칙", "version_effective_date": "2026-03-02", "effective_date": "2026-03-02",
+               "article_title": None, "basis": "related_work"}
+        bundle["evidence"][INCIDENT]["related_laws"] = [
+            {**law, "article_number": "제619조의2", "source_url": "https://www.law.go.kr/a619-2"},
+            {**law, "article_number": "제42조", "article_title": "추락의 방지", "source_url": "https://www.law.go.kr/a42"},
+        ]
+
+        markup = render_daily_report(bundle, "M6")
+
+        # 분석이 다룬 조문은 제목에 링크로 한 번만, 분석에 없는 연결 조문은 같은 행 아래에 덧붙입니다.
+        self.assertIn('<a href="https://www.law.go.kr/a619-2" target="_blank" rel="noopener noreferrer">'
+                      '안전보건기준규칙 제619조의2</a>', markup)
+        self.assertEqual(markup.count("a619-2"), 1)
+        self.assertIn('<span class="report-sub-label">그 밖의 연결 조문</span>', markup)
+        self.assertIn("안전보건기준규칙 제42조(추락의 방지)", markup)
+        self.assertNotIn("<dt>관련 법령</dt>", markup)
 
     def test_analysis_sources_join_the_entry_citations_once(self):
         bundle, _ = bundle_with({})
@@ -244,14 +320,24 @@ class RenderTests(unittest.TestCase):
 
     def test_flow_insights_appear_under_first_check(self):
         bundle, _ = bundle_with({})
-        bundle["insights"] = {"M6": {"insights": [{"text": "최근 30일 떨어짐 사고 17건으로 직전 9건보다 증가했다.",
-                                                   "evidence_ids": ["trend:a"]}], "sources": {}}}
+        bundle["insights"] = {"M6": {"insights": [
+            {"text": "최근 30일 떨어짐 사고 17건으로 직전 9건보다 증가했다.", "evidence_ids": ["trend:a"]},
+            # 증가가 아닌 추세나 리포트 항목 수 집계만 인용한 문장, 한계 문장은 싣지 않습니다.
+            {"text": "맞음 추세는 비슷하다는 판정이다.", "evidence_ids": ["trend:b"]},
+            {"text": "최근 30일 M6 리포트 항목은 12건이다.", "evidence_ids": ["flow:M6"]},
+            {"text": "같은 현장 사고가 반복됐다. 원인은 확인되지 않았다.", "evidence_ids": ["paragraph:1"]},
+        ], "sources": {"trend:a": {"kind": "trend"}, "trend:b": {"kind": "trend"}, "flow:M6": {"kind": "flow_counts"},
+                       "paragraph:1": {"kind": "past_report"}}}}
 
         markup = render_daily_report(bundle, "M6")
 
         self.assertLess(markup.index('id="priority-title"'), markup.index('id="flow-title"'))
         self.assertLess(markup.index('id="flow-title"'), markup.index('id="incident-title"'))
-        self.assertIn("<li>최근 30일 떨어짐 사고 17건으로 직전 9건보다 증가했다.</li>", markup)
+        self.assertIn("<p>최근 30일 떨어짐 사고 17건으로 직전 9건보다 증가했다.</p>", markup)
+        self.assertIn("<p>같은 현장 사고가 반복됐다.</p>", markup)
+        self.assertNotIn("비슷하다는 판정", markup)
+        self.assertNotIn("리포트 항목은 12건", markup)
+        self.assertNotIn("확인되지 않았다", markup)
         self.assertNotIn('id="flow-title"', render_daily_report(bundle, "M5") if "M5" in bundle["reports"] else "")
 
     def test_reports_without_analyses_are_unchanged(self):
@@ -290,7 +376,10 @@ class LawImpactInReportTests(unittest.TestCase):
         block = markup.split('class="report-group">개정 영향', 1)[1].split("<dt>근거</dt>", 1)[0]
 
         labels = re.findall(r"<dt>([^<]+)</dt>", block)
-        self.assertEqual(labels, ["개정 이유", "적용 대상", "바뀐 내용", "새 의무", "위반 시 제재", "시행·기한", "검토 쟁점"])
+        self.assertEqual(labels, ["개정 개요", "바뀐 내용", "의무·제재", "검토할 점"])
+        # 합친 행 안에는 원래 갈래 이름이 작은 표지로 남습니다.
+        for label in ("개정 이유", "적용 대상", "시행·기한", "새 의무", "위반 시 제재", "검토 쟁점"):
+            self.assertIn(f'<span class="report-sub-label">{label}</span>', block)
         self.assertIn('<span class="report-sub-label">실무 의미</span><span>일정 교육을 이수하면', block)
 
     def test_statistics_are_split_one_period_per_line(self):
@@ -306,8 +395,8 @@ class LawImpactInReportTests(unittest.TestCase):
 
         markup = render_daily_report(bundle, "M6")
 
-        self.assertIn("<dt>전달 대상</dt>", markup)
-        self.assertIn('<span class="report-ai-tag">AI 제안</span></dd>', markup)
+        self.assertIn('<dt>공유 방안 <span class="report-ai-tag">AI 제안</span></dt>', markup)
+        self.assertIn('<span class="report-sub-label">전달 대상</span>', markup)
         self.assertNotIn('class="report-group">확인·조치', markup)
 
     def test_domains_the_agent_found_affected_get_the_change_as_a_reference(self):
@@ -393,3 +482,13 @@ class GenerateCommandTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class CaseNameTests(unittest.TestCase):
+    def test_investigation_case_names_are_readable(self):
+        self.assertEqual(_case_title(date(2023, 3, 24), "맞음", "제조업"), "재해조사보고서(2023. 3. 24. 제조업 맞음 사고)")
+        # 예전 분석에 저장된 이름도 화면에서는 같은 형식으로 보입니다.
+        self.assertEqual(_source_name("재해조사보고서 2023-03-24 이상온도 접촉 기타"),
+                         "재해조사보고서(2023. 3. 24. 기타 업종 이상온도 접촉 사고)")
+        self.assertEqual(_case_name("재해조사보고서 2023-05-08 맞음 제조업: 경판 이탈"),
+                         "재해조사보고서(2023. 5. 8. 제조업 맞음 사고): 경판 이탈")

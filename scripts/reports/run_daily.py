@@ -44,6 +44,9 @@ from scripts.reports import analyze_daily, collect_evidence, generate_daily
 DEFAULT_ROOT = DATA_DIR / "reports" / "daily"
 CHROME_CANDIDATES = ("chromium", "chromium-browser", "google-chrome", "google-chrome-stable",
                      "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome")
+# 전사 브리핑의 사이렌 카드는 KOSHA 서버 이미지를 그대로 불러옵니다. 서버가 느려도 이 시간이 지나면
+# 받은 데까지 인쇄해, 이미지 하나 때문에 120초 제한에 걸려 모든 PDF가 사라지지 않게 합니다.
+CHROME_PAGE_TIMEOUT_MS = 30_000
 
 
 def find_chrome():
@@ -70,7 +73,8 @@ def print_pdfs(chrome, html_dir, pdf_dir):
 
     with tempfile.TemporaryDirectory(dir=pdf_dir.parent, prefix=".pdf-") as staging, \
             tempfile.TemporaryDirectory(prefix="report-chrome-") as profile:
-        flags = ["--headless=new", "--disable-gpu", "--disable-dev-shm-usage", "--no-pdf-header-footer"]
+        flags = ["--headless=new", "--disable-gpu", "--disable-dev-shm-usage", "--no-pdf-header-footer",
+                 f"--timeout={CHROME_PAGE_TIMEOUT_MS}"]
         if os.getenv("REPORT_CHROME_NO_SANDBOX") == "1":
             flags.append("--no-sandbox")
 

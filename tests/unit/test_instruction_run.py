@@ -1,9 +1,11 @@
 import json
 from contextlib import nullcontext
+from hashlib import sha256
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest import TestCase
 from unittest.mock import Mock, patch
+from zipfile import ZipFile
 
 import httpx
 from openai import APIStatusError
@@ -11,11 +13,61 @@ from openai import APIStatusError
 from app.collectors.moel.state import write_json
 from app.collectors.moel.storage import validate_storage_key
 from app.storage.s3_client import error_code
-from scripts.moel.instruction import embed, load, run
+from scripts.moel.instruction import chunk, embed, load, run, structure
 from scripts.moel.law_common import load_post
 
 
 class InstructionRunTests(TestCase):
+    def test_legacy_attachments_reach_the_verified_load_path(self):
+        ns = 'xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"'
+        post = {"post_id": "123", "source_url": "https://example.test/123", "title": "정원배정표",
+                "registered_at": "2026-11-01", "attachments": []}
+        samples = (("456", "hwp", "제1조 정원 기준"), ("457", "xlsx", "A1: 안전보건과 | B1: 2"))
+
+        with TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+
+            for file_id, suffix, _ in samples:
+                path = root / "attachments" / "123" / f"{file_id}_원문.{suffix}"
+                path.parent.mkdir(parents=True, exist_ok=True)
+
+                if suffix == "hwp":
+                    path.write_bytes(b"HWP test payload")
+                else:
+                    with ZipFile(path, "w") as workbook:
+                        workbook.writestr("xl/workbook.xml", f'<workbook {ns} xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="정원" r:id="rId1"/></sheets></workbook>')
+                        workbook.writestr("xl/_rels/workbook.xml.rels", '<Relationships><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/></Relationships>')
+                        workbook.writestr("xl/worksheets/sheet1.xml", f'<worksheet {ns}><sheetData><row r="1"><c r="A1" t="inlineStr"><is><t>안전보건과</t></is></c><c r="B1"><v>2</v></c></row></sheetData></worksheet>')
+
+                post["attachments"].append({"file_id": file_id, "filename": f"원문.{suffix}",
+                                             "local_path": str(path.relative_to(root)),
+                                             "source_url": f"https://example.test/{file_id}",
+                                             "sha256": sha256(path.read_bytes()).hexdigest()})
+
+            write_json(root / "structured" / "123.json", post)
+
+            with patch("app.documents.instruction_legacy.read_hwp_paragraphs", return_value=["제1조 정원 기준"]):
+                structured = structure.run_structure(root, "123", restore_missing=False)
+
+            self.assertEqual((structured["processed"], structured["skipped"], structured["failed"]), (2, 0, 0))
+            self.assertEqual(chunk.run_chunk(root, "123")["processed"], 2)
+
+            for (file_id, suffix, expected_text), attachment in zip(samples, post["attachments"], strict=True):
+                path = root / "chunks" / "123" / f"{file_id}.json"
+                document = json.loads(path.read_bytes())
+                self.assertIn(expected_text, document["chunks"][0]["text"])
+                self.assertEqual(document["source_format"], suffix)
+
+                with patch.object(load_post, "read_saved", return_value={"embeddings": [{"embedding": [0.5] * 1536}]}):
+                    _, saved_suffix, record = load_post.prepare_attachment(
+                        root, post, attachment, lambda data, item: load.expected_chunks(data, item, post=post),
+                        board="instruction", archive_originals=False,
+                    )
+
+                self.assertEqual(saved_suffix, f".{suffix}")
+                self.assertEqual(len(record["chunks"][0]["embedding"]), 1536)
+                self.assertEqual(record["chunks"][0]["text"], document["chunks"][0]["text"])
+
     def test_url_based_load_validates_attachments_without_resolving_s3(self):
         post = {"post_id": "123", "attachments": [{"file_id": "456"}]}
         record = {"external_file_key": "456", "source_url": "https://example.test/456", "sha256": "a" * 64}

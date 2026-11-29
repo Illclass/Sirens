@@ -4,7 +4,7 @@ from functools import partial
 from pathlib import Path
 
 from app.collectors.moel.client import CollectionError
-from app.collectors.moel.instruction import DEFAULT_ROOT
+from app.collectors.moel.instruction import CHUNKED_FORMATS, DEFAULT_ROOT
 from app.collectors.moel.law_board import validate_collection_manifest
 from app.collectors.moel.state import locked, read_state
 from app.collectors.moel.storage import prepare_original
@@ -29,9 +29,9 @@ def run_embed(root=DEFAULT_ROOT, post_id=None):
                 raise ValueError("현재 첨부 목록에 청크의 첨부 ID가 없습니다.")
 
             attachment, = matches
-            source, suffix, _ = prepare_original(root, key, attachment)
+            source, suffix, _ = prepare_original(root, key, attachment, board=BOARD)
 
-            if suffix not in {".pdf", ".hwpx"}:
+            if suffix not in CHUNKED_FORMATS:
                 raise ValueError("현재 첨부는 임베딩 지원 형식이 아닙니다.")
 
             read_verified_chunks(

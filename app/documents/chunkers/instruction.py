@@ -6,6 +6,7 @@ import uuid
 from collections import Counter
 
 from app.documents.pdf.moel.instruction import comparison_continuations, landscape_reading_order
+from app.documents.instruction_legacy import chunk_legacy
 from .instruction_layout import delegation_table_header
 from .legal import (
     ARTICLE, MAX_SIZE, PDF_FOOTER, batches, comparison_columns, comparison_rows,
@@ -43,6 +44,10 @@ def annex_label(text):
 def chunk_document(document, metadata=None):
     metadata = metadata or {}
     source_format = document["source_format"]
+
+    if source_format in {"hwp", "xlsx"}:
+        return chunk_legacy(document)
+
     units = document[{"pdf": "pages", "hwpx": "sections"}[source_format]]
     table_headers, page_orders, continuation_columns = {}, {}, {}
 
