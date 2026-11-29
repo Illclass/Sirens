@@ -27,6 +27,7 @@ services:
       - "${REDIS_PORT}:6379"
     environment:
       TZ: Asia/Seoul
+      REDIS_PASSWORD: ${REDIS_PASSWORD:-}
     command: >
       sh -c '
       if [ -n "${REDIS_PASSWORD}" ]; then
@@ -38,7 +39,8 @@ services:
     volumes:
       - redis_data:/data
     healthcheck:
-      test: ["CMD", "redis-cli", "ping"]
+      # 비밀번호가 있으면 인증 후 ping (NOAUTH로 헬스체크가 실패해 backend가 안 뜨는 문제 방지)
+      test: ["CMD-SHELL", "if [ -n \"$$REDIS_PASSWORD\" ]; then redis-cli -a \"$$REDIS_PASSWORD\" --no-auth-warning ping; else redis-cli ping; fi | grep -q PONG"]
       interval: 5s
       timeout: 5s
       retries: 5

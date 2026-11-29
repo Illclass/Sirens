@@ -13,6 +13,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.regex.Pattern;
+import javax.naming.NameNotFoundException;
 import javax.naming.NamingException;
 import javax.naming.directory.Attribute;
 import javax.naming.directory.Attributes;
@@ -43,8 +44,9 @@ public class EmailService {
             "daun.net", "hanmial.net", "kako.com"
     );
 
-    /** 도메인별 MX 레코드 존재 여부 캐시 (반복 DNS 조회 지연 제거) */
-    private static final Map<String, Boolean> MX_CACHE = new ConcurrentHashMap<>();
+    /** MX 레코드 확인에 성공한 도메인만 캐시 (일시적 DNS 장애가 영구 발송 실패로 굳지 않도록 실패는 저장하지 않음) */
+    private static final Set<String> VERIFIED_MX_DOMAINS = ConcurrentHashMap.newKeySet();
+    private static final int MX_CACHE_MAX_SIZE = 1000;
 
     private final JavaMailSender mailSender;
 
@@ -234,21 +236,45 @@ public class EmailService {
         return null;
     }
 
-    /** DNS MX 레코드 조회 (최초 1회만 조회하고 이후에는 메모리 캐시에서 0ms 반환) */
+    /**
+     * DNS MX 레코드 조회
+     * - 확인된 도메인은 메모리 캐시에서 즉시 반환
+     * - 도메인이 없거나 MX 레코드가 없으면 false (캐시하지 않음)
+     * - DNS 타임아웃·통신 오류는 판단 불가로 보고 발송을 막지 않음 (최종 판단은 SMTP 서버에 맡김)
+     */
     private boolean hasMxRecord(String domain) {
-        return MX_CACHE.computeIfAbsent(domain, d -> {
-            try {
-                Hashtable<String, String> env = new Hashtable<>();
-                env.put("java.naming.factory.initial", "com.sun.jndi.dns.DnsContextFactory");
-                env.put("com.sun.jndi.dns.timeout.initial", "2000");
-                env.put("com.sun.jndi.dns.timeout.retries", "1");
-                DirContext ictx = new InitialDirContext(env);
-                Attributes attrs = ictx.getAttributes(d, new String[] {"MX"});
-                Attribute attr = attrs.get("MX");
-                return attr != null && attr.size() > 0;
-            } catch (NamingException e) {
-                return false;
+        if (VERIFIED_MX_DOMAINS.contains(domain)) {
+            return true;
+        }
+
+        Hashtable<String, String> env = new Hashtable<>();
+        env.put("java.naming.factory.initial", "com.sun.jndi.dns.DnsContextFactory");
+        env.put("com.sun.jndi.dns.timeout.initial", "2000");
+        env.put("com.sun.jndi.dns.timeout.retries", "1");
+
+        DirContext ictx = null;
+        try {
+            ictx = new InitialDirContext(env);
+            Attributes attrs = ictx.getAttributes(domain, new String[] {"MX"});
+            Attribute attr = attrs.get("MX");
+            boolean found = attr != null && attr.size() > 0;
+            if (found && VERIFIED_MX_DOMAINS.size() < MX_CACHE_MAX_SIZE) {
+                VERIFIED_MX_DOMAINS.add(domain);
             }
-        });
+            return found;
+        } catch (NameNotFoundException e) {
+            return false; // 존재하지 않는 도메인
+        } catch (NamingException e) {
+            log.warn("MX lookup unavailable for domain={} ({}), skipping MX check", domain, e.getClass().getSimpleName());
+            return true; // 일시적 DNS 장애: 발송을 막지 않음
+        } finally {
+            if (ictx != null) {
+                try {
+                    ictx.close();
+                } catch (NamingException ignored) {
+                    // 닫기 실패는 무시
+                }
+            }
+        }
     }
 }
