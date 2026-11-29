@@ -559,11 +559,12 @@ def _flow_section(flow):
     if not kept:
         return ""
 
-    items = "".join(f"<li>{escape(text)}</li>" for text in kept)
+    # 글머리표 없이 인사이트마다 문단으로 둡니다.
+    items = "".join(f"<p>{escape(text)}</p>" for text in kept)
     return f"""
   <section aria-labelledby="flow-title">
     <h2 id="flow-title">최근 동향 <span class="report-ai-tag">AI 분석</span></h2>
-    <div class="report-item report-flow"><ul class="report-findings">{items}</ul></div>
+    <div class="report-item report-flow">{items}</div>
   </section>"""
 
 

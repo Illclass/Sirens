@@ -318,8 +318,8 @@ class RenderTests(unittest.TestCase):
 
         self.assertLess(markup.index('id="priority-title"'), markup.index('id="flow-title"'))
         self.assertLess(markup.index('id="flow-title"'), markup.index('id="incident-title"'))
-        self.assertIn("<li>최근 30일 떨어짐 사고 17건으로 직전 9건보다 증가했다.</li>", markup)
-        self.assertIn("<li>같은 현장 사고가 반복됐다.</li>", markup)
+        self.assertIn("<p>최근 30일 떨어짐 사고 17건으로 직전 9건보다 증가했다.</p>", markup)
+        self.assertIn("<p>같은 현장 사고가 반복됐다.</p>", markup)
         self.assertNotIn("비슷하다는 판정", markup)
         self.assertNotIn("리포트 항목은 12건", markup)
         self.assertNotIn("확인되지 않았다", markup)

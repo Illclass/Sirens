@@ -354,3 +354,6 @@ html, body { margin: 0; background: #fff; }
   .report-sheet thead { display: table-header-group; }
   .report-sheet a { color: inherit; }
 }
+
+/* 최근 동향: 글머리표 없이 인사이트마다 문단으로 둡니다. */
+.report-sheet .report-flow p + p { margin-top: var(--paragraph-gap); }
