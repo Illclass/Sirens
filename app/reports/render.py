@@ -1,6 +1,7 @@
 """검증된 보고서를 흰 배경 공문서 양식의 HTML로 만듭니다."""
 import json
 import re
+from base64 import b64encode
 from functools import lru_cache
 from datetime import date
 from html import escape
@@ -16,6 +17,8 @@ from app.reports.pages import estimate_pages
 
 STYLE_PATH = Path(__file__).with_name("report.css")
 COMPANY_STYLE_PATH = STYLE_PATH.with_name("company_report.css")
+# SK텔레콤 CI/BI 페이지에서 제공하는 원본 CI입니다.
+COMPANY_LOGO_PATH = STYLE_PATH.with_name("sk_telecom.svg")
 FONT_DIR = STYLE_PATH.with_name("fonts")
 SIREN_ID_FIELD = "{siren_id}"
 SIREN_URL_ENV = "REPORT_SIREN_URL_TEMPLATE"
@@ -857,11 +860,15 @@ def render_index(bundle, *, siren_url=None):
     target_date = _day(period["end"], year=True)
     issue_date = _day(period["as_of"], year=True)
     title = "안전보건 일일 브리핑"
+    logo = b64encode(COMPANY_LOGO_PATH.read_bytes()).decode("ascii")
     return _document(title, f"""
 <main class="report-company" aria-labelledby="report-title">
   <header>
-    <h1 id="report-title">{title}</h1>
-    <p>보고 대상일 {target_date} <span>·</span> 발행일 {issue_date}</p>
+    <div>
+      <h1 id="report-title">{title}</h1>
+      <p>보고 대상일 {target_date} <span>·</span> 발행일 {issue_date}</p>
+    </div>
+    <img class="company-logo" src="data:image/svg+xml;base64,{logo}" alt="SK텔레콤">
   </header>
   <div class="company-panels">{"".join(panels)}</div>
 </main>""", style_path=COMPANY_STYLE_PATH)

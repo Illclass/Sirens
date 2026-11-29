@@ -187,11 +187,15 @@ class CompanyIndexTests(unittest.TestCase):
         self.assertNotIn("먼저 확인", markup)
         self.assertNotIn("주요 마감일", markup)
         self.assertNotIn(".report-sheet", markup)
+        self.assertIn("linear-gradient(100deg, var(--t-blue) 12%, #7622b1 56%, var(--t-red) 100%)", markup)
+        self.assertIn('class="company-logo" src="data:image/svg+xml;base64,', markup)
+        self.assertIn('alt="SK텔레콤"', markup)
 
         domain_markup = render_daily_report(bundle, "M6")
         self.assertIn("먼저 확인", domain_markup)
         self.assertIn("M6", domain_markup)
         self.assertNotIn(".company-panels", domain_markup)
+        self.assertNotIn("company-logo", domain_markup)
 
     def test_empty_day_keeps_the_four_panels(self):
         markup = render_index(generate_daily_reports(evidence_payload(section=None)))
