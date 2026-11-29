@@ -10,7 +10,7 @@ from app.news.verdicts import (
     Defendant, VerdictAccident, VerdictExtraction, candidate_title, extract_verdict, known_case_in_title, same_case,
     verdict_summary,
 )
-from app.reports.evidence import VERDICT_FEED, _assign, _match_routes, load_routing
+from app.reports.evidence import VERDICT_FEED, _assign, _match_routes, _read_verdict_sources, load_routing
 
 
 BODY = ("전주지법 군산지원은 24일 중대재해처벌법 위반 혐의로 기소된 세아베스틸 전 대표이사에게 징역 2년에 집행유예 3년을, "
@@ -112,6 +112,24 @@ class VerdictMatchingTests(unittest.TestCase):
 
 
 class VerdictRoutingTests(unittest.TestCase):
+    def test_linked_accidents_without_date_or_region_do_not_write_none(self):
+        cursor = MagicMock()
+        cursor.fetchall.return_value = [{
+            "summary": "세아베스틸 1심", "verdict_news": {"evidence": "법원은 징역 1년을 선고했다."},
+            "verdict_accidents": [
+                {"kind": "news", "accident_date": None, "region": "경기 화성시", "text": "작업자 끼임 사망"},
+                {"kind": "news", "accident_date": None, "region": None, "text": "추락 사고"},
+                {"kind": "siren", "accident_date": "2024-03-02", "region": "충북 청주시", "text": "끼임 사망"},
+            ],
+        }]
+
+        body = _read_verdict_sources(cursor, date(2026, 11, 27), date(2026, 11, 27))[0]["body_text"]
+
+        self.assertNotIn("None", body)
+        self.assertIn("연결된 원래 사고: 경기 화성시 · 작업자 끼임 사망", body)
+        self.assertIn("연결된 원래 사고: 추락 사고", body)
+        self.assertIn("연결된 원래 사고: 2024-03-02 충북 청주시 · 끼임 사망", body)
+
     def test_court_decisions_go_to_m1_and_m2_but_early_stages_are_m1_references(self):
         rules = load_routing()["rules"]
 

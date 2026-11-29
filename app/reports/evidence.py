@@ -154,7 +154,9 @@ def _read_verdict_sources(cur, start, end):
 
     for row in cur.fetchall():
         verdict = row["verdict_news"]
-        linked = [f"연결된 원래 사고: {item['accident_date']} {item['region']} · {item['text']}"
+        # 사고일·지역이 없는 연결도 있어 값이 있는 것만 이어 붙입니다('None' 문자열이 근거에 섞이지 않게).
+        linked = ["연결된 원래 사고: " + " · ".join(filter(None, (
+                      " ".join(filter(None, (item.get("accident_date"), item.get("region")))), item.get("text"))))
                   for item in row["verdict_accidents"]]
         rows.append({**row, "body_text": "\n".join([row.pop("summary") or "", verdict["evidence"], *linked]).strip()})
 

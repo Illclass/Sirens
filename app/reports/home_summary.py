@@ -21,6 +21,7 @@ from app.reports.render_company import (
 HOME_SECTIONS = {"news": "중대재해 뉴스", "siren": "사이렌", "law": "법령", "moel": "고용노동부 소식"}
 FATAL = re.compile(r"사망|숨[지진졌져]")
 ACCIDENT_SECTIONS = {"siren", "news"}
+CARD_SUMMARY_CHARS = 120
 # 일일 리포트 배치가 만든 AI 요약(app/reports/home_generation.py)은 실행 폴더의 이 파일에 남고,
 # DB 적재 때 DAILY 본문에 이 종류의 블록으로 붙습니다.
 HOME_SUMMARY_FILE = "home_summary.json"
@@ -68,7 +69,8 @@ def briefing_items(blocks, target_date):
             title = _company_siren_title(title, {**block, "description": block.get("description") or facts})
             facts = SIREN_DATE_PREFIX.sub("", facts.strip())
 
-        summary = _company_excerpt(facts)
+        # 브리핑은 첫 문장이 너무 길면 문장을 싣지 않고 원문 링크로 대신합니다. 홈 카드는 빈칸 대신 줄여서 보여 줍니다.
+        summary = _company_excerpt(facts) or _shortened(facts)
 
         if code == "siren":
             summary = re.sub(r"\b(사망|부상)(?:[.。])?$", r"\1했다.", summary)
@@ -79,11 +81,26 @@ def briefing_items(blocks, target_date):
             "siren_id": _evidence_siren_id(key) if code == "siren" else None,
             "source_url": block.get("source_url"),
             # 사고 소식(사이렌·중대재해 뉴스)만 사망 여부를 봅니다. '사망사고 감축 대책' 같은 보도자료는 제외합니다.
-            "fatal": code in ACCIDENT_SECTIONS and bool(FATAL.search(title) or FATAL.search(summary)),
+            "fatal": code in ACCIDENT_SECTIONS and bool(FATAL.search(title) or FATAL.search(facts)),
             "accident_date": block.get("accident_date"),
         })
 
     return items
+
+
+def _shortened(text, limit=CARD_SUMMARY_CHARS):
+    """첫 문장을 limit자 안에서 어절 단위로 자르고 말줄임표를 붙입니다. 글이 없으면 빈 문자열입니다."""
+
+    # 브리핑 발췌(_company_excerpt)처럼 '가.'·'1.' 같은 항목 기호를 떼고 첫 줄을 씁니다.
+    lines = (re.sub(r"^(?:[가-하]|\d+)\.(?:\s+|$)", "", line.strip()) for line in text.splitlines())
+    line = next((line for line in lines if line), "")
+    sentence = " ".join(re.split(r"(?<=[가-힣][.!?])\s+", line, maxsplit=1)[0].split())
+
+    if len(sentence) <= limit:
+        return sentence
+
+    cut = sentence[:limit].rsplit(" ", 1)[0] or sentence[:limit]
+    return cut.rstrip(",·") + "…"
 
 
 def pick_highlights(items):

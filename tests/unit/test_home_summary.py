@@ -130,6 +130,16 @@ class HomeSummaryTests(unittest.TestCase):
         self.assertEqual([section["count"] for section in result["sections"]], [0, 0, 0, 0])
         self.assertEqual(result["collection"], "새로 모은 소식이 없습니다.")
 
+    def test_long_first_sentence_is_shortened_instead_of_left_blank(self):
+        long_sentence = "개정안은 " + "사업주가 지켜야 할 안전보건 조치와 서식, 위임 규정을 정비하고 " * 8 + "행정예고했다."
+        blocks = [block("document:1", "MOEL_LAWMAKING", "집무규정 행정예고", long_sentence)]
+        summary = home_summary(date(2026, 11, 29), {"report_id": 1, "blocks": blocks})["topics"][0]["summary"]
+
+        self.assertGreater(len(long_sentence), 240)  # 브리핑은 이 문장을 싣지 않습니다.
+        self.assertTrue(summary.startswith("개정안은 사업주가"))
+        self.assertTrue(summary.endswith("…"))
+        self.assertLessEqual(len(summary), 121)
+
     def test_only_accident_news_is_marked_fatal(self):
         blocks = [
             block("document:1", "MOEL_PRESS", "중대재해 사망사고 감축 대책 발표", "사망사고를 줄이기 위한 대책을 발표했다."),
