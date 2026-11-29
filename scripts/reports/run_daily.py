@@ -198,14 +198,13 @@ def main(argv=None):
     parser.add_argument("--publish-pdf", action=argparse.BooleanOptionalAction,
                         help="PDF를 S3에 올리고 DB에 키를 저장합니다. --store와 함께 사용합니다.")
     args = parser.parse_args(argv)
+    load_dotenv(ENV_FILE)
 
     if args.publish_pdf is None:
         args.publish_pdf = args.store and os.getenv("REPORT_PUBLISH_PDF") == "1"
 
     if args.publish_pdf and not args.store:
         parser.error("--publish-pdf는 --store와 함께 사용하세요.")
-
-    args.pdf = args.pdf or args.publish_pdf
 
     if not args.no_analysis and args.workers < 1:
         parser.error("--workers는 1 이상이어야 합니다.")
@@ -295,8 +294,12 @@ def run_day(args, folder):
         run.step("report", "done", started, output=str(report), draft_failures=len(bundle.get("draft_failures", [])),
                  draft_omissions=len(bundle.get("draft_omissions", [])))
 
-    # 4) PDF(선택)
-    if not args.pdf:
+    # 4) PDF(선택). 분석이 미완료면 발행용 인쇄를 보류합니다.
+    store_deferred = args.store and not args.no_analysis and analysis_pending(result)
+
+    if store_deferred and args.publish_pdf and not args.pdf:
+        run.step("pdf", "deferred", reason="심층 분석 또는 최근 동향 미완료")
+    elif not (args.pdf or args.publish_pdf):
         run.step("pdf", "skipped", reason="--pdf 없음")
     elif pdf.exists():
         run.step("pdf", "reused", output=str(pdf))
@@ -315,7 +318,6 @@ def run_day(args, folder):
             run.step("pdf", "done", started, output=str(pdf), files=files)
 
     # 5) DB 적재(선택). 다음 리포트의 에이전트가 과거 리포트로 읽습니다.
-    store_deferred = args.store and not args.no_analysis and analysis_pending(result)
     publish_failed = False
 
     if not args.store:
@@ -323,7 +325,6 @@ def run_day(args, folder):
     elif store_deferred:
         run.step("store", "deferred", reason="심층 분석 또는 최근 동향 미완료")
     else:
-        load_dotenv(ENV_FILE)
         store_options = {}
 
         # PDF 발행이 실패해도 리포트 본문은 적재합니다. PDF 키는 업로드가 확인된 경우에만 넘깁니다.

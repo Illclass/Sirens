@@ -217,6 +217,48 @@ class RunDailyTests(unittest.TestCase):
         render.assert_called_once()
         self.assertEqual(store.call_args.kwargs, {"pdf_keys": keys})
 
+    def test_pdf_settings_are_loaded_from_dotenv_before_printing(self):
+        chrome = self.root / "test-chromium"
+        chrome.touch()
+        dotenv = self.root / ".env"
+        dotenv.write_text(f"DATABASE_URL=postgresql://x/y\nREPORT_PUBLISH_PDF=1\n"
+                          f"REPORT_CHROME_PATH={chrome}\nREPORT_CHROME_NO_SANDBOX=1\n", encoding="utf-8")
+        keys = {None: "reports/index.pdf"}
+
+        def print_page(command, **kwargs):
+            target = Path(next(flag.split("=", 1)[1] for flag in command if flag.startswith("--print-to-pdf=")))
+            target.write_bytes(b"%PDF-1.7 test")
+
+        with patch.dict("os.environ", {}, clear=True), patch.object(run_daily, "ENV_FILE", dotenv), \
+                patch.object(run_daily.subprocess, "run", side_effect=print_page) as chromium, \
+                patch.object(run_daily, "upload_report_pdfs", return_value=keys) as upload, \
+                patch.object(run_daily.psycopg, "connect"), \
+                patch.object(run_daily, "store_daily_report", return_value={"status": "stored"}):
+            self.assertEqual(FakeSteps().run(self.root, "--store", "--no-analysis"), 0)
+
+        chromium.assert_called_once()
+        command = chromium.call_args.args[0]
+        self.assertEqual(command[0], str(chrome))
+        self.assertIn("--no-sandbox", command)
+        upload.assert_called_once()
+
+    def test_deferred_publication_prints_only_when_local_pdf_was_requested(self):
+        for flags, status in (((), "deferred"), (("--pdf",), "done")):
+            with self.subTest(flags=flags), patch.object(run_daily, "find_chrome", return_value="chromium"), \
+                    patch.object(run_daily, "print_pdfs", return_value=["M5.pdf"]) as render, \
+                    patch.object(run_daily, "upload_report_pdfs") as upload, \
+                    patch.object(run_daily, "store_daily_report") as store:
+                root = self.root / status
+                code = FakeSteps(analysis_code=1).run(root, "--store", "--publish-pdf", *flags)
+                record = json.loads((root / "2026-11-13" / "run.json").read_text(encoding="utf-8"))
+
+                self.assertEqual(code, 1)
+                self.assertEqual(record["steps"]["pdf"]["status"], status)
+                self.assertEqual(record["steps"]["store"]["status"], "deferred")
+                self.assertEqual(render.call_count, int(bool(flags)))
+                upload.assert_not_called()
+                store.assert_not_called()
+
     def test_publish_failure_stores_report_without_unverified_pdf_keys(self):
         bundle, _ = bundle_with({})
 

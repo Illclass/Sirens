@@ -56,8 +56,9 @@ class LawToolTests(unittest.TestCase):
                                        "source_url": "https://www.law.go.kr/법령"}]
         embed = MagicMock(return_value=[[1.0] + [0.0] * 1535])
         as_of = date(2026, 11, 29)
+        context = ToolContext(connection=connection, as_of=as_of, extra={"subject": {"published_date": "2024-04-02"}})
         call, found = ToolBox([law_search_tool(embed=embed)]).call(
-            request(query="밀폐공간", top_k=2), ToolContext(connection=connection, as_of=as_of), 1,
+            request(query="밀폐공간", top_k=2), context, 1,
         )
 
         self.assertIsNone(call.error)
@@ -66,6 +67,20 @@ class LawToolTests(unittest.TestCase):
         self.assertEqual(cur.execute.call_args.args[1]["as_of"], as_of)
         self.assertEqual(cur.execute.call_args.args[1]["limit"], 2)
         embed.assert_called_once_with(["밀폐공간"])
+
+    def test_standalone_search_uses_the_subject_date(self):
+        connection = MagicMock()
+        cur = connection.cursor.return_value.__enter__.return_value
+        cur.fetchall.return_value = []
+        box = ToolBox([law_search_tool(embed=lambda _: [[1.0] + [0.0] * 1535])])
+
+        for field in ("published_date", "accident_date"):
+            with self.subTest(field=field):
+                context = ToolContext(connection=connection, extra={"subject": {field: "2024-04-02"}})
+                call, _ = box.call(request(query="밀폐공간"), context, 1)
+
+                self.assertIsNone(call.error)
+                self.assertEqual(cur.execute.call_args.args[1]["as_of"], date(2024, 4, 2))
 
     def test_search_results_become_traceable_evidence(self):
         call, found = toolbox().call(request(query="밀폐공간 산소농도 측정", top_k=2), ToolContext(), 1)

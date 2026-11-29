@@ -68,7 +68,7 @@ def law_search_tool(search=None, *, embed=embed_texts):
 
         if search is None:
             rows = search_law_articles(context.connection, arguments.query, arguments.top_k,
-                                       as_of=context.as_of, embed=embed)
+                                       as_of=context.cutoff_date(), embed=embed)
         else:
             rows = search(arguments.query, top_k=arguments.top_k)
 
