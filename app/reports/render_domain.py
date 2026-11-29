@@ -5,6 +5,7 @@ from functools import lru_cache
 from datetime import date
 from html import escape
 
+from app.agents.writing import HEDGE
 from app.reports.allocation import analysis_order
 from app.reports.evidence import NEWS_FEEDS, VERDICT_FEED, load_routing
 from app.reports.pages import estimate_pages
@@ -21,6 +22,23 @@ from app.reports.render_common import (
     _siren_url,
     check_siren_url_template,
 )
+
+
+SENTENCE = re.compile(r"(?<=[.!?])\s+")
+CAUSE_PREFIX = re.compile(r"^\s*추정\s*[:：]\s*")
+# 사고별 최근 추세에서 표본이 적어 판단하지 않는다는 문장은 정보가 없으므로 뺍니다.
+TREND_NOISE = re.compile(r"표본\s*적음|증감\s*판단을\s*하지\s*않")
+FLAT_TREND = re.compile(r"(?:비슷|감소|표본\s*적음)\S*\s*(?:판정|으로 판정|이다)|판정(?:은|이)?\s*['‘]?(?:비슷|감소|표본\s*적음)")
+
+
+def _clean(text):
+    """분석 문장에서 '확인되지 않았다'·'근거는 없다' 같은 자료 한계 문장을 뺍니다.
+
+    에이전트 작성 검사(app.agents.writing.HEDGE)와 같은 표현 목록을 씁니다. 그 검사가 생기기 전에 만든 결과에도
+    이런 문장이 남아 있어 화면에서 한 번 더 거릅니다. 남는 문장이 없으면 빈 문자열입니다(원문은 reports.json에 그대로).
+    """
+
+    return " ".join(sentence for sentence in SENTENCE.split(text or "") if sentence.strip() and not HEDGE.search(sentence))
 
 
 def _deadline(record):
@@ -144,7 +162,10 @@ def _action_rows(item, ai_tag, checks, domain=None):
     if not item.get("details"):
         return f'<dt>확인·조치</dt><dd>{escape(item["action"])}{ai_tag}{checks}</dd>'
 
-    details = [detail for detail in item["details"] if detail["label"] not in ASSIGNMENT_LABELS]
+    # 자료 한계 문장만 있던 필드는 비게 되므로 싣지 않습니다.
+    details = [{**detail, "text": _clean(detail["text"])} for detail in item["details"]
+               if detail["label"] not in ASSIGNMENT_LABELS]
+    details = [detail for detail in details if detail["text"]]
 
     if len(details) <= 1:
         return "".join(f"<dt>{escape(detail['label'])}</dt><dd>{escape(detail['text'])}{ai_tag}</dd>" for detail in details)
@@ -190,9 +211,12 @@ def _source_name(title):
 
 
 def _requirement(text):
-    """조문 요구사항에서 검증용 '조문 원문' 인용을 뺀 설명 부분입니다(원문은 분석 근거 링크와 reports.json에 남음)."""
+    """조문이 정한 내용에서 검증용 원문 인용('조문 원문'·'원문:' 뒤)을 뺀 설명 부분입니다(원문은 근거 링크와 reports.json에 남음)."""
 
-    return " ".join(text.split("조문 원문")[0].split()).rstrip(" .:") + "."
+    text = re.split(r"조문 원문|원문\s*[:：]", text, maxsplit=1)[0]
+    # 조문 이름 바로 아래에 쓰므로 문장 앞의 '조문은'·'이 조문은'은 뺍니다.
+    text = re.sub(r"^\s*(?:이\s*)?조문은\s*", "", text)
+    return " ".join(text.split()).rstrip(" .:") + "."
 
 
 # 심층 분석 분량. 문장은 자르지 않고 보여줄 항목 수만 줄입니다. None은 전부입니다.
@@ -273,8 +297,8 @@ def _analysis_rows(analysis, domain, ai_tag, detail="standard", record=None):
             if spec["rule_text"] == "name":
                 return head
 
-            return _lines(head, ("요구", escape(_requirement(item["requirement"]))),
-                          ("이 사고", escape(item["relevance"]) if spec["rule_text"] == "full" else ""))
+            # 조문 이름 아래에 그 조문이 정한 내용만 씁니다(표지·사고와의 연결 문장은 싣지 않음).
+            return _lines(head) + f'<p class="report-line-sub">{escape(_requirement(item["requirement"]))}</p>'
 
         law_lines = [rule(item) for item in rules]
 
@@ -283,18 +307,23 @@ def _analysis_rows(analysis, domain, ai_tag, detail="standard", record=None):
             others = [_link(law["source_url"], _law_link_label(law)) for law in linked if id(law) not in matched]
             law_lines.append(_labeled("그 밖의 연결 조문", others))
 
+        # 원인 추정은 글머리표 없이 한 덩어리 분석으로 보여줍니다(행 제목이 '추정'이므로 문장 앞 '추정:'은 뺍니다).
+        causes = [escape(CAUSE_PREFIX.sub("", _clean(item["text"]))) for item in take(result["suspected_causes"], "causes")]
         rows = [
-            ("원인 추정", [escape(item["text"]) for item in take(result["suspected_causes"], "causes")]),
+            ("원인 추정", ["".join(f"<p>{text}</p>" for text in causes if text)]),
             ("적용 법령", law_lines),
-            ("유사 사례", [_lines(escape(item["case"]), ("공통점", escape(item["common"])), ("차이점", escape(item["different"])))
+            ("유사 사례", [_lines(escape(item["case"]), ("공통점", escape(_clean(item["common"]))),
+                                 ("차이점", escape(_clean(item["different"]))))
                           for item in take(result["similar_cases"], "similar")]),
             # 통계·최근 추세·과거 기록은 한 행에 모으고 종류는 작은 표지로 둡니다.
             # 예전 분석 결과에는 최근 추세·과거 기록이 없으므로 빈 목록으로 봅니다.
             ("통계·추세", [
-                _labeled("관련 통계", [f'<div class="report-stats">{_statistics_lines(item["text"])}</div>'
+                _labeled("관련 통계", [f'<div class="report-stats">{_statistics_lines(_clean(item["text"]))}</div>'
                                     for item in take(result["statistics"], "stats")]),
-                _labeled("최근 추세", [escape(item["text"]) for item in take(result.get("trends", []), "trends")]),
-                _labeled("과거 기록", [escape(item["text"]) for item in take(result.get("history", []), "history")]),
+                _labeled("최근 추세", [escape(" ".join(sentence for sentence in SENTENCE.split(_clean(item["text"]))
+                                                      if sentence and not TREND_NOISE.search(sentence)))
+                                   for item in take(result.get("trends", []), "trends")]),
+                _labeled("과거 기록", [escape(_clean(item["text"])) for item in take(result.get("history", []), "history")]),
             ]),
         ]
     else:
@@ -379,9 +408,9 @@ def _entry(item, record, domain, anchor, group, *, title_url=None, analysis=None
         <dt>핵심 내용</dt><dd>{fact_body}</dd>
         {"" if compact else _action_rows(item, ai_tag, checks, domain)}
         {analysis_rows}
-        <dt>근거</dt><dd class="report-source"><ul class="report-news-list">{citations}</ul></dd>
         {"" if compact else _news_rows(record, siren_template, cited_urls)}
         {law_rows}
+        <dt>근거</dt><dd class="report-source"><ul class="report-news-list">{citations}</ul></dd>
       </dl>
     </article>"""
 
@@ -512,7 +541,24 @@ def _flow_section(flow):
     if not flow or not flow.get("insights"):
         return ""
 
-    items = "".join(f"<li>{escape(insight['text'])}</li>" for insight in flow["insights"])
+    sources = flow.get("sources", {})
+    kept = []
+
+    for insight in flow["insights"]:
+        # 리포트 항목 수 집계나 '비슷'·'감소'·'표본 적음' 판정을 옮긴 문장은 각 사고의 '통계·추세'와 겹치므로 뺍니다.
+        text = " ".join(sentence for sentence in SENTENCE.split(_clean(insight["text"]))
+                        if sentence and "집계" not in sentence and not FLAT_TREND.search(sentence))
+        kinds = {sources.get(key, {}).get("kind") for key in insight.get("evidence_ids", ())}
+
+        # 과거 리포트와 이어지거나 실제로 '증가'한 추세일 때만 인사이트로 봅니다. '비슷'·'감소' 추세나 집계만 옮긴
+        # 문장은 각 사고의 '통계·추세'와 겹치므로 싣지 않습니다.
+        if text and ("past_report" in kinds or ("trend" in kinds and "증가" in text)):
+            kept.append(text)
+
+    if not kept:
+        return ""
+
+    items = "".join(f"<li>{escape(text)}</li>" for text in kept)
     return f"""
   <section aria-labelledby="flow-title">
     <h2 id="flow-title">최근 동향 <span class="report-ai-tag">AI 분석</span></h2>

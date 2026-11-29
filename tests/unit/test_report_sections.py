@@ -87,7 +87,7 @@ class SectionLayoutTests(unittest.TestCase):
                       entry)
         self.assertIn('<dt>과거 유사 사고</dt>', entry)
         self.assertIn('href="https://app.example.test/sirens/11111111-1111-1111-1111-111111111111"', entry)
-        self.assertLess(entry.index("<dt>근거</dt>"), entry.index("<dt>관련 보도</dt>"))
+        self.assertGreater(entry.index("<dt>근거</dt>"), entry.index("<dt>관련 보도</dt>"))
 
         default = sections(render_daily_report(bundle, "M6"))
         self.assertNotIn("app.example.test", "".join(default.values()))

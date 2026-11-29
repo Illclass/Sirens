@@ -114,9 +114,10 @@ class DailyReportDraftTests(unittest.TestCase):
         self.assertIn("관련 법령", markup)
         self.assertIn("제42조 · 추락의 방지", markup)
         self.assertIn("joNo=0042", markup)
-        sources, laws = markup.split('<dd class="report-laws">', 1)
-        self.assertIn('<dt>근거</dt><dd class="report-source">', sources)
-        self.assertNotIn("joNo=0042", sources)
+        # 근거는 항목의 맨 마지막 행이고, 관련 법령 링크는 그 앞 행에만 있습니다.
+        laws, sources = markup.split('<dt>근거</dt><dd class="report-source">', 1)
+        self.assertIn('<dd class="report-laws">', laws)
+        self.assertNotIn("joNo=0042", sources.split("</dl>", 1)[0])
         payload["evidence"][INCIDENT]["related_laws"][0]["effective_date"] = "2026-11-26"
 
         with self.assertRaisesRegex(ValidationError, "시행되지 않은 관련 법령"):

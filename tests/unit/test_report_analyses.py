@@ -133,11 +133,11 @@ class RenderTests(unittest.TestCase):
         markup = render_daily_report(bundle, "M6")
 
         self.assertIn('심층 분석 <span class="report-ai-tag">AI 조사</span>', markup)
-        # 짧은 리포트는 가장 자세한 단계로 그려 조문 요구사항과 사고와의 연결까지 보여줍니다.
+        # 짧은 리포트는 가장 자세한 단계로 그립니다. 적용 법령은 조문 이름 아래에 조문이 정한 내용만 씁니다.
         self.assertIn(f'data-analysis-detail="{INCIDENT}=full"', markup)
         self.assertIn('<dt>적용 법령</dt><dd><p class="report-line-head">안전보건기준규칙 제619조의2</p>'
-                      '<p class="report-line-sub"><span class="report-sub-label">요구</span><span>작업 전 산소 농도 측정.</span></p>'
-                      '<p class="report-line-sub"><span class="report-sub-label">이 사고</span><span>사다리 작업</span></p></dd>', markup)
+                      '<p class="report-line-sub">작업 전 산소 농도 측정.</p></dd>', markup)
+        self.assertNotIn("사다리 작업", markup.split("<dt>적용 법령</dt>", 1)[1].split("</dd>", 1)[0])
         self.assertNotIn("…", markup)
         self.assertIn('<span class="report-sub-label">공통점</span><span>내부 작업</span></p>'
                       '<p class="report-line-sub"><span class="report-sub-label">차이점</span><span>보수 작업</span>', markup)
@@ -145,6 +145,21 @@ class RenderTests(unittest.TestCase):
         self.assertNotIn("인용 안 된 근거", markup)
         self.assertNotIn("<dt>통계·추세</dt>", markup)
         self.assertNotIn("<dt>확인 못한 점</dt>", markup)
+
+    def test_causes_show_as_one_analysis_without_limit_sentences(self):
+        output = incident_output()
+        output["briefing"]["suspected_causes"] = [
+            {"text": "추정: 덮개가 없었을 가능성이 크다. 이 사고에서 덮개 설치 여부는 확인되지 않았다.", "evidence_ids": [INCIDENT]},
+            {"text": "작업계획에 이동 경로가 빠졌을 가능성이 있다.", "evidence_ids": [INCIDENT]},
+        ]
+        bundle, _ = bundle_with({INCIDENT: output})
+
+        markup = render_daily_report(bundle, "M6")
+
+        # 여러 원인은 글머리표 없이 한 덩어리로, 앞의 '추정:'과 자료 한계 문장은 빼고 보여줍니다.
+        self.assertIn("<dt>원인 추정</dt><dd><p>덮개가 없었을 가능성이 크다.</p>"
+                      "<p>작업계획에 이동 경로가 빠졌을 가능성이 있다.</p></dd>", markup)
+        self.assertNotIn("확인되지 않았다", markup)
 
     def test_linked_laws_merge_into_the_analysis_rules_once(self):
         bundle, _ = bundle_with({INCIDENT: incident_output()})
@@ -263,14 +278,24 @@ class RenderTests(unittest.TestCase):
 
     def test_flow_insights_appear_under_first_check(self):
         bundle, _ = bundle_with({})
-        bundle["insights"] = {"M6": {"insights": [{"text": "최근 30일 떨어짐 사고 17건으로 직전 9건보다 증가했다.",
-                                                   "evidence_ids": ["trend:a"]}], "sources": {}}}
+        bundle["insights"] = {"M6": {"insights": [
+            {"text": "최근 30일 떨어짐 사고 17건으로 직전 9건보다 증가했다.", "evidence_ids": ["trend:a"]},
+            # 증가가 아닌 추세나 리포트 항목 수 집계만 인용한 문장, 한계 문장은 싣지 않습니다.
+            {"text": "맞음 추세는 비슷하다는 판정이다.", "evidence_ids": ["trend:b"]},
+            {"text": "최근 30일 M6 리포트 항목은 12건이다.", "evidence_ids": ["flow:M6"]},
+            {"text": "같은 현장 사고가 반복됐다. 원인은 확인되지 않았다.", "evidence_ids": ["paragraph:1"]},
+        ], "sources": {"trend:a": {"kind": "trend"}, "trend:b": {"kind": "trend"}, "flow:M6": {"kind": "flow_counts"},
+                       "paragraph:1": {"kind": "past_report"}}}}
 
         markup = render_daily_report(bundle, "M6")
 
         self.assertLess(markup.index('id="priority-title"'), markup.index('id="flow-title"'))
         self.assertLess(markup.index('id="flow-title"'), markup.index('id="incident-title"'))
         self.assertIn("<li>최근 30일 떨어짐 사고 17건으로 직전 9건보다 증가했다.</li>", markup)
+        self.assertIn("<li>같은 현장 사고가 반복됐다.</li>", markup)
+        self.assertNotIn("비슷하다는 판정", markup)
+        self.assertNotIn("리포트 항목은 12건", markup)
+        self.assertNotIn("확인되지 않았다", markup)
         self.assertNotIn('id="flow-title"', render_daily_report(bundle, "M5") if "M5" in bundle["reports"] else "")
 
     def test_reports_without_analyses_are_unchanged(self):

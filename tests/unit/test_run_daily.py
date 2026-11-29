@@ -134,9 +134,11 @@ class RunDailyTests(unittest.TestCase):
         bundle, _ = bundle_with({})
         bundle["reports"]["M5"] = {**bundle["reports"]["M6"], "name": "M5"}
         failed = {"targets": [], "analyses": {}, "insight_errors": {"M6": "실패"},
-                  "insights": {"M5": {"insights": [{"text": "이전에 수집한 최근 동향"}]}}}
+                  "insights": {"M5": {"insights": [{"text": "이전에 수집한 최근 동향", "evidence_ids": ["paragraph:1"]}],
+                                      "sources": {"paragraph:1": {"kind": "past_report"}}}}}
         recovered = {"targets": [], "analyses": {}, "insight_errors": {"M5": "재시도 실패"},
-                     "insights": {"M6": {"insights": [{"text": "회복된 최근 동향"}]}}}
+                     "insights": {"M6": {"insights": [{"text": "회복된 최근 동향", "evidence_ids": ["paragraph:1"]}],
+                                         "sources": {"paragraph:1": {"kind": "past_report"}}}}}
 
         with patch.object(run_daily, "store_daily_report", return_value={"status": "updated"}) as store, \
                 patch.object(run_daily.psycopg, "connect"), patch.dict("os.environ", {"DATABASE_URL": "postgresql://x/y"}):
