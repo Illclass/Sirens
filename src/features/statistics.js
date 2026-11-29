@@ -64,18 +64,20 @@ function distributionCharts(rows) {
     )
     .join("")}</div>${body}`;
 }
+let donutSeq = 0;
 function donut(current, previous) {
+  const gid = "sx-dg-" + donutSeq++;
   const ratio = previous ? current / previous : 0;
   const R = 40,
     C = 2 * Math.PI * R;
   const pct = previous ? (ratio * 100).toFixed(1) : "-";
-  return `<div class="sx-donut"><svg width="104" height="104" viewBox="0 0 104 104" role="img" aria-label="전년 동기 대비 ${pct}%"><defs><linearGradient id="sx-dg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#3318C8"/><stop offset="1" stop-color="#5B9AE0"/></linearGradient></defs><g fill="none" stroke-width="13" transform="rotate(-90 52 52)"><circle cx="52" cy="52" r="${R}" stroke="#E6E4F5"/><circle cx="52" cy="52" r="${R}" stroke="url(#sx-dg)" stroke-dasharray="${(Math.min(ratio, 1) * C).toFixed(1)} ${C.toFixed(1)}"/></g><text x="52" y="48" text-anchor="middle" font-size="11" fill="#4F5068">전년 대비</text><text x="52" y="65" text-anchor="middle" font-size="16" font-weight="700" fill="#3318C8">${pct}${previous ? "%" : ""}</text></svg><span>원 전체 = 전년 동기</span></div>`;
+  return `<div class="sx-donut"><svg width="104" height="104" viewBox="0 0 104 104" role="img" aria-label="전년 동기 대비 ${pct}%"><defs><linearGradient id="${gid}" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#3318C8"/><stop offset="1" stop-color="#5B9AE0"/></linearGradient></defs><g fill="none" stroke-width="13" transform="rotate(-90 52 52)"><circle cx="52" cy="52" r="${R}" stroke="#E6E4F5"/><circle cx="52" cy="52" r="${R}" stroke="url(#${gid})" stroke-dasharray="${(Math.min(ratio, 1) * C).toFixed(1)} ${C.toFixed(1)}"/></g><text x="52" y="48" text-anchor="middle" font-size="11" fill="#4F5068">전년 대비</text><text x="52" y="65" text-anchor="middle" font-size="16" font-weight="700" fill="#3318C8">${pct}${previous ? "%" : ""}</text></svg><span>원 전체 = 전년 동기</span></div>`;
 }
 function kpi(title, current, previous, unit) {
   const diff = current - previous;
   const mark = diff > 0 ? "▲" : diff < 0 ? "▼" : "";
   const pct = previous ? ` (${((Math.abs(diff) * 100) / previous).toFixed(1)}%)` : "";
-  return `<div class="sx-kpi"><div><div class="sx-kpi-title">${title}</div><div class="sx-kpi-value">${current}<small>${unit}</small></div><div class="sx-kpi-delta ${diff > 0 ? "is-up" : ""}">${diff === 0 ? "전년과 동일" : `${mark} ${Math.abs(diff)}${unit}${pct}`}<span>전년 동기 ${previous}${unit}</span></div></div>${donut(current, previous)}</div>`;
+  return `<div class="sx-kpi"><div><div class="sx-kpi-title">${title}</div><div class="sx-kpi-value">${current}<small>${unit}</small></div><div class="sx-kpi-delta">${diff === 0 ? "전년과 동일" : `${mark} ${Math.abs(diff)}${unit}${pct}`}<span>전년 동기 ${previous}${unit}</span></div></div>${donut(current, previous)}</div>`;
 }
 const weatherCards = [
   [
@@ -198,7 +200,8 @@ function regionalMap(rows, period) {
     mapped.find(([key]) => key === selectedRegion)?.[0] || mapped[0]?.[0];
   if (!name) return "";
   const [, x, y] = regionGeometry[name];
-  const paths = mapped
+  const paths = [...mapped]
+    .sort(([a], [b]) => (a === name) - (b === name))
     .map(([key, count]) => {
       const fill =
         count === 0
@@ -236,7 +239,9 @@ function selectMapRegion(map, name) {
     previous.setAttribute("stroke", "white");
   }
   region.dataset.selected = "true";
-  region.setAttribute("stroke", "#17263d");
+  region.setAttribute("stroke", "#3318c8");
+  // SVG는 나중에 그린 도형이 위에 오므로, 선택한 지역을 말풍선 바로 앞으로 옮겨 테두리가 이웃에 가려지지 않게 한다
+  map.querySelector(".map-value").before(region);
   selectedRegion = name;
   map.querySelector("[data-region-select]").value = name;
   const label = map.querySelector(".map-value");
