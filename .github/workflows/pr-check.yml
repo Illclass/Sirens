@@ -26,6 +26,5 @@ jobs:
       - name: Install Python dependencies and run unit tests
         run: |
           python -m pip install --upgrade pip
-          pip install torch --index-url https://download.pytorch.org/whl/cpu
           pip install -r requirements.txt -r requirements-api.txt
           python -B -m tests
