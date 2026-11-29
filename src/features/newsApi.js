@@ -11,8 +11,8 @@ function render() {
   if (!focused) return;
   const next = document.getElementById("newsSearch");
   if (next && document.activeElement !== next) {
-    next.focus();
-    next.setSelectionRange(start, end);
+    next.focus({ preventScroll: true });
+    if (start != null && end != null) next.setSelectionRange(start, end);
   }
 }
 
@@ -244,16 +244,25 @@ export function getDetail(article) {
 
 // 연관 뉴스(CONTENT-07)와 연관 법령(CONTENT-06). 한쪽이 실패해도 다른 쪽은 보여 줍니다
 async function loadRelated(id, key, g) {
+  // 한쪽만 실패해 재시도할 때는 이미 성공한 쪽을 다시 요청하지 않고 그대로 둡니다
+  const prev = related.get(key);
+  const bothOk = prev?.news.status === "ok" && prev?.laws.status === "ok";
+  const keep = (part) => !bothOk && prev?.[part]?.status === "ok";
   const [news, laws] = await Promise.allSettled([
-    apiClient.get(`/contents/${id}/related-contents`),
-    apiClient.get(`/contents/${id}/related-laws`),
+    keep("news") ? Promise.resolve(null) : apiClient.get(`/contents/${id}/related-contents`),
+    keep("laws") ? Promise.resolve(null) : apiClient.get(`/contents/${id}/related-laws`),
   ]);
   if (g !== gen) return;
-  const pick = (r) =>
+  // 실패해도 이전에 성공한 데이터가 있으면 덮어쓰지 않습니다
+  const pick = (r, old) =>
     r.status === "fulfilled"
-      ? { status: "ok", items: Array.isArray(r.value.data?.data) ? r.value.data.data : [] }
-      : { status: "error", items: [] };
-  related.set(key, { news: pick(news), laws: pick(laws), at: Date.now(), loading: false });
+      ? r.value === null
+        ? old
+        : { status: "ok", items: Array.isArray(r.value.data?.data) ? r.value.data.data : [] }
+      : old?.status === "ok"
+        ? old
+        : { status: "error", items: [] };
+  related.set(key, { news: pick(news, prev?.news), laws: pick(laws, prev?.laws), at: Date.now(), loading: false });
   render();
 }
 

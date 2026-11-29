@@ -116,7 +116,7 @@ function sirenLaws(n) {
     .map((i) => {
       const link = originLink(i.sourceUrl, "법령 원문");
       return `<li><div class="law-row"><span class="related-title">${safe(i.articleTitle)}</span>${link}</div>${
-        i.content ? `<details class="law-text"><summary>조문 보기</summary><div class="law-text-body">${safe(i.content)}</div></details>` : ""
+        i.content ? `<details class="law-text"><summary>조문 보기</summary><div class="law-text-body" data-lenis-prevent>${safe(i.content)}</div></details>` : ""
       }</li>`;
     })
     .join("");
@@ -170,7 +170,7 @@ function serverDetail(n) {
   return (dates ? `<ul class="plain-list">${dates}</ul>` : "") + section("개정 이유", paragraphs(d.purpose)) + section("주요 내용", paragraphs(d.majorChanges)) || paragraphs(n.body);
 }
 function articleUrl(n) {
-  return n.server ? getDetail(n).data?.sourceUrl || "" : n.url;
+  return n.server ? httpUrl(getDetail(n).data?.sourceUrl) : n.url;
 }
 function newsCount(kind) {
   if (!isServerNews()) {
