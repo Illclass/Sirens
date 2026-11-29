@@ -162,7 +162,7 @@ def _assignments(bundle, payload):
     return assignments
 
 
-def _save_report(connection, report_type, report_date, domain, title, headline, summary, paragraphs, rows):
+def _save_report(connection, report_type, report_date, domain, title, headline, summary, paragraphs, rows, pdf_key):
     selected = connection.execute(
         """
         SELECT report_id FROM public.report
@@ -177,10 +177,10 @@ def _save_report(connection, report_type, report_date, domain, title, headline, 
     if selected is None:
         report_id = connection.execute(
             """
-            INSERT INTO public.report (report_type, report_date, domain_code, title, headline, summary, body_paragraphs)
-            VALUES (%s, %s, %s, %s, %s, %s, %s::jsonb) RETURNING report_id
+            INSERT INTO public.report (report_type, report_date, domain_code, title, headline, summary, body_paragraphs, pdf_key)
+            VALUES (%s, %s, %s, %s, %s, %s, %s::jsonb, %s) RETURNING report_id
             """,
-            (report_type, report_date, domain, *values),
+            (report_type, report_date, domain, *values, pdf_key),
         ).fetchone()[0]
         status = "stored"
     else:
@@ -188,11 +188,13 @@ def _save_report(connection, report_type, report_date, domain, title, headline, 
         changed = connection.execute(
             """
             UPDATE public.report
-            SET title = %s, headline = %s, summary = %s, body_paragraphs = %s::jsonb, updated_at = now()
+            SET title = %s, headline = %s, summary = %s, body_paragraphs = %s::jsonb,
+                pdf_key = COALESCE(%s, pdf_key), updated_at = now()
             WHERE report_id = %s
-              AND (title, headline, summary, body_paragraphs) IS DISTINCT FROM (%s, %s, %s, %s::jsonb)
+              AND (title, headline, summary, body_paragraphs, pdf_key)
+                  IS DISTINCT FROM (%s, %s, %s, %s::jsonb, COALESCE(%s, pdf_key))
             """,
-            (*values, report_id, *values),
+            (*values, pdf_key, report_id, *values, pdf_key),
         ).rowcount
         status = "updated" if changed else "exists"
 
@@ -226,13 +228,16 @@ def _save_report(connection, report_type, report_date, domain, title, headline, 
     return report_id, status
 
 
-def store_daily_report(connection, folder):
+def store_daily_report(connection, folder, *, pdf_keys=None):
     """날짜별 DAILY와 분야별 CUSTOM을 같은 트랜잭션에서 저장하거나 갱신합니다."""
 
     folder = Path(folder)
     payload = json.loads((folder / "evidence.json").read_text(encoding="utf-8"))
     bundle = json.loads((folder / "report" / "reports.json").read_text(encoding="utf-8"))
     report_date = bundle["period"]["as_of"]
+    if pdf_keys is not None and (set(pdf_keys) != {None, *bundle["reports"]} or not all(pdf_keys.values())):
+        raise ValueError("전사 및 분야별 PDF 키가 모두 있어야 합니다.")
+
     domains = load_routing()["domains"]
     paragraphs = build_paragraphs(bundle, payload)
     results = {}
@@ -270,7 +275,7 @@ def store_daily_report(connection, folder):
                 content_count = len(rows)
 
             results[domain] = _save_report(connection, "CUSTOM" if domain else "DAILY", report_date, domain,
-                                           title, headline, summary, blocks, rows)
+                                           title, headline, summary, blocks, rows, (pdf_keys or {}).get(domain))
 
         assigned = 0
 

@@ -23,7 +23,6 @@ from app.agents.trend_tools import accident_trend_tool
 from app.agents.writing import write_with_evidence
 from app.embeddings import embed_texts
 from app.news.article_kinds import is_roundup
-from app.rag.laws.retriever import search_laws
 from app.reports.similar_accidents import read_similar_accidents
 
 
@@ -330,9 +329,9 @@ def _rule_check(field, item, trace):
     return None
 
 
-def incident_toolbox(*, law_search=search_laws, embed=embed_texts):
+def incident_toolbox(*, law_search=None, embed=embed_texts):
     return ToolBox([
-        law_search_tool(search=law_search),
+        law_search_tool(search=law_search, embed=embed),
         document_search_tool(("investigation", "instruction", "press", "statute", "siren"), embed=embed),
         investigation_cases_tool(), similar_accidents_tool(), statistics_tool(), linked_news_tool(),
         accident_trend_tool(), past_reports_tool(),
@@ -341,7 +340,7 @@ def incident_toolbox(*, law_search=search_laws, embed=embed_texts):
 
 def investigate_incident(connection, siren_id, *, client=None, model=DEFAULT_MODEL,
                          limits=Limits(max_steps=4, max_calls_per_step=4, max_calls=12),
-                         law_search=search_laws, embed=embed_texts, as_of=None):
+                         law_search=None, embed=embed_texts, as_of=None):
     """사이렌 사고 한 건을 조사해 브리핑과 조사 기록을 돌려줍니다.
 
     입력: connection(DB, 읽기만 함), siren_id, client·model(OpenAI), limits(조사 한도), law_search·embed(테스트 대체용)
