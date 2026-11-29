@@ -62,6 +62,7 @@ python -m uvicorn app.api.main:app --host 0.0.0.0 --port 8000 --proxy-headers
 | 기존 사이렌의 법령 연결 보완 | `scripts.sirens.link_laws --backfill` |
 | 독립 중대재해 뉴스 | `scripts.news.collect --save --days 3` |
 | 송치·기소·판결 뉴스 | `scripts.news.collect --save --verdicts --days 7 --max-pages 2` |
+| 고용노동부 수집 배치 전체 | `scripts.moel.run` |
 | 고용노동부 보도자료 | `scripts.moel.press.run` |
 | 최근 제·개정 법령 / 입법·행정예고 | `scripts.moel.revision.run` / `scripts.moel.lawmaking.run` |
 | 훈령·예규·고시 / 재해조사보고서 | `scripts.moel.instruction.run` / `scripts.moel.investigation.run pipeline` |
@@ -73,6 +74,10 @@ python -m uvicorn app.api.main:app --host 0.0.0.0 --port 8000 --proxy-headers
 최근 제·개정 법령, 입법·행정예고, 훈령·예규·고시 게시판은 기본 100건을 최초 수집 기준선으로 기록합니다. 이후 증분 수집에서는 기준선보다 오래된 글을 건너뜁니다. 훈령·예규·고시 첨부에서 PDF·HWPX·HWP 본문과 XLSX 셀 내용을 추출해 청킹·임베딩하고 DB에 적재합니다.
 
 판결 뉴스는 같은 사건 보도를 한 건만 남기고, 기사에 다시 적힌 원래 사고(날짜·지역·재해유형)로 사이렌과 독립 사고 기사에 `VERDICT_NEWS` 관계로 연결합니다. 리포트에서는 '판결·수사' 섹션에 1심 이상은 M1 주 담당·M2 참조, 송치·기소·구형은 M1 참조로 나오고, 사고 심층 분석은 유사 사고에 연결된 처분을 함께 봅니다.
+
+## 홈 AI 요약
+
+홈에서 선택한 날짜를 전사 일일 리포트의 발행일(`report_date`)로 조회합니다. 예를 들어 11월 29일을 선택하면 기존 `GET /ai/reports/daily?date=2026-11-29`로 11월 28일 자료를 바탕으로 작성한 리포트의 요약을 읽습니다. 현재 응답의 `summary`는 리포트의 ‘먼저 확인’ 항목 제목을 담습니다.
 
 ## 배포
 

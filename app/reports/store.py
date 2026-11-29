@@ -3,6 +3,7 @@ import json
 from pathlib import Path
 
 from app.reports.evidence import load_routing
+from app.reports.home_summary import HOME_SUMMARY_FILE, home_summary_block
 from app.reports.render import ASSIGNMENT_LABELS, SECTION_FEEDS
 
 
@@ -240,6 +241,11 @@ def store_daily_report(connection, folder, *, pdf_keys=None):
 
     domains = load_routing()["domains"]
     paragraphs = build_paragraphs(bundle, payload)
+    # 배치가 만든 홈 AI 요약은 전사(DAILY) 본문에만 붙입니다. 생성에 실패해 파일이 없으면 붙이지 않습니다.
+    home_path = folder / HOME_SUMMARY_FILE
+    home = json.loads(home_path.read_text(encoding="utf-8")) if home_path.exists() else None
+    home_blocks = ([home_summary_block(home)]
+                   if home and home["source"]["target_date"] == bundle["period"]["end"] else [])
     results = {}
     content_count = 0
 
@@ -268,7 +274,8 @@ def store_daily_report(connection, folder, *, pdf_keys=None):
             trends = [{"kind": "SECTION", "title": "최근 동향" if domain else f"{code} 최근 동향",
                        "body": "\n".join(item["text"] for item in flow["insights"])}
                       for code, flow in bundle.get("insights", {}).items() if code in reports and flow.get("insights")]
-            blocks = ([{"kind": "LEAD", "text": summary}] if summary else []) + trends + items
+            blocks = (([{"kind": "LEAD", "text": summary}] if summary else []) + trends + items
+                      + (home_blocks if domain is None else []))
             rows = _citation_rows({"reports": reports}, payload)
 
             if domain is None:

@@ -1,0 +1,89 @@
+import unittest
+from datetime import date
+from html import escape
+from unittest.mock import MagicMock
+
+from app.reports.home_summary import briefing_items, home_summary, load_home_summary
+from app.reports.render import render_index
+from app.reports.store import build_paragraphs
+from tests.unit.test_report_sections import shared_bundle
+
+
+def block(key, feed, title, facts, *, group="primary", domain="M6", published="2026-11-28", accident_date=None):
+    return {"kind": "SECTION", "evidence_id": key, "feed": feed, "group": group, "domain": domain, "title": title,
+            "facts": facts, "published_date": published, "accident_date": accident_date, "content_id": 1}
+
+
+class HomeSummaryTests(unittest.TestCase):
+    def test_items_match_the_company_briefing_titles_and_sentences(self):
+        bundle = shared_bundle()  # 같은 사이렌이 M6 주 담당, M5 참조로 배정돼 있습니다.
+        blocks = build_paragraphs(bundle, bundle)
+        target = date.fromisoformat(bundle["period"]["end"])
+        markup = render_index(bundle)
+        items = briefing_items(blocks, target)
+
+        self.assertEqual(len(items), 1)
+        self.assertIn(escape(items[0]["title"]), markup)
+        self.assertIn(escape(items[0]["summary"]), markup)
+        self.assertNotIn("참조용 제목", items[0]["title"])
+        self.assertEqual(items[0]["siren_id"], "example")
+
+    def test_selected_date_reads_the_previous_day_and_picks_one_per_section(self):
+        blocks = [
+            {"kind": "LEAD", "text": "먼저 확인"},
+            block("siren:a", "KOSHA_SIRENS", "지게차 부딪힘 사고", "작업자가 지게차에 부딪혀 다쳤다.",
+                  accident_date="2026-11-27"),
+            block("siren:b", "KOSHA_SIRENS", "비계 떨어짐 사고", "작업자가 비계에서 떨어져 사망.",
+                  accident_date="2026-11-26"),
+            block("siren:b", "KOSHA_SIRENS", "참조 제목", "참조 문장.", group="references", domain="M5"),
+            block("document:1", "MOEL_LAWMAKING", "집무규정 행정예고", "규정을 정비하는 개정안을 예고했다."),
+            block("document:2", "MOEL_PRESS", "합동 감독 결과 발표", "감독 결과를 발표했다."),
+            block("document:3", "MOEL_PRESS", "어제 보도자료", "전날 게시된 자료다.", published="2026-11-27"),
+        ]
+        result = home_summary(date(2026, 11, 29), {"report_id": 7, "blocks": blocks})
+
+        self.assertEqual((result["status"], result["target_date"], result["total"]), ("ready", "2026-11-28", 4))
+        self.assertEqual([topic["evidence_id"] for topic in result["topics"]], ["siren:b", "document:1", "document:2"])
+        self.assertEqual(result["topic_count"], 3)
+        self.assertEqual(result["topics"][0]["summary"], "작업자가 비계에서 떨어져 사망했다.")
+        self.assertEqual((result["topics"][0]["label"], result["topics"][0]["siren_id"]), ("사이렌", "b"))
+        self.assertTrue(result["topics"][0]["fatal"])
+        # 도넛·범례는 소식이 없는 섹션도 0건으로 싣고, '수집 현황' 문장에는 건수가 있는 섹션만 넣습니다.
+        self.assertEqual(result["sections"], [
+            {"key": "news", "label": "중대재해 뉴스", "count": 0}, {"key": "siren", "label": "사이렌", "count": 2},
+            {"key": "law", "label": "법령", "count": 1}, {"key": "moel", "label": "고용노동부 소식", "count": 1},
+        ])
+        self.assertEqual(result["collection"], "사이렌 2건, 법령 1건, 고용노동부 소식 1건을 모았습니다.")
+
+    def test_fatal_news_comes_before_other_sections(self):
+        blocks = [
+            block("document:1", "MOEL_LAWMAKING", "집무규정 행정예고", "규정을 정비한다."),
+            block("siren:a", "KOSHA_SIRENS", "지게차 부딪힘 사고", "작업자가 다쳤다."),
+            block("document:9", "NAVER_NEWS", "공사장 추락 사고", "작업자가 떨어져 숨졌다."),
+            block("document:2", "MOEL_PRESS", "감독 결과 발표", "결과를 발표했다."),
+        ]
+        topics = home_summary(date(2026, 11, 29), {"report_id": 1, "blocks": blocks})["topics"]
+
+        self.assertEqual([topic["section"] for topic in topics], ["news", "siren", "law", "moel"])
+
+    def test_day_without_news_keeps_zero_counts(self):
+        result = home_summary(date(2026, 11, 29), {"report_id": 1, "blocks": []})
+
+        self.assertEqual((result["status"], result["total"], result["topic_count"]), ("ready", 0, 0))
+        self.assertEqual([section["count"] for section in result["sections"]], [0, 0, 0, 0])
+        self.assertEqual(result["collection"], "새로 모은 소식이 없습니다.")
+
+    def test_missing_daily_report_is_preparing(self):
+        connection = MagicMock()
+        connection.execute.return_value.fetchone.return_value = None
+        result = load_home_summary(connection, date(2026, 11, 29))
+
+        self.assertEqual((result["status"], result["report_id"], result["collection"], result["topics"]),
+                         ("preparing", None, None, []))
+        self.assertEqual((result["date"], result["target_date"]), ("2026-11-29", "2026-11-28"))
+        self.assertEqual([section["count"] for section in result["sections"]], [0, 0, 0, 0])
+        self.assertEqual(connection.execute.call_args.args[1], (date(2026, 11, 29),))
+
+
+if __name__ == "__main__":
+    unittest.main()
