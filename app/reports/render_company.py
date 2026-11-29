@@ -35,6 +35,13 @@ COMPANY_SECTION_FEEDS = {
 }
 
 
+SIREN_DATE_PREFIX = re.compile(
+    r"^(?:(?:[‘’']?\d{2,4}년\s*)?\d{1,2}월\s*\d{1,2}일|\d{4}-\d{2}-\d{2})"
+    r"(?:\s*\([^)]{1,5}\))?(?:\s*\d{1,2}(?::\d{2}|시(?:\s*\d{1,2}분)?)\s*경?)?"
+    r"\s*[,.:]?\s*"
+)
+
+
 def _company_excerpt(text):
     """첫 문장을 사용하고, 한 칸에 담기 어려운 문장은 원문 링크로 이어 줍니다."""
 
@@ -42,6 +49,44 @@ def _company_excerpt(text):
     line = next((line for line in lines if line), "")
     sentence = re.split(r"(?<=[가-힣][.!?])\s+", line, maxsplit=1)[0]
     return sentence if len(sentence) <= 240 else ""
+
+
+def _company_siren_title(title, record):
+    """짧은 기존 제목을 유지하고, 파일명이나 긴 제목은 작업·설비와 재해유형으로 구성합니다."""
+
+    if (len(title) <= 32 and title != COMPANY_SECTIONS["siren"]
+            and not re.match(r"^(?:\(\d+\)\s*)?중대재해\s*발생\s*알림", title)):
+        return title
+
+    description = SIREN_DATE_PREFIX.sub("", " ".join((record.get("description") or "").split()))
+    equipment = record.get("cause_object")
+    accident_type = (record.get("accident_type") or "").split("(")[0].strip()
+    event = {"떨어짐": "추락", "무너짐": "붕괴"}.get(accident_type, accident_type)
+    if event and (f"{event} 추정" in title or f"{event} 추정" in description):
+        event += " 추정"
+
+    context, separator, _ = description.partition(" 중 ")
+
+    if separator and event:
+        context = re.split(r"에서\s+", context)[-1]
+        context = re.sub(r"^(?:재해자|작업자|근로자)가\s+", "", context)
+        context = re.sub(r"(?: 작업)?(?:을|를) 위해 이동$", "", context)
+        context = re.sub(r"\(옹벽\)", "", context)
+
+        if 0 < len(context) <= 23:
+            return f"{context} 중 {event} 사고"
+
+    if equipment and len(equipment) <= 23 and event:
+        if event == "맞음":
+            return f"{equipment}에 맞은 사고"
+
+        return f"{equipment} {event} 사고"
+
+    if event:
+        region = record.get("region") or ""
+        return " ".join(part for part in (region, event, "사고") if part)
+
+    return "중대재해 사고"
 
 
 def _company_law_kind(record):
@@ -97,16 +142,34 @@ def _company_panel(code, title, entries, siren_template):
         url = record.get("source_url")
         supporting = ""
         kind = ""
+        item_title = item["title"]
+        date_line = ""
+        facts = item["facts"] or ""
 
         if code == "siren":
+            item_title = _company_siren_title(item_title, record)
             url = _siren_url(siren_template, _evidence_siren_id(key), url)
             supporting = _company_siren_details(record)
+            facts = SIREN_DATE_PREFIX.sub("", facts.strip())
+            accident_day, clock = record.get("accident_date"), record.get("accident_time")
+
+            if accident_day:
+                moment = _day(accident_day, year=True).rstrip(".")
+
+                if clock:
+                    moment += " " + clock[:5]
+
+                date_line = f'<p class="company-accident-date">사고일 {escape(moment)}</p>'
         elif code == "law":
             kind = f'<p class="company-kind">{_company_law_kind(record)}</p>'
 
-        summary = _company_excerpt(item["facts"] or "")
+        summary = _company_excerpt(facts)
+
+        if code == "siren":
+            summary = re.sub(r"\b(사망|부상)(?:[.。])?$", r"\1했다.", summary)
+
         detail = f'<p>{escape(summary)}</p>' if summary else ""
-        rows.append(f'<li>{kind}<h3>{_link(url, item["title"])}</h3>{detail}{supporting}</li>')
+        rows.append(f'<li>{kind}<h3>{_link(url, item_title)}</h3>{date_line}{detail}{supporting}</li>')
 
     body = f'<ul class="company-items">{"".join(rows)}</ul>' if rows else '<p class="company-empty">새 소식 없음</p>'
     return f"""

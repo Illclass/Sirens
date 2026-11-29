@@ -220,6 +220,50 @@ class CompanyIndexTests(unittest.TestCase):
         self.assertEqual(sirens.count("<h3>"), 4)
         self.assertIn("미배정 사고 2", sirens)
 
+    def test_company_siren_headlines_use_description_when_source_title_is_a_file_name(self):
+        bundle = shared_bundle()
+        source_title = "(261113)중대재해 발생 알림(1)_기타001"
+        description = (
+            "'26년 11월 12일(목) 10:12경 부산 부산진구 소재 대학교 내에서 "
+            "재해자가 펌프실 옥상 낙엽 청소를 위해 이동 중 옥상 단부로 떨어져 사망."
+        )
+        base = bundle["evidence"][INCIDENT]
+        expected = "펌프실 옥상 낙엽 청소 중 추락 사고"
+
+        for assigned in (False, True):
+            with self.subTest(assigned=assigned):
+                bundle["evidence"]["siren:source-name"] = {**base, "title": source_title,
+                                                          "description": description, "accident_type": "떨어짐"}
+                primary = bundle["reports"]["M6"]["primary"]
+                primary[:] = primary[:1]
+
+                if assigned:
+                    primary.append({**primary[0], "evidence_id": "siren:source-name", "title": source_title})
+
+                markup = render_index(bundle)
+                self.assertIn(expected + "</a></h3>", markup)
+                self.assertNotIn(source_title, markup)
+                self.assertIn(ENTRY["title"], markup)
+
+    def test_company_sirens_show_accident_dates_and_complete_body_sentences_separately(self):
+        bundle = shared_bundle()
+        report = bundle["reports"]["M6"]
+        record = bundle["evidence"][INCIDENT]
+        record.update(accident_date="2026-11-23", accident_time="10:12:00")
+        report["primary"][0]["facts"] = "'26년 11월 23일(월) 10:12경 작업자가 발판에서 떨어져 사망."
+        bundle["evidence"]["siren:without-clock"] = {
+            **record, "title": "옥상 청소 중 추락 사고", "accident_time": None,
+            "description": "작업자가 옥상에서 떨어져 사망했다.",
+        }
+
+        markup = render_index(bundle)
+
+        self.assertIn('class="company-accident-date">사고일 2026. 11. 23 10:12</p>', markup)
+        self.assertIn('class="company-accident-date">사고일 2026. 11. 23</p>', markup)
+        self.assertIn("<p>작업자가 발판에서 떨어져 사망했다.</p>", markup)
+        self.assertIn("<p>작업자가 옥상에서 떨어져 사망했다.</p>", markup)
+        self.assertNotIn("10:12경", markup)
+
     def test_siren_includes_the_image_related_news_and_prevention_law(self):
         bundle = shared_bundle()
         record = bundle["evidence"][INCIDENT]

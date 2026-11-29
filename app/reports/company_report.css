@@ -74,6 +74,7 @@ html, body { margin: 0; background: #fff; color: #1b1630; }
 .company-panels h3 a { color: inherit; text-decoration: none; }
 .company-panels h3 a:is(:hover, :focus-visible) { color: var(--t-blue); text-decoration: underline; }
 .company-panels p { margin: 10px 0 0; color: var(--t-muted); font-size: 14px; }
+.company-panels .company-accident-date { margin-top: 5px; font-size: 12px; font-variant-numeric: tabular-nums; }
 .company-panels .company-empty { margin-top: 12px; }
 .company-panels .company-kind { margin: 0 0 8px; color: var(--t-blue); font-size: 12px; font-weight: 700; }
 .company-siren-image { display: block; margin-top: 18px; }
