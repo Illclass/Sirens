@@ -12,24 +12,13 @@ from app.paths import DATA_DIR
 
 
 class LawRetriever:
-    def __init__(self, vectors_path: Path | None = None,
-                 metadata_path: Path | None = None, *, model=None):
-        legacy = DATA_DIR / "embeddings"
-        current = legacy / "laws"
-        has_current = any((current / name).exists() for name in ("law_vectors.npy", "law_metadata.json"))
-        directory = current if vectors_path is None and metadata_path is None and has_current else legacy
+    def __init__(self, vectors_path: Path | None = None, metadata_path: Path | None = None):
+        directory = DATA_DIR / "embeddings" / "laws"
         vector_path = Path(vectors_path or directory / "law_vectors.npy")
         metadata_path = Path(metadata_path or directory / "law_metadata.json")
         payload = json.loads(metadata_path.read_text(encoding="utf-8"))
-        self.legacy = isinstance(payload, list)
-
-        if self.legacy:
-            self.metadata = payload
-            self.dimensions = 1024
-            self.vectors = np.load(vector_path, mmap_mode="r", allow_pickle=False)
-        else:
-            self.metadata, self.vectors = read_index(vector_path, payload)
-            self.dimensions = DIMENSIONS
+        self.metadata, self.vectors = read_index(vector_path, payload)
+        self.dimensions = DIMENSIONS
 
         if (not isinstance(self.metadata, list) or self.vectors.ndim != 2
                 or self.vectors.shape != (len(self.metadata), self.dimensions)):
@@ -41,7 +30,6 @@ class LawRetriever:
             raise ValueError("법령 벡터에 유효하지 않은 값이 있습니다.")
 
         self.norms = norms
-        self.model = model
 
     def search(self, query: str, top_k: int = 5) -> list[dict]:
         if not query.strip():
@@ -50,16 +38,7 @@ class LawRetriever:
         if type(top_k) is not int or top_k < 1:
             raise ValueError("top_k는 양의 정수여야 합니다.")
 
-        if self.legacy and self.model is None:
-            from sentence_transformers import SentenceTransformer
-
-            # Search/import must not trigger an implicit model download.
-            self.model = SentenceTransformer("BAAI/bge-m3", local_files_only=True)
-
-        if self.model is None:
-            vector = embed_texts([query])[0]
-        else:
-            vector = np.asarray(self.model.encode(query, normalize_embeddings=True))
+        vector = embed_texts([query])[0]
 
         if vector.shape != (self.dimensions,) or not np.isfinite(vector).all():
             raise ValueError(f"질의 벡터는 유효한 {self.dimensions}차원이어야 합니다.")
@@ -74,11 +53,7 @@ class LawRetriever:
 
         for i in np.argsort(-scores, kind="stable")[:top_k]:
             chunk = self.metadata[int(i)]
-            if self.legacy:
-                key = [chunk.get("law_id"), chunk.get("law_key"), chunk.get("article_number")]
-            else:
-                key = [chunk.get(field) for field in
-                       ("law_id", "law_mst", "effective_date", "article_number", "part")]
+            key = [chunk.get(field) for field in ("law_id", "law_mst", "effective_date", "article_number", "part")]
 
             results.append({
                 "id": hashlib.sha256("|".join(str(value) for value in key).encode("utf-8")).hexdigest(),
