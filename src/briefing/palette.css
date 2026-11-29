@@ -1198,11 +1198,8 @@ body
 #root #app .stats-rail-link:hover { border-color: var(--sir-ink); }
 #root #app .stats-rail-link:focus-visible { outline: 2px solid var(--sir-accent); outline-offset: 2px; }
 
-/* 뉴스 요약: 단어 중간에서 줄이 바뀌지 않게 하고, 아래 원문 링크 */
+/* 뉴스 요약: 단어 중간에서 줄이 바뀌지 않게 */
 #root #app .news-summary .article-body { word-break: keep-all; overflow-wrap: break-word; max-width: 48rem; }
-#root #app .news-summary .original-link-row { margin: 18px 0 4px; }
-#root #app .news-summary .origin-link-bottom { font-size: 14px; font-weight: 700; color: var(--sir-accent); text-decoration: none; }
-#root #app .news-summary .origin-link-bottom:hover { text-decoration: underline; text-underline-offset: 3px; }
 #root #app .ai-steps { list-style: none; margin: 16px 0 4px; padding: 0; display: grid; gap: 10px; font-size: 14px; }
 #root #app .ai-steps li { display: flex; align-items: center; gap: 10px; color: #a0a4b4; }
 #root #app .ai-steps i {
@@ -1703,3 +1700,31 @@ body
 #root #app .workspace-home .mail-rail ul { margin-bottom: 4px; }
 #root #app .workspace-home .mail-rail .home-go.mail-link { margin-top: 0; padding-bottom: 0; }
 #root #app .workspace-home .mail-rail:not(:has(.mail-compact)) { padding: 20px 18px 14px; }
+
+/* 사이렌 상세: 날짜를 분류 옆으로 올리고 본문을 위로 당김 + 관련 뉴스·법령 */
+#root #app .synced-news .news-reading-pane.is-siren h2 { margin-bottom: 4px; }
+#root #app .synced-news .news-reading-pane.is-siren .news-summary { margin-top: 12px; padding-top: 16px; }
+#root #app .news-category time { font-weight: inherit; }
+/* 관련 법령은 사진·사고 개요 두 열 아래, 전체 폭으로 둔다 */
+#root #app .siren-poster-col { display: contents; }
+#root #app .siren-poster-col .poster-button { order: 1; }
+#root #app .synced-siren .siren-context { order: 2; }
+#root #app .synced-siren .siren-related-laws { order: 3; grid-column: 1 / -1; margin-top: 4px; padding-top: 16px; border-top: 1px solid #d9dfe8; }
+#root #app .siren-related h3 { margin: 0 0 9px; font-size: 15px; }
+#root #app .siren-related ul { list-style: none; margin: 0; padding: 0; }
+#root #app .siren-related li { padding: 9px 0; border-top: 1px solid #e6eaf0; }
+#root #app .siren-related li:first-child { border-top: 0; padding-top: 0; }
+#root #app .siren-related .related-title { display: block; font-size: 14px; font-weight: 600; line-height: 1.55; }
+#root #app .siren-related .related-meta { display: flex; flex-wrap: wrap; gap: 4px 8px; margin-top: 2px; font-size: 12.5px; color: var(--sir-muted); }
+#root #app .siren-related .related-link { color: var(--sir-accent); font-weight: 700; text-decoration: none; }
+#root #app .siren-related .related-link:hover { text-decoration: underline; text-underline-offset: 3px; }
+#root #app .siren-related .related-empty { margin: 0; }
+#root #app .siren-related .law-row { display: flex; justify-content: space-between; align-items: baseline; gap: 16px; }
+#root #app .siren-related .law-row .related-link { flex: none; font-size: 12.5px; white-space: nowrap; }
+#root #app .siren-related .law-text { padding: 0; margin-top: 2px; border: 0; }
+#root #app .siren-related .law-text summary { cursor: pointer; font-size: 12.5px; font-weight: 700; color: var(--sir-accent); }
+#root #app .siren-related .law-text-body { margin-top: 6px; padding: 10px 12px; max-height: 220px; overflow-y: auto; background: #f6f8fb; border-radius: 8px; font-size: 12.5px; line-height: 1.7; white-space: pre-line; }
+
+/* 뉴스 상세: 위쪽 원문 버튼을 "원문 링크 가기 ↗" 모양으로 (아래쪽 링크는 삭제) */
+#root #app .news-story-actions .news-detail-action.origin-arrow { font-size: 14px; font-weight: 700; color: var(--sir-accent); text-decoration: none; }
+#root #app .news-story-actions .news-detail-action.origin-arrow:hover { color: var(--sir-accent); text-decoration: underline; text-underline-offset: 3px; }
