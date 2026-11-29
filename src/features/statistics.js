@@ -43,10 +43,7 @@ function distributionCharts(rows) {
   const line = (row, i) => {
     const [name, current, previous] = row;
     const diff = current - previous;
-    const chip = growth
-      ? `전년 ${previous} → ${current}`
-      : signed(diff);
-    return `<li><span class="sx-no">${i + 1}</span><strong>${name}</strong><div class="sx-track" aria-hidden="true"><i style="width:${(100 * amount(row)) / peak}%"></i></div><b class="sx-val">${growth ? "+" : ""}${amount(row)}건</b><span class="sx-chip ${diff > 0 ? "is-up" : "is-down"}" title="전년 동기 ${previous}건">${chip}</span></li>`;
+    return `<li class="${growth ? "is-growth" : ""}" title="전년 동기 ${previous}건 → 조회 기간 ${current}건"><span class="sx-no">${i + 1}</span><strong>${name}</strong><div class="sx-track" aria-hidden="true"><i style="width:${(100 * amount(row)) / peak}%"></i></div><b class="sx-val">${growth ? "+" : ""}${amount(row)}건</b>${growth ? "" : `<span class="sx-chip ${diff > 0 ? "is-up" : "is-down"}">${signed(diff)}</span>`}</li>`;
   };
   const body = items.length
     ? `<ol class="sx-rows">${items
@@ -80,22 +77,6 @@ function kpi(title, current, previous, unit) {
   const pct = previous ? ` (${((Math.abs(diff) * 100) / previous).toFixed(1)}%)` : "";
   return `<div class="sx-kpi"><div><div class="sx-kpi-title">${title}</div><div class="sx-kpi-value">${current}<small>${unit}</small></div><div class="sx-kpi-delta ${diff > 0 ? "is-up" : ""}">${diff === 0 ? "전년과 동일" : `${mark} ${Math.abs(diff)}${unit}${pct}`}<span>전년 동기 ${previous}${unit}</span></div></div>${donut(current, previous)}</div>`;
 }
-function trendChart(year, q) {
-  const groups = quarterNumbers(year)
-    .filter((n) => n <= Number(q))
-    .map((n) => {
-      const [c, p] = officialQuarters[`${year}-${n}`].total;
-      return [n, c, p];
-    });
-  const peak = Math.max(1, ...groups.flatMap(([, c, p]) => [c, p]));
-  const h = (v) => `${((v / peak) * 100).toFixed(1)}%`;
-  return `<section class="sx-card sx-trend"><header><h3>분기별 추이 <small>사망사고 누적 건수</small></h3><div class="sx-legend"><span><i class="is-prev"></i>전년 동기</span><span><i class="is-now"></i>${year}년</span></div></header><div class="sx-bars">${groups
-    .map(
-      ([n, c, p]) =>
-        `<div class="sx-bar-group"><div class="sx-bar-pair"><div><span>${p}</span><i class="is-prev" style="height:${h(p)}"></i></div><div><span><b>${c}</b></span><i class="is-now" style="height:${h(c)}"></i></div></div><em>${n}분기 <small>1~${n * 3}월</small></em></div>`,
-    )
-    .join("")}</div></section>`;
-}
 const weatherCards = [
   [
     '<circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/>',
@@ -114,14 +95,14 @@ const weatherCards = [
   ],
 ];
 function weatherSection() {
-  return `<section class="sx-weather" aria-label="날씨별 현장 위험"><div class="sx-wx-head"><span>날씨별 현장 위험</span><b>11월</b></div>${weatherCards
+  return `<section class="sx-weather" aria-label="날씨별 현장 위험"><div class="sx-wx-head"><h2 class="sx-gtitle"><span aria-hidden="true">✦</span> 날씨별 현장 위험</h2><b>11월</b></div><div class="sx-wx-grid">${weatherCards
     .map(([icon, condition, risk]) => {
       const cut = condition.lastIndexOf(" · ");
       const sub = condition.slice(0, cut),
         title = condition.slice(cut + 3);
-      return `<article class="sx-wx-card"><div><h3>${title}</h3><small>${sub}</small></div><svg aria-hidden="true" width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round">${icon}</svg><p>${risk}</p></article>`;
+      return `<article class="sx-wx-card"><svg aria-hidden="true" width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round">${icon}</svg><div><h3>${title}</h3><small>${sub}</small><p>${risk}</p></div></article>`;
     })
-    .join("")}</section>`;
+    .join("")}</div></section>`;
 }
 const regionGeometry = {
   서울: [
@@ -221,20 +202,20 @@ function regionalMap(rows, period) {
     .map(([key, count]) => {
       const fill =
         count === 0
-          ? "#f4f6f8"
+          ? "#f4f4fb"
           : count < 10
-            ? "#dbe5f0"
+            ? "#e6e5f7"
             : count < 30
-              ? "#9fb8d2"
-              : "#567ba3";
-      return `<path data-map-region="${key}" d="${regionGeometry[key][0]}" fill="${fill}" stroke="${key === name ? "#17263d" : "white"}" data-map-count="${count}" data-selected="${key === name}" pointer-events="visibleFill" vector-effect="non-scaling-stroke" stroke-width="0.6" fill-rule="evenodd"><title>${key} ${count}건</title></path>`;
+              ? "#cfcdf0"
+              : "#a9a5e6";
+      return `<path data-map-region="${key}" d="${regionGeometry[key][0]}" fill="${fill}" stroke="${key === name ? "#3318c8" : "white"}" data-map-count="${count}" data-selected="${key === name}" pointer-events="visibleFill" vector-effect="non-scaling-stroke" stroke-width="0.6" fill-rule="evenodd"><title>${key} ${count}건</title></path>`;
     })
     .join("");
   return `<figure class="regional-map"><figcaption><h3>시도별 발생 건수</h3><label>지역 <select data-region-select>${mapped.map(([key]) => `<option ${key === name ? "selected" : ""}>${key}</option>`).join("")}</select></label></figcaption><svg role="img" aria-label="${period} · ${name} ${counts.get(name)}건" viewBox="100 0 490 760">${paths}<g class="map-value" transform="translate(${x} ${y})" pointer-events="all"><circle r="5" fill="#17263d"/><rect x="-67" y="-44" width="134" height="34" rx="6" fill="#17263d"/><text y="-20" text-anchor="middle" style="fill:white;stroke:none;font-size:21px">${name} ${counts.get(name)}건</text></g></svg><div class="region-legend">${[
-    ["#f4f6f8", "0건"],
-    ["#dbe5f0", "1~9건"],
-    ["#9fb8d2", "10~29건"],
-    ["#567ba3", "30건 이상"],
+    ["#f4f4fb", "0건"],
+    ["#e6e5f7", "1~9건"],
+    ["#cfcdf0", "10~29건"],
+    ["#a9a5e6", "30건 이상"],
   ]
     .map(
       ([color, label]) =>
@@ -300,7 +281,7 @@ function statisticsPage() {
   <div class="stats-period-bar"><form id="official-period">${periodPicker("year", "연도", ["2026", "2025", "2024"], year)}${periodPicker("quarter", "누적 분기", quarterNumbers(year), q)}</form></div>
   <div class="sx-main">
   <div class="sx-left">
-  <section class="sx-ai"><div class="sx-ai-title"><span aria-hidden="true">✦</span><h2>AI 요약</h2></div>
+  <section class="sx-ai"><h2 class="sx-gtitle"><span aria-hidden="true">✦</span> AI 요약</h2>
   <h3 class="sx-ai-lead">${rise[1] > rise[2] ? `사망사고는 ${count < prev ? "줄었지만" : count > prev ? "늘었고" : "전년과 같았고"},<br> ${rise[0]} 사고는 늘었습니다.` : `발생 건수가 가장 많은 사고 유형은 ${type[0]}입니다.`}</h3>
   <p>${label} 사망사고는 ${count === prev ? "전년 동기와 같았습니다" : `전년 동기보다 ${((Math.abs(count - prev) * 100) / prev).toFixed(1)}% ${count > prev ? "증가" : "감소"}했습니다`}. 가장 많이 발생한 유형은 <strong>${type[0]}(${type[1]}건)</strong>${rise[1] > rise[2] ? `이고, 증가 폭이 가장 큰 유형은 <strong>${rise[0]}(전년 ${rise[2]}건 → 조회 기간 ${rise[1]}건)</strong>입니다.` : "입니다. 전년 동기보다 건수가 증가한 유형은 없습니다."}</p></section>
   <section class="sx-card sx-kpis" aria-label="사망사고 발생 현황">${kpi("사망사고", count, prev, "건")}${kpi("사망자", deaths, prevDeaths, "명")}</section>
@@ -308,9 +289,8 @@ function statisticsPage() {
   <section class="sx-card sx-rank"><h2>${breakdown}별 순위 <small>${label} · 발생건수 기준</small></h2>
   <div class="sx-tabs" role="group" aria-label="사망사고 분포 기준">${["업종", "유형", "규모", "지역"].map((k) => `<button type="button" data-breakdown="${k}" aria-pressed="${k === breakdown}">${k}별</button>`).join("")}</div>
   ${breakdown === "규모" ? periodPicker("scale", "집계 기준", Object.keys(scaleLabels), scaleGroup) : ""}
-  ${breakdown === "지역" ? regionalMap(values, label) : ""}${distributionCharts(values)}</section>
+  ${breakdown === "지역" ? `<div class="sx-region">${regionalMap(values, label)}<div class="sx-region-list">${distributionCharts(values)}</div></div>` : distributionCharts(values)}</section>
   </div>
-  ${trendChart(year, q)}
   </section>`;
 }
 function closePeriodMenus(except) {
