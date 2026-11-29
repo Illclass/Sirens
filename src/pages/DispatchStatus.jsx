@@ -134,6 +134,15 @@ function errorText(error) {
   if (status === 400) return "날짜 형식이 올바르지 않습니다.";
   return "발송 현황을 불러오지 못했습니다.";
 }
+// 실패 사유 팝업(ADMIN-02)용 문구: 날짜 파라미터가 없으니 400은 날짜 오류가 아닙니다
+function popupErrorText(error) {
+  const status = error?.response?.status;
+  if (status === 403) return "기획담당자 계정만 볼 수 있습니다.";
+  if (status === 401) return "로그인이 만료되었습니다. 다시 로그인해 주세요.";
+  if (status === 404) return "해당 리포트의 발송 내역을 찾을 수 없습니다.";
+  return "실패 사유를 불러오지 못했습니다.";
+}
+
 function sentTime(iso) {
   const m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/.exec(iso || "");
   return m ? `${m[1]}.${m[2]}.${m[3]} ${m[4]}:${m[5]} 발송` : "";
@@ -155,10 +164,12 @@ function ServerDispatch() {
   useEffect(() => {
     let alive = true;
     setLoad({ status: "loading" });
-    fetchReportMails(date || undefined).then(
-      (data) => alive && setLoad({ status: "ok", date: data.date, reports: data.reports || [] }),
-      (error) => alive && setLoad({ status: "error", message: errorText(error) }),
-    );
+    fetchReportMails(date || undefined)
+      .then((data) => {
+        if (!data) throw new Error("empty response");
+        if (alive) setLoad({ status: "ok", date: data.date, reports: data.reports || [] });
+      })
+      .catch((error) => alive && setLoad({ status: "error", message: errorText(error) }));
     return () => {
       alive = false;
     };
@@ -167,20 +178,20 @@ function ServerDispatch() {
   async function openFailures(report) {
     const mine = ++ticket.current;
     setPopup({ title: report.title, status: "loading", items: [], total: 0 });
-    dialog.current?.showModal();
+    if (!dialog.current?.open) dialog.current?.showModal();
     try {
       const data = await fetchReportMailRecipients(report.reportId, { status: "FAILED", size: 100 });
       if (mine === ticket.current)
         setPopup({ title: report.title, status: "ok", items: data.items || [], total: data.totalElements || 0 });
     } catch (error) {
       if (mine === ticket.current)
-        setPopup({ title: report.title, status: "error", items: [], total: 0, message: errorText(error) });
+        setPopup({ title: report.title, status: "error", items: [], total: 0, message: popupErrorText(error) });
     }
   }
 
   const reports = load.status === "ok" ? load.reports : [];
   const daily = reports.find((r) => r.reportType === "DAILY");
-  const custom = new Map(reports.filter((r) => r.reportType === "CUSTOM").map((r) => [r.domainCode, r]));
+  const custom = new Map(reports.filter((r) => r.reportType === "CUSTOM" && r.domainCode).map((r) => [r.domainCode, r]));
   // M1~M7을 항상 보여 주고, 그날 리포트가 없는 분야는 "리포트 없음"으로 채웁니다
   const codes = [...new Set([...mappings.map((m) => m.id), ...custom.keys()])];
 
