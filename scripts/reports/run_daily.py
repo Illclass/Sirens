@@ -12,8 +12,9 @@
 - 심층 분석이 실패해도 리포트를 만듭니다. 분석이 복구되면 저장된 초안에 붙여 HTML을 다시 만들고 PDF도 갱신 대상으로 둡니다.
 - 근거 수집이나 초안 생성이 실패하면 멈추고 1을 돌려줍니다.
 - --store는 같은 날짜의 리포트가 바뀌면 DB를 갱신하고, 요청한 분석이 미완료면 적재를 보류합니다.
-- PDF는 크롬(크로미움)으로 인쇄합니다. REPORT_CHROME_PATH 또는 PATH에서 찾고, 없으면 PDF 단계만 건너뜁니다.
-- 스케줄과 서버 환경(크롬 설치, 비밀값)은 인프라에서 정합니다. 서버 수집 배치가 끝난 뒤 실행해야 전날 자료가 들어갑니다.
+- --pdf는 Chromium으로 로컬 파일을 생성합니다. --publish-pdf는 --store와 함께 S3에 업로드하고 PDF 키를 저장합니다.
+  PDF가 없거나 업로드에 실패하면 리포트는 PDF 키 없이 적재하고 1을 돌려줍니다.
+- 서버 수집 배치가 끝난 뒤 실행해야 전날 자료가 들어갑니다.
 """
 import argparse
 import fcntl
@@ -28,11 +29,13 @@ from datetime import date, datetime, timezone
 from pathlib import Path
 
 import psycopg
+from botocore.exceptions import BotoCoreError, ClientError
 from dotenv import load_dotenv
 
 from app.paths import DATA_DIR, ENV_FILE
 from app.reports.analyses import add_impact_references, attach_analyses
 from app.reports.evidence import load_routing
+from app.reports.pdf_storage import upload_report_pdfs
 from app.reports.render import SIREN_URL_ENV, check_siren_url_template, write_report_files
 from app.reports.store import store_daily_report
 from scripts.reports import analyze_daily, collect_evidence, generate_daily
@@ -67,9 +70,13 @@ def print_pdfs(chrome, html_dir, pdf_dir):
 
     with tempfile.TemporaryDirectory(dir=pdf_dir.parent, prefix=".pdf-") as staging, \
             tempfile.TemporaryDirectory(prefix="report-chrome-") as profile:
+        flags = ["--headless=new", "--disable-gpu", "--disable-dev-shm-usage", "--no-pdf-header-footer"]
+        if os.getenv("REPORT_CHROME_NO_SANDBOX") == "1":
+            flags.append("--no-sandbox")
+
         for page in sorted(html_dir.glob("*.html")):
             target = Path(staging) / f"{page.stem}.pdf"
-            subprocess.run([chrome, "--headless=new", "--disable-gpu", "--no-pdf-header-footer",
+            subprocess.run([chrome, *flags,
                             f"--user-data-dir={profile}", f"--print-to-pdf={target}", page.resolve().as_uri()],
                            check=True, capture_output=True, timeout=120)
 
@@ -188,7 +195,16 @@ def main(argv=None):
     parser.add_argument("--no-analysis", action="store_true", help="심층 분석 없이 리포트를 만듭니다")
     parser.add_argument("--pdf", action="store_true", help="크롬으로 분야별 PDF를 만듭니다")
     parser.add_argument("--store", action="store_true", help="리포트를 DB(report·report_content·content_domain)에 적재합니다")
+    parser.add_argument("--publish-pdf", action=argparse.BooleanOptionalAction,
+                        help="PDF를 S3에 올리고 DB에 키를 저장합니다. --store와 함께 사용합니다.")
     args = parser.parse_args(argv)
+    load_dotenv(ENV_FILE)
+
+    if args.publish_pdf is None:
+        args.publish_pdf = args.store and os.getenv("REPORT_PUBLISH_PDF") == "1"
+
+    if args.publish_pdf and not args.store:
+        parser.error("--publish-pdf는 --store와 함께 사용하세요.")
 
     if not args.no_analysis and args.workers < 1:
         parser.error("--workers는 1 이상이어야 합니다.")
@@ -278,8 +294,12 @@ def run_day(args, folder):
         run.step("report", "done", started, output=str(report), draft_failures=len(bundle.get("draft_failures", [])),
                  draft_omissions=len(bundle.get("draft_omissions", [])))
 
-    # 4) PDF(선택)
-    if not args.pdf:
+    # 4) PDF(선택). 분석이 미완료면 발행용 인쇄를 보류합니다.
+    store_deferred = args.store and not args.no_analysis and analysis_pending(result)
+
+    if store_deferred and args.publish_pdf and not args.pdf:
+        run.step("pdf", "deferred", reason="심층 분석 또는 최근 동향 미완료")
+    elif not (args.pdf or args.publish_pdf):
         run.step("pdf", "skipped", reason="--pdf 없음")
     elif pdf.exists():
         run.step("pdf", "reused", output=str(pdf))
@@ -298,19 +318,34 @@ def run_day(args, folder):
             run.step("pdf", "done", started, output=str(pdf), files=files)
 
     # 5) DB 적재(선택). 다음 리포트의 에이전트가 과거 리포트로 읽습니다.
-    store_deferred = args.store and not args.no_analysis and analysis_pending(result)
+    publish_failed = False
 
     if not args.store:
         run.step("store", "skipped", reason="--store 없음")
     elif store_deferred:
         run.step("store", "deferred", reason="심층 분석 또는 최근 동향 미완료")
     else:
+        store_options = {}
+
+        # PDF 발행이 실패해도 리포트 본문은 적재합니다. PDF 키는 업로드가 확인된 경우에만 넘깁니다.
+        if args.publish_pdf:
+            started = time.monotonic()
+
+            try:
+                bundle = json.loads((report / "reports.json").read_text(encoding="utf-8"))
+                store_options["pdf_keys"] = upload_report_pdfs(pdf, args.report_date, bundle["reports"])
+            except (KeyError, OSError, ValueError, BotoCoreError, ClientError) as error:
+                publish_failed = True
+                run.step("publish", "failed", started, error=f"{type(error).__name__}: {error}")
+                print(f"경고: 리포트 PDF 발행 실패 ({type(error).__name__}). PDF 키 없이 적재합니다.", file=sys.stderr)
+            else:
+                run.step("publish", "done", started, files=len(store_options["pdf_keys"]))
+
         started = time.monotonic()
-        load_dotenv(ENV_FILE)
 
         try:
             with psycopg.connect(os.environ["DATABASE_URL"], connect_timeout=5) as connection:
-                stored = store_daily_report(connection, folder)
+                stored = store_daily_report(connection, folder, **store_options)
         except (KeyError, OSError, ValueError, psycopg.Error) as error:
             run.step("store", "failed", started, error=f"{type(error).__name__}: {error}")
             print(f"경고: 리포트 DB 적재 실패 ({type(error).__name__})", file=sys.stderr)
@@ -321,7 +356,8 @@ def run_day(args, folder):
     run.record["finished_at"] = datetime.now(timezone.utc).isoformat(timespec="seconds")
     run.save()
     print(folder)
-    return int(store_deferred)
+    # PDF 발행 실패는 본문을 적재한 뒤에도 실패 코드로 알려 배치 모니터링에 보이게 합니다.
+    return int(store_deferred or publish_failed)
 
 
 if __name__ == "__main__":
