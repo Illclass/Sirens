@@ -43,6 +43,9 @@ def law_mentions(source, chunks, policy):
 
     # 서로 다른 대목을 엮지 않도록 한 원문이나 청크 안에서 작업 단서를 확인합니다.
     for rule in policy["topics"]:
+        if "accident_types" in rule and source.get("accident_type") not in rule["accident_types"]:
+            continue
+
         terms = [_compact(term) for term in rule["all_terms"]]
         alternatives = [_compact(term) for term in rule.get("any_terms", [])]
 

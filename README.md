@@ -59,6 +59,7 @@ python -m uvicorn app.api.main:app --host 0.0.0.0 --port 8000 --proxy-headers
 | 대상 | 실행 모듈 |
 | --- | --- |
 | KOSHA 사이렌 | `scripts.sirens.run` |
+| 기존 사이렌의 법령 연결 보완 | `scripts.sirens.link_laws --backfill` |
 | 독립 중대재해 뉴스 | `scripts.news.collect --save --days 3` |
 | 송치·기소·판결 뉴스 | `scripts.news.collect --save --verdicts --days 7 --max-pages 2` |
 | 고용노동부 보도자료 | `scripts.moel.press.run` |
