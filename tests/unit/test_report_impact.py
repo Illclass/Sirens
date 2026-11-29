@@ -85,7 +85,7 @@ class ImpactInReportTests(unittest.TestCase):
         self.assertEqual(bundle["impact_references"][0]["domain"], "M3")
         markup = render_daily_report(bundle, "M3")
         self.assertNotIn("· AI 판단", markup)
-        self.assertIn('<h2 id="incident-title">현장 사고</h2>', markup)
+        self.assertIn('<h2 id="incident-title">현장 사고 <span class="report-count">1건</span></h2>', markup)
         self.assertNotIn("· 참조", markup)
         self.assertNotIn("<dt>배정 이유</dt>", markup)
 
@@ -104,7 +104,7 @@ class ImpactInReportTests(unittest.TestCase):
 
         markup = render_daily_report(bundle, "M5")
 
-        incident = markup.split('<h2 id="incident-title">현장 사고</h2>', 1)[1].split("</section>", 1)[0]
+        incident = markup.split('<h2 id="incident-title">현장 사고 <span class="report-count">2건</span></h2>', 1)[1].split("</section>", 1)[0]
         self.assertIn('id="incident-1"', incident)
         self.assertIn('id="incident-2"', incident)
         self.assertNotIn("· AI 판단", incident)

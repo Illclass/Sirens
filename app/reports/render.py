@@ -548,7 +548,7 @@ def _deadline_table(rows):
 
     return f"""
   <section class="report-deadlines" aria-labelledby="deadline-title">
-    <h2 id="deadline-title">주요 마감일 · 의견 제출</h2>
+    <h2 id="deadline-title">주요 마감일 · 의견 제출 {_count(rows.count("<tr"))}</h2>
     <table class="report-deadline-table" aria-label="주요 마감일"><tbody>{rows}</tbody></table>
   </section>"""
 
@@ -579,11 +579,16 @@ def section_order(domain=None):
     return [code for code in order if code in SECTIONS] + [code for code in SECTIONS if code not in order]
 
 
-def _section(code, body):
+def _count(count):
+    """섹션 제목 오른쪽의 건수 표시입니다(전사 브리핑과 같은 모양)."""
+    return f'<span class="report-count">{count}건</span>'
+
+
+def _section(code, body, count=0):
     """같은 출처의 소식을 한 섹션에 표시합니다."""
     return f"""
   <section class="report-section-{code}" aria-labelledby="{code}-title">
-    <h2 id="{code}-title">{SECTIONS[code]}</h2>
+    <h2 id="{code}-title">{SECTIONS[code]} {_count(count)}</h2>
     {body or '<div class="report-item"><p>소식 없음</p></div>'}
   </section>"""
 
@@ -693,24 +698,22 @@ def _render_domain(bundle, domain, siren_url, details, compact_others):
         priority_body = f'<p>{status}</p>'
 
     # 분야 리포트는 역할에 맞는 순서로 두고, 소식이 없는 섹션은 싣지 않습니다(전사 종합은 모든 섹션을 보여줍니다).
-    sections = "".join(_section(code, bodies[code]) for code in section_order(domain) if bodies[code])
+    sections = "".join(_section(code, bodies[code], len(layout["buckets"][code]))
+                       for code in section_order(domain) if bodies[code])
+    logo = b64encode(COMPANY_LOGO_PATH.read_bytes()).decode("ascii")
+    # 머리글은 전사 브리핑과 같은 모양(그라데이션 줄·제목·날짜 한 줄·로고)이고, 담당자·업무명을 한 줄 더 둡니다.
     return _document(f"{domain} 안전보건 담당자 맞춤 리포트", f"""
 <article class="report-sheet" aria-labelledby="report-title">
-  <header>
-    <div class="report-meta">
-      <table aria-label="리포트 기본 정보">
-        <tbody>
-          <tr><th scope="row">담당자</th><td>{escape(domain)}</td></tr>
-          <tr><th scope="row">업무명</th><td>{escape(report["name"])}</td></tr>
-          <tr><th scope="row">보고 대상일</th><td>{_day(period["end"], year=True)}</td></tr>
-        </tbody>
-      </table>
+  <header class="report-header">
+    <div>
+      <h1 id="report-title">안전보건 담당자 맞춤 리포트</h1>
+      <p class="report-owner"><strong>담당자 {escape(domain)}</strong> <span>·</span> {escape(report["name"])}</p>
+      <p>보고 대상일 {_day(period["end"], year=True)} <span>·</span> 발행일 {_day(period["as_of"], year=True)}</p>
     </div>
-    <h1 id="report-title">안전보건 담당자 맞춤 리포트</h1>
-    <p class="report-aside">{_day(period["as_of"], year=True)}</p>
+    <img class="report-logo" src="data:image/svg+xml;base64,{logo}" alt="SK텔레콤">
   </header>{_deadline_table(layout["deadline_rows"])}
   <section aria-labelledby="priority-title">
-    <h2 id="priority-title">먼저 확인</h2>
+    <h2 id="priority-title">먼저 확인 {_count(len(priority_lines))}</h2>
     <div class="report-item report-priority">{priority_body}</div>
   </section>{_flow_section(bundle.get("insights", {}).get(domain))}{sections}
 </article>""")
