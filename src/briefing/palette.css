@@ -1198,11 +1198,8 @@ body
 #root #app .stats-rail-link:hover { border-color: var(--sir-ink); }
 #root #app .stats-rail-link:focus-visible { outline: 2px solid var(--sir-accent); outline-offset: 2px; }
 
-/* 뉴스 요약: 단어 중간에서 줄이 바뀌지 않게 하고, 아래 원문 링크 */
+/* 뉴스 요약: 단어 중간에서 줄이 바뀌지 않게 */
 #root #app .news-summary .article-body { word-break: keep-all; overflow-wrap: break-word; max-width: 48rem; }
-#root #app .news-summary .original-link-row { margin: 18px 0 4px; }
-#root #app .news-summary .origin-link-bottom { font-size: 14px; font-weight: 700; color: var(--sir-accent); text-decoration: none; }
-#root #app .news-summary .origin-link-bottom:hover { text-decoration: underline; text-underline-offset: 3px; }
 #root #app .ai-steps { list-style: none; margin: 16px 0 4px; padding: 0; display: grid; gap: 10px; font-size: 14px; }
 #root #app .ai-steps li { display: flex; align-items: center; gap: 10px; color: #a0a4b4; }
 #root #app .ai-steps i {
