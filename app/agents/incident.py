@@ -244,6 +244,15 @@ def _verdicts_for(connection, siren_ids):
             for siren_id, accident_date, document_id, title, url, summary, quote in rows]
 
 
+def _case_title(day, kind, industry):
+    """재해조사 사례 이름. 예: '재해조사보고서(2023. 3. 24. 제조업 맞음 사고)'."""
+
+    industry = "기타 업종" if industry == "기타" else industry
+    parts = [f"{day.year}. {day.month}. {day.day}." if day else None, industry, f"{kind} 사고" if kind else None]
+    label = " ".join(part for part in parts if part)
+    return f"재해조사보고서({label})" if label else "재해조사보고서"
+
+
 def investigation_cases_tool():
     def run(arguments, context):
         keywords = list(dict.fromkeys(word.strip() for word in arguments.keywords if word.strip()))
@@ -275,7 +284,7 @@ def investigation_cases_tool():
 
             text = f"사고 개요: {clip(summary, 500)}\n원인: {clip(causes, 600)}\n대책: {clip(str(prevention or ''), 500)}"
             found.append(Evidence(evidence_id=f"case:{content_id}", kind="investigation_case",
-                                  title=f"재해조사보고서 {day or ''} {kind or ''} {industry or ''}".strip(), text=text,
+                                  title=_case_title(day, kind, industry), text=text,
                                   source_url=url, metadata={"accident_date": str(day) if day else None,
                                                             "accident_type": kind, "keyword_hits": hits}))
 

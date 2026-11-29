@@ -12,7 +12,9 @@ from app.reports.analyses import add_impact_references, attach_analyses
 from app.reports.drafting import generate_daily_reports
 from app.reports.evidence import load_routing
 from app.reports.pages import estimate_pages
+from app.agents.incident import _case_title
 from app.reports.render import PAGE_MARGIN, _render_domain, _statistics_lines, render_daily_report
+from app.reports.render_domain import _case_name, _source_name
 from scripts.reports.generate_daily import main as generate_daily
 from tests.unit.test_report_drafting import ENTRY, INCIDENT, evidence_payload, model_client
 
@@ -172,6 +174,19 @@ class RenderTests(unittest.TestCase):
         self.assertNotIn("인용 안 된 근거", markup)
         self.assertNotIn("<dt>통계·추세</dt>", markup)
         self.assertNotIn("<dt>확인 못한 점</dt>", markup)
+
+    def test_recent_similar_sirens_join_the_similar_cases_row(self):
+        bundle, _ = bundle_with({INCIDENT: incident_output()})
+        bundle["evidence"][INCIDENT]["similar_accidents"] = [
+            {"siren_id": "old", "accident_date": "2026-03-13", "summary": "탱크 내부 질식", "source_url": "https://example.test/old"}]
+
+        markup = render_daily_report(bundle, "M6")
+        row = markup.split("<dt>유사 사례</dt>", 1)[1].split("</dd>", 1)[0]
+
+        # 분석한 사례 아래에 최근 비슷한 사고가 작은 표지로 붙고, 따로 행을 두지 않습니다.
+        self.assertLess(row.index("군산 탱크 사고"), row.index("최근 비슷한 사고"))
+        self.assertIn('href="https://example.test/old"', row)
+        self.assertEqual(markup.count("<dt>유사 사례</dt>"), 1)
 
     def test_causes_show_as_one_analysis_without_limit_sentences(self):
         output = incident_output()
@@ -467,3 +482,13 @@ class GenerateCommandTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class CaseNameTests(unittest.TestCase):
+    def test_investigation_case_names_are_readable(self):
+        self.assertEqual(_case_title(date(2023, 3, 24), "맞음", "제조업"), "재해조사보고서(2023. 3. 24. 제조업 맞음 사고)")
+        # 예전 분석에 저장된 이름도 화면에서는 같은 형식으로 보입니다.
+        self.assertEqual(_source_name("재해조사보고서 2023-03-24 이상온도 접촉 기타"),
+                         "재해조사보고서(2023. 3. 24. 기타 업종 이상온도 접촉 사고)")
+        self.assertEqual(_case_name("재해조사보고서 2023-05-08 맞음 제조업: 경판 이탈"),
+                         "재해조사보고서(2023. 5. 8. 제조업 맞음 사고): 경판 이탈")

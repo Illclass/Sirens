@@ -80,12 +80,12 @@ class SectionLayoutTests(unittest.TestCase):
 
         self.assertIn('href="https://app.example.test/sirens/example"', parts["incident"])
         self.assertIn('href="https://example.test/kosha"', parts["incident"])
-        # 관련 보도와 과거 유사 사고는 별도 섹션 없이 그 사고 항목의 근거 아래에 붙습니다.
+        # 관련 보도와 최근 비슷한 사고는 별도 섹션 없이 그 사고 항목 안에 붙습니다(심층 분석이 없으면 '유사 사례' 행).
         self.assertNotIn('id="news-title"', "".join(parts.values()))
         entry = parts["incident"].split('<article id="incident-1"', 1)[1].split("</article>", 1)[0]
         self.assertIn('<dt>관련 보도</dt><dd class="report-source"><ul class="report-news-list"><li><a href="https://example.test/news"',
                       entry)
-        self.assertIn('<dt>과거 유사 사고</dt>', entry)
+        self.assertIn('<dt>유사 사례</dt><dd><span class="report-sub-label">최근 비슷한 사고</span>', entry)
         self.assertIn('href="https://app.example.test/sirens/11111111-1111-1111-1111-111111111111"', entry)
         self.assertGreater(entry.index("<dt>근거</dt>"), entry.index("<dt>관련 보도</dt>"))
 

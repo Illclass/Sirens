@@ -14,7 +14,7 @@ COMPANY_LOGO_PATH = STYLE_PATH.with_name("sk_telecom.svg")
 FONT_DIR = STYLE_PATH.with_name("fonts")
 SIREN_ID_FIELD = "{siren_id}"
 SIREN_URL_ENV = "REPORT_SIREN_URL_TEMPLATE"
-# 리포트 섹션(출처 기준). 현장 사고는 사고일·시각 최신순이고, 관련 보도·과거 유사 사고는 각 사고 항목 안에 붙입니다.
+# 리포트 섹션(출처 기준). 현장 사고는 사고일·시각 최신순이고, 관련 보도·최근 비슷한 사고는 각 사고 항목 안에 붙입니다.
 SECTIONS = {
     "incident": "현장 사고",
     "law": "법령·제도 변경",

@@ -200,10 +200,25 @@ def _list(lines):
     return '<ul class="report-findings">' + "".join(f"<li>{line}</li>" for line in lines) + "</ul>"
 
 
+# 예전 분석의 재해조사 사례 이름('재해조사보고서 2023-03-24 맞음 제조업')을 읽기 쉬운 이름으로 바꿉니다.
+CASE_NAME = re.compile(r"재해조사보고서 (\d{4})-(\d{2})-(\d{2}) (.+?) (기타|건설업|제조업)")
+
+
+def _case_name(text):
+    """'재해조사보고서 2023-03-24 맞음 제조업' → '재해조사보고서(2023. 3. 24. 제조업 맞음 사고)'."""
+
+    def readable(match):
+        year, month, day, kind, industry = match.groups()
+        industry = "기타 업종" if industry == "기타" else industry
+        return f"재해조사보고서({year}. {int(month)}. {int(day)}. {industry} {kind} 사고)"
+
+    return CASE_NAME.sub(readable, text or "")
+
+
 def _source_name(title):
     """근거 제목에서 문서 이름만 남깁니다. 예: '시행규칙 개정 · 신구조문대비표 p.3' → '시행규칙 개정', '검증 기사 · 제목' → '제목'."""
 
-    title = title.split(" p.")[0]
+    title = _case_name(title.split(" p.")[0])
 
     if title.startswith("검증 기사 · "):
         return title.removeprefix("검증 기사 · ")
@@ -260,23 +275,24 @@ def _statistics_lines(text):
     return "".join(f"<p>{escape(line)}</p>" for line in lines if line)
 
 
-def _analysis_rows(analysis, domain, ai_tag, detail="standard", record=None):
+def _analysis_rows(analysis, domain, ai_tag, detail="standard", record=None, similar=()):
     """조사 에이전트의 심층 분석(사고) 또는 개정 영향(법령) 행입니다.
 
     detail(full·standard·brief)에 따라 보여줄 항목 수만 달라지고, 각 항목의 문장은 그대로 씁니다.
     분석이 인용한 문서 링크는 항목의 '근거' 행에 합칩니다.
     사고 분석의 '적용 법령'에는 사이렌에 연결된 조문(record의 related_laws)을 합칩니다. 같은 조문은 분석 쪽 제목에
     링크로 붙이고, 분석에 없는 조문은 '그 밖의 연결 조문'으로 덧붙입니다.
+    사고 분석의 '유사 사례'에는 사이렌의 최근 비슷한 사고 링크(similar)를 '최근 비슷한 사고' 표지로 덧붙입니다.
 
-    출력: (행 HTML, 연결 조문을 이 행에 합쳤는지)
+    출력: (행 HTML, 연결 조문을 이 행에 합쳤는지, 최근 비슷한 사고를 이 행에 합쳤는지)
     """
 
     if not analysis or detail is None:
-        return "", False
+        return "", False, False
 
     spec = ANALYSIS_DETAIL[detail]
     result = analysis["result"]
-    merged_laws = False
+    merged_laws = merged_similar = False
 
     def take(items, key):
         return items if spec[key] is None else items[:spec[key]]
@@ -313,9 +329,11 @@ def _analysis_rows(analysis, domain, ai_tag, detail="standard", record=None):
         rows = [
             ("원인 추정", ["".join(f"<p>{text}</p>" for text in causes if text)]),
             ("적용 법령", law_lines),
-            ("유사 사례", [_lines(escape(item["case"]), ("공통점", escape(_clean(item["common"]))),
-                                 ("차이점", escape(_clean(item["different"]))))
-                          for item in take(result["similar_cases"], "similar")]),
+            # 분석한 재해조사 사례 아래에 사이렌의 최근 비슷한 사고 목록을 작은 표지로 붙입니다.
+            ("유사 사례", [*(_lines(escape(_case_name(item["case"])), ("공통점", escape(_clean(item["common"]))),
+                                   ("차이점", escape(_clean(item["different"]))))
+                            for item in take(result["similar_cases"], "similar")),
+                          _labeled("최근 비슷한 사고", similar)]),
             # 통계·최근 추세·과거 기록은 한 행에 모으고 종류는 작은 표지로 둡니다.
             # 예전 분석 결과에는 최근 추세·과거 기록이 없으므로 빈 목록으로 봅니다.
             ("통계·추세", [
@@ -327,6 +345,7 @@ def _analysis_rows(analysis, domain, ai_tag, detail="standard", record=None):
                 _labeled("과거 기록", [escape(_clean(item["text"])) for item in take(result.get("history", []), "history")]),
             ]),
         ]
+        merged_similar = bool(similar)
     else:
         title = "개정 영향"
 
@@ -357,7 +376,7 @@ def _analysis_rows(analysis, domain, ai_tag, detail="standard", record=None):
     # 확인하지 못한 점(gaps)과 비교 근거, 재발 방지는 화면에 싣지 않고 reports.json의 analyses에 남깁니다.
     # 재발 방지는 리포트 초안의 감소대책·할 일과, 인용 문서는 '근거' 행과 겹치기 때문입니다.
     body = "".join(f"<dt>{label}</dt><dd>{_list(lines)}</dd>" for label, lines in rows if any(lines))
-    return (f'<dt class="report-group">{title}{ai_tag}</dt>{body}' if body else ""), merged_laws
+    return (f'<dt class="report-group">{title}{ai_tag}</dt>{body}' if body else ""), merged_laws, merged_similar and bool(body)
 
 
 def _entry(item, record, domain, anchor, group, *, title_url=None, analysis=None, analysis_detail="standard", compact=False,
@@ -395,10 +414,11 @@ def _entry(item, record, domain, anchor, group, *, title_url=None, analysis=None
     shown = item["prevention_checks"] if not item.get("generated", True) else []
     points = "".join(f"<li>{escape(line)}</li>" for line in shown)
     checks = f'<ul class="report-checks">{points}</ul>' if points else ""
-    # 관련 보도와 과거 유사 사고는 별도 섹션 대신 그 사고 항목의 근거 아래에 붙입니다.
+    # 관련 보도와 최근 비슷한 사고는 별도 섹션 대신 그 사고 항목 안에 붙입니다.
     citations, cited_urls = _citations(item, record, domain, analysis)
-    analysis_rows, merged_laws = _analysis_rows(analysis, domain, ' <span class="report-ai-tag">AI 조사</span>',
-                                                analysis_detail, record)
+    similar = [] if compact else _similar_links(record, siren_template)
+    analysis_rows, merged_laws, merged_similar = _analysis_rows(
+        analysis, domain, ' <span class="report-ai-tag">AI 조사</span>', analysis_detail, record, similar)
     # 심층 분석의 '적용 법령'에 연결 조문을 합쳤으면 따로 '관련 법령' 행을 두지 않습니다.
     law_rows = "" if compact or merged_laws else _related_laws(record)
     return f"""
@@ -409,17 +429,25 @@ def _entry(item, record, domain, anchor, group, *, title_url=None, analysis=None
         <dt>핵심 내용</dt><dd>{fact_body}</dd>
         {"" if compact else _action_rows(item, ai_tag, checks, domain)}
         {analysis_rows}
-        {"" if compact else _news_rows(record, siren_template, cited_urls)}
+        {"" if compact else _news_rows(record, cited_urls, [] if merged_similar else similar)}
         {law_rows}
         <dt>근거</dt><dd class="report-source"><ul class="report-news-list">{citations}</ul></dd>
       </dl>
     </article>"""
 
 
-def _news_rows(record, siren_template, listed=()):
-    """현장 사고 항목 안에 붙이는 '관련 보도'(검증 기사 링크)와 '과거 유사 사고' 행입니다.
+def _similar_links(record, siren_template):
+    """사이렌 근거에 붙은 최근 비슷한 사고(과거 사이렌) 링크 목록입니다. 각 줄은 '날짜 요약'입니다."""
 
-    입력: record(사이렌 근거), siren_template, listed(이미 근거 행에 넣은 URL)
+    return ['<p class="report-similar">' + _link(_siren_url(siren_template, accident["siren_id"], accident["source_url"]),
+                                                  f'{_day(accident["accident_date"], year=True)} {accident["summary"]}') + "</p>"
+            for accident in record.get("similar_accidents", ())]
+
+
+def _news_rows(record, listed=(), similar=()):
+    """현장 사고 항목 안에 붙이는 '관련 보도'(검증 기사 링크) 행과, 심층 분석이 없을 때의 '유사 사례' 행입니다.
+
+    입력: record(사이렌 근거), listed(이미 근거 행에 넣은 URL), similar(심층 분석에 합치지 못한 최근 비슷한 사고 링크)
     출력: <dt>/<dd> 행 HTML. 보도와 유사 사고가 모두 없으면 빈 문자열입니다.
     """
 
@@ -435,15 +463,12 @@ def _news_rows(record, siren_template, listed=()):
         label = ' <span class="report-date">· 대표 기사</span>' if article["relation_type"] == "REPRESENTATIVE_NEWS" else ""
         news.append(f'<li>{_link(url, article["title"])}{label}</li>')
 
-    similar = [
-        "<li>" + _link(
-            _siren_url(siren_template, accident["siren_id"], accident["source_url"]),
-            f'{_day(accident["accident_date"], year=True)} {accident["summary"]}',
-        ) + "</li>"
-        for accident in record.get("similar_accidents", ())
-    ]
-    return "".join(f'<dt>{label}</dt><dd class="report-source"><ul class="report-news-list">{"".join(links)}</ul></dd>'
-                   for label, links in (("관련 보도", news), ("과거 유사 사고", similar)) if links)
+    rows = f'<dt>관련 보도</dt><dd class="report-source"><ul class="report-news-list">{"".join(news)}</ul></dd>' if news else ""
+
+    if similar:
+        rows += f'<dt>유사 사례</dt><dd>{_labeled("최근 비슷한 사고", similar)}</dd>'
+
+    return rows
 
 
 def _deadline_rows(entries, report, evidence, as_of):

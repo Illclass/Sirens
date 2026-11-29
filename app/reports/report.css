@@ -357,3 +357,6 @@ html, body { margin: 0; background: #fff; }
 
 /* 최근 동향: 글머리표 없이 인사이트마다 문단으로 둡니다. */
 .report-sheet .report-flow p + p { margin-top: var(--paragraph-gap); }
+
+/* 유사 사례 안의 최근 비슷한 사고는 링크 목록이라 인쇄에서도 링크 색으로 둡니다. */
+.report-sheet .report-entry-data .report-similar a { color: var(--section-ink); }
