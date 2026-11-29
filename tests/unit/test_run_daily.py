@@ -245,6 +245,9 @@ class RunDailyTests(unittest.TestCase):
         command = chromium.call_args.args[0]
         self.assertEqual(command[0], str(chrome))
         self.assertIn("--no-sandbox", command)
+        # 외부 이미지가 늦어도 페이지 인쇄가 120초 프로세스 제한보다 먼저 끝나야 합니다.
+        self.assertIn(f"--timeout={run_daily.CHROME_PAGE_TIMEOUT_MS}", command)
+        self.assertLess(run_daily.CHROME_PAGE_TIMEOUT_MS, chromium.call_args.kwargs["timeout"] * 1000)
         upload.assert_called_once()
 
     def test_deferred_publication_prints_only_when_local_pdf_was_requested(self):
