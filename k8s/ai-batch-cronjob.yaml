@@ -180,7 +180,7 @@ spec:
                   memory: "1024Mi"
 ---
 # ==========================================================
-# 3. 안전보건 일일 리포트(M1~M7 · 전사 DAILY) 생성 및 DB 적재 CronJob (매일 새벽 02:20 KST)
+# 3. 안전보건 일일 리포트(M1~M7 · 전사 DAILY) 생성 · PDF S3 발행 · DB 적재 CronJob (매일 새벽 02:20 KST)
 # ==========================================================
 apiVersion: batch/v1
 kind: CronJob
@@ -190,7 +190,7 @@ metadata:
   labels:
     app: ai-batch
 spec:
-  # 수집 배치(01:00, 01:40) 완료 후 전날(D-1) 게시분 기준으로 일일 리포트 생성·DB 적재
+  # 수집 배치(01:00, 01:40) 완료 후 전날(D-1) 게시분 기준으로 일일 리포트 생성·PDF 발행·DB 적재
   schedule: "20 2 * * *"
   timeZone: "Asia/Seoul"
   concurrencyPolicy: Forbid
@@ -208,6 +208,7 @@ spec:
             app: ai-batch
             job: daily-report
         spec:
+          serviceAccountName: s3-access
           restartPolicy: Never
           containers:
             - name: daily-report
@@ -229,9 +230,15 @@ spec:
                   value: "1"
                 - name: MALLOC_TRIM_THRESHOLD_
                   value: "65536"
+                - name: REPORT_PUBLISH_PDF
+                  value: "1"
+                - name: REPORT_CHROME_NO_SANDBOX
+                  value: "1"
               envFrom:
                 - secretRef:
                     name: rds-credentials
+                - configMapRef:
+                    name: s3-config
                 - secretRef:
                     name: app-secret
               resources:
@@ -240,4 +247,4 @@ spec:
                   memory: "192Mi"
                 limits:
                   cpu: "400m"
-                  memory: "1024Mi"
+                  memory: "1536Mi"
