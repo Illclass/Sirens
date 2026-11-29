@@ -82,7 +82,22 @@ def update_law_links(cur, row, mentions, references, limit, summary):
     return retry, sorted(managed)
 
 
-def process_pending_law_links(connection=None):
+def queue_missing_law_links(cur, limit):
+    """연결이 없거나 한도보다 적은 기존 사이렌을 등록합니다."""
+    cur.execute(
+        """
+        INSERT INTO public.siren_law_link_queue (siren_id)
+        SELECT s.id FROM public.sirens s
+        WHERE s.content_id IS NOT NULL
+          AND (SELECT count(*) FROM public.content_law_article l WHERE l.content_id = s.content_id) < %s
+        ON CONFLICT (siren_id) DO NOTHING
+        """,
+        (limit,),
+    )
+    return cur.rowcount
+
+
+def process_pending_law_links(connection=None, *, backfill=False):
     """사이렌 적재와 별도 트랜잭션에서 대기 중인 조문 연결을 처리합니다."""
     if connection is None:
         load_dotenv(ENV_FILE)
@@ -92,38 +107,73 @@ def process_pending_law_links(connection=None):
             raise ValueError("DATABASE_URL이 설정되지 않았습니다.")
 
         with psycopg.connect(database_url, connect_timeout=5, autocommit=True) as active:
-            return process_pending_law_links(active)
+            return process_pending_law_links(active, backfill=backfill)
 
     summary = {"status": "success", "completed": 0, "deferred": 0, "exhausted": 0,
                "source_citation": 0, "related_work": 0}
     policy = load_routing()["law_reference_policy"]
+    policy["topics"].extend(policy["siren_topics"])
+
+    with connection.transaction(), connection.cursor(row_factory=dict_row) as cur:
+        if not law_link_schema_ready(cur):
+            return {**summary, "status": "schema_missing", "migration": "app/db/sirens/law_links.sql"}
+
+        if backfill:
+            summary["queued"] = queue_missing_law_links(cur, policy["max_items"])
+
+    while process_law_link_batch(connection, policy, summary) and backfill:
+        pass
+
+    return summary
+
+
+def law_link_schema_ready(cur):
+    cur.execute(
+        """
+        SELECT (SELECT count(*) = 2 FROM pg_attribute
+                WHERE attrelid = to_regclass('public.siren_law_link_queue')
+                  AND attname IN ('attempts', 'managed_article_ids') AND NOT attisdropped)
+           AND EXISTS (SELECT FROM pg_attribute
+                       WHERE attrelid = to_regclass('public.content_law_article')
+                         AND attname = 'relation_basis' AND NOT attisdropped)
+           AND EXISTS (SELECT FROM pg_trigger
+                       WHERE tgrelid = to_regclass('public.sirens')
+                         AND tgname = 'queue_siren_law_links' AND tgenabled IN ('O', 'A')) AS ready
+        """
+    )
+    return cur.fetchone()["ready"]
+
+
+def process_law_link_batch(connection, policy, summary):
+    fallback_policy = {"names": {}, "topics": policy["siren_fallback_topics"]}
 
     with connection.transaction(), connection.cursor(row_factory=dict_row) as cur:
         cur.execute(
             """
-            SELECT count(*) = 2 AS ready
-            FROM pg_attribute
-            WHERE attrelid = to_regclass('public.siren_law_link_queue')
-              AND attname IN ('attempts', 'managed_article_ids') AND NOT attisdropped
-            """,
-        )
-
-        if not cur.fetchone()["ready"]:
-            return {**summary, "status": "schema_missing", "migration": "app/db/sirens/law_links.sql"}
-
-        cur.execute(
-            """
             SELECT q.siren_id, q.reference_date, q.attempts, q.managed_article_ids,
-                   s.content_id, s.title, s.description, s.prevention_measures,
+                   s.content_id, s.title, s.description, s.prevention_measures, t.name AS accident_type,
+                   NOT EXISTS (SELECT FROM public.content_law_article l WHERE l.content_id = s.content_id) AS unlinked,
                    d.body_text,
                    ARRAY(
                        SELECT c.chunk_text FROM public.document_chunks c
-                       WHERE c.document_id = d.document_id AND c.is_current
-                         AND (c.content_id = s.content_id OR c.content_id IS NULL)
+                       JOIN public.source_document sd USING (document_id)
+                       JOIN public.source_feed f USING (feed_id)
+                       WHERE c.content_id = s.content_id AND c.is_current AND f.code = 'KOSHA_SIRENS'
                        ORDER BY c.chunk_index, c.chunk_id
-                   ) AS chunks
+                   ) AS chunks,
+                   ARRAY(
+                       SELECT DISTINCT a.extracted_text
+                       FROM public.content_attachment ca
+                       JOIN public.document_attachment a USING (attachment_id)
+                       JOIN public.source_document sd USING (document_id)
+                       JOIN public.source_feed f USING (feed_id)
+                       WHERE ca.content_id = s.content_id AND f.code = 'KOSHA_SIRENS'
+                         AND a.extracted_text IS NOT NULL
+                       ORDER BY a.extracted_text
+                   ) AS attachment_texts
             FROM public.siren_law_link_queue q
             JOIN public.sirens s ON s.id = q.siren_id
+            LEFT JOIN public.accident_types t ON t.id = s.accident_type_id
             LEFT JOIN LATERAL (
                 SELECT sd.document_id, sd.body_text
                 FROM public.content_document cd
@@ -133,7 +183,7 @@ def process_pending_law_links(connection=None):
                 ORDER BY (sd.document_kind = 'SIREN_POST') DESC, sd.document_id
                 LIMIT 1
             ) d ON true
-            WHERE q.next_attempt_at <= now()
+            WHERE q.next_attempt_at <= now() AND s.content_id IS NOT NULL
             ORDER BY q.attempts, q.next_attempt_at, q.siren_id
             LIMIT %s
             FOR UPDATE OF q SKIP LOCKED
@@ -142,10 +192,16 @@ def process_pending_law_links(connection=None):
         )
         sources = defaultdict(list)
 
-        for row in cur.fetchall():
-            chunks = [{"chunk_text": text} for text in row["chunks"]]
-            mentions = list(law_mentions(row, chunks, policy).items())
-            sources[row["reference_date"]].append((row, mentions))
+        rows = cur.fetchall()
+
+        for row in rows:
+            chunks = [{"chunk_text": text} for text in (*row["chunks"], *row["attachment_texts"])]
+            mentions = law_mentions(row, chunks, policy)
+
+            if not mentions and row["unlinked"]:
+                mentions = law_mentions(row, chunks, fallback_policy)
+
+            sources[row["reference_date"]].append((row, list(mentions.items())))
 
         for day, articles in sources.items():
             references = read_articles(cur, {key for _, mentions in articles for key, _ in mentions}, day)
@@ -169,4 +225,4 @@ def process_pending_law_links(connection=None):
                     cur.execute("DELETE FROM public.siren_law_link_queue WHERE siren_id = %s", (row["siren_id"],))
                     summary["exhausted" if retry else "completed"] += 1
 
-    return summary
+    return len(rows) == BATCH_SIZE

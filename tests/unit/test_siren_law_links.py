@@ -1,0 +1,58 @@
+import unittest
+from datetime import date
+from unittest.mock import MagicMock, patch
+
+from app.db.sirens import law_links
+
+
+class SirenLawLinksTests(unittest.TestCase):
+    def test_backfill_queues_existing_sirens_and_drains_multiple_batches(self):
+        connection = MagicMock()
+        with patch.object(law_links, "law_link_schema_ready", return_value=True), \
+             patch.object(law_links, "queue_missing_law_links", return_value=201) as queue, \
+             patch.object(law_links, "process_law_link_batch", side_effect=[True, True, False]) as batch:
+            summary = law_links.process_pending_law_links(connection, backfill=True)
+
+        self.assertEqual(summary["queued"], 201)
+        self.assertEqual(queue.call_args.args[1], 3)
+        self.assertEqual(batch.call_count, 3)
+
+    def test_regular_batch_reads_ocr_and_keeps_prevention_links_separate_from_citations(self):
+        connection = MagicMock()
+        cursor = connection.cursor.return_value.__enter__.return_value
+        cursor.fetchone.return_value = {"ready": True}
+        cursor.fetchall.return_value = [{
+            "siren_id": "siren", "reference_date": date(2026, 11, 29), "attempts": 0,
+            "content_id": 7, "chunks": ["굴착 장비 주변에서 근로자가 작업함"],
+            "attachment_texts": ["「산업안전보건법」 제38조", "지게차가 후진 중 근로자와 충돌했다."],
+        }]
+        explicit = ("산업안전보건법", "제38조")
+        related = ("산업안전보건기준에 관한 규칙", "제172조")
+        references = {explicit: {"law_article_id": "explicit"}, related: {"law_article_id": "related"}}
+
+        with patch.object(law_links, "read_articles", return_value=references) as read, \
+             patch.object(law_links, "update_law_links", return_value=(False, [])) as update:
+            summary = law_links.process_pending_law_links(connection)
+
+        read.assert_called_once_with(cursor, {explicit, related}, date(2026, 11, 29))
+        self.assertEqual(update.call_args.args[2], [(explicit, "source_citation"), (related, "related_work")])
+        self.assertEqual(summary["completed"], 1)
+
+    def test_general_prevention_reference_requires_matching_hazard_and_no_existing_link(self):
+        connection = MagicMock()
+        cursor = connection.cursor.return_value.__enter__.return_value
+        cursor.fetchone.return_value = {"ready": True}
+        base = {"reference_date": date(2026, 11, 29), "attempts": 0, "chunks": [], "attachment_texts": []}
+        cursor.fetchall.return_value = [
+            {**base, "siren_id": "first", "unlinked": True, "accident_type": "감전", "description": "전선에 접촉해 감전됨"},
+            {**base, "siren_id": "second", "unlinked": True, "accident_type": "감전", "description": "사고 경위 조사 중"},
+            {**base, "siren_id": "third", "unlinked": False, "accident_type": "감전", "description": "전선에 접촉해 감전됨"},
+        ]
+        general = ("산업안전보건법", "제38조")
+
+        with patch.object(law_links, "read_articles", return_value={general: {}}) as read, \
+             patch.object(law_links, "update_law_links", return_value=(False, [])) as update:
+            law_links.process_pending_law_links(connection)
+
+        read.assert_called_once_with(cursor, {general}, date(2026, 11, 29))
+        self.assertEqual([call.args[2] for call in update.call_args_list], [[(general, "related_work")], [], []])
