@@ -1,8 +1,9 @@
 import unittest
 from urllib.parse import unquote, urlsplit
+from unittest.mock import Mock
 
 from app.reports.evidence import load_routing
-from app.reports.law_references import _article_url, law_mentions
+from app.reports.law_references import _article_url, law_mentions, read_siren_law_links
 
 
 class ReportLawReferencesTests(unittest.TestCase):
@@ -24,6 +25,21 @@ class ReportLawReferencesTests(unittest.TestCase):
         chunks = [{"chunk_text": "공장 컨베이어 설치"}, {"chunk_text": "다른 시설의 안전검사 결과"}]
 
         self.assertEqual(law_mentions({}, chunks, self.policy), {})
+
+    def test_ladder_fall_description_matches_the_prevention_article(self):
+        source = {"description": "이동식 사다리 최상단에서 작업 중 바닥으로 떨어져 사망했다."}
+
+        self.assertEqual(law_mentions(source, [], self.policy), {
+            ("산업안전보건기준에 관한 규칙", "제42조"): "related_work",
+        })
+
+    def test_saved_links_preserve_basis_and_prefer_direct_citations(self):
+        cursor = Mock()
+        link = {"content_id": 41, "law_name": "산업안전보건법", "article_number": "제38조"}
+        cursor.fetchall.return_value = [{**link, "basis": basis} for basis in ("related_work", "source_citation", None)]
+
+        self.assertEqual(read_siren_law_links(cursor, {41}), {41: {("산업안전보건법", "제38조"): "source_citation"}})
+        self.assertEqual(cursor.execute.call_args.args[1], ([41],))
 
     def test_article_link_uses_the_official_hangul_address_with_article_branch(self):
         url = _article_url("산업안전보건기준에 관한 규칙", "제186조의2")

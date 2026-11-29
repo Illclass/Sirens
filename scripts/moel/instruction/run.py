@@ -8,7 +8,7 @@ from pathlib import Path
 from openai import APIStatusError
 
 from app.collectors.moel.client import CollectionError
-from app.collectors.moel.instruction import DEFAULT_ROOT, collect
+from app.collectors.moel.instruction import CHUNKED_FORMATS, DEFAULT_ROOT, collect
 from app.collectors.moel.law_board import (
     AttachmentIntegrityError, attachment_format, attachment_path, numeric_id, validate_collection_manifest,
 )
@@ -18,6 +18,7 @@ from app.db.moel.law import completed_versions
 from app.db.moel.schema import check_database
 from app.db.moel.source import get_connection
 from app.documents.chunkers.instruction import CHUNK_VERSION, LAYOUT_CHUNK_VERSION
+from app.documents.instruction_legacy import LEGACY_CHUNK_VERSION, LEGACY_EXTRACTION_VERSIONS
 from app.storage.s3_client import error_code
 from scripts.moel.instruction import chunk, load, structure
 from scripts.moel.law_common.cli import print_result
@@ -48,6 +49,10 @@ def source_version(post, *, archive_originals=True):
     source = {key: value for key, value in post.items() if key != "collected_at"}
     payload = [source, structure.PDF_VERSION, HWPX_VERSION,
                CHUNK_VERSION, LAYOUT_CHUNK_VERSION, MODEL, DIMENSIONS]
+
+    if any(Path(item.get("filename") or "").suffix.lower() in LEGACY_EXTRACTION_VERSIONS
+           for item in post.get("attachments", ())):
+        payload.extend((LEGACY_EXTRACTION_VERSIONS, LEGACY_CHUNK_VERSION))
 
     if not archive_originals:
         payload.append("without-s3")
@@ -157,7 +162,7 @@ def run_pipeline(*, root=DEFAULT_ROOT, post_id=None, skip_collection=False, base
                     stage = "structure"
                     source = attachment_path(root, key, item, board=load.BOARD if archive_originals else None)
 
-                    if attachment_format(source, item["filename"]) not in {".pdf", ".hwpx"}:
+                    if attachment_format(source, item["filename"]) not in CHUNKED_FORMATS:
                         continue
 
                     structured, _ = structure.process_attachment(root, post, item)

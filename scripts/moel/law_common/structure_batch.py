@@ -6,7 +6,7 @@ from app.collectors.moel.law_board import attachment_format, attachment_path
 
 
 def run_structure(root: Path, post_id: str | None = None, *,
-                  process_attachment, board=None) -> dict:
+                  process_attachment, board=None, formats=frozenset({".pdf", ".hwpx"})) -> dict:
     root = Path(root).resolve()
     records_dir = root / "structured"
 
@@ -40,7 +40,7 @@ def run_structure(root: Path, post_id: str | None = None, *,
             try:
                 source = attachment_path(root, post["post_id"], attachment, board=board)
 
-                if attachment_format(source, attachment["filename"]) not in {".pdf", ".hwpx"}:
+                if attachment_format(source, attachment["filename"]) not in formats:
                     result["skipped"] += 1
                     continue
 

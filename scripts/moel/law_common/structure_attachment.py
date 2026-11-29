@@ -6,12 +6,13 @@ from app.collectors.moel.law_board import (
     AttachmentIntegrityError, attachment_format, attachment_path, verify_attachment,
 )
 from app.collectors.moel.state import write_json
+from app.collectors.moel.storage import MIME_TYPES
 from app.documents.hwpx import EXTRACTION_VERSION as HWPX_VERSION
 from app.documents.hwpx import extract_hwpx
 
 
 def process_attachment(root: Path, post: dict, attachment: dict, *,
-                       structure_pdf, pdf_version) -> tuple[Path, bool]:
+                       structure_pdf, pdf_version, legacy_versions=None, structure_legacy=None) -> tuple[Path, bool]:
     """첨부 구조화 JSON의 경로와 재사용 여부 반환"""
 
     root = Path(root).resolve()
@@ -19,8 +20,9 @@ def process_attachment(root: Path, post: dict, attachment: dict, *,
 
     source = attachment_path(root, post_id, attachment)
     suffix = attachment_format(source, attachment["filename"])
+    legacy_version = (legacy_versions or {}).get(suffix)
 
-    if suffix not in {".pdf", ".hwpx"}:
+    if suffix not in {".pdf", ".hwpx"} and not legacy_version:
         raise ValueError(f"지원하지 않는 첨부 형식: {suffix}")
 
     source_hash = verify_attachment(source, attachment["sha256"])
@@ -31,7 +33,7 @@ def process_attachment(root: Path, post: dict, attachment: dict, *,
         raise ValueError("게시물 또는 첨부 원본 URL이 없습니다.")
 
     is_pdf = suffix == ".pdf"
-    units_key = "pages" if is_pdf else "sections"
+    units_key = "text_groups" if legacy_version else "pages" if is_pdf else "sections"
     output = root / "structured" / post_id / f"{file_id}.json"
 
     if output.resolve() != output:
@@ -47,9 +49,9 @@ def process_attachment(root: Path, post: dict, attachment: dict, *,
         "registered_at": post["registered_at"],
         "source_file": str(source),
         "source_sha256": source_hash,
-        "source_format": "pdf" if is_pdf else "hwpx",
-        "mime_type": "application/pdf" if is_pdf else "application/hwp+zip",
-        "extraction_version": pdf_version if is_pdf else HWPX_VERSION,
+        "source_format": suffix[1:],
+        "mime_type": MIME_TYPES[suffix],
+        "extraction_version": legacy_version or (pdf_version if is_pdf else HWPX_VERSION),
     }
 
     if output.is_file():
@@ -62,11 +64,15 @@ def process_attachment(root: Path, post: dict, attachment: dict, *,
             units = saved.get(units_key)
 
             if isinstance(units, list) and units and all(
-                isinstance(unit, dict) and isinstance(unit.get("elements"), list) for unit in units
+                isinstance(unit, list) and len(unit) == 2 and isinstance(unit[1], list) if legacy_version
+                else isinstance(unit, dict) and isinstance(unit.get("elements"), list) for unit in units
             ):
                 return output, True
 
-    if is_pdf:
+    if legacy_version:
+        document = structure_legacy(source, suffix)
+        verify_attachment(source, source_hash)
+    elif is_pdf:
         document = structure_pdf(source)
 
         verify_attachment(source, source_hash)

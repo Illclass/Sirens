@@ -5,7 +5,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from app.collectors.moel.storage import resolve_original_keys, upload_original, validate_storage_key
+from app.collectors.moel.storage import MIME_TYPES, resolve_original_keys, upload_original, validate_storage_key
 from app.storage.s3_client import S3BucketSettings
 from tests.unit.test_siren_images import S3, S3Error
 
@@ -60,6 +60,17 @@ class MoelStorageTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "현재 첨부와 다릅니다"):
                 resolve_original_keys(prepared, "101", board="revision", client=self.client, verified_keys=result)
         self.assertEqual(len(self.client.puts), 1)
+
+    def test_xlsx_original_uses_the_instruction_archive(self):
+        item = {"external_file_key": "201", "sha256": self.digest, "mime_type": MIME_TYPES[".xlsx"]}
+        prepared = [(self.path.resolve(), ".xlsx", item)]
+        key = f"moel/instruction/originals/101/201/{self.digest}.xlsx"
+
+        self.assertEqual(resolve_original_keys(prepared, "101", board="instruction", settings=self.settings,
+                                                client=self.client), {"201": key})
+        self.assertEqual(validate_storage_key(key, board="instruction"), key)
+        self.assertEqual(self.client.puts[0]["ContentType"], MIME_TYPES[".xlsx"])
+        self.assertEqual(resolve_original_keys(prepared, "101", board="revision"), {})
 
     def test_lost_upload_response_recovers_without_second_put(self):
         original = self.client.put_object

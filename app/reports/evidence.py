@@ -11,7 +11,7 @@ from app.news.discovery import SAME_ACCIDENT_DAYS, AccidentNews, same_siren_acci
 from app.news.pipeline import VERIFIED_RELATIONS
 from app.news.siren import accident_clues
 from app.news.verdicts import COURT_STAGES
-from app.reports.law_references import law_mentions, read_articles
+from app.reports.law_references import law_mentions, read_articles, read_siren_law_links
 from app.reports.similar_accidents import read_similar_accidents
 
 
@@ -89,7 +89,7 @@ def _read_sources(cur, start, end, as_of, deadline_offsets):
                board.news_date AS published_date, s.published_date AS card_published_date,
                s.accident_date, s.accident_time, s.region, s.industry,
                s.cause_object, t.name AS accident_type, s.description, s.prevention_measures,
-               COALESCE(s.source_image_url, d.source_url) AS source_url,
+               COALESCE(s.source_image_url, d.source_url) AS source_url, s.source_image_url,
                d.document_id, d.external_id, d.document_kind, d.fetched_at, d.processing_status
         FROM public.sirens s
         LEFT JOIN public.content c ON c.content_id = s.content_id
@@ -623,6 +623,16 @@ def collect_evidence(connection, config, domains, start, end, as_of, *, daily=Fa
                          law_policy)
             for source in sources
         ]
+        saved_links = read_siren_law_links(cur, {source["content_id"] for source in sirens if source["content_id"] is not None})
+
+        for source, mentions in zip(sources, references, strict=True):
+            if source["feed"] != SIREN_FEED:
+                continue
+
+            for key, basis in saved_links.get(source["content_id"], {}).items():
+                if basis == "source_citation" or key not in mentions:
+                    mentions[key] = basis
+
         articles = read_articles(cur, {key for mentions in references for key in mentions}, as_of)
         similar = read_similar_accidents(cur, sirens, start) if {"M5", "M6"}.intersection(domains) else {}
 
@@ -661,7 +671,9 @@ def collect_evidence(connection, config, domains, start, end, as_of, *, daily=Fa
         body = source.pop("body_text", None)
         findings = _finding_terms(source)
         selection, reminder_days = _selection(source, start, end, as_of, deadline_offsets)
-        related_laws = [{**articles[key], "basis": basis} for key, basis in mentions.items() if key in articles]
+        # 저장된 연결과 새로 찾은 조문을 합친 뒤 직접 인용을 우선합니다.
+        ordered = sorted(mentions.items(), key=lambda pair: pair[1] != "source_citation")
+        related_laws = [{**articles[key], "basis": basis} for key, basis in ordered if key in articles]
         evidence[evidence_id] = {
             **source, "selection": selection, "rule_matches": matches, "suggested_routes": codes,
             # 독립 기사의 근거 대목은 저장 단계에서 650자 이내로 검증되므로 끝(피해·경위)이 잘리지 않게 그대로 둡니다.

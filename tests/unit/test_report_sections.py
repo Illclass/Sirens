@@ -80,14 +80,14 @@ class SectionLayoutTests(unittest.TestCase):
 
         self.assertIn('href="https://app.example.test/sirens/example"', parts["incident"])
         self.assertIn('href="https://example.test/kosha"', parts["incident"])
-        # 관련 보도와 과거 유사 사고는 별도 섹션 없이 그 사고 항목의 근거 아래에 붙습니다.
+        # 관련 보도와 최근 비슷한 사고는 별도 섹션 없이 그 사고 항목 안에 붙습니다(심층 분석이 없으면 '유사 사례' 행).
         self.assertNotIn('id="news-title"', "".join(parts.values()))
         entry = parts["incident"].split('<article id="incident-1"', 1)[1].split("</article>", 1)[0]
         self.assertIn('<dt>관련 보도</dt><dd class="report-source"><ul class="report-news-list"><li><a href="https://example.test/news"',
                       entry)
-        self.assertIn('<dt>과거 유사 사고</dt>', entry)
+        self.assertIn('<dt>유사 사례</dt><dd><span class="report-sub-label">최근 비슷한 사고</span>', entry)
         self.assertIn('href="https://app.example.test/sirens/11111111-1111-1111-1111-111111111111"', entry)
-        self.assertLess(entry.index("<dt>근거</dt>"), entry.index("<dt>관련 보도</dt>"))
+        self.assertGreater(entry.index("<dt>근거</dt>"), entry.index("<dt>관련 보도</dt>"))
 
         default = sections(render_daily_report(bundle, "M6"))
         self.assertNotIn("app.example.test", "".join(default.values()))
@@ -103,7 +103,7 @@ class SectionLayoutTests(unittest.TestCase):
         part = sections(render_daily_report(bundle, "M6"))["incident"]
 
         self.assertIn(entry["title"], part)
-        self.assertIn("언론사 원문", part)
+        self.assertIn(f"보도 기사 · {record['title']}", part)
         self.assertIn('href="https://example.test/publisher"', part)
 
     def test_invalid_siren_url_template_is_rejected(self):
@@ -148,56 +148,179 @@ class DeadlineTableTests(unittest.TestCase):
 
 
 class CompanyIndexTests(unittest.TestCase):
-    def test_shared_item_is_listed_once_with_links_to_each_domain_card(self):
-        bundle = shared_bundle()
-        parts = sections(render_index(bundle))
-
-        self.assertEqual(parts["incident"].count('class="report-item report-brief"'), 1)
-        self.assertIn(ENTRY["title"], parts["incident"])
-        self.assertNotIn("참조용 제목", parts["incident"])
-        self.assertIn('href="M6.html#incident-1">M6</a>', parts["incident"])
-        self.assertIn('href="M5.html#incident-1">M5</a>', parts["incident"])
-        self.assertIn('id="incident-1"', render_daily_report(bundle, "M5"))
-
-    def test_deadline_and_priority_link_to_the_domain_report(self):
-        markup = render_index(shared_bundle())
-        parts = sections(markup)
-
-        header = markup.split('id="priority-title"', 1)[0]
-        self.assertIn("주요 마감일 · 의견 제출", header)
-        self.assertIn('href="M6.html#deadline-1">M6</a>', header)
-        self.assertIn("<span class=\"deadline-dday\">D-1</span>", header)
-        self.assertNotIn("의견 제출 안내", parts["law"])
-        priority = markup.split('id="priority-title"', 1)[1].split('id="incident-title"', 1)[0]
-        self.assertIn('href="M6.html#incident-1">M6</a>', priority)
-        self.assertIn('href="M6.html#deadline-1">M6</a>', priority)
-
-    def test_shared_priority_ranks_the_strongest_reason_and_keeps_both_links(self):
+    def test_shared_siren_uses_the_primary_summary_once(self):
         bundle = shared_bundle()
         reports = bundle["reports"]
-        work_priority = next(item for item in reports["M6"]["priorities"] if item["evidence_id"] == INCIDENT)
-        reports["M5"]["priorities"] = [{**work_priority, "reason": "operational_change", "text": "나중에 점검표 변경"}]
+        reports["M5"]["references"][0] = {**reports["M5"]["references"][0], "facts": "참조 분야만의 요약"}
         bundle["reports"] = {"M5": reports["M5"], "M6": reports["M6"]}
+        markup = render_index(bundle)
+        lead = reports["M6"]["primary"][0]
 
-        priority = render_index(bundle).split('id="priority-title"', 1)[1].split('id="incident-title"', 1)[0]
+        self.assertEqual(markup.count(ENTRY["title"]), 1)
+        self.assertIn(lead["facts"], markup)
+        self.assertNotIn("참조 분야만의 요약", markup)
+        self.assertIn('href="https://example.test/kosha"', markup)
+        self.assertIn('id="siren-title">사이렌 <span>1건</span>', markup)
 
-        self.assertLess(priority.index(ENTRY["priority_line"]), priority.index("공식 의견 제출"))
-        self.assertNotIn("나중에 점검표 변경", priority)
-        self.assertIn('href="M5.html#incident-1">M5</a>', priority)
-        self.assertIn('href="M6.html#incident-1">M6</a>', priority)
+    def test_company_design_and_four_source_panels_are_separate_from_domain_reports(self):
+        bundle = shared_bundle()
+        record = bundle["evidence"][INCIDENT]
+        entries = bundle["reports"]["M6"]["primary"]
 
-    def test_empty_day_shows_no_news_in_every_section(self):
+        for feed, title in (("NAVER_NEWS", "사고 기사"), ("NEWS_VERDICT", "판결 기사"),
+                            ("MOEL_REVISION", "법령 개정"), ("MOEL_PRESS", "고용노동부 발표")):
+            bundle["evidence"][feed] = {**record, "feed": feed}
+            entries.append({**entries[0], "evidence_id": feed, "title": title})
+
+        markup = render_index(bundle)
+        panels = {}
+
+        for code in ("siren", "news", "law", "moel"):
+            fragment = markup.split(f'id="{code}-title"', 1)[1]
+            panels[code] = fragment.split("</section>", 1)[0]
+
+        self.assertIn("사고 기사", panels["news"])
+        self.assertNotIn("판결 기사", panels["news"])
+        self.assertIn("법령 개정", panels["law"])
+        self.assertIn("고용노동부 발표", panels["moel"])
+        self.assertNotRegex(markup, r"\bM[1-7]\b")
+        self.assertNotIn("먼저 확인", markup)
+        self.assertNotIn("주요 마감일", markup)
+        self.assertNotIn(".report-sheet", markup)
+        self.assertIn("linear-gradient(100deg, var(--t-blue) 12%, #7622b1 56%, var(--t-red) 100%)", markup)
+        self.assertIn('class="company-logo" src="data:image/svg+xml;base64,', markup)
+        self.assertIn('alt="SK텔레콤"', markup)
+
+        domain_markup = render_daily_report(bundle, "M6")
+        self.assertIn("먼저 확인", domain_markup)
+        self.assertIn("M6", domain_markup)
+        self.assertNotIn(".company-panels", domain_markup)
+        self.assertNotIn("company-logo", domain_markup)
+
+    def test_empty_day_keeps_the_four_panels(self):
         markup = render_index(generate_daily_reports(evidence_payload(section=None)))
 
-        for code, part in sections(markup).items():
-            self.assertIn("소식 없음", part, code)
+        for code in ("siren", "news", "law", "moel"):
+            self.assertIn(f'id="{code}-title"', markup)
 
-        self.assertIn("새로 배정된 소식이 없습니다", markup)
+        self.assertEqual(markup.count("새 소식 없음"), 4)
+
+    def test_company_shows_all_in_period_sirens_even_without_domain_assignments(self):
+        payload = evidence_payload()
+        base = payload["evidence"][INCIDENT]
+
+        for index in range(3):
+            key = f"siren:new-{index}"
+            payload["evidence"][key] = {**base, "title": f"미배정 사고 {index}"}
+
+        bundle = generate_daily_reports(payload, client=model_client(ENTRY))
+        markup = render_index(bundle)
+        sirens = markup.split('id="siren-title"', 1)[1].split("</section>", 1)[0]
+
+        self.assertEqual(sirens.count("<h3>"), 4)
+        self.assertIn("미배정 사고 2", sirens)
+
+    def test_company_sirens_are_ordered_by_accident_date_and_time(self):
+        payload = evidence_payload()
+        base = payload["evidence"][INCIDENT]
+        # 근거 ID 오름차순(a→c)과 사고 시각 최신순이 서로 다르도록 둡니다.
+        for key, accident_date, accident_time, title in (
+                ("siren:a", "2026-11-20", "15:00:00", "오래된 사고"),
+                ("siren:b", "2026-11-23", "09:00:00", "오전 사고"),
+                ("siren:c", "2026-11-23", "18:30:00", "저녁 사고")):
+            payload["evidence"][key] = {**base, "title": title, "accident_date": accident_date,
+                                        "accident_time": accident_time}
+
+        markup = render_index(generate_daily_reports(payload, client=model_client(ENTRY)))
+        sirens = markup.split('id="siren-title"', 1)[1].split("</section>", 1)[0]
+        positions = [sirens.index(title) for title in ("저녁 사고", "오전 사고", "오래된 사고")]
+
+        self.assertEqual(positions, sorted(positions))
+
+    def test_company_siren_image_link_opens_in_a_new_tab(self):
+        bundle = shared_bundle()
+        bundle["evidence"][INCIDENT]["source_image_url"] = "https://example.test/card.png"
+        markup = render_index(bundle)
+
+        self.assertIn('<a class="company-siren-image" href="https://example.test/card.png" '
+                      'target="_blank" rel="noopener noreferrer">', markup)
+
+    def test_company_siren_headlines_use_description_when_source_title_is_a_file_name(self):
+        bundle = shared_bundle()
+        source_title = "(261113)중대재해 발생 알림(1)_기타001"
+        description = (
+            "'26년 11월 12일(목) 10:12경 부산 부산진구 소재 대학교 내에서 "
+            "재해자가 펌프실 옥상 낙엽 청소를 위해 이동 중 옥상 단부로 떨어져 사망."
+        )
+        base = bundle["evidence"][INCIDENT]
+        expected = "펌프실 옥상 낙엽 청소 중 추락 사고"
+
+        for assigned in (False, True):
+            with self.subTest(assigned=assigned):
+                bundle["evidence"]["siren:source-name"] = {**base, "title": source_title,
+                                                          "description": description, "accident_type": "떨어짐"}
+                primary = bundle["reports"]["M6"]["primary"]
+                primary[:] = primary[:1]
+
+                if assigned:
+                    primary.append({**primary[0], "evidence_id": "siren:source-name", "title": source_title})
+
+                markup = render_index(bundle)
+                self.assertIn(expected + "</a></h3>", markup)
+                self.assertNotIn(source_title, markup)
+                self.assertIn(ENTRY["title"], markup)
+
+    def test_company_sirens_show_accident_dates_and_complete_body_sentences_separately(self):
+        bundle = shared_bundle()
+        report = bundle["reports"]["M6"]
+        record = bundle["evidence"][INCIDENT]
+        record.update(accident_date="2026-11-23", accident_time="10:12:00")
+        report["primary"][0]["facts"] = "'26년 11월 23일(월) 10:12경 작업자가 발판에서 떨어져 사망."
+        bundle["evidence"]["siren:without-clock"] = {
+            **record, "title": "옥상 청소 중 추락 사고", "accident_time": None,
+            "description": "작업자가 옥상에서 떨어져 사망했다.",
+        }
+
+        markup = render_index(bundle)
+
+        self.assertIn('class="company-accident-date">사고일 2026. 11. 23 10:12</p>', markup)
+        self.assertIn('class="company-accident-date">사고일 2026. 11. 23</p>', markup)
+        self.assertIn("<p>작업자가 발판에서 떨어져 사망했다.</p>", markup)
+        self.assertIn("<p>작업자가 옥상에서 떨어져 사망했다.</p>", markup)
+        self.assertNotIn("10:12경", markup)
+
+    def test_siren_includes_the_image_related_news_and_prevention_law(self):
+        bundle = shared_bundle()
+        record = bundle["evidence"][INCIDENT]
+        record["source_image_url"] = "https://example.test/card.png"
+        record["related_news"] = [{"source_url": "https://example.test/article", "title": "관련 사고 기사",
+                                   "relation_type": "REPRESENTATIVE_NEWS"}]
+        record["related_laws"] = [{"law_name": "산업안전보건기준에 관한 규칙", "article_number": "제44조",
+                                   "source_url": "https://example.test/law", "basis": "related_work"}]
+
+        markup = render_index(bundle)
+
+        self.assertIn('<img src="https://example.test/card.png"', markup)
+        self.assertIn("관련 사고 기사 · 대표 기사", markup)
+        self.assertIn("제44조 · 예방 참고", markup)
+
+    def test_company_labels_all_four_law_publication_types(self):
+        bundle = shared_bundle()
+        record = bundle["evidence"][INCIDENT]
+
+        for index, (feed, kind) in enumerate((("MOEL_LAWMAKING", "입법"), ("MOEL_LAWMAKING", "행정"),
+                                               ("MOEL_REVISION", None), ("MOEL_INSTRUCTION", None))):
+            bundle["evidence"][str(index)] = {**record, "feed": feed, "notice_kind": kind}
+
+        markup = render_index(bundle)
+
+        for label in ("입법예고", "행정예고", "최근 제·개정", "훈령·예규·고시"):
+            self.assertIn(f'<p class="company-kind">{label}</p>', markup)
 
     def test_index_siren_link_uses_the_frontend_template(self):
         markup = render_index(shared_bundle(), siren_url="https://app.example.test/sirens/{siren_id}")
 
-        self.assertIn('href="https://app.example.test/sirens/example"', sections(markup)["incident"])
+        self.assertIn('href="https://app.example.test/sirens/example"', markup)
 
 
 if __name__ == "__main__":

@@ -134,9 +134,11 @@ class RunDailyTests(unittest.TestCase):
         bundle, _ = bundle_with({})
         bundle["reports"]["M5"] = {**bundle["reports"]["M6"], "name": "M5"}
         failed = {"targets": [], "analyses": {}, "insight_errors": {"M6": "실패"},
-                  "insights": {"M5": {"insights": [{"text": "이전에 수집한 최근 동향"}]}}}
+                  "insights": {"M5": {"insights": [{"text": "이전에 수집한 최근 동향", "evidence_ids": ["paragraph:1"]}],
+                                      "sources": {"paragraph:1": {"kind": "past_report"}}}}}
         recovered = {"targets": [], "analyses": {}, "insight_errors": {"M5": "재시도 실패"},
-                     "insights": {"M6": {"insights": [{"text": "회복된 최근 동향"}]}}}
+                     "insights": {"M6": {"insights": [{"text": "회복된 최근 동향", "evidence_ids": ["paragraph:1"]}],
+                                         "sources": {"paragraph:1": {"kind": "past_report"}}}}}
 
         with patch.object(run_daily, "store_daily_report", return_value={"status": "updated"}) as store, \
                 patch.object(run_daily.psycopg, "connect"), patch.dict("os.environ", {"DATABASE_URL": "postgresql://x/y"}):
@@ -243,6 +245,9 @@ class RunDailyTests(unittest.TestCase):
         command = chromium.call_args.args[0]
         self.assertEqual(command[0], str(chrome))
         self.assertIn("--no-sandbox", command)
+        # 외부 이미지가 늦어도 페이지 인쇄가 120초 프로세스 제한보다 먼저 끝나야 합니다.
+        self.assertIn(f"--timeout={run_daily.CHROME_PAGE_TIMEOUT_MS}", command)
+        self.assertLess(run_daily.CHROME_PAGE_TIMEOUT_MS, chromium.call_args.kwargs["timeout"] * 1000)
         upload.assert_called_once()
 
     def test_deferred_publication_prints_only_when_local_pdf_was_requested(self):

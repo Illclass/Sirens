@@ -114,9 +114,10 @@ class DailyReportDraftTests(unittest.TestCase):
         self.assertIn("관련 법령", markup)
         self.assertIn("제42조 · 추락의 방지", markup)
         self.assertIn("joNo=0042", markup)
-        sources, laws = markup.split('<dd class="report-laws">', 1)
-        self.assertIn('<dt>근거</dt><dd class="report-source">', sources)
-        self.assertNotIn("joNo=0042", sources)
+        # 근거는 항목의 맨 마지막 행이고, 관련 법령 링크는 그 앞 행에만 있습니다.
+        laws, sources = markup.split('<dt>근거</dt><dd class="report-source">', 1)
+        self.assertIn('<dd class="report-laws">', laws)
+        self.assertNotIn("joNo=0042", sources.split("</dl>", 1)[0])
         payload["evidence"][INCIDENT]["related_laws"][0]["effective_date"] = "2026-11-26"
 
         with self.assertRaisesRegex(ValidationError, "시행되지 않은 관련 법령"):
@@ -136,7 +137,7 @@ class DailyReportDraftTests(unittest.TestCase):
         self.assertFalse(request["store"])
 
         markup = render_daily_report(bundle, "M6")
-        self.assertIn('<span class="report-ai-tag">AI 제안</span></dd>', markup)
+        self.assertIn('<span class="report-ai-tag">AI 제안</span></dt>', markup)
         self.assertNotIn('class="report-group">확인·조치', markup)
         self.assertNotIn("<dt>업무 영향</dt>", markup)
         self.assertIn("https://example.test/kosha", markup)
@@ -573,7 +574,9 @@ class DailyReportDraftTests(unittest.TestCase):
             self.assertEqual([detail["text"] for detail in details], entry["details"])
         self.assertEqual(bundle["reports"]["M6"]["primary"][0]["details"][0]["label"], "전달 대상")
         markup = render_daily_report(bundle, "M6")
-        self.assertIn('<dt>전달 대상</dt><dd>사다리 작업자 <span class="report-ai-tag">AI 제안</span></dd>', markup)
+        # M6의 네 필드는 '공유 방안' 한 행에 모이고, 필드 이름은 작은 표지로 남습니다.
+        self.assertIn('<dt>공유 방안 <span class="report-ai-tag">AI 제안</span></dt>', markup)
+        self.assertIn('<span class="report-sub-label">전달 대상</span><p>사다리 작업자</p>', markup)
         for domain in ("M5", "M6"):
             self.assertEqual(bundle["reports"][domain]["primary"][0]["prevention_checks"], SOURCE["prevention_measures"])
         request = json.loads(client.chat.completions.parse.call_args.kwargs["messages"][1]["content"])

@@ -1,5 +1,6 @@
 """리포트의 소식에 원문에서 인용한 조문과 관련 조문을 연결합니다."""
 import re
+from collections import defaultdict
 from urllib.parse import quote
 
 
@@ -43,8 +44,10 @@ def law_mentions(source, chunks, policy):
     # 서로 다른 대목을 엮지 않도록 한 원문이나 청크 안에서 작업 단서를 확인합니다.
     for rule in policy["topics"]:
         terms = [_compact(term) for term in rule["all_terms"]]
+        alternatives = [_compact(term) for term in rule.get("any_terms", [])]
 
-        if any(all(term in text for term in terms) for text in texts):
+        if any(all(term in text for term in terms) and (not alternatives or any(term in text for term in alternatives))
+               for text in texts):
             key = rule["law"], rule["article"]
             explicit.setdefault(key, "related_work")
 
@@ -54,6 +57,41 @@ def law_mentions(source, chunks, policy):
 def _article_url(law_name, article_number):
     path = "/".join(quote(part, safe="") for part in ("법령", _compact(law_name), article_number))
     return "https://www.law.go.kr/" + path
+
+
+def read_siren_law_links(cur, content_ids):
+    """사이렌에 적재된 조문 연결을 조회에 사용할 법령명·조문번호로 돌려줍니다."""
+
+    if not content_ids:
+        return {}
+
+    # relation_basis 마이그레이션 전에도 기존 원문 기반 조회를 계속합니다.
+    cur.execute(
+        """
+        SELECT link.content_id, l.law_name, a.article_number,
+               to_jsonb(link)->>'relation_basis' AS basis
+        FROM public.content_law_article link
+        JOIN public.law_articles a ON a.id = link.law_article_id
+        JOIN public.law_versions v ON v.law_key = a.law_key
+        JOIN public.laws l USING (law_id)
+        WHERE link.content_id = ANY(%s::bigint[])
+        ORDER BY link.content_id, v.effective_date DESC, l.law_name, a.article_number
+        """,
+        (sorted(content_ids),),
+    )
+    links = defaultdict(dict)
+
+    for row in cur.fetchall():
+        if row["basis"] not in {"source_citation", "related_work"}:
+            continue
+
+        key = row["law_name"], row["article_number"]
+        interpretations = links[row["content_id"]]
+
+        if row["basis"] == "source_citation" or key not in interpretations:
+            interpretations[key] = row["basis"]
+
+    return links
 
 
 def read_articles(cur, keys, as_of):
