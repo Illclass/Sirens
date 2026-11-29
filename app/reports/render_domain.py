@@ -125,18 +125,45 @@ def _related_laws(record):
 ASSIGNMENT_LABELS = {"할 일", "확인 담당·시점"}
 
 
-def _action_rows(item, ai_tag, checks):
-    """분야별 필드를 본문 행에 바로 표시합니다."""
+# 분야별 필드가 여러 개면 한 행에 모으고, 각 필드 이름은 행 안의 작은 표지로 남깁니다.
+DETAIL_GROUP_LABELS = {"M5": "평가·대책", "M6": "공유 방안"}
+
+
+def _labeled(label, lines):
+    """행 안의 한 덩어리: 작은 표지 한 줄과 그 아래 문단들(이미 escape한 HTML)입니다. 문단이 없으면 빈 문자열입니다."""
+
+    lines = [line for line in lines if line]
+    # 통계처럼 이미 문단·묶음으로 나뉜 내용은 그대로 둡니다.
+    body = "".join(line if line.startswith(("<p>", "<div")) else f"<p>{line}</p>" for line in lines)
+    return f'<span class="report-sub-label">{label}</span>{body}' if lines else ""
+
+
+def _action_rows(item, ai_tag, checks, domain=None):
+    """분야별 필드를 본문 행에 표시합니다. 필드가 여러 개면 한 행으로 합치고 필드 이름을 작은 표지로 둡니다."""
 
     if not item.get("details"):
         return f'<dt>확인·조치</dt><dd>{escape(item["action"])}{ai_tag}{checks}</dd>'
 
     details = [detail for detail in item["details"] if detail["label"] not in ASSIGNMENT_LABELS]
 
-    return "".join(
-        f"<dt>{escape(detail['label'])}</dt><dd>{escape(detail['text'])}{ai_tag if index == 0 else ''}</dd>"
-        for index, detail in enumerate(details)
-    )
+    if len(details) <= 1:
+        return "".join(f"<dt>{escape(detail['label'])}</dt><dd>{escape(detail['text'])}{ai_tag}</dd>" for detail in details)
+
+    blocks = "".join(f'<div class="report-line-sub">{_labeled(escape(detail["label"]), [escape(detail["text"])])}</div>'
+                     for detail in details)
+    return f'<dt>{DETAIL_GROUP_LABELS.get(domain, "확인·조치")}{ai_tag}</dt><dd>{blocks}</dd>'
+
+
+def _law_link_label(law):
+    return " ".join(part for part in (law["law_name"], law["article_number"]) if part) + (
+        f'({law["article_title"]})' if law.get("article_title") else "")
+
+
+def _law_matches(rule, law):
+    """분석의 조문 이름이 연결 조문(법령명 + 조번호)과 같은 조문인지. '제10조'가 '제10조의2'·'제100조'에 걸리지 않게 봅니다."""
+
+    key = f'{law["law_name"]} {law["article_number"]}'
+    return re.search(re.escape(key) + r"(?![0-9의])", rule) is not None
 
 
 def _list(lines):
@@ -208,41 +235,67 @@ def _statistics_lines(text):
     return "".join(f"<p>{escape(line)}</p>" for line in lines if line)
 
 
-def _analysis_rows(analysis, domain, ai_tag, detail="standard"):
+def _analysis_rows(analysis, domain, ai_tag, detail="standard", record=None):
     """조사 에이전트의 심층 분석(사고) 또는 개정 영향(법령) 행입니다.
 
     detail(full·standard·brief)에 따라 보여줄 항목 수만 달라지고, 각 항목의 문장은 그대로 씁니다.
     분석이 인용한 문서 링크는 항목의 '근거' 행에 합칩니다.
+    사고 분석의 '적용 법령'에는 사이렌에 연결된 조문(record의 related_laws)을 합칩니다. 같은 조문은 분석 쪽 제목에
+    링크로 붙이고, 분석에 없는 조문은 '그 밖의 연결 조문'으로 덧붙입니다.
+
+    출력: (행 HTML, 연결 조문을 이 행에 합쳤는지)
     """
 
     if not analysis or detail is None:
-        return ""
+        return "", False
 
     spec = ANALYSIS_DETAIL[detail]
     result = analysis["result"]
+    merged_laws = False
 
     def take(items, key):
         return items if spec[key] is None else items[:spec[key]]
 
     if analysis["kind"] == "incident":
         title = "심층 분석"
+        rules = take(result["applicable_rules"], "rules")
+        linked = list((record or {}).get("related_laws", ()))
+        matched = set()
 
         def rule(item):
-            if spec["rule_text"] == "name":
-                return escape(item["rule"])
+            law = next((law for law in linked if _law_matches(item["rule"], law)), None)
+            head = escape(item["rule"])
 
-            return _lines(escape(item["rule"]), ("요구", escape(_requirement(item["requirement"]))),
+            if law is not None:
+                matched.add(id(law))
+                head = _link(law["source_url"], item["rule"])
+
+            if spec["rule_text"] == "name":
+                return head
+
+            return _lines(head, ("요구", escape(_requirement(item["requirement"]))),
                           ("이 사고", escape(item["relevance"]) if spec["rule_text"] == "full" else ""))
+
+        law_lines = [rule(item) for item in rules]
+
+        if law_lines:
+            merged_laws = True
+            others = [_link(law["source_url"], _law_link_label(law)) for law in linked if id(law) not in matched]
+            law_lines.append(_labeled("그 밖의 연결 조문", others))
 
         rows = [
             ("원인 추정", [escape(item["text"]) for item in take(result["suspected_causes"], "causes")]),
-            ("적용 기준", [rule(item) for item in take(result["applicable_rules"], "rules")]),
+            ("적용 법령", law_lines),
             ("유사 사례", [_lines(escape(item["case"]), ("공통점", escape(item["common"])), ("차이점", escape(item["different"])))
                           for item in take(result["similar_cases"], "similar")]),
-            ("관련 통계", [_statistics_lines(item["text"]) for item in take(result["statistics"], "stats")]),
+            # 통계·최근 추세·과거 기록은 한 행에 모으고 종류는 작은 표지로 둡니다.
             # 예전 분석 결과에는 최근 추세·과거 기록이 없으므로 빈 목록으로 봅니다.
-            ("최근 추세", [escape(item["text"]) for item in take(result.get("trends", []), "trends")]),
-            ("과거 기록", [escape(item["text"]) for item in take(result.get("history", []), "history")]),
+            ("통계·추세", [
+                _labeled("관련 통계", [f'<div class="report-stats">{_statistics_lines(item["text"])}</div>'
+                                    for item in take(result["statistics"], "stats")]),
+                _labeled("최근 추세", [escape(item["text"]) for item in take(result.get("trends", []), "trends")]),
+                _labeled("과거 기록", [escape(item["text"]) for item in take(result.get("history", []), "history")]),
+            ]),
         ]
     else:
         title = "개정 영향"
@@ -257,22 +310,24 @@ def _analysis_rows(analysis, domain, ai_tag, detail="standard"):
             return [escape(item["text"]) for item in take(result.get(key, []), key)]
 
         # 분야별 영향은 확인·조치의 '업무 영향'으로 보여주므로 여기서는 개정 자체의 분석만 둡니다.
+        # 아홉 갈래를 네 행으로 모으고, 원래 갈래 이름은 행 안의 작은 표지로 둡니다.
         rows = [
-            ("개정 이유", texts("background")),
-            ("적용 대상", texts("applies_to")),
+            ("개정 개요", [_labeled("개정 이유", texts("background")), _labeled("적용 대상", texts("applies_to")),
+                         _labeled("시행·기한", [escape(item["text"]) for item in take(result["effective"], "effective")])]),
             ("바뀐 내용", [change(item) for item in take(result["changes"], "changes")]),
-            ("새 의무", [f"[{escape(item['category'])}] {escape(item['text'])}" for item in take(result["obligations"], "obligations")]),
-            ("위반 시 제재", texts("penalties")),
-            ("함께 볼 규정", texts("related_rules")),
-            ("개정 이력", texts("history")),
-            ("시행·기한", [escape(item["text"]) for item in take(result["effective"], "effective")]),
-            ("검토 쟁점", texts("issues")),
+            ("의무·제재", [
+                _labeled("새 의무", [f"[{escape(item['category'])}] {escape(item['text'])}"
+                                   for item in take(result["obligations"], "obligations")]),
+                _labeled("위반 시 제재", texts("penalties")),
+            ]),
+            ("검토할 점", [_labeled("함께 볼 규정", texts("related_rules")), _labeled("개정 이력", texts("history")),
+                         _labeled("검토 쟁점", texts("issues"))]),
         ]
 
     # 확인하지 못한 점(gaps)과 비교 근거, 재발 방지는 화면에 싣지 않고 reports.json의 analyses에 남깁니다.
     # 재발 방지는 리포트 초안의 감소대책·할 일과, 인용 문서는 '근거' 행과 겹치기 때문입니다.
     body = "".join(f"<dt>{label}</dt><dd>{_list(lines)}</dd>" for label, lines in rows if any(lines))
-    return f'<dt class="report-group">{title}{ai_tag}</dt>{body}' if body else ""
+    return (f'<dt class="report-group">{title}{ai_tag}</dt>{body}' if body else ""), merged_laws
 
 
 def _entry(item, record, domain, anchor, group, *, title_url=None, analysis=None, analysis_detail="standard", compact=False,
@@ -312,17 +367,21 @@ def _entry(item, record, domain, anchor, group, *, title_url=None, analysis=None
     checks = f'<ul class="report-checks">{points}</ul>' if points else ""
     # 관련 보도와 과거 유사 사고는 별도 섹션 대신 그 사고 항목의 근거 아래에 붙입니다.
     citations, cited_urls = _citations(item, record, domain, analysis)
+    analysis_rows, merged_laws = _analysis_rows(analysis, domain, ' <span class="report-ai-tag">AI 조사</span>',
+                                                analysis_detail, record)
+    # 심층 분석의 '적용 법령'에 연결 조문을 합쳤으면 따로 '관련 법령' 행을 두지 않습니다.
+    law_rows = "" if compact or merged_laws else _related_laws(record)
     return f"""
     <article id="{anchor}" class="report-item" aria-labelledby="{anchor}-title">
       <h3 id="{anchor}-title">{title} {label}</h3>
       {detail}
       <dl class="report-entry-data">
         <dt>핵심 내용</dt><dd>{fact_body}</dd>
-        {"" if compact else _action_rows(item, ai_tag, checks)}
-        {_analysis_rows(analysis, domain, ' <span class="report-ai-tag">AI 조사</span>', analysis_detail)}
+        {"" if compact else _action_rows(item, ai_tag, checks, domain)}
+        {analysis_rows}
         <dt>근거</dt><dd class="report-source"><ul class="report-news-list">{citations}</ul></dd>
         {"" if compact else _news_rows(record, siren_template, cited_urls)}
-        {"" if compact else _related_laws(record)}
+        {law_rows}
       </dl>
     </article>"""
 

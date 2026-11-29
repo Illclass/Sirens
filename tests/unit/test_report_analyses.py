@@ -135,7 +135,7 @@ class RenderTests(unittest.TestCase):
         self.assertIn('심층 분석 <span class="report-ai-tag">AI 조사</span>', markup)
         # 짧은 리포트는 가장 자세한 단계로 그려 조문 요구사항과 사고와의 연결까지 보여줍니다.
         self.assertIn(f'data-analysis-detail="{INCIDENT}=full"', markup)
-        self.assertIn('<dt>적용 기준</dt><dd><p class="report-line-head">안전보건기준규칙 제619조의2</p>'
+        self.assertIn('<dt>적용 법령</dt><dd><p class="report-line-head">안전보건기준규칙 제619조의2</p>'
                       '<p class="report-line-sub"><span class="report-sub-label">요구</span><span>작업 전 산소 농도 측정.</span></p>'
                       '<p class="report-line-sub"><span class="report-sub-label">이 사고</span><span>사다리 작업</span></p></dd>', markup)
         self.assertNotIn("…", markup)
@@ -143,8 +143,27 @@ class RenderTests(unittest.TestCase):
                       '<p class="report-line-sub"><span class="report-sub-label">차이점</span><span>보수 작업</span>', markup)
         self.assertIn('<a href="https://example.test/c"', markup)
         self.assertNotIn("인용 안 된 근거", markup)
-        self.assertNotIn("<dt>관련 통계</dt>", markup)
+        self.assertNotIn("<dt>통계·추세</dt>", markup)
         self.assertNotIn("<dt>확인 못한 점</dt>", markup)
+
+    def test_linked_laws_merge_into_the_analysis_rules_once(self):
+        bundle, _ = bundle_with({INCIDENT: incident_output()})
+        law = {"law_name": "안전보건기준규칙", "version_effective_date": "2026-03-02", "effective_date": "2026-03-02",
+               "article_title": None, "basis": "related_work"}
+        bundle["evidence"][INCIDENT]["related_laws"] = [
+            {**law, "article_number": "제619조의2", "source_url": "https://www.law.go.kr/a619-2"},
+            {**law, "article_number": "제42조", "article_title": "추락의 방지", "source_url": "https://www.law.go.kr/a42"},
+        ]
+
+        markup = render_daily_report(bundle, "M6")
+
+        # 분석이 다룬 조문은 제목에 링크로 한 번만, 분석에 없는 연결 조문은 같은 행 아래에 덧붙입니다.
+        self.assertIn('<a href="https://www.law.go.kr/a619-2" target="_blank" rel="noopener noreferrer">'
+                      '안전보건기준규칙 제619조의2</a>', markup)
+        self.assertEqual(markup.count("a619-2"), 1)
+        self.assertIn('<span class="report-sub-label">그 밖의 연결 조문</span>', markup)
+        self.assertIn("안전보건기준규칙 제42조(추락의 방지)", markup)
+        self.assertNotIn("<dt>관련 법령</dt>", markup)
 
     def test_analysis_sources_join_the_entry_citations_once(self):
         bundle, _ = bundle_with({})
@@ -290,7 +309,10 @@ class LawImpactInReportTests(unittest.TestCase):
         block = markup.split('class="report-group">개정 영향', 1)[1].split("<dt>근거</dt>", 1)[0]
 
         labels = re.findall(r"<dt>([^<]+)</dt>", block)
-        self.assertEqual(labels, ["개정 이유", "적용 대상", "바뀐 내용", "새 의무", "위반 시 제재", "시행·기한", "검토 쟁점"])
+        self.assertEqual(labels, ["개정 개요", "바뀐 내용", "의무·제재", "검토할 점"])
+        # 합친 행 안에는 원래 갈래 이름이 작은 표지로 남습니다.
+        for label in ("개정 이유", "적용 대상", "시행·기한", "새 의무", "위반 시 제재", "검토 쟁점"):
+            self.assertIn(f'<span class="report-sub-label">{label}</span>', block)
         self.assertIn('<span class="report-sub-label">실무 의미</span><span>일정 교육을 이수하면', block)
 
     def test_statistics_are_split_one_period_per_line(self):
@@ -306,8 +328,8 @@ class LawImpactInReportTests(unittest.TestCase):
 
         markup = render_daily_report(bundle, "M6")
 
-        self.assertIn("<dt>전달 대상</dt>", markup)
-        self.assertIn('<span class="report-ai-tag">AI 제안</span></dd>', markup)
+        self.assertIn('<dt>공유 방안 <span class="report-ai-tag">AI 제안</span></dt>', markup)
+        self.assertIn('<span class="report-sub-label">전달 대상</span>', markup)
         self.assertNotIn('class="report-group">확인·조치', markup)
 
     def test_domains_the_agent_found_affected_get_the_change_as_a_reference(self):

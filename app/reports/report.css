@@ -288,9 +288,13 @@ html, body { margin: 0; background: #fff; }
 /* 문단·목록 항목·법령 묶음은 같은 간격을 사용합니다. */
 .report-sheet :is(.report-priority, .report-item) li + li,
 .report-sheet .report-entry-data dd p + p,
+.report-sheet .report-entry-data dd div.report-line-sub + div.report-line-sub,
 .report-sheet .report-law-group + .report-law-group {
   margin-top: var(--paragraph-gap);
 }
+/* 통계는 기간별 한 줄씩이라 줄 사이를 좁게 둡니다. */
+.report-sheet .report-entry-data .report-stats p + p { margin-top: 2px; }
+.report-sheet .report-entry-data .report-stats + .report-stats { margin-top: var(--paragraph-gap); }
 
 /*
  * 인쇄·PDF: A4 세로. 브라우저 인쇄와 PDF 변환 엔진이 같은 규칙을 쓰도록 인쇄 규칙은 이 블록에만 둡니다.
@@ -335,6 +339,9 @@ html, body { margin: 0; background: #fff; }
   .report-sheet :is(h3, .report-date, .report-entry-data dt) { break-after: avoid; }
   /* 긴 목록(조문 여러 개 등)이 든 행을 통째로 넘기면 큰 빈칸이 생기므로 행은 나눌 수 있게 두고, 목록 한 항목과 한 줄만 묶습니다. */
   .report-sheet :is(.report-entry-data li, .report-entry-data dd p) { break-inside: avoid; }
+  /* 합친 행 안의 작은 표지는 그 아래 내용과 떨어지지 않게 하고, 짧은 덩어리(평가·대책 등)는 통째로 넘깁니다. */
+  .report-sheet .report-entry-data .report-sub-label { break-after: avoid; }
+  .report-sheet .report-entry-data div.report-line-sub { break-inside: avoid; }
   /* 인쇄 때 항목이 통째로 다음 쪽으로 밀리지 않게 두 열을 행 단위로 배치합니다. */
   .report-sheet .report-entry-data { display: block; }
   .report-sheet .report-entry-data::after { content: ""; display: block; clear: both; }
