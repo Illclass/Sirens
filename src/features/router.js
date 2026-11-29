@@ -12,6 +12,7 @@ export function pageFromHash() {
 }
 
 let followingHash = false;
+export const isFollowingHash = () => followingHash;
 
 // 화면을 그린 뒤 주소를 현재 화면에 맞춘다. 로그아웃 상태에서는 주소의 화면 이름을 지운다.
 export function syncHash() {

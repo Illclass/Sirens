@@ -52,7 +52,9 @@ function readToken() {
     return "";
   }
 }
-const currentKey = () => (demoMode ? String(state.demoUser?.id ?? "") : readToken());
+// 사용자 구분 키. 액세스 토큰은 자동 재발급으로 바뀌므로 키로 쓰지 않고, 로그인한 사용자 id를 쓴다.
+// 로그인 토큰이 없으면(서버 모드) 로그아웃 상태로 본다.
+const currentKey = () => (!demoMode && !readToken() ? "" : String(state.demoUser?.id ?? ""));
 function resetAll() {
   pending.clear();
   readIds.clear();
