@@ -45,7 +45,8 @@ public interface SourceDocumentRepository extends JpaRepository<SourceDocument, 
      * source_category·metadata 는 엔티티에 매핑하지 않아서 네이티브 쿼리로 직접 읽음
      */
     @Query(value = """
-            select sd.source_category            as "sourceCategory",
+            select sd.document_id                as "documentId",
+                   sd.source_category            as "sourceCategory",
                    sd.metadata ->> 'rule_number' as "ruleNumber"
             from source_document sd
             where sd.document_id = :documentId

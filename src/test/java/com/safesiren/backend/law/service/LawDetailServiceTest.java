@@ -176,6 +176,7 @@ class LawDetailServiceTest {
 
     private static InstructionSourceMeta meta(String category, String ruleNumber) {
         return new InstructionSourceMeta() {
+            public Long getDocumentId() { return DOC_ID; }
             public String getSourceCategory() { return category; }
             public String getRuleNumber() { return ruleNumber; }
         };
