@@ -4,6 +4,8 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
+from dotenv.main import load_dotenv as real_load_dotenv
+
 from app.reports.pdf_storage import upload_report_pdfs
 from app.storage.s3_client import S3BucketSettings
 from scripts.reports import run_daily
@@ -230,6 +232,7 @@ class RunDailyTests(unittest.TestCase):
             target.write_bytes(b"%PDF-1.7 test")
 
         with patch.dict("os.environ", {}, clear=True), patch.object(run_daily, "ENV_FILE", dotenv), \
+                patch.object(run_daily, "load_dotenv", real_load_dotenv), \
                 patch.object(run_daily.subprocess, "run", side_effect=print_page) as chromium, \
                 patch.object(run_daily, "upload_report_pdfs", return_value=keys) as upload, \
                 patch.object(run_daily.psycopg, "connect"), \
