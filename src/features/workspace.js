@@ -6,6 +6,7 @@ import Lenis from "lenis";
 import { el, state } from "./session.js";
 import { setShowArticleAnalysis } from "./news.js";
 import { activeReportDay } from "./report.js";
+import { syncHash } from "./router.js";
 let motionPreference;
 let workspaceScroll;
 let articleScroll;
@@ -178,6 +179,7 @@ function render() {
     detailTrail.push({page:renderedView || "home", y:window.scrollY});
   }
   updateView();
+  syncHash();
   const view = state.demoUser ? state.page : "login";
   if (renderedView && renderedView !== view && !motionPreference.matches) {
     const isSessionChange = view === "login" || renderedView === "login";
