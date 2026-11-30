@@ -28,7 +28,14 @@ concurrency:
 jobs:
   scale:
     runs-on: self-hosted
+    timeout-minutes: 10
     steps:
+      - name: Verify main branch for AWS OIDC
+        if: github.ref != 'refs/heads/main'
+        run: |
+          echo "::error::AWS OIDC Role(gha-u2-3)은 main 브랜치에서만 실행할 수 있습니다. (현재: ${GITHUB_REF})"
+          exit 1
+
       - name: Add Homebrew and Docker to PATH
         run: echo "/opt/homebrew/bin:/usr/local/bin" >> $GITHUB_PATH
 
@@ -46,17 +53,19 @@ jobs:
         run: |
           set -euo pipefail
 
-          # 1) 목표 minReplicas 결정
+          # 1) 목표 minReplicas 결정 (명시적 분기 — cron·입력 불일치 시 즉시 실패)
           if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
-            if [ "$INPUT_MODE" = "daytime" ]; then
-              TARGET_MIN=2
-            else
-              TARGET_MIN=1
-            fi
-          elif [ "$SCHEDULE" = "45 23 * * 0-4" ]; then
-            TARGET_MIN=2
+            case "$INPUT_MODE" in
+              daytime) TARGET_MIN=2 ;;
+              night)   TARGET_MIN=1 ;;
+              *)       echo "::error::알 수 없는 mode: ${INPUT_MODE}"; exit 1 ;;
+            esac
           else
-            TARGET_MIN=1
+            case "$SCHEDULE" in
+              "45 23 * * 0-4") TARGET_MIN=2 ;;
+              "0 9 * * 1-5")   TARGET_MIN=1 ;;
+              *)               echo "::error::알 수 없는 schedule: ${SCHEDULE}"; exit 1 ;;
+            esac
           fi
 
           # 2) 임시 kubeconfig 격리 및 EKS 연결
@@ -65,17 +74,17 @@ jobs:
           export KUBECONFIG="$TMP_DIR/kubeconfig"
           aws eks update-kubeconfig --name skala-us --region ap-northeast-2 --kubeconfig "$KUBECONFIG"
 
-          # 3) 팀 포털에서 자원을 꺼 둔 상태(replicas=0)면 깨우지 않고 스킵
-          CUR_REPLICAS=$(kubectl -n u2-3 get deploy spring-deploy --ignore-not-found -o jsonpath='{.spec.replicas}')
-          if [ "${CUR_REPLICAS:-1}" = "0" ]; then
-            echo "[INFO] spring-deploy replicas=0 (포털 자원 꺼짐 상태) → 스케일링 스킵"
-            exit 0
-          fi
-
-          # 4) React · Spring HPA minReplicas 패치
-          kubectl -n u2-3 patch hpa spring-hpa --type merge -p "{\"spec\":{\"minReplicas\":${TARGET_MIN}}}"
-          kubectl -n u2-3 patch hpa react-hpa  --type merge -p "{\"spec\":{\"minReplicas\":${TARGET_MIN}}}"
+          # 3) React · Spring HPA minReplicas 패치
+          #    ※ Deployment replicas=0(포털 자원 꺼짐) 상태여도 K8s HPA는 ScalingDisabled로 파드를 깨우지 않으므로
+          #       항상 시간대별 minReplicas를 맞춰 두어야 재기동 시 야간 2파드 과금·쿼터 초과를 막을 수 있음
+          for hpa in spring-hpa react-hpa; do
+            if [ -n "$(kubectl -n u2-3 get hpa "$hpa" --ignore-not-found -o name)" ]; then
+              kubectl -n u2-3 patch hpa "$hpa" --type merge -p "{\"spec\":{\"minReplicas\":${TARGET_MIN}}}"
+            else
+              echo "[WARN] hpa/${hpa} 없음 → 패치 스킵"
+            fi
+          done
 
           echo "[INFO] HPA minReplicas → ${TARGET_MIN} 적용 완료"
-          kubectl -n u2-3 get hpa spring-hpa react-hpa
+          kubectl -n u2-3 get hpa spring-hpa react-hpa --ignore-not-found
           kubectl -n u2-3 get pods -l 'app in (spring,react)'
