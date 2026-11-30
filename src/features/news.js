@@ -39,13 +39,23 @@ function articleAnalysis(n) {
       : ""
   }</section>`;
 }
-const kindLabel = (kind) =>
-  ({
-    뉴스: "News",
-    법령: "입법예고",
-    사이렌: "중대재해 사이렌",
-    고용노동부: "고용노동부 동향",
-  })[kind] || kind;
+const LAW_KIND_LABEL = { NOTICE: "입법·행정예고", PUBLICATION: "개정 공포", INSTRUCTION: "훈령·예규·고시" };
+// 서버 법령은 상세가 알려 주는 종류(kind)에 따라 표시를 바꾼다. 상세를 받기 전에는 "법령"
+const kindLabel = (kind, article) => {
+  if (kind === "법령" && article?.server) {
+    const d = getDetail(article).data;
+    if (d?.kind === "INSTRUCTION") return d.instructionType || LAW_KIND_LABEL.INSTRUCTION;
+    return LAW_KIND_LABEL[d?.kind] || "법령";
+  }
+  return (
+    {
+      뉴스: "News",
+      법령: "입법예고",
+      사이렌: "중대재해 사이렌",
+      고용노동부: "고용노동부 동향",
+    }[kind] || kind
+  );
+};
 const sirenFor = (n) => n.poster;
 function originalParagraphs(n) {
   return sourceTexts[n.id].paragraphs
@@ -75,10 +85,11 @@ const paragraphs = (text) =>
     .map((t) => `<p class="article-body">${safe(t)}</p>`)
     .join("");
 const section = (title, inner) => (inner ? `<section><h3>${title}</h3>${inner}</section>` : "");
-const fact = (label, value) => (value ? `<li><strong>${label}</strong> ${safe(value)}</li>` : "");
+const fact = (label, value) => (String(value ?? "").trim() ? `<li><strong>${label}</strong> ${safe(value)}</li>` : "");
+const httpUrl = (url) => (/^https?:\/\//i.test(url || "") ? url : "");
 function attachmentList(files) {
   const items = (files || [])
-    .filter((f) => f.url)
+    .filter((f) => httpUrl(f.url))
     .map((f) => {
       const title = f.filename || "첨부파일";
       return `<li><a class="notice-file" href="${safe(f.url)}" target="_blank" rel="noopener noreferrer">
@@ -90,7 +101,6 @@ function attachmentList(files) {
     .join("");
   return items ? `<div class="notice-attachments"><h3>첨부파일</h3><ul>${items}</ul></div>` : "";
 }
-const httpUrl = (url) => (/^https?:\/\//i.test(url || "") ? url : "");
 const originLink = (url, label) =>
   httpUrl(url) ? `<a class="related-link" href="${safe(url)}" target="_blank" rel="noopener noreferrer">${label} ↗</a>` : "";
 // 사이렌 상세의 관련 뉴스(오른쪽 열)와 관련 법령(사진 아래). 없으면 "없습니다", 실패하면 짧게 안내합니다
@@ -155,13 +165,32 @@ function serverDetail(n) {
       <div class="siren-context">${section("사고 개요", paragraphs(d.description || n.body) + (facts ? `<ul class="plain-list">${facts}</ul>` : ""))}${section("예방 대책", prevention ? `<ul>${prevention}</ul>` : "")}${sirenNews(n)}</div></div>`;
   }
   if (d.kind === "PUBLICATION") {
-    const items = (d.items || [])
-      .map(
-        (i) => `<details><summary>${safe(i.targetName || "")} ${safe(i.amendmentType || "")}</summary>
-        ${paragraphs(i.majorChanges)}${i.beforeText ? `<h4>개정 전</h4>${paragraphs(i.beforeText)}` : ""}${i.afterText ? `<h4>개정 후</h4>${paragraphs(i.afterText)}` : ""}</details>`,
-      )
+    const items = d.items || [];
+    const list = items
+      .map((i, idx) => {
+        const facts = [fact("공포일", i.promulgationDate), fact("시행일", i.effectiveDate), fact("소관", i.issuingOrganization)].join("");
+        // 개정 전이 없으면 신설 조항이다
+        // 공백만 있는 값은 paragraphs()가 걸러 주므로, 결과 문자열로 있는지 판단한다
+        const before = paragraphs(i.beforeText);
+        const after = paragraphs(i.afterText);
+        const compare =
+          before || after
+            ? `<div class="law-comparison"><div><h4>개정 전</h4>${before || '<p class="small muted">없음 (신설)</p>'}</div><div><h4>개정 후</h4>${after || '<p class="small muted">-</p>'}</div></div>`
+            : "";
+        const heading = [i.targetName, i.amendmentType].map((t) => String(t || "").trim()).filter(Boolean).join(" · ") || `항목 ${idx + 1}`;
+        return `<details${items.length === 1 ? " open" : ""}><summary>${safe(heading)}</summary>${facts ? `<ul class="plain-list">${facts}</ul>` : ""}${paragraphs(i.majorChanges)}${compare}</details>`;
+      })
       .join("");
-    return section("제·개정 항목", items);
+    return section("제·개정 항목", list) || paragraphs(n.body);
+  }
+  if (d.kind === "INSTRUCTION") {
+    const facts = [fact("종류", d.instructionType), fact("번호", d.ruleNumber), fact("담당 부서", d.departmentName)].join("");
+    const body = paragraphs(d.bodyText);
+    const files = attachmentList(d.attachments);
+    // 훈령·예규·고시는 본문이 짧고 실제 내용이 첨부파일에 있는 경우가 많다
+    const hint = !body && files ? '<p class="small muted">상세 내용은 아래 첨부파일에서 확인할 수 있어요.</p>' : "";
+    const content = section("본문", body) + hint + files || paragraphs(n.body);
+    return (facts ? `<ul class="plain-list">${facts}</ul>` : "") + content;
   }
   const dates = [
     fact("공고일", d.announcedOn),
