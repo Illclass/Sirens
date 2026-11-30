@@ -12,5 +12,6 @@ public record ReportMailRecipientResponse(
         String emailStatus, // SENT / FAILED / UNKNOWN / PENDING / SENDING / RETRY (DB 값 그대로)
         String emailLastError, // 최근 실패 사유, 성공했으면 null
         int emailAttemptCount, // 발송 시도 횟수
-        OffsetDateTime emailedAt) { // 발송 성공 시각, 성공 전이면 null
+        OffsetDateTime emailedAt, // 발송 성공 시각, 성공 전이면 null
+        OffsetDateTime readAt) { // 받은 소식에서 처음 연 시각, 안 읽었으면 null
 }

@@ -19,6 +19,9 @@ import com.safesiren.backend.global.security.JwtProvider;
 import com.safesiren.backend.notification.dto.ReportMailStatusFilter;
 import com.safesiren.backend.notification.dto.ReportMailSummaryResponse;
 import com.safesiren.backend.notification.service.AdminReportMailService;
+import com.safesiren.backend.report.entity.ReportType;
+import com.safesiren.backend.report.dto.ReportDetailResponse;
+import java.time.OffsetDateTime;
 import java.time.LocalDate;
 import java.util.List;
 import org.junit.jupiter.api.Test;
@@ -146,6 +149,53 @@ class AdminReportMailControllerTest {
                 .willThrow(new BusinessException(ErrorCode.COMMON_NOT_FOUND));
 
         mockMvc.perform(get(URL + "/999999").with(user("1").roles("ADMIN")))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.error.code").value("COMMON_NOT_FOUND"));
+    }
+    
+    // ===== 읽음 필드 JSON 키 =====
+
+    @Test
+    void 요약_응답에_lastReadAt_이_들어감() throws Exception {
+        LocalDate date = LocalDate.of(2026, 11, 26);
+        var summary = new ReportMailSummaryResponse.ReportMailSummary(102L, ReportType.CUSTOM, date, "M1", "경영·KPI",
+                "제목", 1, 1, 0, 0, OffsetDateTime.parse("2026-11-26T08:21:12+09:00"),
+                1, OffsetDateTime.parse("2026-11-26T09:12:30+09:00"));
+        given(adminReportMailService.getSummary(date)).willReturn(new ReportMailSummaryResponse(date, List.of(summary)));
+
+        mockMvc.perform(get(URL).param("date", "2026-11-26").with(user("1").roles("ADMIN")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.reports[0].lastReadAt").value("2026-11-26T09:12:30+09:00"))
+                .andExpect(jsonPath("$.data.reports[0].readCount").value(1));
+    }
+
+    // ===== ADMIN-03 =====
+
+    @Test
+    void 관리자는_리포트_본문_조회_200() throws Exception {
+        given(adminReportMailService.getReport(102L)).willReturn(new ReportDetailResponse(102L, ReportType.CUSTOM,
+                LocalDate.of(2026, 11, 26), new ReportDetailResponse.Domain("M1", "경영·KPI"),
+                "제목", "요약", List.of(), null, null, null));
+
+        mockMvc.perform(get(URL + "/102/report").with(user("1").roles("ADMIN")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.reportId").value(102))
+                .andExpect(jsonPath("$.data.domain.code").value("M1"));
+    }
+
+    @Test
+    void 일반_사용자는_리포트_본문_403() throws Exception {
+        mockMvc.perform(get(URL + "/102/report").with(user("1").roles("USER")))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.error.code").value("AUTH_FORBIDDEN"));
+        verifyNoInteractions(adminReportMailService);
+    }
+
+    @Test
+    void 없는_리포트_본문은_404() throws Exception {
+        given(adminReportMailService.getReport(999999L)).willThrow(new BusinessException(ErrorCode.COMMON_NOT_FOUND));
+
+        mockMvc.perform(get(URL + "/999999/report").with(user("1").roles("ADMIN")))
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.error.code").value("COMMON_NOT_FOUND"));
     }
