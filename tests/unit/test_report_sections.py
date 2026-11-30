@@ -319,6 +319,7 @@ class CompanyIndexTests(unittest.TestCase):
         bundle["evidence"].update({
             "press:routed": {**press, "title": "중대재해 취약현장 일제 불시점검", "suggested_routes": ["GOV-PO"]},
             "press:title": {**press, "title": "겨울 배달 노동자 이륜차 안전 점검", "suggested_routes": []},
+            "press:device": {**press, "title": "고소작업대 과부하방지장치 위법 개조 적발", "suggested_routes": []},
             "press:off": {**press, "title": "폴리텍대학 뿌리산업센터 개소", "suggested_routes": []},
             "press:insurance": {**press, "title": "일하는 사람의 든든한 사회안전매트", "suggested_routes": []},
             "press:audit": {**press, "title": "일터의 안전부터 공공의 책임을 위한 감사 협력", "suggested_routes": []},
@@ -327,7 +328,8 @@ class CompanyIndexTests(unittest.TestCase):
 
         markup = render_index(bundle)
 
-        for title in ("중대재해 취약현장 일제 불시점검", "겨울 배달 노동자 이륜차 안전 점검", "예전 리포트의 보도자료"):
+        for title in ("중대재해 취약현장 일제 불시점검", "겨울 배달 노동자 이륜차 안전 점검", "고소작업대 과부하방지장치 위법 개조 적발",
+                      "예전 리포트의 보도자료"):
             self.assertIn(title, markup)
         for title in ("폴리텍대학 뿌리산업센터 개소", "일하는 사람의 든든한 사회안전매트", "공공의 책임을 위한 감사 협력"):
             self.assertNotIn(title, markup)
