@@ -3,6 +3,9 @@ package com.safesiren.backend.notification.controller;
 import com.safesiren.backend.global.common.ApiResponse;
 import com.safesiren.backend.notification.dto.MailDetailResponse;
 import com.safesiren.backend.notification.dto.MailListResponse;
+import com.safesiren.backend.notification.dto.MailTypeFilter;
+import jakarta.validation.constraints.Max;
+import jakarta.validation.constraints.Min;
 import com.safesiren.backend.notification.service.UserMailService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
@@ -25,10 +28,10 @@ public class UserMailController {
     @GetMapping
     public ResponseEntity<ApiResponse<MailListResponse>> getMyMails(
             @AuthenticationPrincipal Long userId,
-            @RequestParam(defaultValue = "ALL") String type, // ALL / DAILY / CUSTOM
+            @RequestParam(defaultValue = "ALL") MailTypeFilter type, // ALL / DAILY / CUSTOM, 그 외 400
             @RequestParam(defaultValue = "false") boolean unread, // 형식이 틀리면 400
-            @RequestParam(defaultValue = "1") int page,
-            @RequestParam(defaultValue = "20") int size) {
+            @RequestParam(defaultValue = "1") @Min(1) int page, // 0 이하 400
+            @RequestParam(defaultValue = "20") @Min(1) @Max(100) int size) { // 1~100 밖이면 400
         return ResponseEntity.ok(ApiResponse.of(userMailService.getMyMails(userId, type, unread, page, size)));
     }
 

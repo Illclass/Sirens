@@ -33,6 +33,8 @@ public interface NotificationRepository extends JpaRepository<Notification, Long
     /**
      * MAIL-01: 받은 소식 목록
      * 정렬: 리포트 날짜 최신 → 같은 날 DAILY 먼저 → 발송 최신 → 번호 큰 순
+     * ⚠ 정렬은 쿼리에 고정 (case 식이라 Sort 로 표현 불가). Pageable 은 정렬 없이 PageRequest.of(page, size) 로 넘길 것.
+     *   Sort 를 넣으면 order by 끝에 덧붙어, 필드명이면 SQL 오류(500), 컬럼명이면 notification_id 뒤라 효과 없음
      */
     @Query(value = """
             select n.notification_id       as "notificationId",

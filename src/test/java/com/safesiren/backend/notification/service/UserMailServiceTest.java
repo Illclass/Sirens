@@ -23,6 +23,7 @@ import com.safesiren.backend.notification.repository.NotificationRepository.Inbo
 import com.safesiren.backend.report.dto.ReportDetailResponse;
 import com.safesiren.backend.report.entity.ReportType;
 import com.safesiren.backend.report.service.ReportService;
+import com.safesiren.backend.notification.dto.MailTypeFilter;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
@@ -31,8 +32,7 @@ import java.util.Optional;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.CsvSource;
-import org.junit.jupiter.params.provider.ValueSource;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -58,37 +58,20 @@ class UserMailServiceTest {
     void type_ALL_은_null_로_넘김() {
         givenEmptyList();
 
-        userMailService.getMyMails(1L, "ALL", false, 1, 20);
+        userMailService.getMyMails(1L, MailTypeFilter.ALL, false, 1, 20);
 
+        // 정렬 없는 PageRequest 로 호출하는지도 함께 확인 (Sort 를 넣으면 실패)
         verify(notificationRepository).findInboxReportMails(eq(1L), isNull(), eq(false), eq(PageRequest.of(0, 20)));
     }
 
     @ParameterizedTest
-    @ValueSource(strings = { "DAILY", "CUSTOM" })
-    void type_DAILY_CUSTOM_과_unread_는_그대로_넘김(String type) {
+    @EnumSource(value = MailTypeFilter.class, names = { "DAILY", "CUSTOM" })
+    void type_DAILY_CUSTOM_과_unread_는_그대로_넘김(MailTypeFilter type) {
         givenEmptyList();
 
         userMailService.getMyMails(1L, type, true, 2, 10);
 
-        verify(notificationRepository).findInboxReportMails(eq(1L), eq(type), eq(true), eq(PageRequest.of(1, 10)));
-    }
-
-    @ParameterizedTest
-    @ValueSource(strings = { "daily", "REPORT", "" })
-    void 허용되지_않은_type_은_400(String type) {
-        assertThatThrownBy(() -> userMailService.getMyMails(1L, type, false, 1, 20))
-                .isInstanceOf(BusinessException.class)
-                .extracting("errorCode").isEqualTo(ErrorCode.COMMON_VALIDATION);
-        verifyNoInteractions(notificationRepository);
-    }
-
-    @ParameterizedTest
-    @CsvSource({ "0, 20", "1, 0", "1, 101" })
-    void page_size_범위를_벗어나면_400(int page, int size) {
-        assertThatThrownBy(() -> userMailService.getMyMails(1L, "ALL", false, page, size))
-                .isInstanceOf(BusinessException.class)
-                .extracting("errorCode").isEqualTo(ErrorCode.COMMON_VALIDATION);
-        verifyNoInteractions(notificationRepository);
+        verify(notificationRepository).findInboxReportMails(eq(1L), eq(type.name()), eq(true), eq(PageRequest.of(1, 10)));
     }
 
     @Test
@@ -100,7 +83,7 @@ class UserMailServiceTest {
                 .willReturn(new PageImpl<>(List.of(daily, custom), PageRequest.of(0, 20), 2));
         given(notificationRepository.countInbox(1L)).willReturn(counts(1, 1, 1));
 
-        MailListResponse res = userMailService.getMyMails(1L, "ALL", false, 1, 20);
+        MailListResponse res = userMailService.getMyMails(1L, MailTypeFilter.ALL, false, 1, 20);
 
         MailListResponse.Item d = res.items().get(0);
         assertThat(d.domain()).isNull(); // DAILY 는 분야 없음

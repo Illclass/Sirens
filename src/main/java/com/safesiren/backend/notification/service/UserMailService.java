@@ -4,6 +4,7 @@ import com.safesiren.backend.global.exception.BusinessException;
 import com.safesiren.backend.global.exception.ErrorCode;
 import com.safesiren.backend.notification.dto.MailDetailResponse;
 import com.safesiren.backend.notification.dto.MailListResponse;
+import com.safesiren.backend.notification.dto.MailTypeFilter;
 import com.safesiren.backend.notification.entity.Notification;
 import com.safesiren.backend.notification.repository.NotificationRepository;
 import com.safesiren.backend.notification.repository.NotificationRepository.InboxCountRow;
@@ -14,7 +15,6 @@ import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneId;
 import java.util.List;
-import java.util.Set;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
@@ -29,21 +29,17 @@ public class UserMailService {
     private static final ZoneId SEOUL = ZoneId.of("Asia/Seoul");
     private static final String TYPE_REPORT = "REPORT";
     private static final String STATUS_SENT = "SENT";
-    private static final Set<String> REPORT_TYPES = Set.of("DAILY", "CUSTOM");
 
     private final NotificationRepository notificationRepository;
     private final ReportService reportService;
 
     /** MAIL-01: 받은 소식 목록 */
     @Transactional(readOnly = true)
-    public MailListResponse getMyMails(Long userId, String type, boolean unread, int page, int size) {
-        if (page < 1 || size < 1 || size > 100) {
-            throw new BusinessException(ErrorCode.COMMON_VALIDATION);
-        }
-        String reportType = toReportType(type); // ALL → null
-
+    public MailListResponse getMyMails(Long userId, MailTypeFilter type, boolean unread, int page, int size) {
+        // type·page·size 검증은 컨트롤러에서 함 (틀리면 400 + fieldErrors)
         Page<InboxMailRow> result = notificationRepository.findInboxReportMails(
-                userId, reportType, unread, PageRequest.of(page - 1, size));
+                userId, type.reportType(), unread, // ALL → null
+                PageRequest.of(page - 1, size)); // 정렬 없는 Pageable (정렬은 쿼리에 고정)
         InboxCountRow counts = notificationRepository.countInbox(userId); // 필터 없이 전체
 
         List<MailListResponse.Item> items = result.getContent().stream()
@@ -83,17 +79,6 @@ public class UserMailService {
                 toSeoul(notification.getEmailedAt()),
                 true,
                 report);
-    }
-
-    /** ALL → null, DAILY·CUSTOM → 그대로, 그 밖은 400 */
-    private String toReportType(String type) {
-        if (type == null || "ALL".equals(type)) {
-            return null;
-        }
-        if (!REPORT_TYPES.contains(type)) {
-            throw new BusinessException(ErrorCode.COMMON_VALIDATION);
-        }
-        return type;
     }
 
     private MailListResponse.Item toItem(InboxMailRow row) {

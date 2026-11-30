@@ -18,10 +18,13 @@ import com.safesiren.backend.notification.dto.MailListResponse;
 import com.safesiren.backend.notification.service.UserMailService;
 import com.safesiren.backend.report.dto.ReportDetailResponse;
 import com.safesiren.backend.report.entity.ReportType;
+import com.safesiren.backend.notification.dto.MailTypeFilter;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.util.List;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
 import org.springframework.boot.test.mock.mockito.MockBean;
@@ -59,13 +62,19 @@ class UserMailControllerTest {
         verifyNoInteractions(userMailService);
     }
 
-    @Test
-    void unread_형식이_틀리면_400() throws Exception {
-        mockMvc.perform(get(URL).param("unread", "abc").with(loginAs(7L)))
+    /**
+     * 잘못된 값마다 1번씩 돎: 400 이고 fieldErrors 에 그 파라미터 이름이 담김
+     * - type·unread: 변환 실패 (MethodArgumentTypeMismatchException)
+     * - page·size: @Min/@Max 위반 (HandlerMethodValidationException)
+     */
+    @ParameterizedTest
+    @CsvSource({ "type, FOO", "type, daily", "unread, abc", "page, 0", "size, 0", "size, 101" })
+    void 잘못된_파라미터는_400_이고_fieldErrors_에_이름이_담김(String name, String value) throws Exception {
+        mockMvc.perform(get(URL).param(name, value).with(loginAs(7L)))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.error.code").value("COMMON_VALIDATION"))
-                .andExpect(jsonPath("$.error.fieldErrors[0].field").value("unread"));
-        verifyNoInteractions(userMailService);
+                .andExpect(jsonPath("$.error.fieldErrors[0].field").value(name));
+        verifyNoInteractions(userMailService); // 400 이면 서비스까지 안 감
     }
 
     @Test
@@ -83,7 +92,7 @@ class UserMailControllerTest {
                 .andExpect(jsonPath("$.data.countByType.DAILY").value(0))
                 .andExpect(jsonPath("$.data.countByType.CUSTOM").value(1));
 
-        verify(userMailService).getMyMails(7L, "ALL", false, 1, 20); // 기본값
+        verify(userMailService).getMyMails(7L, MailTypeFilter.ALL, false, 1, 20); // 기본값
     }
 
     @Test
