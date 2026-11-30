@@ -88,6 +88,7 @@ public class AdminReportMailService {
                 countOrZero(row.getFailedCount()),
                 countOrZero(row.getPendingCount()),
                 toKst(row.getLastSentAt()),
+                countOrZero(row.getReadCount()),
                 toKst(row.getLastReadAt()));
     }
 

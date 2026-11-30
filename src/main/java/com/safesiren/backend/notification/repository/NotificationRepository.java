@@ -209,6 +209,7 @@ public interface NotificationRepository extends JpaRepository<Notification, Long
                    count(*) filter (where n.email_status in ('FAILED', 'UNKNOWN'))           as "failedCount",
                    count(*) filter (where n.email_status in ('PENDING', 'SENDING', 'RETRY')) as "pendingCount",
                    max(n.emailed_at) as "lastSentAt",
+                   count(*) filter (where n.read_at is not null)                             as "readCount",
                    max(n.read_at)    as "lastReadAt"
             from report r
             left join work_domain wd on wd.domain_code = r.domain_code
@@ -312,6 +313,8 @@ public interface NotificationRepository extends JpaRepository<Notification, Long
         Long getPendingCount();
 
         Instant getLastSentAt(); // 성공한 메일이 없으면 null
+
+        Long getReadCount(); // 읽은 사람 수 (받은 소식에서 처음 연 사람)
 
         Instant getLastReadAt(); // 가장 늦게 읽은 시각, 아무도 안 읽었으면 null
     }

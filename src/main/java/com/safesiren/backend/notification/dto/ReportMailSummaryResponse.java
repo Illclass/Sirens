@@ -26,6 +26,7 @@ public record ReportMailSummaryResponse(
             long failedCount, // 실패: FAILED + UNKNOWN
             long pendingCount, // 진행·재시도 중: PENDING + SENDING + RETRY
             OffsetDateTime lastSentAt, // 가장 늦게 성공한 발송 시각, 없으면 null
+            long readCount, // 읽은 사람 수 (받은 소식에서 처음 연 사람). 화면은 readCount / sentCount
             OffsetDateTime lastReadAt) { // 가장 늦게 읽은 시각, 아무도 안 읽었으면 null
     }
 }

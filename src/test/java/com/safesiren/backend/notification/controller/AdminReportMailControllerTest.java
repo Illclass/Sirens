@@ -160,13 +160,13 @@ class AdminReportMailControllerTest {
         LocalDate date = LocalDate.of(2026, 11, 26);
         var summary = new ReportMailSummaryResponse.ReportMailSummary(102L, ReportType.CUSTOM, date, "M1", "경영·KPI",
                 "제목", 1, 1, 0, 0, OffsetDateTime.parse("2026-11-26T08:21:12+09:00"),
-                OffsetDateTime.parse("2026-11-26T09:12:30+09:00"));
+                1, OffsetDateTime.parse("2026-11-26T09:12:30+09:00"));
         given(adminReportMailService.getSummary(date)).willReturn(new ReportMailSummaryResponse(date, List.of(summary)));
 
         mockMvc.perform(get(URL).param("date", "2026-11-26").with(user("1").roles("ADMIN")))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.reports[0].lastReadAt").value("2026-11-26T09:12:30+09:00"))
-                .andExpect(jsonPath("$.data.reports[0].readCount").doesNotExist());
+                .andExpect(jsonPath("$.data.reports[0].readCount").value(1));
     }
 
     // ===== ADMIN-03 =====

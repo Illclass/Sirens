@@ -115,20 +115,22 @@ class AdminReportMailServiceTest {
     void 요약에_마지막_읽은_시각을_한국시간으로_담음() {
         LocalDate date = LocalDate.of(2026, 11, 26);
         given(notificationRepository.findReportMailSummaries(date))
-                .willReturn(List.of(summaryRow(Instant.parse("2026-11-26T00:12:30Z"))));
+                .willReturn(List.of(summaryRow(1L, Instant.parse("2026-11-26T00:12:30Z"))));
 
         var report = adminReportMailService.getSummary(date).reports().get(0);
 
+        assertThat(report.readCount()).isEqualTo(1);
         assertThat(report.lastReadAt()).isEqualTo(OffsetDateTime.parse("2026-11-26T09:12:30+09:00")); // KST
     }
 
     @Test
     void 아무도_안_읽었으면_lastReadAt_null() {
         LocalDate date = LocalDate.of(2026, 11, 26);
-        given(notificationRepository.findReportMailSummaries(date)).willReturn(List.of(summaryRow(null)));
+        given(notificationRepository.findReportMailSummaries(date)).willReturn(List.of(summaryRow(0L, null)));
 
         var report = adminReportMailService.getSummary(date).reports().get(0);
 
+        assertThat(report.readCount()).isZero();
         assertThat(report.lastReadAt()).isNull();
     }
 
@@ -169,7 +171,7 @@ class AdminReportMailServiceTest {
     // ===== 도우미 =====
 
     /** 가짜 집계 한 줄 (M1 리포트, 1명에게 발송 성공) */
-    private static ReportMailSummaryRow summaryRow(Instant lastReadAt) {
+    private static ReportMailSummaryRow summaryRow(Long readCount, Instant lastReadAt) {
         return new ReportMailSummaryRow() {
             public Long getReportId() { return 102L; }
             public String getReportType() { return "CUSTOM"; }
@@ -181,6 +183,7 @@ class AdminReportMailServiceTest {
             public Long getFailedCount() { return 0L; }
             public Long getPendingCount() { return 0L; }
             public Instant getLastSentAt() { return Instant.parse("2026-11-25T23:21:12Z"); }
+            public Long getReadCount() { return readCount; }
             public Instant getLastReadAt() { return lastReadAt; }
         };
     }
