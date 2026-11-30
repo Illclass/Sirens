@@ -1,6 +1,7 @@
 import { apiClient } from "../api/client";
 import { suggestedShareReason } from "./mail.js";
 import { render } from "./workspace.js";
+import { followHash, pageFromHash } from "./router.js";
 const mappings = [
   {
     id: "M1",
@@ -551,6 +552,9 @@ export function initSession() {
     )
   )
     state.page = state.role === "worker" ? "inbox" : "home";
+  // 주소에 화면 이름(#inbox 등)이 있으면 새로고침해도 그 화면을 연다
+  const hashPage = pageFromHash();
+  if (hashPage && state.demoUser) state.page = hashPage;
   state.savedNews ??= [];
   state.demoUser ??= null;
   state.loginError = "";
@@ -664,10 +668,7 @@ export function initSession() {
         render();
       }
     });
-    window.addEventListener("hashchange", () => {
-      if (location.hash === "#home") state.page = "home";
-      render();
-    });
+    window.addEventListener("hashchange", () => followHash(render));
   });
 }
 function setMobileNewsDetail(value) {

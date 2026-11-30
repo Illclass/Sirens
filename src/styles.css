@@ -1707,50 +1707,8 @@ select {
     rgb(235 242 251 / 82%)
   );
   --glass-rim: rgb(92 114 145 / 42%);
-  --workspace-wash: linear-gradient(
-    115deg,
-    rgb(176 194 216 / 92%),
-    rgb(204 216 234 / 92%) 52%,
-    rgb(171 189 213 / 92%)
-  );
 }
 
-.shell:not(.logged-out)::before {
-  content: "";
-  position: fixed;
-  inset: -20px 0;
-  z-index: -1;
-  pointer-events: none;
-  transform: translateY(var(--workspace-drift, 0px));
-  background-color: #5266a8;
-  background-blend-mode: normal, normal, luminosity;
-  background-image:
-    url("/assets/7c7987bb0c6cdf54.png"),
-    var(
-      --workspace-wash,
-      linear-gradient(
-        115deg,
-        rgb(62 79 111 / 88%),
-        rgb(108 129 159 / 89%) 52%,
-        rgb(59 73 103 / 88%)
-      )
-    ),
-    url("/assets/98fc5400001b00fc.jpg");
-  background-size:
-    64px 64px,
-    cover,
-    cover;
-  background-position:
-    center,
-    center,
-    center 45%;
-  background-repeat: repeat, no-repeat, no-repeat;
-}
-@media (prefers-reduced-motion: reduce) {
-  .shell:not(.logged-out)::before {
-    transform: none;
-  }
-}
 .shell:not(.logged-out) .main {
   background: transparent;
 }
@@ -1774,12 +1732,6 @@ select {
 .shell:not(.logged-out) .logo,
 .shell:not(.logged-out) .logo > span {
   color: var(--glass-ink);
-}
-
-.shell.logged-out .main {
-  background:
-    linear-gradient(rgb(13 21 40 / 26%), rgb(13 21 40 / 48%)),
-    url("/assets/c10b7fff1c54e9cb.jpg") center / cover no-repeat #14213b;
 }
 
 .logged-out .demo-login {

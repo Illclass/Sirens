@@ -37,6 +37,7 @@ import { Fragment, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { flushSync } from "react-dom";
 import { featureNodes } from "./FeatureContent";
+import { syncHash } from "./features/router.js";
 const navigation = [
   ["home", "홈"],
   ["news", "수집 소식"],
@@ -390,6 +391,8 @@ function update() {
 }
 setWorkspaceRenderer(update);
 update();
+// 처음 열 때도 주소를 현재 화면에 맞춘다(없으면 #home, 로그아웃 상태면 비움)
+syncHash();
 configureWorkspaceScroll();
 // 새로고침해도 서버 기준으로 로그인 상태를 다시 확인한다. (데모 로그인은 제외)
 if (!DEMO_LOGIN) refreshSession();
