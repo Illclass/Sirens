@@ -39,13 +39,23 @@ function articleAnalysis(n) {
       : ""
   }</section>`;
 }
-const kindLabel = (kind) =>
-  ({
-    뉴스: "News",
-    법령: "입법예고",
-    사이렌: "중대재해 사이렌",
-    고용노동부: "고용노동부 동향",
-  })[kind] || kind;
+const LAW_KIND_LABEL = { NOTICE: "입법·행정예고", PUBLICATION: "개정 공포", INSTRUCTION: "훈령·예규·고시" };
+// 서버 법령은 상세가 알려 주는 종류(kind)에 따라 표시를 바꾼다. 상세를 받기 전에는 "법령"
+const kindLabel = (kind, article) => {
+  if (kind === "법령" && article?.server) {
+    const d = getDetail(article).data;
+    if (d?.kind === "INSTRUCTION") return d.instructionType || LAW_KIND_LABEL.INSTRUCTION;
+    return LAW_KIND_LABEL[d?.kind] || "법령";
+  }
+  return (
+    {
+      뉴스: "News",
+      법령: "입법예고",
+      사이렌: "중대재해 사이렌",
+      고용노동부: "고용노동부 동향",
+    }[kind] || kind
+  );
+};
 const sirenFor = (n) => n.poster;
 function originalParagraphs(n) {
   return sourceTexts[n.id].paragraphs
@@ -155,13 +165,27 @@ function serverDetail(n) {
       <div class="siren-context">${section("사고 개요", paragraphs(d.description || n.body) + (facts ? `<ul class="plain-list">${facts}</ul>` : ""))}${section("예방 대책", prevention ? `<ul>${prevention}</ul>` : "")}${sirenNews(n)}</div></div>`;
   }
   if (d.kind === "PUBLICATION") {
-    const items = (d.items || [])
-      .map(
-        (i) => `<details><summary>${safe(i.targetName || "")} ${safe(i.amendmentType || "")}</summary>
-        ${paragraphs(i.majorChanges)}${i.beforeText ? `<h4>개정 전</h4>${paragraphs(i.beforeText)}` : ""}${i.afterText ? `<h4>개정 후</h4>${paragraphs(i.afterText)}` : ""}</details>`,
-      )
+    const items = d.items || [];
+    const list = items
+      .map((i) => {
+        const facts = [fact("공포일", i.promulgationDate), fact("시행일", i.effectiveDate), fact("소관", i.issuingOrganization)].join("");
+        // 개정 전이 없으면 신설 조항이다
+        const compare =
+          i.beforeText || i.afterText
+            ? `<div class="law-comparison"><div><h4>개정 전</h4>${i.beforeText ? paragraphs(i.beforeText) : '<p class="small muted">없음 (신설)</p>'}</div><div><h4>개정 후</h4>${i.afterText ? paragraphs(i.afterText) : '<p class="small muted">-</p>'}</div></div>`
+            : "";
+        return `<details${items.length === 1 ? " open" : ""}><summary>${safe([i.targetName, i.amendmentType].filter(Boolean).join(" · "))}</summary>${facts ? `<ul class="plain-list">${facts}</ul>` : ""}${paragraphs(i.majorChanges)}${compare}</details>`;
+      })
       .join("");
-    return section("제·개정 항목", items);
+    return section("제·개정 항목", list) || paragraphs(n.body);
+  }
+  if (d.kind === "INSTRUCTION") {
+    const facts = [fact("종류", d.instructionType), fact("번호", d.ruleNumber), fact("담당 부서", d.departmentName)].join("");
+    const body = paragraphs(d.bodyText);
+    const files = attachmentList(d.attachments);
+    // 훈령·예규·고시는 본문이 짧고 실제 내용이 첨부파일에 있는 경우가 많다
+    const hint = !body && files ? '<p class="small muted">상세 내용은 아래 첨부파일에서 확인할 수 있어요.</p>' : "";
+    return (facts ? `<ul class="plain-list">${facts}</ul>` : "") + section("본문", body) + hint + files || paragraphs(n.body);
   }
   const dates = [
     fact("공고일", d.announcedOn),

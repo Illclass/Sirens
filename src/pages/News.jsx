@@ -27,7 +27,7 @@ function ArticleDetail({ article }) {
         ← 소식 목록
       </button>
       <p className="news-category">
-        {kindLabel(kind)}
+        {kindLabel(kind, article)}
         {siren && (
           <>
             {" · "}
