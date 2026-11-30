@@ -7,7 +7,7 @@ from unittest.mock import MagicMock
 from app.reports.agent_cases import OFFICIAL_TYPES, official_type, order_cases
 from app.reports.agent_generation import STATISTICS_EVIDENCE, AgentCaseReport, statistics_evidence, write_case_report
 from tests.unit.test_agent_statistics import dataset
-from app.reports.agent_patterns import pattern_evidence
+from app.reports.agent_patterns import pattern_evidence, weak_pattern
 from app.reports.agent_statistics import build_statistics
 
 
@@ -142,6 +142,27 @@ class CaseReportTests(unittest.TestCase):
 
         self.assertEqual(written["report"]["findings"], [])
         self.assertIn("판정", written["dropped"][0]["reason"])
+
+    def test_headline_that_repeats_the_summary_is_rewritten_or_dropped(self):
+        summary_like = report(headline=[finding("11월 13일 비계에서 작업자가 사망했다.", "siren:s1")])
+
+        written = write_case_report(investigation(), client=client_returning(summary_like, summary_like),
+                                    model="gpt-test")
+
+        self.assertEqual(written["report"]["headline"], [])
+        self.assertIn("헤드라인이 사고 개요", written["dropped"][0]["reason"])
+
+    def test_headline_mode_follows_pattern_strength(self):
+        weak = {"sirens": {"judgments": {"repeated": False, "rare_industry": False, "rare_time_band": False}},
+                "cases": {"enough_for_factors": False}}
+        strong = {"sirens": {"judgments": {"repeated": False, "rare_industry": True, "rare_time_band": False}},
+                  "cases": {"enough_for_factors": False}}
+
+        self.assertTrue(weak_pattern(weak))
+        self.assertFalse(weak_pattern(strong))
+        self.assertTrue(weak_pattern(None))
+        self.assertEqual(write_case_report(investigation(), client=client_returning(report()),
+                                           model="gpt-test")["headline_mode"], "risk")
 
     def test_title_with_numbers_is_blanked(self):
         written = write_case_report(investigation(), client=client_returning(report(title="11월 13일 김해 추락")),

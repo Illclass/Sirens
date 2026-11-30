@@ -155,6 +155,16 @@ def case_pattern(cases, keyword=None):
             "representative": representative}
 
 
+def weak_pattern(patterns):
+    """같은 작업 반복도, 업종·시간대의 드묾도, 재해조사 반복 원인도 없으면 패턴이 약한 사고입니다."""
+
+    if not patterns:
+        return True
+
+    judgments = patterns["sirens"]["judgments"]
+    return not (any(judgments.values()) or patterns["cases"]["enough_for_factors"])
+
+
 def load_type_sirens(connection, accident_type, as_of):
     rows = connection.execute(
         """

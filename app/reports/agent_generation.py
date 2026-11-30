@@ -9,6 +9,7 @@
 문장마다 인용한 근거가 있는지, 숫자가 인용한 근거에 그대로 있는지 write_with_evidence가 검사하고,
 통과하지 못한 문장은 보고서에서 빼고 dropped에 남깁니다.
 """
+import re
 from contextlib import nullcontext
 from datetime import date
 
@@ -18,7 +19,7 @@ from app.agents.evidence import Evidence, Trace
 from app.agents.incident import investigate_incident
 from app.agents.llm import DEFAULT_MODEL, make_client
 from app.agents.writing import write_with_evidence
-from app.reports.agent_patterns import build_patterns, pattern_evidence
+from app.reports.agent_patterns import build_patterns, pattern_evidence, weak_pattern
 
 STATISTICS_EVIDENCE = "stat:agent"
 QUARTER_NAMES = {1: "1분기(1~3월)", 2: "2분기(4~6월)", 3: "3분기(7~9월)", 4: "4분기(10~12월)"}
@@ -27,7 +28,11 @@ REPORT_GOAL = """안전 담당자가 읽는 사고 분석 보고서를 보고서
 분석의 중심은 데이터 패턴이다. pattern:sirens(최근 1년 공개 사이렌 사고), pattern:cases(재해조사보고서 반복 원인·대책),
 case:<번호>(대표 재해조사보고서 원문)를 적극 인용해, 이 사고가 반복되는 패턴 안에 있는지 밖에 있는지와 그 의미를 짚는다.
 - title: 지역·작업·사고 형태를 담은 제목(25자 이내, 숫자 없이). 예: "거제 조선소 비계 자재 유도 중 추락".
-- headline: 핵심 발견 한 줄 1개(60자 이내). 사실과 숫자로 쓴다. 예: "최근 1년 비계 추락 17건은 모두 건설업, 이번은 조선업 현장".
+- headline: 한 줄 1개(60자 이내). investigation_notes의 headline_mode를 따른다.
+  · finding: 가장 중요한 핵심 발견을 사실과 숫자로 쓴다. 예: "최근 1년 비계 추락 17건은 모두 건설업, 이번 사고는 제조업이다".
+  · risk: 데이터 패턴이 약한 사고다. 이 사고의 위험 지점과 핵심 조치를 한 줄로 쓴다.
+    예: "도로포장 롤러 후진 구역에 작업자 진입 — 후진 동선과 작업 구역 분리가 관건".
+  어느 경우든 사고 시각·날짜·피해("사망했다")를 되풀이하지 않는다(그 내용은 summary에 쓴다).
 - summary: 사고 개요 1개. 언제·어디서·어떤 작업 중·어떤 피해였는지 1~2문장. 검증 기사에 작업 경위가 있으면 "보도에 따르면"으로 덧붙인다.
 - findings: 핵심 발견 2~3개. 각각 숫자 하나 이상과 그 의미를 2문장으로 쓰고, reason에 이 발견을 고른 이유를
   숫자 없이 한 구절로 쓴다(화면에는 나오지 않고 판단 기록으로 남는다). 후보는 다음 네 가지다:
@@ -143,14 +148,26 @@ def statistics_evidence(statistics, official_type, accident_month=None):
 
 
 JUDGMENT_WORDS = ("판정", "변화 큼", "변화 작음", "드묾", "흔함")
+# 헤드라인이 사고 개요(시각·날짜·피해)를 되풀이하는지 봅니다.
+SUMMARY_LIKE = re.compile(r"\d{1,2}\s*시(?:\s*\d{1,2}\s*분)?\s*경?|\d{1,2}:\d{2}|\d{1,2}\s*월\s*\d{1,2}\s*일|사망했|숨졌|숨진|목숨")
 
 
 def _judgment_check(field, item, trace):
-    """근거의 판정 줄은 고르는 기준일 뿐이므로 본문에 판정 문구가 그대로 나오면 다시 쓰게 합니다."""
+    """본문에 내부 판정 문구가 나오거나, 헤드라인이 사고 개요를 되풀이하면 다시 쓰게 합니다."""
 
-    text = " ".join(value for key, value in item.model_dump().items() if key in ("text",) and isinstance(value, str))
+    text = item.text
     found = next((word for word in JUDGMENT_WORDS if word in text), None)
-    return f"본문에 내부 판정 문구('{found}')가 있습니다. 판정에 맞는 사실과 의미로 다시 쓰세요." if found else None
+
+    if found:
+        return f"본문에 내부 판정 문구('{found}')가 있습니다. 판정에 맞는 사실과 의미로 다시 쓰세요."
+
+    summary_like = SUMMARY_LIKE.search(text) if field == "headline" else None
+
+    if summary_like:
+        return (f"헤드라인이 사고 개요('{summary_like.group(0)}')를 되풀이합니다. 개요는 summary에 두고, "
+                "헤드라인은 핵심 발견이나 위험 지점과 핵심 조치로 쓰세요.")
+
+    return None
 
 
 def type_statistics(statistics, official_type):
@@ -201,8 +218,9 @@ def write_case_report(investigation, statistics=None, official_type=None, patter
     for item in pattern_evidence(patterns) if patterns else []:
         trace.evidence[item.evidence_id] = item
 
+    headline_mode = "risk" if weak_pattern(patterns) else "finding"
     state = {"subject": investigation["subject"], "trace": trace,
-             "assessments": [{"incident_briefing": investigation["briefing"]}]}
+             "assessments": [{"headline_mode": headline_mode}, {"incident_briefing": investigation["briefing"]}]}
 
     with nullcontext(client) if client else make_client(model) as active:
         report, dropped = write_with_evidence(active, model, REPORT_GOAL, state, AgentCaseReport,
@@ -210,7 +228,8 @@ def write_case_report(investigation, statistics=None, official_type=None, patter
 
     report = _title_check(report)
     cited = {key for name in SECTIONS for item in getattr(report, name) for key in item.evidence_ids}
-    return {"report": report.model_dump(), "dropped": dropped, "statistics": type_statistics(statistics, official_type),
+    return {"report": report.model_dump(), "dropped": dropped, "headline_mode": headline_mode,
+            "statistics": type_statistics(statistics, official_type),
             "evidence": {key: trace.evidence[key].model_dump() for key in sorted(cited) if key in trace.evidence}}
 
 
