@@ -117,9 +117,31 @@ public class AuthService {
                 tokens.refreshToken());
     }
 
-    /** 로그아웃: Redis 의 Refresh 토큰을 삭제해 더 이상 재발급할 수 없게 한다. */
-    public void logout(Long userId) {
-        refreshTokenStore.delete(userId);
+    /**
+     * 로그아웃: 쿠키의 Refresh 토큰이 지금 저장된 최신 토큰이면 Redis 에서 삭제한다.
+     * 명세상 항상 204 이므로 어떤 경우에도 예외를 던지지 않는다.
+     * - 쿠키 없음 / 만료·위조 / Access 토큰 → 지울 것이 없으므로 그냥 끝냄 (만료됐으면 Redis 키도 TTL 로 이미 사라짐)
+     * - 이미 교체된 옛 토큰 → 지우지 않음 (옛 토큰으로 지금 로그인된 세션을 끊지 못하게)
+     */
+    public void logout(String refreshToken) {
+        if (refreshToken == null || refreshToken.isBlank()) {
+            return;
+        }
+
+        Claims claims;
+        try {
+            claims = jwtProvider.parse(refreshToken); // 서명·만료 검증
+        } catch (JwtException | IllegalArgumentException e) {
+            return;
+        }
+        if (!JwtProvider.TYPE_REFRESH.equals(claims.get("type", String.class))) {
+            return;
+        }
+
+        Long userId = Long.valueOf(claims.getSubject());
+        if (refreshTokenStore.matches(userId, refreshToken)) {
+            refreshTokenStore.delete(userId);
+        }
     }
 
     /** Access/Refresh 를 만들고 Refresh 해시를 Redis 에 저장 */

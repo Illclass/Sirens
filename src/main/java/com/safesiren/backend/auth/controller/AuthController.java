@@ -11,7 +11,6 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.ResponseCookie;
 import org.springframework.http.ResponseEntity;
-import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.CookieValue;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -54,10 +53,14 @@ public class AuthController {
         return cookie(token, Duration.ofMillis(jwtProvider.getRefreshExpirationMs()));
     }
 
-    /** AUTH-03 로그아웃: Redis 의 Refresh 삭제 + 브라우저 쿠키 만료(maxAge 0). 응답은 204 */
+    /**
+     * AUTH-03 로그아웃: Redis 의 Refresh 삭제 + 브라우저 쿠키 만료(maxAge 0). 응답은 항상 204
+     * Access 토큰이 만료돼도 로그아웃할 수 있도록, 사용자는 Refresh 쿠키에서 찾는다 (쿠키가 없어도 204)
+     */
     @PostMapping("/logout")
-    public ResponseEntity<Void> logout(@AuthenticationPrincipal Long userId) { // 필터가 넣어준 userId
-        authService.logout(userId);
+    public ResponseEntity<Void> logout(
+            @CookieValue(name = REFRESH_COOKIE, required = false) String refreshToken) {
+        authService.logout(refreshToken);
         return ResponseEntity.noContent()
                 .header(HttpHeaders.SET_COOKIE, cookie("", Duration.ZERO).toString())
                 .build();
