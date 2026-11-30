@@ -62,6 +62,10 @@ spec:
               env:
                 - name: TZ
                   value: "Asia/Seoul"
+                - name: APP_NAME
+                  value: "safesiren-ai-batch"
+                - name: LOG_FORMAT
+                  value: "json"
                 - name: OMP_NUM_THREADS
                   value: "1"
                 - name: MALLOC_ARENA_MAX
@@ -70,13 +74,27 @@ spec:
                   value: "65536"
                 - name: FLAGS_allocator_strategy
                   value: "naive_best_fit"
+                # app-secret 중 사이렌·뉴스 수집 배치에 필요한 키만 선택 주입 (최소 권한)
+                - name: OPENAI_API_KEY
+                  valueFrom:
+                    secretKeyRef:
+                      name: app-secret
+                      key: OPENAI_API_KEY
+                - name: NAVER_CLIENT_ID
+                  valueFrom:
+                    secretKeyRef:
+                      name: app-secret
+                      key: NAVER_CLIENT_ID
+                - name: NAVER_CLIENT_SECRET
+                  valueFrom:
+                    secretKeyRef:
+                      name: app-secret
+                      key: NAVER_CLIENT_SECRET
               envFrom:
                 - secretRef:
                     name: rds-credentials
                 - configMapRef:
                     name: s3-config
-                - secretRef:
-                    name: app-secret
               volumeMounts:
                 - name: sirens-data
                   mountPath: /app/data/sirens/collection
@@ -141,33 +159,32 @@ spec:
             - name: moel-batch
               image: 123456789012.dkr.ecr.ap-northeast-2.amazonaws.com/teams/u2-3/app:ai-7435d9708c77398f2f6f54ff9b1648dfc4fbb872
               imagePullPolicy: Always
-              command: ["/bin/sh", "-c"]
               # 5개 소스를 모두 실행하되 어느 하나라도 실패하면 종료코드 1을 반환해 Job 실패로 감지
-              args:
-                - |
-                  rc=0
-                  python -B -m scripts.moel.press.run || rc=1
-                  python -B -m scripts.moel.revision.run || rc=1
-                  python -B -m scripts.moel.lawmaking.run || rc=1
-                  python -B -m scripts.moel.instruction.run --baseline-size 10 || rc=1
-                  python -B -m scripts.moel.investigation.run pipeline --baseline-size 10 || rc=1
-                  exit $rc
+              command: ["python", "-B", "-m", "scripts.moel.run"]
               env:
                 - name: TZ
                   value: "Asia/Seoul"
+                - name: APP_NAME
+                  value: "safesiren-ai-batch"
+                - name: LOG_FORMAT
+                  value: "json"
                 - name: OMP_NUM_THREADS
                   value: "1"
                 - name: MALLOC_ARENA_MAX
                   value: "1"
                 - name: MALLOC_TRIM_THRESHOLD_
                   value: "65536"
+                # app-secret 중 MOEL 배치에 필요한 키만 선택 주입 (최소 권한)
+                - name: OPENAI_API_KEY
+                  valueFrom:
+                    secretKeyRef:
+                      name: app-secret
+                      key: OPENAI_API_KEY
               envFrom:
                 - secretRef:
                     name: rds-credentials
                 - configMapRef:
                     name: s3-config
-                - secretRef:
-                    name: app-secret
               volumeMounts:
                 - name: moel-data
                   mountPath: /app/data/moel
@@ -224,6 +241,10 @@ spec:
               env:
                 - name: TZ
                   value: "Asia/Seoul"
+                - name: APP_NAME
+                  value: "safesiren-ai-batch"
+                - name: LOG_FORMAT
+                  value: "json"
                 - name: OMP_NUM_THREADS
                   value: "1"
                 - name: MALLOC_ARENA_MAX
@@ -234,13 +255,23 @@ spec:
                   value: "1"
                 - name: REPORT_CHROME_NO_SANDBOX
                   value: "1"
+                # app-secret 중 일일 리포트 배치에 필요한 키만 선택 주입 (최소 권한)
+                - name: OPENAI_API_KEY
+                  valueFrom:
+                    secretKeyRef:
+                      name: app-secret
+                      key: OPENAI_API_KEY
+                - name: REPORT_SIREN_URL_TEMPLATE
+                  valueFrom:
+                    secretKeyRef:
+                      name: app-secret
+                      key: REPORT_SIREN_URL_TEMPLATE
+                      optional: true
               envFrom:
                 - secretRef:
                     name: rds-credentials
                 - configMapRef:
                     name: s3-config
-                - secretRef:
-                    name: app-secret
               resources:
                 requests:
                   cpu: "100m"
