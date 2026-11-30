@@ -170,19 +170,10 @@ html, body { margin: 0; background: #fff; }
   line-height: 1.85;
 }
 .report-sheet .report-entry-data dt { font: 400 12px/1.75 var(--document-body); color: #555; }
-/* '개정 영향'·'심층 분석'은 항목 안의 부제목: 전체 폭 얇은 선 위에 굵게 둡니다. */
-.report-sheet .report-entry-data dt.report-group {
-  grid-column: 1 / -1;
-  margin-top: 4px;
-  padding-top: 16px;
-  border-top: 1px solid var(--t-line);
-  color: var(--section-ink);
-  font: 700 14px/1.5 var(--document-body);
-}
 .report-sheet :is(.report-source, .report-laws) { margin-top: 16px; }
 @media (max-width: 405px) {
   .report-sheet .report-entry-data { grid-template-columns: minmax(0, 1fr); row-gap: 6px; }
-  .report-sheet .report-entry-data dd + dt:not(.report-group) { margin-top: 14px; }
+  .report-sheet .report-entry-data dd + dt { margin-top: 14px; }
 }
 
 /* 주요 마감일: 머리글 아래 전체 폭, 가로줄만 있는 간결한 표 */
@@ -367,7 +358,6 @@ html, body { margin: 0; background: #fff; }
   .report-sheet .report-entry-data::after { content: ""; display: block; clear: both; }
   .report-sheet .report-entry-data dt { float: left; clear: left; width: var(--entry-label); }
   .report-sheet .report-entry-data dd { margin: 0 0 20px calc(var(--entry-label) + var(--entry-gap)); }
-  .report-sheet .report-entry-data dt.report-group { float: none; width: auto; margin: 16px 0 12px; }
   .report-sheet .report-entry-data dd:is(.report-source, .report-laws) { margin: 0 0 20px calc(var(--entry-label) + var(--entry-gap)); }
   .report-sheet .report-priority { break-inside: avoid; }
   .report-sheet tr { break-inside: avoid; }

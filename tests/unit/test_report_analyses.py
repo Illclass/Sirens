@@ -165,7 +165,9 @@ class RenderTests(unittest.TestCase):
 
         markup = render_daily_report(bundle, "M6")
 
-        self.assertIn(f'심층 분석{MARK["AI 조사"]}', markup)
+        # 분석 행은 '핵심 내용'과 같은 라벨로 두고, 첫 분석 행 라벨에 AI 별을 붙입니다(큰 제목 없음).
+        self.assertIn(f'<dt>원인 추정{MARK["AI 조사"]}</dt>', markup)
+        self.assertNotIn('class="report-group"', markup)
         # 짧은 리포트는 가장 자세한 단계로 그립니다. 적용 법령은 조문 이름 아래에 조문이 정한 내용만 씁니다.
         self.assertIn(f'data-analysis-detail="{INCIDENT}=full"', markup)
         self.assertIn('<dt>적용 법령</dt><dd><p class="report-line-head">안전보건기준규칙 제619조의2</p>'
@@ -203,7 +205,7 @@ class RenderTests(unittest.TestCase):
         markup = render_daily_report(bundle, "M6")
 
         # 여러 원인은 글머리표 없이 한 덩어리로, 앞의 '추정:'과 자료 한계 문장은 빼고 보여줍니다.
-        self.assertIn("<dt>원인 추정</dt><dd><p>덮개가 없었을 가능성이 크다.</p>"
+        self.assertIn(f"<dt>원인 추정{MARK['AI 조사']}</dt><dd><p>덮개가 없었을 가능성이 크다.</p>"
                       "<p>작업계획에 이동 경로가 빠졌을 가능성이 있다.</p></dd>", markup)
         self.assertNotIn("확인되지 않았다", markup)
 
@@ -272,7 +274,7 @@ class RenderTests(unittest.TestCase):
 
         markup = render_daily_report(bundle, "M6")
 
-        self.assertIn('class="report-group">개정 영향', markup)
+        self.assertIn(f'<dt>개정 개요{MARK["AI 조사"]}</dt>', markup)
         self.assertNotIn("<dt>조항별 의미</dt>", markup)
         self.assertIn('<ul class="report-changes">', markup)
         # 분야 영향은 별도 행 대신 확인·조치의 업무 영향·할 일로 나오고, 비교 근거·확인 못한 점은 싣지 않습니다.
@@ -379,9 +381,10 @@ class LawImpactInReportTests(unittest.TestCase):
                       issues=[{"text": "면제 인정 범위가 고시로 정해질 예정이다.", "evidence_ids": ["doc:1105"]}])
 
         markup = render_daily_report(bundle, "M6")
-        block = markup.split('class="report-group">개정 영향', 1)[1].split("<dt>근거</dt>", 1)[0]
+        block = markup.split('<dt>개정 개요', 1)[1].split("<dt>근거</dt>", 1)[0]
+        block = '<dt>개정 개요' + block
 
-        labels = re.findall(r"<dt>([^<]+)</dt>", block)
+        labels = [re.sub(r"<[^>]+>", "", label) for label in re.findall(r"<dt>(.*?)</dt>", block)]
         self.assertEqual(labels, ["개정 개요", "의무·제재", "검토할 점"])
         # 합친 행 안에는 원래 갈래 이름이 작은 표지로 남습니다.
         for label in ("개정 이유", "적용 대상", "시행·기한", "위반 시 제재", "검토 쟁점"):

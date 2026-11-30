@@ -299,7 +299,6 @@ def _analysis_rows(analysis, domain, ai_tag, detail="standard", record=None, sim
         return items if spec[key] is None else items[:spec[key]]
 
     if analysis["kind"] == "incident":
-        title = "심층 분석"
         rules = take(result["applicable_rules"], "rules")
         linked = list((record or {}).get("related_laws", ()))
         matched = set()
@@ -348,7 +347,6 @@ def _analysis_rows(analysis, domain, ai_tag, detail="standard", record=None, sim
         ]
         merged_similar = bool(similar)
     else:
-        title = "개정 영향"
 
         def texts(key):
             # 예전 분석 결과에는 개정 이유·적용 대상·제재·관련 규정·쟁점이 없으므로 빈 목록으로 봅니다.
@@ -371,8 +369,12 @@ def _analysis_rows(analysis, domain, ai_tag, detail="standard", record=None, sim
 
     # 확인하지 못한 점(gaps)과 비교 근거, 재발 방지는 화면에 싣지 않고 reports.json의 analyses에 남깁니다.
     # 재발 방지는 리포트 초안의 감소대책·할 일과, 인용 문서는 '근거' 행과 겹치기 때문입니다.
-    body = "".join(f"<dt>{label}</dt><dd>{_list(lines)}</dd>" for label, lines in rows if any(lines))
-    return (f'<dt class="report-group">{title}{ai_tag}</dt>{body}' if body else ""), merged_laws, merged_similar and bool(body)
+    # 분석 행은 '바뀐 내용'과 같은 위계의 라벨로 나란히 두고, 별도 큰 제목('개정 영향'·'심층 분석')은 두지 않습니다.
+    # AI 별은 첫 분석 행 라벨 뒤에 붙입니다.
+    shown = [(label, lines) for label, lines in rows if any(lines)]
+    body = "".join(f"<dt>{label}{ai_tag if index == 0 else ''}</dt><dd>{_list(lines)}</dd>"
+                   for index, (label, lines) in enumerate(shown))
+    return body, merged_laws, merged_similar and bool(body)
 
 
 def _law_changes(analysis, detail):
