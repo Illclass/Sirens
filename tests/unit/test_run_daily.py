@@ -1,9 +1,11 @@
 import json
+import os
 import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
 
+import pymupdf
 from dotenv.main import load_dotenv as real_load_dotenv
 
 from app.reports.pdf_storage import upload_report_pdfs
@@ -15,6 +17,12 @@ from tests.unit.test_siren_images import S3
 
 def argument(argv, name):
     return argv[argv.index(name) + 1]
+
+
+def write_pdf(path):
+    with pymupdf.open() as document:
+        document.new_page()
+        document.save(path)
 
 
 class FakeSteps:
@@ -139,7 +147,7 @@ class RunDailyTests(unittest.TestCase):
         self.assertEqual(self.record()["steps"]["analyses"]["status"], "reused")
         self.assertEqual(self.record()["steps"]["report"]["status"], "refreshed")
         self.assertIn("심층 분석", (folder / "report" / "M6.html").read_text(encoding="utf-8"))
-        self.assertFalse(pdf.exists())
+        self.assertTrue((pdf / "M6.pdf").exists())
 
     def test_insights_only_retry_refreshes_the_report_and_retries_deferred_store(self):
         bundle, _ = bundle_with({})
@@ -234,7 +242,7 @@ class RunDailyTests(unittest.TestCase):
         pdf = self.root / "2026-11-13" / "pdf"
         pdf.mkdir()
         for name in run_daily.expected_pdf_names(report):
-            (pdf / name).write_bytes(b"%PDF-1.7 test")
+            write_pdf(pdf / name)
 
         with patch.object(run_daily, "print_pdfs") as render:
             self.assertEqual(FakeSteps().run(self.root, "--pdf", "--no-analysis"), 0)
@@ -242,6 +250,71 @@ class RunDailyTests(unittest.TestCase):
         render.assert_not_called()
         self.assertEqual(self.record()["steps"]["pdf"]["status"], "reused")
         self.assertEqual(self.record()["steps"]["pdf"]["files"], run_daily.expected_pdf_names(report))
+
+    def test_header_only_and_stale_pdfs_are_not_reusable(self):
+        folder = self.root / "2026-11-13"
+        report, pdf = folder / "report", folder / "pdf"
+        report.mkdir(parents=True)
+        pdf.mkdir()
+        html = report / "index.html"
+        html.write_text("<h1>Report</h1>")
+        target = pdf / "index.pdf"
+        target.write_bytes(b"%PDF-")
+        self.assertFalse(run_daily.complete_pdfs(pdf, ["index.pdf"], report))
+
+        target.unlink()
+        write_pdf(target)
+        self.assertTrue(run_daily.complete_pdfs(pdf, ["index.pdf"], report))
+        future = target.stat().st_mtime_ns + 1_000_000_000
+        os.utime(html, ns=(future, future))
+        self.assertFalse(run_daily.complete_pdfs(pdf, ["index.pdf"], report))
+
+    def test_failed_pdf_regeneration_preserves_existing_files_and_skips_upload(self):
+        bundle, _ = bundle_with({})
+        steps = FakeSteps(report_bundle=bundle)
+        self.assertEqual(steps.run(self.root, "--no-analysis"), 0)
+        folder = self.root / "2026-11-13"
+        report, pdf = folder / "report", folder / "pdf"
+        old = pdf / run_daily.expected_pdf_names(report)[0]
+        (report / "extra.html").write_text("<h1>Second report</h1>")
+        pdf.mkdir()
+        write_pdf(old)
+        previous = old.read_bytes()
+
+        def print_page(command, **options):
+            output = Path(next(flag.split("=", 1)[1] for flag in command if flag.startswith("--print-to-pdf=")))
+            if output.stem == "extra":
+                write_pdf(output)
+            else:
+                output.write_bytes(b"%PDF-")
+
+        with patch.dict("os.environ", {"DATABASE_URL": "postgresql://x/y"}), \
+                patch.object(run_daily, "find_chrome", return_value="chromium"), \
+                patch.object(run_daily.subprocess, "run", side_effect=print_page), \
+                patch.object(run_daily, "upload_report_pdfs") as upload, \
+                patch.object(run_daily.psycopg, "connect"), \
+                patch.object(run_daily, "store_daily_report", return_value={"status": "stored"}) as store, \
+                patch("sys.stderr"):
+            self.assertEqual(steps.run(self.root, "--store", "--no-analysis", "--publish-pdf"), 1)
+
+        self.assertEqual(old.read_bytes(), previous)
+        self.assertFalse((pdf / "extra.pdf").exists())
+        self.assertEqual(self.record()["steps"]["pdf"]["status"], "failed")
+        upload.assert_not_called()
+        self.assertEqual(store.call_args.kwargs, {})
+
+        def print_valid_page(command, **options):
+            output = Path(next(flag.split("=", 1)[1] for flag in command if flag.startswith("--print-to-pdf=")))
+            write_pdf(output)
+
+        with patch.object(run_daily, "find_chrome", return_value="chromium"), \
+                patch.object(run_daily.subprocess, "run", side_effect=print_valid_page):
+            self.assertEqual(steps.run(self.root, "--pdf", "--no-analysis"), 0)
+
+        expected = run_daily.expected_pdf_names(report)
+        self.assertTrue(run_daily.complete_pdfs(pdf, expected, report))
+        self.assertNotEqual(old.read_bytes(), previous)
+        self.assertEqual(self.record()["steps"]["pdf"]["files"], expected)
 
     def test_batch_pdf_publication_passes_confirmed_keys_to_the_store(self):
         bundle, _ = bundle_with({})
@@ -269,7 +342,7 @@ class RunDailyTests(unittest.TestCase):
 
         def print_page(command, **kwargs):
             target = Path(next(flag.split("=", 1)[1] for flag in command if flag.startswith("--print-to-pdf=")))
-            target.write_bytes(b"%PDF-1.7 test")
+            write_pdf(target)
 
         with patch.dict("os.environ", {}, clear=True), patch.object(run_daily, "ENV_FILE", dotenv), \
                 patch.object(run_daily, "load_dotenv", real_load_dotenv), \

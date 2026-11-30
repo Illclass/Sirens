@@ -29,6 +29,7 @@ from datetime import date, datetime, timezone
 from pathlib import Path
 
 import psycopg
+import pymupdf
 from botocore.exceptions import BotoCoreError, ClientError
 from dotenv import load_dotenv
 from openai import OpenAIError
@@ -71,7 +72,11 @@ def find_chrome():
 
 
 def print_pdfs(chrome, html_dir, pdf_dir):
-    """HTML마다 A4 PDF를 만듭니다. 모두 임시 폴더에 만든 뒤 pdf_dir로 옮겨, 중간에 실패하면 pdf_dir을 남기지 않습니다."""
+    """새 PDF를 모두 인쇄·검증한 뒤 기존 결과를 교체합니다."""
+
+    expected = expected_pdf_names(html_dir)
+    if not expected:
+        raise RuntimeError("인쇄할 리포트 HTML이 없습니다.")
 
     pdf_dir.parent.mkdir(parents=True, exist_ok=True)
 
@@ -91,9 +96,30 @@ def print_pdfs(chrome, html_dir, pdf_dir):
             if not target.exists():
                 raise RuntimeError(f"PDF가 만들어지지 않았습니다: {page.name}")
 
-        Path(staging).rename(pdf_dir)
+        staged = Path(staging)
+        if not complete_pdfs(staged, expected, html_dir):
+            raise RuntimeError("생성된 리포트 PDF를 열 수 없거나 페이지가 없습니다.")
 
-    return sorted(path.name for path in pdf_dir.glob("*.pdf"))
+        if pdf_dir.exists() or pdf_dir.is_symlink():
+            backup_dir = Path(tempfile.mkdtemp(dir=pdf_dir.parent, prefix=".pdf-previous-"))
+            backup = backup_dir / pdf_dir.name
+            try:
+                pdf_dir.rename(backup)
+                try:
+                    staged.rename(pdf_dir)
+                except OSError:
+                    backup.rename(pdf_dir)
+                    raise
+            except OSError:
+                # 복구 자체가 실패하면 기존 PDF는 백업 위치에 남깁니다.
+                if not (backup.exists() or backup.is_symlink()):
+                    backup_dir.rmdir()
+                raise
+            shutil.rmtree(backup_dir, ignore_errors=True)
+        else:
+            staged.rename(pdf_dir)
+
+    return expected
 
 
 def expected_pdf_names(html_dir):
@@ -102,18 +128,22 @@ def expected_pdf_names(html_dir):
     return sorted(f"{page.stem}.pdf" for page in html_dir.glob("*.html"))
 
 
-def complete_pdfs(pdf_dir, expected):
-    """필요한 PDF가 모두 있고 PDF 형식인지 확인합니다. 하나라도 빠지면 재사용하지 않습니다."""
+def complete_pdfs(pdf_dir, expected, html_dir):
+    """현재 HTML마다 열 수 있고 페이지가 있는 PDF가 있는지 확인합니다."""
 
     if not expected or not pdf_dir.is_dir():
         return False
 
     for name in expected:
+        pdf = pdf_dir / name
+        html = (html_dir / name).with_suffix(".html")
         try:
-            with (pdf_dir / name).open("rb") as file:
-                if file.read(5) != b"%PDF-":
+            if not pdf.is_file() or pdf.stat().st_mtime_ns < html.stat().st_mtime_ns:
+                return False
+            with pymupdf.open(pdf) as document:
+                if not document.is_pdf or document.is_repaired or document.is_encrypted or not document.page_count:
                     return False
-        except OSError:
+        except (OSError, pymupdf.FileDataError):
             return False
 
     return True
@@ -160,9 +190,9 @@ def _stderr_error_tag(value) -> str:
     """JSON 로깅 모드에서 stderr 경고 괄호 안에 넣을 예외 유형·오류 코드만 만듭니다."""
 
     fields = (
-        safe_error(value.get("error"), message_types=())
+        safe_error(value.get("error"))
         if isinstance(value, dict)
-        else safe_error(value, message_types=())
+        else safe_error(value)
     )
     parts = [fields.get("error_type") or "Error"]
     sqlstate = (value.get("sqlstate") if isinstance(value, dict) else None) or fields.get("sqlstate")
@@ -216,7 +246,7 @@ def analysis_pending(result):
             or bool(result.get("insight_errors")))
 
 
-def refresh_report(report, pdf, bundle, result):
+def refresh_report(report, bundle, result):
     """복구된 분석을 기존 초안에 붙이고, 새 HTML이 준비된 뒤 이전 산출물을 교체합니다."""
 
     previous = (bundle.get("analyses", {}), bundle.get("insights", {}))
@@ -232,21 +262,14 @@ def refresh_report(report, pdf, bundle, result):
     with tempfile.TemporaryDirectory(dir=report.parent, prefix=".refresh-") as staging:
         folder = Path(staging)
         refreshed = folder / "refreshed"
-        previous_report, previous_pdf = folder / report.name, folder / pdf.name
+        previous_report = folder / report.name
         write_report_files(refreshed, bundle, siren_url=siren_url)
         report.rename(previous_report)
 
         try:
-            if pdf.exists():
-                pdf.rename(previous_pdf)
-
             refreshed.rename(report)
         except OSError:
             previous_report.rename(report)
-
-            if previous_pdf.exists():
-                previous_pdf.rename(pdf)
-
             raise
 
     return True
@@ -361,7 +384,7 @@ def run_day(args, folder):
             if use_analyses and (result.get("analyses") or result.get("insights")):
                 bundle = json.loads((report / "reports.json").read_text(encoding="utf-8"))
 
-                refreshed = refresh_report(report, pdf, bundle, result)
+                refreshed = refresh_report(report, bundle, result)
         except (OSError, ValueError) as error:
             run.step("report", "failed", started, error=type(error).__name__)
             reason = _stderr_error_tag(error) if is_json_logging() else error
@@ -395,12 +418,14 @@ def run_day(args, folder):
 
     # 4) PDF(선택). 분석이 미완료면 발행용 인쇄를 보류합니다.
     store_deferred = args.store and not args.no_analysis and analysis_pending(result)
+    pdf_ready = False
 
     if store_deferred and args.publish_pdf and not args.pdf:
         run.step("pdf", "deferred", reason="심층 분석 또는 최근 동향 미완료")
     elif not (args.pdf or args.publish_pdf):
         run.step("pdf", "skipped", reason="--pdf 없음")
-    elif complete_pdfs(pdf, expected := expected_pdf_names(report)):
+    elif complete_pdfs(pdf, expected := expected_pdf_names(report), report):
+        pdf_ready = True
         run.step("pdf", "reused", output=str(pdf), files=expected)
     elif not (chrome := find_chrome()):
         run.step("pdf", "skipped", reason="크롬을 찾지 못했습니다(REPORT_CHROME_PATH)")
@@ -409,11 +434,6 @@ def run_day(args, folder):
         started = time.monotonic()
 
         try:
-            # 빈 폴더나 일부만 있는 이전 PDF 폴더는 지우고 처음부터 다시 만듭니다.
-            if pdf.is_symlink() or pdf.is_file():
-                pdf.unlink()
-            elif pdf.exists():
-                shutil.rmtree(pdf)
             files = print_pdfs(chrome, report, pdf)
         except (OSError, subprocess.SubprocessError, RuntimeError) as error:
             returncode = getattr(error, "returncode", None)
@@ -422,6 +442,7 @@ def run_day(args, folder):
             reason = _stderr_error_tag(error) if is_json_logging() else error
             print(f"경고: PDF 생성 실패 ({reason})", file=sys.stderr)
         else:
+            pdf_ready = True
             run.step("pdf", "done", started, output=str(pdf), files=files)
 
     # 5) DB 적재(선택). 다음 리포트의 에이전트가 과거 리포트로 읽습니다.
@@ -439,6 +460,8 @@ def run_day(args, folder):
             started = time.monotonic()
 
             try:
+                if not pdf_ready:
+                    raise ValueError("발행할 최신 PDF가 없습니다.")
                 bundle = json.loads((report / "reports.json").read_text(encoding="utf-8"))
                 store_options["pdf_keys"] = upload_report_pdfs(pdf, args.report_date, published_domains(bundle))
             except (KeyError, OSError, ValueError, BotoCoreError, ClientError) as error:

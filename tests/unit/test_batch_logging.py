@@ -23,6 +23,7 @@ from app.logging_config import (
     run_moel_source,
     run_siren_batch,
     safe_error,
+    safe_error_item,
     setup_batch_logging,
 )
 from scripts.moel import run as moel_run
@@ -43,7 +44,7 @@ class SafeErrorTests(unittest.TestCase):
         self.assertEqual(safe_error(ValueError(f"PDF 대기: {SECRET}")), {"error_type": "ValueError", "error": "PDF 대기"})
         subclass = type("ValidationError", (ValueError,), {})(f"input {SECRET}")
         self.assertEqual(safe_error(subclass), {"error_type": "ValidationError"})
-        self.assertEqual(safe_error(ValueError("안내"), message_types=()), {"error_type": "ValueError"})
+        self.assertEqual(safe_error(ValueError("안내")), {"error_type": "ValueError"})
 
     def test_os_error_drops_file_path(self):
         error = FileNotFoundError(2, "No such file or directory", "/app/data/secret.json")
@@ -62,11 +63,33 @@ class SafeErrorTests(unittest.TestCase):
         self.assertEqual(safe_error("PDF 생성 실패 (CalledProcessError, exit_code=1)"),
                          {"error_type": "CalledProcessError", "error": "PDF 생성 실패", "exit_code": 1})
         self.assertEqual(safe_error(f"M6 siren:123 항목은 초안 검증에 실패했습니다. (DraftError: {SECRET})"),
-                         {"error_type": "DraftError", "error": "M6 siren:123 항목은 초안 검증에 실패했습니다."})
+                         {"error_type": "DraftError", "error": "초안 검증에 실패했습니다."})
         self.assertNotIn("가짜", json.dumps(safe_error(f"리포트 생성 실패: {SECRET}"), ensure_ascii=False))
 
 
 class BatchLoggingTests(unittest.TestCase):
+    def test_unknown_text_in_exceptions_is_not_logged(self):
+        marker = "SYNTHETIC_PRIVATE_DETAIL"
+        out = StringIO()
+
+        def runner():
+            raise ValueError(f"validation failed for {marker}")
+
+        with patch.dict(os.environ, {"LOG_FORMAT": "json"}), redirect_stdout(out):
+            self.assertEqual(run_siren_batch(runner, logger_name="tests.sirens.value_error"), 1)
+            logger = setup_batch_logging("tests.exc_info")
+            try:
+                runner()
+            except ValueError:
+                logger.exception("배치 실패")
+
+        raw = out.getvalue()
+        self.assertNotIn(marker, raw)
+        self.assertNotIn("stack_trace", raw)
+        self.assertEqual(json.loads(raw.splitlines()[-1])["error_type"], "ValueError")
+        self.assertEqual(safe_error_item({"stage": "load", "error": f"invalid field {marker}"}), {"stage": "load"})
+        self.assertEqual(safe_error(f"SyntheticSecretError: {marker}"), {})
+
     def test_stderr_warning_keeps_only_summary_and_error_type(self):
         out = StringIO()
         with TemporaryDirectory() as temp:
@@ -233,7 +256,7 @@ class BatchLoggingTests(unittest.TestCase):
         self.assertEqual(rows[0]["job"], "moel-batch")
         self.assertEqual(rows[1]["status"], "success")
         self.assertEqual(rows[1]["level"], "INFO")
-    
+
     def test_compact_daily_report_steps_redacts_db_error_message_and_keeps_type_and_sqlstate(self):
         steps = compact_daily_report_steps({
             "steps": {

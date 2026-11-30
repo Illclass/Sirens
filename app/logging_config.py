@@ -1,7 +1,7 @@
 """Grafana Loki 수집용 배치 한 줄 JSON 로깅 및 공용 실행 래퍼입니다.
 
 Spring 백엔드(logback-spring.xml LogstashEncoder)와 동일한 기본 필드 구조를 맞춥니다:
-- timestamp (Asia/Seoul ISO-8601), level, logger_name, thread_name, message, app (+ 예외 시 stack_trace)
+- timestamp (Asia/Seoul ISO-8601), level, logger_name, thread_name, message, app (+ 예외 시 오류 유형과 코드)
 - LOG_FORMAT=json(K8s CronJob)일 때만 활성화되며, 로컬 실행에서는 기존 콘솔 출력을 그대로 유지합니다.
 - 예외 원문(DB 행 값·파일 경로·외부 응답)은 내보내지 않고 safe_error()로 안내 문구·예외 유형·오류 코드만 남깁니다.
 """
@@ -22,10 +22,6 @@ DEFAULT_APP_NAME = "safesiren-ai-batch"
 LEVEL_MAP = {"WARNING": "WARN"}
 MAX_LOG_ITEMS = 20
 MAX_LOG_IDS = 50
-MAX_ERROR_SUMMARY = 120
-
-# 직접 만든 안내 문구를 담는 예외 유형. 정확히 이 유형일 때만 문구 요약을 남깁니다(하위 클래스 제외).
-MESSAGE_ERROR_TYPES = (ValueError, RuntimeError)
 _CAMEL_TYPE = r"[A-Z][A-Za-z0-9_]*[a-z][A-Za-z0-9_]*"
 _QUALIFIED_TYPE = rf"(?:[a-z_][a-z0-9_]*\.)*{_CAMEL_TYPE}(?:\.{_CAMEL_TYPE})*"
 _LEADING_TYPE = re.compile(rf"^({_QUALIFIED_TYPE})\s*:")
@@ -33,11 +29,45 @@ _LEADING_TYPE = re.compile(rf"^({_QUALIFIED_TYPE})\s*:")
 _TYPE_AND_SQLSTATE = re.compile(rf"^[^():]*\(\s*({_QUALIFIED_TYPE})\s*,\s*([0-9A-Z]{{5}})\s*\)\s*$")
 # "(UndefinedTable)", "(HomeSummaryError: ...)", "(APIStatusError, HTTP=503)" 등 괄호 첫 토큰의 예외 유형
 _PAREN_TYPE = re.compile(rf"\(\s*({_QUALIFIED_TYPE})\s*(?:[:,)]|$)")
-_EXCEPTION_NAME = re.compile(r"\b([A-Z][A-Za-z0-9_]*(?:Error|Exception|Violation|Timeout|Denied))\b")
+_BARE_TYPE = re.compile(rf"({_QUALIFIED_TYPE})")
 _HTTP_STATUS = re.compile(r"\b(?:HTTP[= ]|Error code:\s*)(\d{3})\b")
-_EXIT_CODE = re.compile(r"\bexit_code=(-?\d+)\b")
+_EXIT_CODE = re.compile(r"\bexit_code=(-?\d{1,10})\b")
 _SQLSTATE_VALUE = re.compile(r"[0-9A-Z]{5}")
-_SUMMARY_SPLIT = re.compile(r"\s*\(|\s*:(?:\s|$)|(?<![a-z0-9_]):|:(?![A-Za-z0-9_-]+(?:\s|$|[.,]))|https?://")
+
+# 원문을 잘라 쓰지 않습니다. 배치에서 쓰는 고정 문구만 다시 출력합니다.
+_LOG_SUMMARIES = (
+    "사이렌 파이프라인이 이미 실행 중입니다.",
+    "PDF 대기",
+    "DB 근거 조회 실패",
+    "리포트 DB 적재 실패",
+    "OpenAI 호출 실패",
+    "PDF 생성 실패",
+    "초안 검증에 실패했습니다.",
+    "리포트 생성 실패",
+    "근거 JSON 읽기 실패",
+    "분석 JSON 저장 실패",
+    "리포트 PDF 발행 실패",
+    "복구한 분석을 리포트에 붙이지 못했습니다.",
+    "홈 AI 요약 문장을 만들지 못했습니다. 원문 문장으로 대체합니다.",
+    "홈 AI 요약 실패",
+    "크롬을 찾지 못해 PDF를 만들지 않았습니다.",
+    "--no-analysis",
+    "--pdf 없음",
+    "--store 없음",
+    "심층 분석 또는 최근 동향 미완료",
+    "Creating model",
+    "[Errno 2] No such file",
+)
+_TEXT_ERROR_TYPES = frozenset({
+    "AgentModelError", "APIConnectionError", "APIError", "APIStatusError", "APITimeoutError",
+    "AuthenticationError", "BadRequestError", "BotoCoreError", "CalledProcessError", "CheckViolation",
+    "ClientError", "CollectionError", "DataError", "DraftError", "Error", "FileDataError",
+    "FileNotFoundError", "ForeignKeyViolation", "HomeSummaryError", "IntegrityError",
+    "InternalServerError", "JSONDecodeError", "KeyError", "NotNullViolation", "OpenAIError",
+    "OperationalError", "OSError", "PendingDocument", "PermissionError", "RateLimitError",
+    "RuntimeError", "SubprocessError", "TimeoutExpired", "TypeError", "UndefinedColumn",
+    "UndefinedTable", "UniqueViolation", "ValidationError", "ValueError",
+})
 _ERROR_ITEM_KEYS = ("id", "post_id", "file_id", "file", "image", "siren_id", "document_id", "stage", "status")
 
 
@@ -47,65 +77,49 @@ def is_json_logging() -> bool:
     return os.getenv("LOG_FORMAT", "").strip().lower() == "json"
 
 
-def _summary(text: str) -> str:
-    """'(원문...)' 이나 ': 원문...' 앞까지만 잘라 짧은 안내 문구로 만듭니다.
+def _safe_summary(text: str) -> str | None:
+    for summary in _LOG_SUMMARIES:
+        if text == summary or text.startswith((f"{summary} (", f"{summary}:")):
+            return summary
+    if re.match(r"^[A-Z][0-9]+ (?:siren|news|law):[A-Za-z0-9-]+ 항목은 초안 검증에 실패했습니다\.", text):
+        return "초안 검증에 실패했습니다."
+    return None
 
-    'siren:123' 같은 근거 ID 내부의 콜론은 자르지 않습니다.
-    """
 
-    return _SUMMARY_SPLIT.split(text.strip(), maxsplit=1)[0].strip()[:MAX_ERROR_SUMMARY]
-
-
-def safe_error(value, *, message_types=MESSAGE_ERROR_TYPES) -> dict:
-    """예외 객체나 예외 문자열에서 외부 로그로 내보내도 되는 필드만 남깁니다.
-
-    출력: error_type(예외 유형) · error(안내 문구 요약, 유형과 다를 때만) · sqlstate · http_status · exit_code
-    """
+def safe_error(value) -> dict:
+    """예외 유형과 오류 코드, 코드에서 정한 안내 문구만 외부 로그에 남깁니다."""
 
     if value is None or value == "":
         return {}
 
     if isinstance(value, BaseException):
         fields = {"error_type": type(value).__name__}
-
-        if type(value) in message_types:
-            summary = _summary(str(value))
-        elif isinstance(value, OSError):
-            # 운영체제 오류는 경로를 뺀 설명(strerror)만, 직접 만든 FileNotFoundError("안내")는 문구 요약만
-            summary = value.strerror or ("" if value.filename else _summary(str(value)))
-        else:
-            summary = ""
-
+        summary = _safe_summary(str(value).strip())
+        if not summary and isinstance(value, OSError) and isinstance(value.errno, int):
+            summary = os.strerror(value.errno)
         sqlstate = getattr(value, "sqlstate", None)
         status = getattr(value, "status_code", None)
         exit_code = getattr(value, "returncode", None)
     else:
-        text = str(value).strip()
+        text = str(value).strip().splitlines()
+        if not text:
+            return {}
+        text = text[0]
         fields = {}
         pair = _TYPE_AND_SQLSTATE.match(text)
-
-        if leading := _LEADING_TYPE.match(text):
-            fields["error_type"] = leading.group(1)
-            summary = ""
-        elif pair:
-            fields["error_type"] = pair.group(1)
-            summary = _summary(text)
-        elif paren := _PAREN_TYPE.search(text):
-            fields["error_type"] = paren.group(1)
-            summary = _summary(text)
-        elif names := _EXCEPTION_NAME.findall(text):
-            fields["error_type"] = names[0]
-            summary = _summary(text)
-        else:
-            summary = _summary(text)
-
+        match = _LEADING_TYPE.match(text) or pair or _PAREN_TYPE.search(text) or _BARE_TYPE.fullmatch(text)
+        if match:
+            name = match.group(1).rsplit(".", 1)[-1]
+            if name in _TEXT_ERROR_TYPES:
+                fields["error_type"] = name
+        summary = _safe_summary(text)
         sqlstate = pair.group(2) if pair else None
         http = _HTTP_STATUS.search(text)
         status = int(http.group(1)) if http else None
         code_match = _EXIT_CODE.search(text)
         exit_code = int(code_match.group(1)) if code_match else None
 
-    if summary and summary != fields.get("error_type"):
+    if summary:
         fields["error"] = summary
     if isinstance(sqlstate, str) and _SQLSTATE_VALUE.fullmatch(sqlstate):
         fields["sqlstate"] = sqlstate
@@ -132,7 +146,7 @@ def safe_error_item(item) -> dict:
     for key, value in safe_error(item.get("error")).items():
         safe.setdefault(key, value)
 
-    if isinstance(item.get("error_type"), str) and item["error_type"].isidentifier():
+    if isinstance(item.get("error_type"), str) and item["error_type"] in _TEXT_ERROR_TYPES:
         safe["error_type"] = item["error_type"]
 
     return safe
@@ -164,7 +178,7 @@ class JsonFormatter(logging.Formatter):
             payload.update(extra)
 
         if record.exc_info:
-            payload["stack_trace"] = self.formatException(record.exc_info)
+            payload.update(safe_error(record.exc_info[1]))
 
         return json.dumps(payload, ensure_ascii=False, default=str)
 
@@ -255,7 +269,7 @@ class _StderrToLogWriter:
         warning = cleaned.startswith("경고:")
         body = cleaned[len("경고:"):].strip() if warning else cleaned
         fields = safe_error(body)
-        summary = fields.pop("error", None) or fields.get("error_type") or "하위 단계 경고"
+        summary = fields.pop("error", None) or fields.get("error_type") or "하위 단계 메시지"
         level = logging.WARNING if warning or "실패" in cleaned else logging.INFO
         log_event(self._logger, level, f"경고: {summary}" if warning else summary, **fields)
 
@@ -335,7 +349,7 @@ def compact_siren_summary(summary: dict) -> dict:
     }
 
 
-def compact_moel_summary(source: str, result: dict, *, message_types=MESSAGE_ERROR_TYPES) -> dict:
+def compact_moel_summary(source: str, result: dict) -> dict:
     """MOEL 소스별 결과에서 skipped 개별 목록을 제거하고 핵심 건수·오류만 남깁니다."""
 
     collection = result.get("collection")
@@ -376,9 +390,9 @@ def compact_moel_summary(source: str, result: dict, *, message_types=MESSAGE_ERR
             }))
 
     if isinstance(collection, dict) and collection.get("error"):
-        errors.append({"stage": "collection", **safe_error(collection["error"], message_types=message_types)})
+        errors.append({"stage": "collection", **safe_error(collection["error"])})
     elif result.get("error"):
-        errors.append({"stage": "pipeline", **safe_error(result["error"], message_types=message_types)})
+        errors.append({"stage": "pipeline", **safe_error(result["error"])})
 
     return {
         "source": source,
@@ -438,6 +452,9 @@ def compact_daily_report_steps(record: dict) -> dict:
             elif key == "sqlstate":
                 if isinstance(value, str) and _SQLSTATE_VALUE.fullmatch(value):
                     entry["sqlstate"] = value
+            elif key == "reason":
+                if isinstance(value, str) and (reason := _safe_summary(value)):
+                    entry["reason"] = reason
             else:
                 entry[key] = value
 
@@ -531,7 +548,7 @@ def run_moel_source(
     runner,
     *,
     logger_name: str,
-    detail_types: tuple[type[Exception], ...] = MESSAGE_ERROR_TYPES,
+    detail_types: tuple[type[Exception], ...] = (ValueError, RuntimeError),
     result_error_types: tuple[type[Exception], ...] = (),
     print_local_output=None,
     print_local_error=None,
@@ -555,7 +572,7 @@ def run_moel_source(
         if result_error_types and not json_mode:
             raise
         if json_mode:
-            fields = safe_error(error, message_types=detail_types)
+            fields = safe_error(error)
             log_event(
                 logger, logging.ERROR, f"MOEL {source} 중단: {fields.get('error') or fields['error_type']}",
                 source=source, status="failed", duration_sec=round(time.monotonic() - started, 1), **fields,
@@ -570,7 +587,7 @@ def run_moel_source(
 
     if json_mode:
         duration_sec = round(time.monotonic() - started, 1)
-        summary = compact_moel_summary(source, result, message_types=detail_types)
+        summary = compact_moel_summary(source, result)
         level = logging.INFO if summary["status"] == "success" else logging.WARNING
         log_event(
             logger, level,
@@ -624,7 +641,7 @@ def run_daily_report_batch(
         log_event(
             logger, logging.ERROR, f"일일 리포트 배치 중단: {type(error).__name__}",
             report_date=report_day, status="failed", duration_sec=round(time.monotonic() - started, 1),
-            **safe_error(error, message_types=()),
+            **safe_error(error),
         )
         return 1
 

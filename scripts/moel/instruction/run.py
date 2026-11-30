@@ -217,7 +217,7 @@ def main(argv=None):
     parser.add_argument("--local-only", action="store_true", help="구조화·청킹까지만 실행")
     parser.add_argument("--without-s3", action="store_true", help="원본 다운로드 URL과 SHA-256으로 적재")
     args = parser.parse_args(argv)
-    
+
     return run_moel_source(
         "instruction",
         lambda: run_pipeline(root=args.data_dir, post_id=args.post_id, skip_collection=args.skip_collection,
