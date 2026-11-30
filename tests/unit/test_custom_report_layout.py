@@ -44,12 +44,15 @@ def law_bundle():
 
 
 class CustomReportLayoutTests(unittest.TestCase):
-    def test_item_reads_changes_then_my_checks_then_deadline(self):
+    def test_item_reads_changes_then_deadline_without_check_row(self):
         markup = render_daily_report(law_bundle(), "M5")
         item = re.search(r'<article id="law-1".*?</article>', markup, re.S).group(0)
-        labels = re.findall(r"<dt>(.*?)</dt>", item)
+        labels = [re.sub(r"<[^>]+>", "", label).strip() for label in re.findall(r"<dt>(.*?)</dt>", item)]
 
-        self.assertEqual(labels[:3], ["바뀐 내용", "내 업무에서 확인할 것", "마감일"])
+        # 법령·정책 항목은 '확인할 점' 칸 없이 바뀐 내용 → 마감일 순서입니다(AI 표시는 반짝이 아이콘).
+        self.assertEqual(labels[:2], ["바뀐 내용", "마감일"])
+        self.assertNotIn("확인할 점", item)
+        self.assertIn('aria-label="AI 제안"', item)
         self.assertIn("공식 의견 제출", item)
 
     def test_empty_priority_box_is_hidden(self):

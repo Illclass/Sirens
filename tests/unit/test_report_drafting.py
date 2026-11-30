@@ -1,5 +1,6 @@
 import json
 import unittest
+
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
@@ -8,6 +9,9 @@ from pydantic import ValidationError
 
 from app.reports.drafting import EvidenceRecord, _siren_title, _whole_sentences, GeneratedBatch, ReportDraftError, generate_daily_reports
 from app.reports.render import render_daily_report
+from app.reports.render_domain import _ai_mark
+
+MARK = {label: _ai_mark(label) for label in ("AI 제안", "AI 조사", "AI 분석")}
 
 
 INCIDENT = "siren:example"
@@ -137,7 +141,7 @@ class DailyReportDraftTests(unittest.TestCase):
         self.assertFalse(request["store"])
 
         markup = render_daily_report(bundle, "M6")
-        self.assertIn('<span class="report-ai-tag">AI 제안</span></dt>', markup)
+        self.assertIn(f'{MARK["AI 제안"]}</dt>', markup)
         self.assertNotIn('class="report-group">확인·조치', markup)
         self.assertNotIn("<dt>업무 영향</dt>", markup)
         self.assertIn("https://example.test/kosha", markup)
@@ -423,7 +427,7 @@ class DailyReportDraftTests(unittest.TestCase):
         self.assertEqual([item["details"][0]["text"] for item in bundle["reports"]["M2"]["primary"]],
                          ["작업발판 폭 기준", "안전난간 기준"])
         self.assertEqual([detail["label"] for detail in bundle["reports"]["M2"]["primary"][0]["details"]],
-                         ["내 업무에서 확인할 것"])
+                         ["확인할 점"])
 
         client = MagicMock()
         client.chat.completions.parse.side_effect = [batch(same, {**same, "item_id": 2}), batch(same, {**same, "item_id": 2})]
@@ -575,7 +579,7 @@ class DailyReportDraftTests(unittest.TestCase):
         self.assertEqual(bundle["reports"]["M6"]["primary"][0]["details"][0]["label"], "전달 대상")
         markup = render_daily_report(bundle, "M6")
         # M6의 네 필드는 '공유 방안' 한 행에 모이고, 필드 이름은 작은 표지로 남습니다.
-        self.assertIn('<dt>공유 방안 <span class="report-ai-tag">AI 제안</span></dt>', markup)
+        self.assertIn(f'<dt>공유 방안{MARK["AI 제안"]}</dt>', markup)
         self.assertIn('<span class="report-sub-label">전달 대상</span><p>사다리 작업자</p>', markup)
         for domain in ("M5", "M6"):
             self.assertEqual(bundle["reports"][domain]["primary"][0]["prevention_checks"], SOURCE["prevention_measures"])

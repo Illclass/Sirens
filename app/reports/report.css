@@ -135,7 +135,8 @@ html, body { margin: 0; background: #fff; }
 }
 .report-sheet .report-meta.report-meta-stack { grid-template-columns: minmax(0, 1fr); gap: 10px; }
 .report-sheet thead th { font-weight: 400; }
-.report-sheet .report-ai-tag { color: #555; font: 600 11px var(--document-body); white-space: nowrap; }
+.report-sheet .report-ai-tag { display: inline-block; vertical-align: -1px; line-height: 0; }
+.report-sheet .report-ai-tag svg { width: 12px; height: 12px; fill: var(--t-blue); }
 .report-sheet .report-domain-links { margin: 2px 0 0; color: #333; font-size: 13px; }
 .report-sheet :is(.report-domain-links, td, .report-priority) .report-domain-link { color: var(--section-ink); }
 .report-sheet h3 a { color: inherit; }
@@ -169,7 +170,15 @@ html, body { margin: 0; background: #fff; }
   line-height: 1.85;
 }
 .report-sheet .report-entry-data dt { font: 400 12px/1.75 var(--document-body); color: #555; }
-.report-sheet .report-entry-data dt.report-group { grid-column: 1 / -1; margin-top: 8px; }
+/* '개정 영향'·'심층 분석'은 항목 안의 부제목: 전체 폭 얇은 선 위에 굵게 둡니다. */
+.report-sheet .report-entry-data dt.report-group {
+  grid-column: 1 / -1;
+  margin-top: 4px;
+  padding-top: 16px;
+  border-top: 1px solid var(--t-line);
+  color: var(--section-ink);
+  font: 700 14px/1.5 var(--document-body);
+}
 .report-sheet .report-entry-data .report-ai-tag { margin-left: 4px; }
 .report-sheet :is(.report-source, .report-laws) { margin-top: 16px; }
 @media (max-width: 405px) {
@@ -280,7 +289,7 @@ html, body { margin: 0; background: #fff; }
 /* '현행'·'개정'·'실무 의미' 같은 표지는 내용 위 한 줄에 두고, 내용은 표지와 같은 왼쪽 선에서 시작합니다. */
 .report-sheet .report-entry-data .report-sub-label {
   display: block;
-  margin-bottom: 2px;
+  margin-bottom: 6px;
   color: #555;
   font: 600 11.5px/1.6 var(--document-body);
 }
@@ -292,6 +301,18 @@ html, body { margin: 0; background: #fff; }
 .report-sheet .report-law-group + .report-law-group {
   margin-top: var(--paragraph-gap);
 }
+/* 조항 이름(굵게) 바로 아래 설명은 붙여서 둡니다(일반 문단 간격 대신 4px). */
+.report-sheet .report-entry-data dd p.report-line-head + p.report-line-sub { margin-top: 4px; }
+/* 작은 제목이 붙은 묶음(개정 이유·적용 대상 등): 글머리표 없이 제목 아래 본문, 묶음 사이는 문단보다 조금 넓게 둡니다. */
+.report-sheet .report-entry-data .report-block + .report-block { margin-top: 18px; }
+.report-sheet .report-entry-data .report-block > .report-sub-label { color: #333; font-size: 12.5px; }
+/* '바뀐 내용'의 조항별 개정 목록: 요약 문단 아래에 조항 이름(굵게)과 개정 내용을 한 항목씩 둡니다. */
+.report-sheet .report-entry-data dd ul.report-changes { margin: 10px 0 0; padding-inline-start: 1.2em; }
+.report-sheet .report-entry-data dd ul.report-changes li + li { margin-top: 8px; }
+.report-sheet .report-changes strong { display: block; font-weight: 600; }
+.report-sheet .report-changes .report-change-row { display: block; margin-top: 4px; }
+.report-sheet .report-changes .report-change-row .report-sub-label { display: inline-block; min-width: 2.6em; margin: 0 6px 0 0; }
+.report-sheet .report-changes li.report-change-note { list-style: none; margin-left: -1.2em; color: #555; font-size: 12.5px; }
 /* 통계는 기간별 한 줄씩이라 줄 사이를 좁게 둡니다. */
 .report-sheet .report-entry-data .report-stats p + p { margin-top: 2px; }
 .report-sheet .report-entry-data .report-stats + .report-stats { margin-top: var(--paragraph-gap); }

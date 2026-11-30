@@ -2,6 +2,7 @@ import json
 import re
 import tempfile
 import unittest
+
 from datetime import date
 from pathlib import Path
 from unittest.mock import MagicMock, patch
@@ -17,6 +18,9 @@ from app.reports.render import PAGE_MARGIN, _render_domain, _statistics_lines, r
 from app.reports.render_domain import _case_name, _source_name
 from scripts.reports.generate_daily import main as generate_daily
 from tests.unit.test_report_drafting import ENTRY, INCIDENT, evidence_payload, model_client
+from app.reports.render_domain import _ai_mark
+
+MARK = {label: _ai_mark(label) for label in ("AI 제안", "AI 조사", "AI 분석")}
 
 
 SIREN_ID = INCIDENT.removeprefix("siren:")
@@ -161,7 +165,7 @@ class RenderTests(unittest.TestCase):
 
         markup = render_daily_report(bundle, "M6")
 
-        self.assertIn('심층 분석 <span class="report-ai-tag">AI 조사</span>', markup)
+        self.assertIn(f'심층 분석{MARK["AI 조사"]}', markup)
         # 짧은 리포트는 가장 자세한 단계로 그립니다. 적용 법령은 조문 이름 아래에 조문이 정한 내용만 씁니다.
         self.assertIn(f'data-analysis-detail="{INCIDENT}=full"', markup)
         self.assertIn('<dt>적용 법령</dt><dd><p class="report-line-head">안전보건기준규칙 제619조의2</p>'
@@ -269,11 +273,12 @@ class RenderTests(unittest.TestCase):
         markup = render_daily_report(bundle, "M6")
 
         self.assertIn('class="report-group">개정 영향', markup)
-        self.assertIn("<dt>바뀐 내용</dt>", markup)
+        self.assertIn("<dt>조항별 의미</dt>", markup)
+        self.assertIn('<ul class="report-changes">', markup)
         # 분야 영향은 별도 행 대신 확인·조치의 업무 영향·할 일로 나오고, 비교 근거·확인 못한 점은 싣지 않습니다.
         for hidden in ("<dt>비교 근거</dt>", "<dt>이 분야 영향</dt>", "<dt>확인 못한 점</dt>"):
             self.assertNotIn(hidden, markup)
-        self.assertEqual(markup.count("교안 수정"), 1)
+        self.assertNotIn("교안 수정", markup)
 
     def test_page_budget_reduces_detail_by_whole_items(self):
         bundle, _ = bundle_with({INCIDENT: incident_output()})
@@ -290,7 +295,7 @@ class RenderTests(unittest.TestCase):
         self.assertIn(f'data-analysis-detail="{INCIDENT}=none;compact"', smallest)
         self.assertNotIn('class="report-group">심층 분석', smallest)
         self.assertNotIn("전달 대상", smallest)
-        self.assertIn("<dt>핵심 내용</dt>", smallest)
+        self.assertIn("<dt>핵심 내용", smallest)
 
     def test_higher_priority_items_get_detail_first_within_the_budget(self):
         bundle, _ = bundle_with({INCIDENT: incident_output()})
@@ -358,8 +363,8 @@ class LawImpactInReportTests(unittest.TestCase):
     def test_law_agent_impact_replaces_the_draft_action_rows(self):
         markup = render_daily_report(self.law_bundle(), "M6")
 
-        # 담당자에게 일을 배정하는 '할 일'은 싣지 않고 '내 업무에서 확인할 것'만 씁니다.
-        self.assertIn('<dt>내 업무에서 확인할 것</dt><dd>교안 수정 <span class="report-ai-tag">AI 조사</span></dd>', markup)
+        # 법령 개정 영향이 붙은 항목은 '할 일'·'확인할 점' 칸 없이 바뀐 내용과 개정 영향으로 보여줍니다.
+        self.assertNotIn("<dt>확인할 점</dt>", markup)
         self.assertNotIn('class="report-group">확인·조치', markup)
         self.assertNotIn("<dt>할 일</dt>", markup)
         self.assertNotIn("<dt>전달 대상</dt>", markup)
@@ -377,11 +382,12 @@ class LawImpactInReportTests(unittest.TestCase):
         block = markup.split('class="report-group">개정 영향', 1)[1].split("<dt>근거</dt>", 1)[0]
 
         labels = re.findall(r"<dt>([^<]+)</dt>", block)
-        self.assertEqual(labels, ["개정 개요", "바뀐 내용", "의무·제재", "검토할 점"])
+        self.assertEqual(labels, ["개정 개요", "조항별 의미", "의무·제재", "검토할 점"])
         # 합친 행 안에는 원래 갈래 이름이 작은 표지로 남습니다.
         for label in ("개정 이유", "적용 대상", "시행·기한", "새 의무", "위반 시 제재", "검토 쟁점"):
             self.assertIn(f'<span class="report-sub-label">{label}</span>', block)
-        self.assertIn('<span class="report-sub-label">실무 의미</span><span>일정 교육을 이수하면', block)
+        self.assertIn('<p class="report-line-sub">일정 교육을 이수하면', block)
+        self.assertNotIn('실무 의미', block)
 
     def test_statistics_are_split_one_period_per_line(self):
         self.assertEqual(_statistics_lines("떨어짐 통계: 2026-01-01~2026-09-30 잠정 사고 82건, "
@@ -396,7 +402,7 @@ class LawImpactInReportTests(unittest.TestCase):
 
         markup = render_daily_report(bundle, "M6")
 
-        self.assertIn('<dt>공유 방안 <span class="report-ai-tag">AI 제안</span></dt>', markup)
+        self.assertIn(f'<dt>공유 방안{MARK["AI 제안"]}</dt>', markup)
         self.assertIn('<span class="report-sub-label">전달 대상</span>', markup)
         self.assertNotIn('class="report-group">확인·조치', markup)
 
@@ -415,7 +421,7 @@ class LawImpactInReportTests(unittest.TestCase):
         self.assertEqual((reference["priority"], reference["ai_impact"]["task"]), ("none", "중대재해 대응 매뉴얼"))
         markup = render_daily_report(bundle, "M5")
         self.assertNotIn("· AI 판단", markup)
-        self.assertIn('<dt>내 업무에서 확인할 것</dt><dd>매뉴얼 점검 <span class="report-ai-tag">AI 조사</span></dd>', markup)
+        self.assertNotIn("<dt>확인할 점</dt>", markup)
 
 
 class AnalysisPriorityTests(unittest.TestCase):
