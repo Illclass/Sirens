@@ -273,7 +273,7 @@ class RenderTests(unittest.TestCase):
         # 분야 영향은 별도 행 대신 확인·조치의 업무 영향·할 일로 나오고, 비교 근거·확인 못한 점은 싣지 않습니다.
         for hidden in ("<dt>비교 근거</dt>", "<dt>이 분야 영향</dt>", "<dt>확인 못한 점</dt>"):
             self.assertNotIn(hidden, markup)
-        self.assertEqual(markup.count("공유 자료 변경"), 1)
+        self.assertEqual(markup.count("교안 수정"), 1)
 
     def test_page_budget_reduces_detail_by_whole_items(self):
         bundle, _ = bundle_with({INCIDENT: incident_output()})
@@ -318,7 +318,7 @@ class RenderTests(unittest.TestCase):
         self.assertLess(short, 1.2)
         self.assertGreater(estimate_pages(render_daily_report(bundle, "M6", max_pages=50)), short + 2)
 
-    def test_flow_insights_appear_under_first_check(self):
+    def test_flow_insights_appear_after_the_items(self):
         bundle, _ = bundle_with({})
         bundle["insights"] = {"M6": {"insights": [
             {"text": "최근 30일 떨어짐 사고 17건으로 직전 9건보다 증가했다.", "evidence_ids": ["trend:a"]},
@@ -331,8 +331,9 @@ class RenderTests(unittest.TestCase):
 
         markup = render_daily_report(bundle, "M6")
 
-        self.assertLess(markup.index('id="priority-title"'), markup.index('id="flow-title"'))
-        self.assertLess(markup.index('id="flow-title"'), markup.index('id="incident-title"'))
+        # 흐름 분석은 항목(바뀐 내용) 뒤, 리포트 맨 아래에 둡니다.
+        self.assertLess(markup.index('id="priority-title"'), markup.index('id="incident-title"'))
+        self.assertLess(markup.index('id="incident-title"'), markup.index('id="flow-title"'))
         self.assertIn("<p>최근 30일 떨어짐 사고 17건으로 직전 9건보다 증가했다.</p>", markup)
         self.assertIn("<p>같은 현장 사고가 반복됐다.</p>", markup)
         self.assertNotIn("비슷하다는 판정", markup)
@@ -357,8 +358,8 @@ class LawImpactInReportTests(unittest.TestCase):
     def test_law_agent_impact_replaces_the_draft_action_rows(self):
         markup = render_daily_report(self.law_bundle(), "M6")
 
-        # 담당자에게 일을 배정하는 '할 일'은 싣지 않고 업무 영향만 씁니다.
-        self.assertIn('<dt>업무 영향</dt><dd>공유 자료 변경 <span class="report-ai-tag">AI 조사</span></dd>', markup)
+        # 담당자에게 일을 배정하는 '할 일'은 싣지 않고 '내 업무에서 확인할 것'만 씁니다.
+        self.assertIn('<dt>내 업무에서 확인할 것</dt><dd>교안 수정 <span class="report-ai-tag">AI 조사</span></dd>', markup)
         self.assertNotIn('class="report-group">확인·조치', markup)
         self.assertNotIn("<dt>할 일</dt>", markup)
         self.assertNotIn("<dt>전달 대상</dt>", markup)
@@ -414,7 +415,7 @@ class LawImpactInReportTests(unittest.TestCase):
         self.assertEqual((reference["priority"], reference["ai_impact"]["task"]), ("none", "중대재해 대응 매뉴얼"))
         markup = render_daily_report(bundle, "M5")
         self.assertNotIn("· AI 판단", markup)
-        self.assertIn('<dt>업무 영향</dt><dd>신고 대상 확대 <span class="report-ai-tag">AI 조사</span></dd>', markup)
+        self.assertIn('<dt>내 업무에서 확인할 것</dt><dd>매뉴얼 점검 <span class="report-ai-tag">AI 조사</span></dd>', markup)
 
 
 class AnalysisPriorityTests(unittest.TestCase):

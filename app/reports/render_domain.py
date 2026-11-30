@@ -379,6 +379,11 @@ def _analysis_rows(analysis, domain, ai_tag, detail="standard", record=None, sim
     return (f'<dt class="report-group">{title}{ai_tag}</dt>{body}' if body else ""), merged_laws, merged_similar and bool(body)
 
 
+# 항목의 첫 칸 이름. 담당자 리포트는 법령·정책 변화 중심이라 '바뀐 내용 → 내 업무에서 확인할 것 → 마감일' 순서로 보여줍니다.
+FACT_LABELS = {"law": "바뀐 내용", "policy": "주요 내용", "verdict": "판결 내용", "incident": "핵심 내용"}
+CHECK_LABEL = "내 업무에서 확인할 것"
+
+
 def _entry(item, record, domain, anchor, group, *, title_url=None, analysis=None, analysis_detail="standard", compact=False,
            siren_template=None):
     title = _link(title_url, item["title"]) if title_url else escape(item["title"])
@@ -390,19 +395,17 @@ def _entry(item, record, domain, anchor, group, *, title_url=None, analysis=None
         if analysis and analysis["kind"] == "law" else []
 
     if own_impacts:
-        # 법령 에이전트가 신구조문으로 판단한 이 분야 영향이 있으면 '업무 영향'을 그 내용으로 씁니다.
+        # 법령 에이전트가 신구조문으로 판단한 이 분야 영향이 있으면 '내 업무에서 확인할 것'을 그 확인할 점(action)으로 씁니다.
+        # 한 문장만 보이도록 첫 영향의 action만 쓰고, 나머지 영향은 analyses.json에 남깁니다.
         # 초안 모델 문장은 문서 요약만 보고 쓴 것이라 화면에서는 대체하고 reports.json에는 그대로 남깁니다.
-        item = {**item, "details": [{"label": "업무 영향", "text": " ".join(impact["impact"] for impact in own_impacts)}]}
+        check = own_impacts[0].get("action") or own_impacts[0]["impact"]
+        item = {**item, "details": [{"label": CHECK_LABEL, "text": check}]}
         ai_tag = ' <span class="report-ai-tag">AI 조사</span>'
-    dates = []
-
-    if record.get("accident_date"):
-        dates.append("사고일 " + _day(record["accident_date"]))
-
-    if record.get("opinion_end_date"):
-        dates.append("공식 의견 제출 " + _deadline(record))
-
-    detail = f'<p class="report-date">{" · ".join(dates)}</p>' if dates else ""
+    # 사고일은 제목 아래에, 의견 제출 마감일은 항목 끝(바뀐 내용 → 내 업무에서 확인할 것 → 마감일)에 둡니다.
+    detail = f'<p class="report-date">사고일 {_day(record["accident_date"])}</p>' if record.get("accident_date") else ""
+    deadline = (f'<dt>마감일</dt><dd class="report-deadline">공식 의견 제출 {_deadline(record)}</dd>'
+                if record.get("opinion_end_date") else "")
+    fact_label = FACT_LABELS.get(SECTION_FEEDS.get(record.get("feed"), "policy"), "핵심 내용")
     facts = item["facts"].splitlines()
     fact_body = escape(item["facts"])
 
@@ -426,8 +429,9 @@ def _entry(item, record, domain, anchor, group, *, title_url=None, analysis=None
       <h3 id="{anchor}-title">{title} {label}</h3>
       {detail}
       <dl class="report-entry-data">
-        <dt>핵심 내용</dt><dd>{fact_body}</dd>
+        <dt>{fact_label}</dt><dd>{fact_body}</dd>
         {"" if compact else _action_rows(item, ai_tag, checks, domain)}
+        {deadline}
         {analysis_rows}
         {"" if compact else _news_rows(record, cited_urls, [] if merged_similar else similar)}
         {law_rows}
@@ -741,7 +745,7 @@ def _render_domain(bundle, domain, siren_url, details, compact_others):
   <section aria-labelledby="priority-title">
     <h2 id="priority-title">먼저 확인 {_count(len(priority_lines))}</h2>
     <div class="report-item report-priority">{priority_body}</div>
-  </section>{_flow_section(bundle.get("insights", {}).get(domain))}{sections}
+  </section>{sections}{_flow_section(bundle.get("insights", {}).get(domain))}
 </article>""")
 
 

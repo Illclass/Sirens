@@ -15,6 +15,7 @@ from app.reports.render_common import (  # noqa: F401 (재내보내기)
     SECTIONS,
     SIREN_URL_ENV,
     check_siren_url_template,
+    published_domains,
 )
 from app.reports.render_company import render_index
 from app.reports.render_domain import (  # noqa: F401 (재내보내기)
@@ -44,7 +45,7 @@ def write_report_files(output_dir, bundle, *, siren_url=None):
         directory = Path(staging)
         copytree(FONT_DIR, directory / FONT_DIR.name)
 
-        for domain in bundle["reports"]:
+        for domain in published_domains(bundle):
             (directory / f"{domain}.html").write_text(render_daily_report(bundle, domain, siren_url=siren_url), encoding="utf-8")
 
         (directory / "index.html").write_text(render_index(bundle, siren_url=siren_url), encoding="utf-8")

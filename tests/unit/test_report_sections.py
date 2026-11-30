@@ -43,8 +43,9 @@ class SectionLayoutTests(unittest.TestCase):
     def test_domains_order_sections_by_role(self):
         from app.reports.render import section_order
 
-        self.assertEqual(section_order("M1"), ["verdict", "incident", "law", "policy"])
-        self.assertEqual(section_order("M2")[0], "law")
+        # 담당자 리포트는 법령·정책 변화 중심이라 모든 분야가 법령 → 정책 → 판결 순서입니다.
+        for domain in ("M1", "M2", "M5", "M7"):
+            self.assertEqual(section_order(domain), ["law", "policy", "verdict", "incident"])
         self.assertEqual(section_order(), ["incident", "law", "verdict", "policy"])
 
     def test_sirens_are_ordered_by_accident_date_and_time(self):

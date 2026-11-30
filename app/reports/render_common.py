@@ -29,6 +29,13 @@ SECTION_FEEDS = {
 GROUP_ORDER = ("primary", "references", "review")
 
 
+def published_domains(bundle):
+    """담당자 리포트를 만들 분야. 배정 항목도 마감 알림도 없는 분야는 리포트(HTML·PDF·CUSTOM 행)를 만들지 않습니다."""
+
+    return [domain for domain, report in bundle["reports"].items()
+            if any(report[group] for group in GROUP_ORDER) or report.get("deadline_reminders")]
+
+
 def _day(value, *, year=False):
     return date.fromisoformat(value).strftime("%Y. %m. %d." if year else "%m. %d.")
 

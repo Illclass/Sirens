@@ -1,0 +1,94 @@
+"""담당자 맞춤 리포트 개편(법령·정책 변화 중심) 화면 구성을 확인합니다."""
+import json
+import re
+import tempfile
+import unittest
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import MagicMock
+
+from app.reports.drafting import GeneratedBatch, generate_daily_reports
+from app.reports.render import published_domains, render_daily_report, write_report_files
+from app.reports.store import store_daily_report
+from tests.unit.test_report_drafting import REMINDER
+
+
+def notice(title):
+    return {**REMINDER, "title": title, "selection": ["published_in_period"], "published_date": "2026-11-24",
+            "purpose": "위험성평가 절차를 바꾼다.", "major_changes": "정기평가 주기를 바꾼다."}
+
+
+def law_bundle():
+    """M5에 위험성평가 예고 두 건이 배정되고 M3는 비어 있는 bundle입니다."""
+
+    payload = {
+        "mode": "daily",
+        "period": {"start": "2026-11-24", "end": "2026-11-24", "as_of": "2026-11-25", "timezone": "Asia/Seoul"},
+        "reports": {
+            "M5": {"primary": [{"evidence_id": "document:cs", "code": "LAW-RA"},
+                               {"evidence_id": "document:ra", "code": "LAW-RA"}],
+                   "references": [], "review": [], "deadline_reminders": []},
+            "M3": {"primary": [], "references": [], "review": [], "deadline_reminders": []},
+        },
+        "evidence": {"document:cs": notice("중대재해처벌법 시행령 개정안 입법예고"),
+                     "document:ra": notice("사업장 위험성평가에 관한 지침 개정 행정예고")},
+    }
+    entries = [{"item_id": index, "decision": "include", "title": title, "facts": "정기평가 주기를 바꾼다.",
+                "details": ["사내 위험성평가 절차서의 정기평가 주기를 확인한다."], "fact_sources": [1],
+                "action_sources": [1], "priority": "none", "priority_line": ""}
+               for index, title in ((1, "중대재해처벌법 시행령 개정안 입법예고"), (2, "사업장 위험성평가에 관한 지침 개정 행정예고"))]
+    client = MagicMock()
+    client.chat.completions.parse.return_value = SimpleNamespace(
+        choices=[SimpleNamespace(message=SimpleNamespace(parsed=GeneratedBatch.model_validate({"entries": entries})))])
+    return generate_daily_reports(payload, client=client)
+
+
+class CustomReportLayoutTests(unittest.TestCase):
+    def test_item_reads_changes_then_my_checks_then_deadline(self):
+        markup = render_daily_report(law_bundle(), "M5")
+        item = re.search(r'<article id="law-1".*?</article>', markup, re.S).group(0)
+        labels = re.findall(r"<dt>(.*?)</dt>", item)
+
+        self.assertEqual(labels[:3], ["바뀐 내용", "내 업무에서 확인할 것", "마감일"])
+        self.assertIn("공식 의견 제출", item)
+
+    def test_empty_domains_get_no_report_file(self):
+        bundle = law_bundle()
+
+        self.assertEqual(published_domains(bundle), ["M5"])
+
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory) / "report"
+            write_report_files(output, bundle)
+
+            self.assertEqual(sorted(path.name for path in output.glob("*.html")), ["M5.html", "index.html"])
+
+        # 마감 알림만 있는 분야는 리포트를 만듭니다.
+        bundle["reports"]["M3"]["deadline_reminders"] = [{"evidence_id": "document:ra", "days_remaining": 1,
+                                                          "routing_status": "suggested"}]
+        self.assertEqual(published_domains(bundle), ["M5", "M3"])
+
+    def test_store_saves_custom_rows_and_pdf_keys_only_for_published_domains(self):
+        bundle = law_bundle()
+
+        with tempfile.TemporaryDirectory() as directory:
+            folder = Path(directory)
+            (folder / "report").mkdir()
+            (folder / "report" / "reports.json").write_text(json.dumps(bundle), encoding="utf-8")
+            (folder / "evidence.json").write_text(json.dumps(bundle), encoding="utf-8")
+            connection = MagicMock()
+            connection.execute.side_effect = lambda sql, params=(): MagicMock(
+                fetchone=MagicMock(return_value=None if "FOR UPDATE" in sql else (1,)), rowcount=0)
+
+            with self.assertRaisesRegex(ValueError, "PDF 키"):
+                store_daily_report(connection, folder, pdf_keys={None: "a", "M5": "b", "M3": "c"})
+
+            store_daily_report(connection, folder, pdf_keys={None: "a", "M5": "b"})
+
+        saved = [(call.args[1][0], call.args[1][2]) for call in connection.execute.call_args_list
+                 if "INSERT INTO public.report (" in call.args[0]]
+        self.assertEqual(saved, [("DAILY", None), ("CUSTOM", "M5")])
+
+
+if __name__ == "__main__":
+    unittest.main()

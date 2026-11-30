@@ -423,7 +423,7 @@ class DailyReportDraftTests(unittest.TestCase):
         self.assertEqual([item["details"][0]["text"] for item in bundle["reports"]["M2"]["primary"]],
                          ["작업발판 폭 기준", "안전난간 기준"])
         self.assertEqual([detail["label"] for detail in bundle["reports"]["M2"]["primary"][0]["details"]],
-                         ["업무 영향"])
+                         ["내 업무에서 확인할 것"])
 
         client = MagicMock()
         client.chat.completions.parse.side_effect = [batch(same, {**same, "item_id": 2}), batch(same, {**same, "item_id": 2})]
