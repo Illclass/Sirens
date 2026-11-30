@@ -1,46 +1,55 @@
 package com.safesiren.backend.law.dto;
 
-import com.safesiren.backend.content.dto.DomainItem;
+import com.safesiren.backend.content.dto.AttachmentItem;
 import com.safesiren.backend.law.entity.LegalPublicationItem;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.util.List;
 
-/** CONTENT-04 입법예고·법령 제·개정 상세 응답 (kind 로 모양이 나뉨) */
-public sealed interface LawDetailResponse permits LawDetailResponse.Notice, LawDetailResponse.Publication {
+/** CONTENT-04 법령 상세 응답 (kind 로 모양이 나뉨: NOTICE / PUBLICATION / INSTRUCTION) */
+public sealed interface LawDetailResponse
+        permits LawDetailResponse.Notice, LawDetailResponse.Publication, LawDetailResponse.Instruction {
 
-    /** ① 입법·행정예고 (kind = "NOTICE") */
+    /** ① 입법·행정예고 (kind = "NOTICE", legal_notices) */
     record Notice(
             Long contentId,
             String kind, // "NOTICE"
-            String title, // content.title
-            String analysis, // content.analysis (⚠️ 현재 LAW 전체 0건 → 항상 null, AI 담당이 채울 예정)
-            OffsetDateTime contentDate, // content.content_date
-            String noticeKind, // 예고 종류
-            String noticeNumber, // 공고 번호
+            String title,
+            String analysis, // 없으면 null
+            OffsetDateTime contentDate,
             LocalDate announcedOn, // 공고일
-            LocalDate opinionStartDate, // 의견 제출 시작일 (⚠️ 현재 0/100건)
+            LocalDate opinionStartDate, // 의견 제출 시작일
             LocalDate opinionEndDate, // 의견 제출 마감일
-            String submissionUrl, // 의견 제출 주소 (legal_notices.opinion_submission_url)
-            String purpose, // 개정 이유 (⚠️ 현재 66/100건만 있음)
-            String majorChanges, // 주요 내용 (⚠️ 현재 65/100건만 있음)
-            List<String> targets, // 대상 법령 (⚠️ 현재 100건 모두 [])
-            String sourceStatus, // 원문 상태 (⚠️ 현재 100건 모두 빈 값 → null)
-            String sourceUrl, // 원문 보기 링크 (첫 원문)
-            List<DomainItem> domains // 담당 분야 (⚠️ 현재 LAW 전체 0건 → [], AI 담당이 채울 예정)
+            String purpose, // 개정 이유
+            String majorChanges, // 주요 내용
+            String sourceUrl // 원문 보기 (첫 원문)
     ) implements LawDetailResponse {
     }
 
-    /** ② 공포된 법령 제·개정 (kind = "PUBLICATION") */
+    /** ② 공포된 법령 제·개정 (kind = "PUBLICATION", legal_publication_items) */
     record Publication(
             Long contentId,
             String kind, // "PUBLICATION"
             String title,
             String analysis,
             OffsetDateTime contentDate,
-            List<PublicationItem> items, // 항목 목록 (item_order 순)
-            String sourceUrl,
-            List<DomainItem> domains) implements LawDetailResponse {
+            List<PublicationItem> items, // item_order 순
+            String sourceUrl) implements LawDetailResponse {
+    }
+
+    /** ③ 훈령·예규·고시 (kind = "INSTRUCTION", 원문 종류 law_instruction) */
+    record Instruction(
+            Long contentId,
+            String kind, // "INSTRUCTION"
+            String title,
+            String analysis,
+            OffsetDateTime contentDate,
+            String instructionType, // 고시 / 훈령 / 예규
+            String ruleNumber, // 발령번호, 없으면 null
+            String departmentName, // 담당부서
+            String bodyText, // 원문 본문 (지금은 짧은 안내 문구)
+            List<AttachmentItem> attachments, // 없으면 []
+            String sourceUrl) implements LawDetailResponse {
     }
 
     /** 공포 항목 한 줄 */
