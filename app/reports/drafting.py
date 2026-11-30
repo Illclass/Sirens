@@ -149,6 +149,8 @@ class EvidenceRecord(BaseModel):
     source_url: str | None = None
     source_image_url: str | None = None
     selection: list[str]
+    # 근거 수집 때 걸린 배정 규칙. 전사 브리핑이 고용노동부 보도자료의 안전보건 관련 여부를 판단합니다(없으면 판단 보류).
+    suggested_routes: list[str] | None = None
     published_date: date | None = None
     accident_date: date | None = None
     accident_time: str | None = None

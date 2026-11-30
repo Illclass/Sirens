@@ -5,7 +5,7 @@ from pathlib import Path
 from app.reports.evidence import load_routing
 from app.reports.home_summary import HOME_SUMMARY_FILE, home_summary_block
 from app.reports.render import ASSIGNMENT_LABELS, SECTION_FEEDS, published_domains
-from app.reports.render_company import COMPANY_SECTION_FEEDS, COMPANY_SECTIONS
+from app.reports.render_company import COMPANY_SECTIONS, company_section
 
 
 GROUPS = ("primary", "references", "review")
@@ -118,7 +118,7 @@ def unassigned_paragraphs(bundle, payload):
     paragraphs = []
 
     for key, record in (bundle.get("evidence") or payload["evidence"]).items():
-        code = COMPANY_SECTION_FEEDS.get(record.get("feed"))
+        code = company_section(record)
 
         if code is None or record.get("published_date") != bundle["period"]["end"] or key in assigned:
             continue

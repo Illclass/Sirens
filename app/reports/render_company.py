@@ -36,6 +36,24 @@ COMPANY_SECTION_FEEDS = {
     "MOEL_ACCIDENT_INVESTIGATION": "moel",
 }
 DEFAULT_ARCHIVE_URL = "https://u2-3.skala-us.com/#news"
+# 고용노동부 보도자료는 고용·직업훈련 소식이 대부분이라, 배정 규칙에 걸렸거나 제목이 안전보건 소식인 것만 싣습니다.
+SAFETY_TITLE = re.compile(r"(?<!사회)안전|산재|산업재해|재해|보건|건강(?!보험)|위험|사고|추락|질식|끼임|한파|폭염|한랭|온열")
+# 공공기관 감사(監査) 협약은 제목에 '안전'이 들어가도 안전보건 소식이 아닙니다.
+NON_SAFETY_TITLE = re.compile(r"감사")
+
+
+def company_section(record):
+    """전사 브리핑에서 이 근거가 들어갈 칸. 싣지 않는 근거는 None입니다."""
+
+    code = COMPANY_SECTION_FEEDS.get(record.get("feed"))
+    routes = record.get("suggested_routes")
+
+    # 배정 규칙 결과가 없는 예전 reports.json은 판단하지 않고 그대로 싣습니다.
+    if record.get("feed") == "MOEL_PRESS" and routes is not None and not routes \
+            and not (SAFETY_TITLE.search(title := record.get("title") or "") and not NON_SAFETY_TITLE.search(title)):
+        return None
+
+    return code
 
 
 SIREN_DATE_PREFIX = re.compile(
@@ -178,7 +196,7 @@ def render_index(bundle, *, siren_url=None):
                 if record.get("published_date") != period["end"]:
                     continue
 
-                code = COMPANY_SECTION_FEEDS.get(record["feed"])
+                code = company_section(record)
 
                 if code is None:
                     continue
@@ -191,7 +209,7 @@ def render_index(bundle, *, siren_url=None):
                     entries[key] = (rank, item, record)
 
     for key, record in evidence.items():
-        code = COMPANY_SECTION_FEEDS.get(record["feed"])
+        code = company_section(record)
 
         if code is None or record.get("published_date") != period["end"] or key in combined[code]:
             continue

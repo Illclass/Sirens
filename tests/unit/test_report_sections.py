@@ -312,6 +312,26 @@ class CompanyIndexTests(unittest.TestCase):
         self.assertEqual(markup.count('href="https://app.example.test/#news"'), 1)
         self.assertNotIn("전체 아카이빙", markup)
 
+    def test_company_moel_press_keeps_only_safety_news(self):
+        bundle = shared_bundle()
+        record = bundle["evidence"][INCIDENT]
+        press = {**record, "feed": "MOEL_PRESS", "description": "보도자료 요약"}
+        bundle["evidence"].update({
+            "press:routed": {**press, "title": "중대재해 취약현장 일제 불시점검", "suggested_routes": ["GOV-PO"]},
+            "press:title": {**press, "title": "겨울 배달 노동자 이륜차 안전 점검", "suggested_routes": []},
+            "press:off": {**press, "title": "폴리텍대학 뿌리산업센터 개소", "suggested_routes": []},
+            "press:insurance": {**press, "title": "일하는 사람의 든든한 사회안전매트", "suggested_routes": []},
+            "press:audit": {**press, "title": "일터의 안전부터 공공의 책임을 위한 감사 협력", "suggested_routes": []},
+            "press:legacy": {**press, "title": "예전 리포트의 보도자료"},
+        })
+
+        markup = render_index(bundle)
+
+        for title in ("중대재해 취약현장 일제 불시점검", "겨울 배달 노동자 이륜차 안전 점검", "예전 리포트의 보도자료"):
+            self.assertIn(title, markup)
+        for title in ("폴리텍대학 뿌리산업센터 개소", "일하는 사람의 든든한 사회안전매트", "공공의 책임을 위한 감사 협력"):
+            self.assertNotIn(title, markup)
+
     def test_company_labels_all_four_law_publication_types(self):
         bundle = shared_bundle()
         record = bundle["evidence"][INCIDENT]
