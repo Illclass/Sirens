@@ -17,6 +17,3 @@ olefile==0.47
 PyMuPDF==2.1
 # 에이전트(app/agents) 그래프 실행. langchain-core는 의존성으로 함께 설치되며 직접 쓰지 않습니다.
 langgraph==1.2.24
-# 서버 테스트용 조회 API(app/api). 테스트 클라이언트가 쓰는 httpx는 openai 의존성으로 함께 설치됩니다.
-# fastapi==0.165.0
-# uvicorn==0.54.0
