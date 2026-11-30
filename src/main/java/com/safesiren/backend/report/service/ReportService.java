@@ -23,7 +23,7 @@ import java.util.function.Function;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
-/** 리포트 본문 조립 (MAIL-02 가 내 메일인지 확인한 뒤 호출) */
+/** 리포트 본문 조립 (MAIL-02: 내 메일인지 확인 후 / ADMIN-03: 기획담당자 확인 후 호출) */
 @Service
 @RequiredArgsConstructor
 @Transactional(readOnly = true) // 조회 전용
@@ -45,8 +45,8 @@ public class ReportService {
     private static final String KIND_OTHER = "OTHER";
 
     /**
-     * 리포트 본문 (MAIL-02 의 report)
-     * - 권한 확인은 하지 않음 → 부르는 쪽(UserMailService)이 내 SENT 메일인지 먼저 확인
+     * 리포트 본문 (MAIL-02 의 report, ADMIN-03 응답)
+     * - 권한 확인은 하지 않음 → 부르는 쪽이 먼저 확인 (UserMailService: 내 SENT 메일 / ADMIN-03: SecurityConfig 의 ADMIN)
      * - 본문이 없거나 형식이 달라도 500 없이 빈 값으로 (PDF 만 있는 리포트도 정상 응답)
      */
     public ReportDetailResponse getReport(Long reportId) {

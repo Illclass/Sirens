@@ -12,6 +12,8 @@ import com.safesiren.backend.notification.repository.NotificationRepository.Repo
 import com.safesiren.backend.notification.repository.NotificationRepository.ReportMailSummaryRow;
 import com.safesiren.backend.report.entity.ReportType;
 import com.safesiren.backend.report.repository.ReportRepository;
+import com.safesiren.backend.report.dto.ReportDetailResponse;
+import com.safesiren.backend.report.service.ReportService;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
@@ -23,7 +25,7 @@ import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-/** 발송 현황: ADMIN-01 리포트별 집계, ADMIN-02 수신자별 내역 */
+/** 발송 현황: ADMIN-01 리포트별 집계, ADMIN-02 수신자별 내역, ADMIN-03 리포트 본문 */
 @Service
 @RequiredArgsConstructor
 @Transactional(readOnly = true) // 조회 전용
@@ -33,6 +35,7 @@ public class AdminReportMailService {
 
     private final NotificationRepository notificationRepository;
     private final ReportRepository reportRepository;
+    private final ReportService reportService; // ADMIN-03: MAIL-02 와 같은 리포트 본문 조립 재사용
 
     /** ADMIN-01: date 가 없으면 최신 발송일 (발송 이력이 없으면 오늘 날짜 기준으로 조회) */
     public ReportMailSummaryResponse getSummary(LocalDate date) {
@@ -59,6 +62,16 @@ public class AdminReportMailService {
                 .findReportMailRecipients(reportId, status.statuses(), PageRequest.of(page - 1, size)) // 명세는 1부터, Spring 은 0부터
                 .map(this::toRecipient);
         return PageResponse.of(result);
+    }
+
+    /**
+     * ADMIN-03: 리포트 본문 (MAIL-02 의 report 와 같은 모양)
+     * - 기획담당자는 모든 분야 리포트를 볼 수 있음 (ADMIN 확인은 SecurityConfig 의 /api/admin/**)
+     * - 읽음 처리는 하지 않음: 기획담당자가 열어 봐도 담당자의 읽은 시각이 바뀌면 안 됨
+     * - 리포트가 없으면 ReportService 가 404
+     */
+    public ReportDetailResponse getReport(Long reportId) {
+        return reportService.getReport(reportId);
     }
 
     /** 집계 한 줄 → 응답 한 줄 */

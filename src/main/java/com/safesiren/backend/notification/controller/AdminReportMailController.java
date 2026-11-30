@@ -6,6 +6,7 @@ import com.safesiren.backend.notification.dto.ReportMailRecipientResponse;
 import com.safesiren.backend.notification.dto.ReportMailStatusFilter;
 import com.safesiren.backend.notification.dto.ReportMailSummaryResponse;
 import com.safesiren.backend.notification.service.AdminReportMailService;
+import com.safesiren.backend.report.dto.ReportDetailResponse;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import java.time.LocalDate;
@@ -42,5 +43,11 @@ public class AdminReportMailController {
             @RequestParam(defaultValue = "1") @Min(1) int page,
             @RequestParam(defaultValue = "20") @Min(1) @Max(100) int size) {
         return ResponseEntity.ok(ApiResponse.of(adminReportMailService.getRecipients(reportId, status, page, size)));
+    }
+
+    /** ADMIN-03 리포트 본문: GET /api/admin/report-mails/101/report (MAIL-02 의 report 와 같은 모양) */
+    @GetMapping("/{reportId}/report")
+    public ResponseEntity<ApiResponse<ReportDetailResponse>> getReport(@PathVariable Long reportId) {
+        return ResponseEntity.ok(ApiResponse.of(adminReportMailService.getReport(reportId)));
     }
 }

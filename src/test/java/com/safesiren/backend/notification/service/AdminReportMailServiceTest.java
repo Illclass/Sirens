@@ -8,7 +8,11 @@ import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.verifyNoInteractions;
 
+import com.safesiren.backend.report.dto.ReportDetailResponse;
+import com.safesiren.backend.report.entity.ReportType;
+import com.safesiren.backend.report.service.ReportService;
 import com.safesiren.backend.global.exception.BusinessException;
 import com.safesiren.backend.global.exception.ErrorCode;
 import com.safesiren.backend.notification.dto.ReportMailStatusFilter;
@@ -39,6 +43,9 @@ class AdminReportMailServiceTest {
 
     @Mock
     private ReportRepository reportRepository;
+
+    @Mock
+    private ReportService reportService;
 
     @InjectMocks
     private AdminReportMailService adminReportMailService;
@@ -135,6 +142,28 @@ class AdminReportMailServiceTest {
         var item = adminReportMailService.getRecipients(102L, ReportMailStatusFilter.ALL, 1, 20).items().get(0);
 
         assertThat(item.readAt()).isEqualTo(OffsetDateTime.parse("2026-11-26T09:12:30+09:00"));
+    }
+
+    // ===== ADMIN-03 리포트 본문 =====
+
+    @Test
+    void 리포트_본문은_ReportService_결과를_그대로_주고_읽음_처리는_안_함() {
+        ReportDetailResponse report = new ReportDetailResponse(102L, ReportType.CUSTOM, LocalDate.of(2026, 11, 26),
+                new ReportDetailResponse.Domain("M1", "경영·KPI"), "제목", null, null, null,
+                List.of(), List.of(), List.of(), null, null);
+        given(reportService.getReport(102L)).willReturn(report);
+
+        assertThat(adminReportMailService.getReport(102L)).isSameAs(report);
+        verifyNoInteractions(notificationRepository); // 메일(notification)을 건드리지 않음 = 읽음 처리 안 함
+    }
+
+    @Test
+    void 리포트가_없으면_404_를_그대로_던짐() {
+        given(reportService.getReport(999L)).willThrow(new BusinessException(ErrorCode.COMMON_NOT_FOUND));
+
+        assertThatThrownBy(() -> adminReportMailService.getReport(999L))
+                .isInstanceOf(BusinessException.class)
+                .extracting("errorCode").isEqualTo(ErrorCode.COMMON_NOT_FOUND);
     }
 
     // ===== 도우미 =====

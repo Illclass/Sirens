@@ -20,6 +20,7 @@ import com.safesiren.backend.notification.dto.ReportMailStatusFilter;
 import com.safesiren.backend.notification.dto.ReportMailSummaryResponse;
 import com.safesiren.backend.notification.service.AdminReportMailService;
 import com.safesiren.backend.report.entity.ReportType;
+import com.safesiren.backend.report.dto.ReportDetailResponse;
 import java.time.OffsetDateTime;
 import java.time.LocalDate;
 import java.util.List;
@@ -166,5 +167,36 @@ class AdminReportMailControllerTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.reports[0].lastReadAt").value("2026-11-26T09:12:30+09:00"))
                 .andExpect(jsonPath("$.data.reports[0].readCount").doesNotExist());
+    }
+
+    // ===== ADMIN-03 =====
+
+    @Test
+    void 관리자는_리포트_본문_조회_200() throws Exception {
+        given(adminReportMailService.getReport(102L)).willReturn(new ReportDetailResponse(102L, ReportType.CUSTOM,
+                LocalDate.of(2026, 11, 26), new ReportDetailResponse.Domain("M1", "경영·KPI"),
+                "제목", "요약", "헤드라인", "리드", List.of(), List.of(), List.of(), null, null));
+
+        mockMvc.perform(get(URL + "/102/report").with(user("1").roles("ADMIN")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.reportId").value(102))
+                .andExpect(jsonPath("$.data.domain.code").value("M1"));
+    }
+
+    @Test
+    void 일반_사용자는_리포트_본문_403() throws Exception {
+        mockMvc.perform(get(URL + "/102/report").with(user("1").roles("USER")))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.error.code").value("AUTH_FORBIDDEN"));
+        verifyNoInteractions(adminReportMailService);
+    }
+
+    @Test
+    void 없는_리포트_본문은_404() throws Exception {
+        given(adminReportMailService.getReport(999999L)).willThrow(new BusinessException(ErrorCode.COMMON_NOT_FOUND));
+
+        mockMvc.perform(get(URL + "/999999/report").with(user("1").roles("ADMIN")))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.error.code").value("COMMON_NOT_FOUND"));
     }
 }
