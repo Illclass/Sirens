@@ -32,7 +32,7 @@ def write_report_files(output_dir, bundle, *, siren_url=None):
     """리포트 bundle로 분야별 HTML, index.html, reports.json을 새 디렉터리에 한 번에 씁니다.
 
     입력: output_dir(아직 없는 경로), bundle(generate_daily_reports 결과 또는 저장된 reports.json),
-          siren_url(프론트엔드 사이렌 상세 URL 규칙, 없으면 KOSHA 원본으로 연결)
+          siren_url(프론트엔드 사이렌 상세 URL 규칙, 전사 기본 링크는 서비스 아카이빙)
     출력: 없음. 모든 파일을 임시 디렉터리에 쓴 뒤 output_dir로 이름을 바꾸므로,
     렌더링 중 오류가 나면 output_dir은 만들어지지 않습니다. 이미 있는 경로는 덮어쓰지 않습니다.
     """

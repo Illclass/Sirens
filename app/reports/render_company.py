@@ -1,9 +1,10 @@
 """보고 대상일 근거를 출처별 네 칸에 모은 전사 안전보건 일일 브리핑 HTML을 만듭니다."""
+import os
 import re
 from base64 import b64encode
 from html import escape
 
-from app.reports.evidence import NEWS_FEEDS
+from app.reports.evidence import NEWS_FEEDS, VERDICT_FEED
 from app.reports.render_common import (
     COMPANY_LOGO_PATH,
     COMPANY_STYLE_PATH,
@@ -21,18 +22,20 @@ from app.reports.render_common import (
 
 
 COMPANY_SECTIONS = {
-    "siren": "사이렌",
     "news": "중대재해 뉴스",
-    "law": "법령·제도 동향",
-    "moel": "고용노동부 신규소식",
+    "siren": "사이렌",
+    "law": "법령",
+    "moel": "고용노동부 소식",
 }
 COMPANY_SECTION_FEEDS = {
     "KOSHA_SIRENS": "siren",
     **dict.fromkeys(NEWS_FEEDS, "news"),
+    VERDICT_FEED: "news",
     **{feed: "law" for feed, section in SECTION_FEEDS.items() if section == "law"},
     "MOEL_PRESS": "moel",
     "MOEL_ACCIDENT_INVESTIGATION": "moel",
 }
+DEFAULT_ARCHIVE_URL = "https://u2-3.skala-us.com/#news"
 
 
 SIREN_DATE_PREFIX = re.compile(
@@ -42,13 +45,24 @@ SIREN_DATE_PREFIX = re.compile(
 )
 
 
-def _company_excerpt(text):
-    """첫 문장을 사용하고, 한 칸에 담기 어려운 문장은 원문 링크로 이어 줍니다."""
+def _company_excerpt(text, *, limit=240, truncate=False):
+    """첫 문장을 뽑고, 요청하면 긴 문장을 어절 단위로 줄입니다."""
 
     lines = (re.sub(r"^(?:[가-하]|\d+)\.(?:\s+|$)", "", line.strip()) for line in text.splitlines())
     line = next((line for line in lines if line), "")
     sentence = re.split(r"(?<=[가-힣][.!?])\s+", line, maxsplit=1)[0]
-    return sentence if len(sentence) <= 240 else ""
+
+    if truncate:
+        sentence = " ".join(sentence.split())
+
+    if len(sentence) <= limit:
+        return sentence
+
+    if not truncate:
+        return ""
+
+    cut = sentence[:limit - 1]
+    return (cut.rsplit(" ", 1)[0] or cut).rstrip(",·") + "…"
 
 
 def _company_siren_title(title, record):
@@ -106,76 +120,39 @@ def _company_law_kind(record):
     return "입법·행정예고"
 
 
-def _company_siren_details(record):
-    image = record.get("source_image_url")
-    source = record.get("source_url") or ""
-
-    if not image and "portal.kosha.or.kr/api/portal24/bizA/p/files/downloadAtchFile?" in source:
-        image = source  # 기존 reports.json에는 카드의 URL이 source_url에만 들어 있습니다.
-
-    image_markup = (f'<a class="company-siren-image" href="{escape(image, quote=True)}" '
-                    f'target="_blank" rel="noopener noreferrer">'
-                    f'<img src="{escape(image, quote=True)}" alt="중대재해 사이렌 원본 카드"></a>'
-                    if _safe_http_url(image) else "")
-    news = {}
-
-    for article in record.get("related_news", []):
-        label = " · 대표 기사" if article.get("relation_type") == "REPRESENTATIVE_NEWS" else ""
-        news.setdefault(article["source_url"], _link(article["source_url"], article["title"] + label))
-
-    laws = []
-
-    for law in record.get("related_laws", []):
-        title = " ".join(part for part in (law["law_name"], law["article_number"], law.get("article_title")) if part)
-        basis = " · 예방 참고" if law.get("basis") == "related_work" else ""
-        laws.append(_link(law["source_url"], title + basis))
-
-    notes = "".join(f'<div class="company-references"><h4>{heading}</h4>'
-                    f'<ul>{"".join(f"<li>{link}</li>" for link in links)}</ul></div>'
-                    for heading, links in (("관련 뉴스", tuple(news.values())), ("관련 법령", laws)) if links)
-    return image_markup + notes
-
-
-def _company_panel(code, title, entries, siren_template):
+def _company_panel(code, title, entries, scale, archive_url, siren_template):
     rows = []
 
     for key, (_, item, record) in entries:
-        url = record.get("source_url")
-        supporting = ""
-        kind = ""
+        url = archive_url
         item_title = item["title"]
+        facts = item.get("facts") or record.get("description") or record.get("major_changes") or record.get("body_excerpt") or ""
+        kind = f'<span class="company-kind">{_company_law_kind(record)}</span>' if code == "law" else ""
         date_line = ""
-        facts = item["facts"] or ""
 
         if code == "siren":
             item_title = _company_siren_title(item_title, record)
             url = _siren_url(siren_template, _evidence_siren_id(key), url)
-            supporting = _company_siren_details(record)
             facts = SIREN_DATE_PREFIX.sub("", facts.strip())
             accident_day, clock = record.get("accident_date"), record.get("accident_time")
 
             if accident_day:
-                moment = _day(accident_day, year=True).rstrip(".")
+                moment = _day(accident_day, year=True).rstrip(".") + (f" {clock[:5]}" if clock else "")
+                date_line = f'<span class="company-accident-date">사고일 {escape(moment)}</span> '
 
-                if clock:
-                    moment += " " + clock[:5]
-
-                date_line = f'<p class="company-accident-date">사고일 {escape(moment)}</p>'
-        elif code == "law":
-            kind = f'<p class="company-kind">{_company_law_kind(record)}</p>'
-
-        summary = _company_excerpt(facts)
+        summary = _company_excerpt(facts, limit=120, truncate=True)
 
         if code == "siren":
             summary = re.sub(r"\b(사망|부상)(?:[.。])?$", r"\1했다.", summary)
 
-        detail = f'<p>{escape(summary)}</p>' if summary else ""
-        rows.append(f'<li>{kind}<h3>{_link(url, item_title)}</h3>{date_line}{detail}{supporting}</li>')
+        detail = f'<p class="company-summary">{date_line}{escape(summary)}</p>' if date_line or summary else ""
+        rows.append(f'<li><h3>{kind}{_link(url, item_title)}</h3>{detail}</li>')
 
     body = f'<ul class="company-items">{"".join(rows)}</ul>' if rows else '<p class="company-empty">새 소식 없음</p>'
     return f"""
-    <section aria-labelledby="{code}-title">
+    <section class="company-section-{code}" aria-labelledby="{code}-title">
       <h2 id="{code}-title">{title} <span>{len(entries)}건</span></h2>
+      <div class="company-meter" aria-hidden="true"><span style="width: {len(entries) / scale:.2%}"></span></div>
       {body}
     </section>"""
 
@@ -184,6 +161,10 @@ def render_index(bundle, *, siren_url=None):
     """보고 대상일에 게시된 근거를 출처별 네 칸에 모아 전사 브리핑을 만듭니다."""
 
     siren_template = check_siren_url_template(siren_url)
+    archive_url = os.getenv("REPORT_ARCHIVE_URL")
+
+    if not _safe_http_url(archive_url):
+        archive_url = DEFAULT_ARCHIVE_URL
     evidence = bundle["evidence"]
     period = bundle["period"]
     combined = {code: {} for code in COMPANY_SECTIONS}
@@ -220,10 +201,12 @@ def render_index(bundle, *, siren_url=None):
                                                  "facts": summary}, record)
 
     panels = []
+    scale = max(1, *(len(entries) for entries in combined.values()))
+    total = sum(len(entries) for entries in combined.values())
 
     for code, title in COMPANY_SECTIONS.items():
         ordered = _newest_first(combined[code].items(), lambda pair: pair[1][2], lambda pair: pair[0], code)
-        panels.append(_company_panel(code, title, ordered, siren_template))
+        panels.append(_company_panel(code, title, ordered, scale, archive_url, siren_template))
 
     target_date = _day(period["end"], year=True)
     issue_date = _day(period["as_of"], year=True)
@@ -234,7 +217,7 @@ def render_index(bundle, *, siren_url=None):
   <header>
     <div>
       <h1 id="report-title">{title}</h1>
-      <p>보고 대상일 {target_date} <span>·</span> 발행일 {issue_date}</p>
+      <p>{target_date} 수집 소식 <strong>{total}건</strong> <span>·</span> 발행일 {issue_date}</p>
     </div>
     <img class="company-logo" src="data:image/svg+xml;base64,{logo}" alt="SK텔레콤">
   </header>
