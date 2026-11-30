@@ -118,7 +118,7 @@ class CaseReportTests(unittest.TestCase):
                                           "business_size_text": None, "same_work": True}]},
         }
         cited = report(findings=[finding("최근 1년 비계 추락 17건은 모두 건설업이었다.", "pattern:sirens")],
-                       cases=[finding("이동식비계 보수 중 추락했고 안전난간 미설치가 원인이었다.", "case:1")])
+                       causes=[finding("이동식비계 보수 중 안전난간이 없어 떨어졌다.", "case:1")])
 
         written = write_case_report(investigation(), patterns=patterns, client=client_returning(cited), model="gpt-test")
 
@@ -187,7 +187,7 @@ class CaseReportTests(unittest.TestCase):
 
 
 def report(**sections):
-    base = {"title": "김해 물류창고 지붕 추락", "headline": [], "summary": [], "findings": [], "causes": [], "cases": [],
+    base = {"title": "김해 물류창고 지붕 추락", "headline": [], "summary": [], "findings": [], "causes": [],
             "prevention": [], "legal": [], "checklist": [], "gaps": []}
     return AgentCaseReport.model_validate({**base, **sections})
 
