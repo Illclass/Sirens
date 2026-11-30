@@ -29,6 +29,10 @@ MIN_COMPARISON = 10
 WORKING_BANDS = {"9~12시", "12~15시", "15~18시"}
 MIN_CASES_FOR_FACTORS = 5
 SAME_WORK_EXAMPLES = 4
+ACCIDENT_MECHANISMS = {
+    "skylight_fall": re.compile(r"채광창[^.]{0,35}(?:밟|파손|깨)[^.]{0,30}(?:추락|떨어)"),
+    "released_load_strike": re.compile(r"(?:이탈|빠져|떨어져)[^.]{0,35}굴러[^.]{0,50}(?:부딪|맞아|깔려)"),
+}
 # 원인·대책 항목의 글머리: '❍', 'm '(❍가 깨진 글자), 'ㅇ ', 'o ', '1)' 처럼 줄 첫머리에 옵니다.
 BULLET = re.compile(r"^\s*(?:❍|[mㅇo]\s|\d{1,2}\)\s*)\s*")
 
@@ -107,6 +111,10 @@ def _share(count, total):
     return round(count / total * 100) if total else 0
 
 
+def accident_mechanism(text):
+    return next((name for name, pattern in ACCIDENT_MECHANISMS.items() if pattern.search(text)), None)
+
+
 def siren_pattern(sirens, case, as_of):
     """최근 1년 같은 유형 공개 사이렌 사고에서 이번 사고의 위치를 계산합니다.
 
@@ -118,6 +126,9 @@ def siren_pattern(sirens, case, as_of):
     recent = [item for item in sirens if item["accident_date"] and start <= item["accident_date"] < as_of]
     keyword = work_keyword(case.get("description"), case.get("title"))
     same_work = [item for item in recent if keyword and keyword in (item.get("description") or "")]
+    mechanism = accident_mechanism(case.get("description") or "")
+    matching_mechanism = sum(accident_mechanism(item.get("description") or "") == mechanism
+                             for item in same_work) if mechanism else None
     base = same_work if len(same_work) >= MIN_REPEAT else recent
     industries = Counter(item.get("industry") or "미상" for item in base)
     bands = Counter(band for band in (time_band(item.get("accident_time")) for item in base) if band)
@@ -129,6 +140,7 @@ def siren_pattern(sirens, case, as_of):
         "period": {"start": start.isoformat(), "end": (as_of - timedelta(days=1)).isoformat()},
         "accident_type": case.get("accident_type"), "total": len(recent),
         "work_keyword": keyword, "same_work": len(same_work), "basis": "same_work" if base is same_work else "type",
+        "matching_mechanism": matching_mechanism,
         # 같은 작업 사고가 실제로 어떤 경위였는지(최근 순 몇 건). 건수에 의미를 붙일 재료입니다.
         "same_work_examples": [_clip(item.get("description"), 90) for item in
                                sorted(same_work, key=lambda item: item["accident_date"], reverse=True)[:SAME_WORK_EXAMPLES]],
@@ -180,6 +192,10 @@ def weak_pattern(patterns):
     """같은 작업 반복도, 업종·시간대의 드묾도, 재해조사 반복 원인도 없으면 패턴이 약한 사고입니다."""
 
     if not patterns:
+        return True
+
+    # 같은 장비를 썼더라도 확인된 사고 경위가 겹치지 않으면 배경 통계를 헤드라인에 쓰지 않습니다.
+    if patterns["sirens"].get("matching_mechanism") == 0:
         return True
 
     judgments = patterns["sirens"]["judgments"]

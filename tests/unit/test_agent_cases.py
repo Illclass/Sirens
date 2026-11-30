@@ -295,6 +295,17 @@ class CaseReportTests(unittest.TestCase):
         self.assertIn("건수만", first["dropped"][0]["reason"])
         self.assertIn("사망을 붙여", second["dropped"][0]["reason"])
 
+    def test_count_followed_only_by_repetition_is_replaced(self):
+        repeated = report(headline=[finding("최근 1년 사고 1건으로 관련 사고가 반복됐다", "siren:s1")])
+        replacement = [finding("채광창 위 이동 — 덮개와 작업발판 확인", "case:1")]
+
+        written = write_case_report(
+            investigation(), client=client_returning(repeated, repeated, fallback_headline=replacement), model="gpt-test"
+        )
+
+        self.assertEqual(written["report"]["headline"][0]["text"], "채광창 위 이동 — 덮개와 작업발판 확인")
+        self.assertIn("건수만", written["dropped"][0]["reason"])
+
     def test_title_with_numbers_is_blanked(self):
         written = write_case_report(investigation(), client=client_returning(report(title="11월 13일 김해 추락")),
                                     model="gpt-test")

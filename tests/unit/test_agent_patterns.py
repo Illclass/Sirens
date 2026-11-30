@@ -2,7 +2,7 @@
 import unittest
 from datetime import date, time
 
-from app.reports.agent_patterns import case_pattern, factors, pattern_evidence, points, related_types, siren_pattern, work_keyword
+from app.reports.agent_patterns import case_pattern, factors, pattern_evidence, points, related_types, siren_pattern, weak_pattern, work_keyword
 
 CAUSES = """❍ 작업발판 미설치
 - 추락 위험 장소에 작업발판을 설치하지 않음
@@ -63,6 +63,30 @@ class PatternTests(unittest.TestCase):
         self.assertEqual(pattern["this_case"]["industry_count"], 0)
         self.assertEqual((pattern["this_case"]["time_band"], pattern["this_case"]["time_band_count"]), ("18~24시", 0))
         self.assertEqual(pattern["judgments"], {"repeated": True, "rare_industry": True, "rare_time_band": True})
+
+    def test_recent_same_work_examples_are_included_in_model_evidence(self):
+        past = [siren(date(2026, 5, day), 10, "건설업", f"비계 작업 경위 {day}") for day in range(1, 6)]
+        past.append(siren(date(2026, 5, 6), 10, "건설업", "사다리에서 떨어짐"))
+        case = siren(date(2026, 11, 13), 18, "제조업", "비계 위 자재 유도")
+        pattern = siren_pattern(past, case, date(2026, 11, 18))
+
+        evidence, = pattern_evidence({"sirens": pattern, "cases": case_pattern([], "비계")})
+        examples = [line for line in evidence.text.splitlines() if line.startswith("같은 작업 사고 경위:")]
+
+        self.assertEqual(examples, [f"같은 작업 사고 경위: 비계 작업 경위 {day}" for day in (5, 4, 3, 2)])
+
+    def test_headline_pattern_distinguishes_accident_mechanism_from_equipment(self):
+        as_of = date(2026, 11, 18)
+        cases = {"enough_for_factors": False}
+        roll = siren(date(2026, 11, 10), 19, "제조업", "지게차 집게에서 이탈하여 굴러가는 용지 롤에 부딪혀 사망")
+        roof = siren(date(2026, 11, 11), 12, "건설업", "지붕에서 채광창을 밟고 떨어져 사망")
+        forklift_history = [siren(date(2026, 5, day), 19, "제조업", "후진하는 지게차에 부딪혀 사망")
+                            for day in range(1, 6)]
+        roof_history = [siren(date(2026, 5, day), 12, "건설업", "밟고 있던 채광창이 깨지며 떨어져 사망")
+                        for day in range(1, 6)]
+
+        self.assertTrue(weak_pattern({"sirens": siren_pattern(forklift_history, roll, as_of), "cases": cases}))
+        self.assertFalse(weak_pattern({"sirens": siren_pattern(roof_history, roof, as_of), "cases": cases}))
 
     def test_missing_times_do_not_make_a_recorded_time_band_rare(self):
         day = date(2026, 5, 1)
