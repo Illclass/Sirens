@@ -295,7 +295,10 @@ def store_daily_report(connection, folder, *, pdf_keys=None):
             connection.execute(
                 """
                 INSERT INTO public.work_domain (domain_code, name, tasks_description) VALUES (%s, %s, %s)
-                ON CONFLICT DO NOTHING
+                ON CONFLICT (domain_code) DO UPDATE
+                SET name = EXCLUDED.name, tasks_description = EXCLUDED.tasks_description
+                WHERE (work_domain.name, work_domain.tasks_description)
+                      IS DISTINCT FROM (EXCLUDED.name, EXCLUDED.tasks_description)
                 """,
                 (code, spec["name"], ", ".join(spec["tasks"])),
             )

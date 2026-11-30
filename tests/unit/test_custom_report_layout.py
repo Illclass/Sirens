@@ -7,7 +7,10 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import MagicMock
 
-from app.reports.drafting import GeneratedBatch, _same_subject, generate_daily_reports
+from datetime import date
+
+from app.reports.drafting import GeneratedBatch, _priority_items, _same_subject, generate_daily_reports
+from app.reports.evidence import load_routing
 from app.reports.render import published_domains, render_daily_report, write_report_files
 from app.reports.store import store_daily_report
 from tests.unit.test_report_drafting import REMINDER
@@ -73,6 +76,48 @@ class CustomReportLayoutTests(unittest.TestCase):
         self.assertTrue(_same_subject("‘위험성평가를’ 통해 모든 일터를 안전하게", laws))
         self.assertFalse(_same_subject("겨울철 한랭질환 예방 집중점검", laws))
         self.assertFalse(_same_subject("전부개정고시 발령 안내", laws))
+
+    def test_same_subject_ignores_missing_titles_and_common_law_names(self):
+        laws = [None, "산업안전보건법 시행령 일부개정령(안) 입법예고"]
+
+        # 제목 없는 마감 알림이 섞여도 오류 없이 판단하고, 법 이름만 같은 다른 소식은 같은 소식으로 보지 않습니다.
+        self.assertFalse(_same_subject("고용노동부, 산업안전보건법 위반 불시감독 결과", laws))
+        self.assertTrue(_same_subject("산업안전보건법 시행령 개정으로 안전보건교육 의무 확대",
+                                      ["산업안전보건법 시행령 일부개정령(안) 입법예고 — 안전보건교육 의무 확대"]))
+
+    def test_due_soon_reminders_do_not_use_up_the_first_check_limit(self):
+        def record(feed, title, end=None):
+            return SimpleNamespace(feed=feed, title=title, opinion_end_date=end, deadline_not_elapsed=end is not None,
+                                   accident_date=None, published_date=date(2026, 11, 24))
+
+        evidence = {f"due:{index}": record("MOEL_LAWMAKING", None, date(2026, 11, 26)) for index in range(3)}
+        evidence["law:op"] = record("MOEL_REVISION", "위험성평가 지침 개정")
+        report = {"primary": [{"evidence_id": "law:op", "title": "위험성평가 지침 개정", "priority": "operational_change",
+                               "priority_line": "평가 절차서를 대조한다."}],
+                  "references": [], "review": [],
+                  "deadline_reminders": [{"evidence_id": f"due:{index}", "days_remaining": 1} for index in range(3)]}
+
+        items = _priority_items(report, evidence, date(2026, 11, 25), load_routing()["priority_policy"])
+
+        self.assertEqual([item["reason"] for item in items], ["operational_change", "due_soon", "due_soon", "due_soon"])
+        self.assertEqual(items[0]["text"], "평가 절차서를 대조한다.")
+
+    def test_store_updates_renamed_work_domains(self):
+        bundle = law_bundle()
+
+        with tempfile.TemporaryDirectory() as directory:
+            folder = Path(directory)
+            (folder / "report").mkdir()
+            (folder / "report" / "reports.json").write_text(json.dumps(bundle), encoding="utf-8")
+            (folder / "evidence.json").write_text(json.dumps(bundle), encoding="utf-8")
+            connection = MagicMock()
+            connection.execute.side_effect = lambda sql, params=(): MagicMock(
+                fetchone=MagicMock(return_value=None if "FOR UPDATE" in sql else (1,)), rowcount=0)
+            store_daily_report(connection, folder)
+
+        upserts = [call.args for call in connection.execute.call_args_list if "INTO public.work_domain" in call.args[0]]
+        self.assertIn("DO UPDATE", upserts[0][0])
+        self.assertIn(("M5", "위험성평가"), [(params[0], params[1]) for _, params in upserts])
 
     def test_empty_domains_get_no_report_file(self):
         bundle = law_bundle()

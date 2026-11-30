@@ -738,8 +738,14 @@ def _request_batch(client, model, inputs, config):
 
 
 def _priority_items(report, evidence, issue_date, policy):
+    """'먼저 확인' 항목입니다. 마감 임박(due_soon)은 '주요 마감일' 표에서 보여주므로 max_items 한도와 따로 셉니다.
+
+    출력: 한도 안의 조치 항목(before_work·operational_change 등) 뒤에 마감 임박 항목을 모두 붙인 목록.
+    마감 임박이면서 조치 사유도 있는 본문 항목은 조치 항목으로만 둡니다(마감은 표에 나옴).
+    """
+
     order = {rule["code"]: index for index, rule in enumerate(policy["order"])}
-    candidates = []
+    actions, due = [], []
 
     for section in BODY_SECTIONS:
         for item in report[section]:
@@ -749,32 +755,35 @@ def _priority_items(report, evidence, issue_date, policy):
             deadline = source.opinion_end_date
             due_soon = source.deadline_not_elapsed and deadline and 0 <= (deadline - issue_date).days <= 1
 
-            if due_soon and order["due_soon"] < order.get(reason, len(order)):
-                candidates.append((order["due_soon"], deadline.toordinal(), key, item["title"], "", "due_soon"))
-            elif reason in order:
+            if reason in order and reason != "due_soon":
                 event_date = source.accident_date or source.published_date or issue_date
-                candidates.append((order[reason], -event_date.toordinal(), key, item["title"], item["priority_line"], reason))
+                actions.append((order[reason], -event_date.toordinal(), key, item["title"], item["priority_line"], reason))
+            elif due_soon:
+                due.append((order["due_soon"], deadline.toordinal(), key, item["title"], "", "due_soon"))
 
     for reminder in report["deadline_reminders"]:
         if reminder["days_remaining"] in (0, 1):
             key = reminder["evidence_id"]
             record = evidence[key]
-            candidates.append((order["due_soon"], record.opinion_end_date.toordinal(), key, record.title, "", "due_soon"))
+            due.append((order["due_soon"], record.opinion_end_date.toordinal(), key, record.title, "", "due_soon"))
 
     # 고시·지침을 알리는 보도자료는 같은 리포트의 법령 항목과 같은 소식이라 '먼저 확인'에 한 번만 둡니다.
-    law_titles = [title for _, _, key, title, _, _ in candidates if evidence[key].feed in LAW_FEEDS]
-    candidates = [candidate for candidate in candidates
-                  if not (evidence[candidate[2]].feed == "MOEL_PRESS" and _same_subject(candidate[3], law_titles))]
+    law_titles = [title for _, _, key, title, _, _ in actions if title and evidence[key].feed in LAW_FEEDS]
+    actions = [candidate for candidate in actions
+               if not (evidence[candidate[2]].feed == "MOEL_PRESS" and _same_subject(candidate[3], law_titles))]
     return [
         {"evidence_id": key, "title": title or "의견 제출 마감", "text": text, "reason": reason}
-        for _, _, key, title, text, reason in sorted(candidates)[:policy["max_items"]]
+        for _, _, key, title, text, reason in sorted(actions)[:policy["max_items"]] + sorted(due)
     ]
 
 
 LAW_FEEDS = {"MOEL_REVISION", "MOEL_LAWMAKING", "MOEL_INSTRUCTION"}
 # 보도자료 제목에서 법령 항목과 같은 소식인지 가릴 때 빼는 일반 단어입니다.
+# 법령 이름·기관·대상처럼 여러 소식에 함께 나오는 말도 빼서, 같은 법을 다룬 다른 소식을 같은 소식으로 보지 않습니다.
 GENERIC_TITLE_WORDS = {"발령", "개정", "전부개정", "일부개정", "고시", "전부개정고시", "일부개정고시", "입법예고", "행정예고",
-                       "시행", "공포", "관한", "사업장", "안내", "개최", "추진", "법률", "시행령", "시행규칙", "개정안"}
+                       "시행", "공포", "관한", "사업장", "안내", "개최", "추진", "법률", "시행령", "시행규칙", "개정안",
+                       "산업안전보건법", "산업안전보건", "산업안전", "안전보건", "중대재해처벌법", "중대재해", "고용노동부",
+                       "노동부", "근로자", "노동자", "사업주", "결과", "발표", "실시", "위반", "개정령", "규칙"}
 
 
 def _same_subject(title, law_titles):
@@ -782,7 +791,7 @@ def _same_subject(title, law_titles):
 
     words = {form for word in re.findall(r"[가-힣]{3,}", title or "")
              for form in (word, word[:-1] if len(word) > 3 else word) if form not in GENERIC_TITLE_WORDS}
-    return any(word in law_title for word in words for law_title in law_titles)
+    return any(word in law_title for word in words for law_title in law_titles if law_title)
 
 
 def _add_impact_references(bundle, config, client, model):
