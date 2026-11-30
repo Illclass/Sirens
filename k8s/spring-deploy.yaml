@@ -27,6 +27,16 @@ spec:
     spec:
       serviceAccountName: s3-access
       terminationGracePeriodSeconds: 30
+      # 주간 2파드 운영 시 가능하면 서로 다른 워커 노드에 분산 배치 (노드 1대여도 스케줄링 허용)
+      affinity:
+        podAntiAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 100
+              podAffinityTerm:
+                labelSelector:
+                  matchLabels:
+                    app: spring
+                topologyKey: kubernetes.io/hostname
 
       containers:
         - name: spring
