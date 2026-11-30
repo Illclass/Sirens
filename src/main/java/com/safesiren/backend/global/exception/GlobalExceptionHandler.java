@@ -77,7 +77,7 @@ public class GlobalExceptionHandler {
         return ResponseEntity.internalServerError().body(ErrorResponse.of(ErrorCode.INTERNAL_SERVER_ERROR));
     }
 
-    /** 필수 쿼리 값 누락 → 400 (예: /api/reports 에 month 없이 호출) */
+    /** 필수 쿼리 값 누락 → 400 */
     @ExceptionHandler(MissingServletRequestParameterException.class)
     public ResponseEntity<ErrorResponse> handleMissingParam(MissingServletRequestParameterException e) {
         List<ErrorResponse.FieldError> fields = List.of(

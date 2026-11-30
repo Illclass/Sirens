@@ -4,7 +4,7 @@ import com.safesiren.backend.report.entity.ReportType;
 import java.time.LocalDate;
 import java.util.List;
 
-/** REPORT-02 정보 리포트 상세 응답 */
+/** 리포트 본문 (MAIL-02 응답의 report) */
 public record ReportDetailResponse(
         Long reportId,
         ReportType reportType, // DAILY / CUSTOM

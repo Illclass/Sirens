@@ -2,11 +2,15 @@ package com.safesiren.backend.notification.service;
 
 import com.safesiren.backend.global.exception.BusinessException;
 import com.safesiren.backend.global.exception.ErrorCode;
-import com.safesiren.backend.notification.dto.MailBatchUpdateRequest;
 import com.safesiren.backend.notification.dto.MailDetailResponse;
 import com.safesiren.backend.notification.dto.MailListResponse;
+import com.safesiren.backend.notification.dto.MailTypeFilter;
 import com.safesiren.backend.notification.entity.Notification;
 import com.safesiren.backend.notification.repository.NotificationRepository;
+import com.safesiren.backend.notification.repository.NotificationRepository.InboxCountRow;
+import com.safesiren.backend.notification.repository.NotificationRepository.InboxMailRow;
+import com.safesiren.backend.report.dto.ReportDetailResponse;
+import com.safesiren.backend.report.service.ReportService;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneId;
@@ -17,34 +21,29 @@ import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-/** 받은 소식(메일함) 서비스 (MAIL-01 ~ MAIL-03) */
+/** 받은 소식 서비스 (MAIL-01 목록, MAIL-02 상세) */
 @Service
 @RequiredArgsConstructor
 public class UserMailService {
 
-    private static final String TYPE_DISPATCH = "DISPATCH";
     private static final ZoneId SEOUL = ZoneId.of("Asia/Seoul");
+    private static final String TYPE_REPORT = "REPORT";
+    private static final String STATUS_SENT = "SENT";
 
     private final NotificationRepository notificationRepository;
+    private final ReportService reportService;
 
-    /** MAIL-01: 받은 메일 목록 조회 */
+    /** MAIL-01: 받은 소식 목록 */
     @Transactional(readOnly = true)
-    public MailListResponse getMyMails(Long userId, int page, int size) {
-        if (page < 1 || size < 1 || size > 100) {
-            throw new BusinessException(ErrorCode.COMMON_VALIDATION);
-        }
-
-        Page<NotificationRepository.MailListProjection> result =
-                notificationRepository.findInboxMails(userId, PageRequest.of(page - 1, size));
+    public MailListResponse getMyMails(Long userId, MailTypeFilter type, boolean unread, int page, int size) {
+        // type·page·size 검증은 컨트롤러에서 함 (틀리면 400 + fieldErrors)
+        Page<InboxMailRow> result = notificationRepository.findInboxReportMails(
+                userId, type.reportType(), unread, // ALL → null
+                PageRequest.of(page - 1, size)); // 정렬 없는 Pageable (정렬은 쿼리에 고정)
+        InboxCountRow counts = notificationRepository.countInbox(userId); // 필터 없이 전체
 
         List<MailListResponse.Item> items = result.getContent().stream()
-                .map(row -> new MailListResponse.Item(
-                        row.getNotificationId(),
-                        row.getDispatchId(),
-                        row.getContentType(),
-                        row.getSubject(),
-                        toSeoulOffset(row.getReceivedAt()),
-                        Boolean.TRUE.equals(row.getIsRead())))
+                .map(this::toItem)
                 .toList();
 
         return new MailListResponse(
@@ -52,66 +51,56 @@ public class UserMailService {
                 page,
                 size,
                 result.getTotalElements(),
-                result.getTotalPages());
+                result.getTotalPages(),
+                counts.getUnreadCount(),
+                new MailListResponse.CountByType(counts.getDailyCount(), counts.getCustomCount()));
     }
 
-    /** MAIL-02: 받은 메일 상세 조회 (처음 열면 자동 읽음 처리) */
+    /** MAIL-02: 받은 소식 상세 (처음 열면 읽음 처리) */
     @Transactional
     public MailDetailResponse getMyMailDetail(Long userId, Long notificationId) {
+        // 1. 내 SENT 리포트 메일만 (남의 것·미발송·실패는 404)
         Notification notification = notificationRepository
-                .findByIdAndUserIdAndNotificationTypeAndHiddenAtIsNull(notificationId, userId, TYPE_DISPATCH)
+                .findByIdAndUserIdAndNotificationTypeAndEmailStatusAndHiddenAtIsNull(
+                        notificationId, userId, TYPE_REPORT, STATUS_SENT)
                 .orElseThrow(() -> new BusinessException(ErrorCode.COMMON_NOT_FOUND));
-
-        NotificationRepository.MailDetailProjection detail = notificationRepository
-                .findInboxMailDetail(notificationId, userId)
-                .orElseThrow(() -> new BusinessException(ErrorCode.COMMON_NOT_FOUND));
-
-        // 처음 열면 read_at = NOW() 기록 (이미 읽었으면 기존 시각 유지)
-        notification.markRead(OffsetDateTime.now(SEOUL));
-
-        List<MailDetailResponse.ContentItem> contents = notificationRepository
-                .findDispatchContents(detail.getDispatchId())
-                .stream()
-                .map(c -> new MailDetailResponse.ContentItem(
-                        c.getContentId(),
-                        c.getContentType(),
-                        c.getTitle(),
-                        c.getSummary()))
-                .toList();
-
-        return new MailDetailResponse(
-                detail.getNotificationId(),
-                detail.getDispatchId(),
-                detail.getSubject(),
-                detail.getSenderName(),
-                detail.getSenderEmail(),
-                toSeoulOffset(detail.getReceivedAt()),
-                detail.getBody(),
-                contents);
-    }
-
-    /** MAIL-03: 받은 소식 일괄 처리 (READ / UNREAD / DELETE) */
-    @Transactional
-    public void updateMyMails(Long userId, MailBatchUpdateRequest req) {
-        List<Notification> targets = notificationRepository
-                .findAllByIdInAndUserIdAndNotificationTypeAndHiddenAtIsNull(
-                        req.notificationIds(), userId, TYPE_DISPATCH);
-
-        // 보낸 번호가 전부 내 메일이 아니거나 이미 숨긴 메일이면 404
-        if (targets.isEmpty()) {
+        if (notification.getReportId() == null) {
             throw new BusinessException(ErrorCode.COMMON_NOT_FOUND);
         }
 
-        OffsetDateTime now = OffsetDateTime.now(SEOUL);
-        switch (req.action()) {
-            case "READ" -> targets.forEach(n -> n.markRead(now));
-            case "UNREAD" -> targets.forEach(Notification::markUnread);
-            case "DELETE" -> targets.forEach(n -> n.hide(now));
-            default -> throw new BusinessException(ErrorCode.COMMON_VALIDATION);
-        }
+        // 2. 리포트 본문 (없으면 404 → 읽음 처리 안 함)
+        ReportDetailResponse report = reportService.getReport(notification.getReportId());
+
+        // 3. 읽음 처리 (이미 읽었으면 기존 시각 유지)
+        notification.markRead(OffsetDateTime.now(SEOUL));
+
+        return new MailDetailResponse(
+                notification.getId(),
+                toSeoul(notification.getEmailedAt()),
+                true,
+                report);
     }
 
-    private OffsetDateTime toSeoulOffset(Instant instant) {
+    private MailListResponse.Item toItem(InboxMailRow row) {
+        ReportDetailResponse.Domain domain = row.getDomainCode() == null
+                ? null // DAILY
+                : new ReportDetailResponse.Domain(row.getDomainCode(), row.getDomainName());
+        return new MailListResponse.Item(
+                row.getNotificationId(),
+                row.getReportId(),
+                row.getReportType(),
+                row.getReportDate(),
+                domain,
+                row.getSubject(),
+                toSeoul(row.getReceivedAt()),
+                Boolean.TRUE.equals(row.getIsRead()));
+    }
+
+    private OffsetDateTime toSeoul(Instant instant) {
         return instant == null ? null : instant.atZone(SEOUL).toOffsetDateTime();
+    }
+
+    private OffsetDateTime toSeoul(OffsetDateTime time) {
+        return time == null ? null : time.atZoneSameInstant(SEOUL).toOffsetDateTime();
     }
 }
