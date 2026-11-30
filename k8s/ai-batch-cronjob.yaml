@@ -62,6 +62,10 @@ spec:
               env:
                 - name: TZ
                   value: "Asia/Seoul"
+                - name: APP_NAME
+                  value: "safesiren-ai-batch"
+                - name: LOG_FORMAT
+                  value: "json"
                 - name: OMP_NUM_THREADS
                   value: "1"
                 - name: MALLOC_ARENA_MAX
@@ -141,20 +145,15 @@ spec:
             - name: moel-batch
               image: 123456789012.dkr.ecr.ap-northeast-2.amazonaws.com/teams/u2-3/app:ai-7435d9708c77398f2f6f54ff9b1648dfc4fbb872
               imagePullPolicy: Always
-              command: ["/bin/sh", "-c"]
               # 5개 소스를 모두 실행하되 어느 하나라도 실패하면 종료코드 1을 반환해 Job 실패로 감지
-              args:
-                - |
-                  rc=0
-                  python -B -m scripts.moel.press.run || rc=1
-                  python -B -m scripts.moel.revision.run || rc=1
-                  python -B -m scripts.moel.lawmaking.run || rc=1
-                  python -B -m scripts.moel.instruction.run --baseline-size 10 || rc=1
-                  python -B -m scripts.moel.investigation.run pipeline --baseline-size 10 || rc=1
-                  exit $rc
+              command: ["python", "-B", "-m", "scripts.moel.run"]
               env:
                 - name: TZ
                   value: "Asia/Seoul"
+                - name: APP_NAME
+                  value: "safesiren-ai-batch"
+                - name: LOG_FORMAT
+                  value: "json"
                 - name: OMP_NUM_THREADS
                   value: "1"
                 - name: MALLOC_ARENA_MAX
@@ -224,6 +223,10 @@ spec:
               env:
                 - name: TZ
                   value: "Asia/Seoul"
+                - name: APP_NAME
+                  value: "safesiren-ai-batch"
+                - name: LOG_FORMAT
+                  value: "json"
                 - name: OMP_NUM_THREADS
                   value: "1"
                 - name: MALLOC_ARENA_MAX
