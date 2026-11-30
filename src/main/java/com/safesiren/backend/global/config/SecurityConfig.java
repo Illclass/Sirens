@@ -8,6 +8,7 @@ import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
 import java.util.List;
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
@@ -31,6 +32,9 @@ public class SecurityConfig {
     private final JwtAuthenticationFilter jwtAuthenticationFilter;
     private final ObjectMapper objectMapper; // 에러 응답을 JSON 으로 쓰기 위해 사용
 
+    @Value("${cors.allowed-origins:http://localhost:5173,http://localhost:3000}")
+    private List<String> allowedOrigins;
+
     /** 비밀번호 해시/검증용 (BCrypt) */
     @Bean
     public PasswordEncoder passwordEncoder() {
@@ -53,8 +57,8 @@ public class SecurityConfig {
                                 "/api/v3/api-docs/**",
                                 "/actuator/**")
                         .permitAll()
-                        // 로그인·토큰 재발급은 인증 전에도 호출 가능
-                        .requestMatchers("/api/auth/login", "/api/auth/refresh").permitAll()
+                        // 로그인·토큰 재발급·로그아웃은 Access 토큰 없이 호출 가능 (로그아웃은 Refresh 쿠키로 처리)
+                        .requestMatchers("/api/auth/login", "/api/auth/refresh", "/api/auth/logout").permitAll()
                         // 기획담당자 전용 API
                         .requestMatchers("/api/teams", "/api/admin/**").hasRole("ADMIN")
                         // 나머지는 로그인 필수
@@ -79,11 +83,16 @@ public class SecurityConfig {
         objectMapper.writeValue(res.getWriter(), ErrorResponse.of(code));
     }
 
-    /** CORS 설정 (개발용: 모든 출처 허용 → 운영 배포 전에 프론트 도메인으로 제한할 것) */
+    /** CORS 설정: 환경변수(CORS_ALLOWED_ORIGINS)에 지정된 출처만 허용 */
     @Bean
     public CorsConfigurationSource corsConfigurationSource() {
+        List<String> origins = allowedOrigins.stream()
+                .map(String::trim)
+                .filter(origin -> !origin.isEmpty())
+                .toList();
+
         CorsConfiguration configuration = new CorsConfiguration();
-        configuration.setAllowedOriginPatterns(List.of("*"));
+        configuration.setAllowedOrigins(origins);
         configuration.setAllowedMethods(List.of("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"));
         configuration.setAllowedHeaders(List.of("*"));
         configuration.setAllowCredentials(true); // Refresh 쿠키 전송을 위해 필요

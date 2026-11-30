@@ -15,7 +15,7 @@ public enum ErrorCode {
     AUTH_FORBIDDEN(HttpStatus.FORBIDDEN, "권한이 없습니다."),
     USER_SUSPENDED(HttpStatus.FORBIDDEN, "정지된 계정입니다."),
     COMMON_NOT_FOUND(HttpStatus.NOT_FOUND, "요청한 리소스를 찾을 수 없습니다."),
-    DISPATCH_TARGET_INVALID(HttpStatus.UNPROCESSABLE_ENTITY, "발송 대상이 올바르지 않습니다."),
+    COMMON_METHOD_NOT_ALLOWED(HttpStatus.METHOD_NOT_ALLOWED, "지원하지 않는 요청 방식입니다."),
     INTERNAL_SERVER_ERROR(HttpStatus.INTERNAL_SERVER_ERROR, "서버 내부 오류가 발생했습니다."),
     AI_SERVICE_UNAVAILABLE(HttpStatus.SERVICE_UNAVAILABLE, "AI 서비스를 사용할 수 없습니다.");
 

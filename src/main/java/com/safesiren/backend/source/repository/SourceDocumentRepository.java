@@ -1,5 +1,6 @@
 package com.safesiren.backend.source.repository;
 
+import com.safesiren.backend.source.dto.InstructionSourceMeta;
 import com.safesiren.backend.source.dto.LawSourceUrl;
 import com.safesiren.backend.source.dto.NewsSourceMeta;
 import com.safesiren.backend.source.entity.SourceDocument;
@@ -38,4 +39,18 @@ public interface SourceDocumentRepository extends JpaRepository<SourceDocument, 
             where sd.document_id = :documentId
             """, nativeQuery = true)
     Optional<NewsSourceMeta> findNewsSourceMeta(@Param("documentId") Long documentId);
+
+    /**
+     * CONTENT-04: 원문이 훈령·예규·고시(law_instruction)면 구분·발령번호, 아니면 빈 Optional
+     * source_category·metadata 는 엔티티에 매핑하지 않아서 네이티브 쿼리로 직접 읽음
+     */
+    @Query(value = """
+            select sd.document_id                as "documentId",
+                   sd.source_category            as "sourceCategory",
+                   sd.metadata ->> 'rule_number' as "ruleNumber"
+            from source_document sd
+            where sd.document_id = :documentId
+              and sd.document_kind = 'law_instruction'
+            """, nativeQuery = true)
+    Optional<InstructionSourceMeta> findInstructionMeta(@Param("documentId") Long documentId);
 }

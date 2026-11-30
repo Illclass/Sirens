@@ -1,0 +1,85 @@
+package com.safesiren.backend.auth.controller;
+
+import static org.hamcrest.Matchers.containsString;
+import static org.mockito.ArgumentMatchers.isNull;
+import static org.mockito.BDDMockito.given;
+import static org.mockito.Mockito.verify;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+
+import com.safesiren.backend.auth.service.AuthService;
+import com.safesiren.backend.global.config.SecurityConfig;
+import com.safesiren.backend.global.security.JwtProvider;
+import io.jsonwebtoken.JwtException;
+import jakarta.servlet.http.Cookie;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
+import org.springframework.boot.test.mock.mockito.MockBean;
+import org.springframework.context.annotation.Import;
+import org.springframework.http.HttpHeaders;
+import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.web.servlet.MockMvc;
+
+
+/** AUTH-03 로그아웃 컨트롤러 테스트 (실제 보안 규칙 적용) */
+@WebMvcTest(AuthController.class)
+@Import(SecurityConfig.class)
+@ActiveProfiles("test")
+class AuthControllerTest {
+
+    private static final String URL = "/api/auth/logout";
+
+    @Autowired
+    private MockMvc mockMvc;
+
+    @MockBean
+    private AuthService authService;
+
+    @MockBean
+    private JwtProvider jwtProvider; // 컨트롤러·JwtAuthenticationFilter 가 필요로 함
+
+    @Test
+    void 토큰도_쿠키도_없어도_204_이고_쿠키를_만료시킴() throws Exception {
+        mockMvc.perform(post(URL))
+                .andExpect(status().isNoContent())
+                .andExpect(header().string(HttpHeaders.SET_COOKIE, containsString("refreshToken=;")))
+                .andExpect(header().string(HttpHeaders.SET_COOKIE, containsString("Max-Age=0")))
+                .andExpect(header().string(HttpHeaders.SET_COOKIE, containsString("Path=/api/auth")));
+
+        verify(authService).logout(isNull());
+    }
+
+    @Test
+    void 쿠키가_있으면_그_값을_서비스로_넘김() throws Exception {
+        mockMvc.perform(post(URL).cookie(new Cookie("refreshToken", "refresh-token")))
+                .andExpect(status().isNoContent());
+
+        verify(authService).logout("refresh-token");
+    }
+
+    @Test
+    void Access_토큰이_만료돼도_401_이_아니라_204() throws Exception {
+        given(jwtProvider.parse("expired-access")).willThrow(new JwtException("expired")); // 필터가 만료로 판단
+
+        mockMvc.perform(post(URL)
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer expired-access")
+                        .cookie(new Cookie("refreshToken", "refresh-token")))
+                .andExpect(status().isNoContent());
+
+        verify(authService).logout("refresh-token");
+    }
+
+    /** 공통 405: 지원하지 않는 메서드 (명세 예시 GET /api/auth/login) */
+    @Test
+    void 지원하지_않는_메서드면_405_이고_Allow_헤더에_POST() throws Exception {
+        mockMvc.perform(get("/api/auth/login"))
+                .andExpect(status().isMethodNotAllowed())
+                .andExpect(jsonPath("$.error.code").value("COMMON_METHOD_NOT_ALLOWED"))
+                .andExpect(header().string(HttpHeaders.ALLOW, containsString("POST")));
+    }
+
+}

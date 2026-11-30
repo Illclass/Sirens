@@ -74,18 +74,6 @@ public class Notification {
         }
     }
 
-    /** 안 읽음 처리 */
-    public void markUnread() {
-        this.readAt = null;
-    }
-
-    /** 삭제(숨김) 처리 (이미 숨긴 건 기존 시각 유지) */
-    public void hide(OffsetDateTime now) {
-        if (this.hiddenAt == null) {
-            this.hiddenAt = now;
-        }
-    }
-
     /** 발송 성공 → SENT (잠금 해제, 발송 시각 기록) */
     public void markSent(String messageId, OffsetDateTime sentAt) {
         this.emailStatus = "SENT";

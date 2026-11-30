@@ -46,11 +46,11 @@ public class Report {
     private String summary; // 날짜 요약 설명 (없을 수 있음)
 
     @Column(name = "headline", length = 500)
-    private String headline; // 종합 분석 제목 (없을 수 있음)
+    private String headline; // 스키마에만 있음. 리포트를 PDF 로 보여 주게 되어 지금은 응답에 쓰지 않음
 
     /**
-     * 본문 블록 JSON 을 해석하지 않고 문자열 그대로 받음
-     * → 저장 형식이 명세와 달라도 엔티티 조회에서 실패하지 않음 (해석은 ReportBodyParser 가 안전하게)
+     * 본문 블록 JSON (스키마에만 있음). 리포트를 PDF 로 보여 주게 되어 지금은 읽지 않음
+     * 문자열 그대로 받아서, 어떤 값이 들어 있어도 엔티티 조회에서 실패하지 않음
      */
     @JdbcTypeCode(SqlTypes.JSON) // DB 타입 jsonb ↔ 자바 String
     @Column(name = "body_paragraphs", nullable = false)
