@@ -3,7 +3,9 @@ import json
 from pathlib import Path
 
 from app.reports.evidence import load_routing
+from app.reports.home_summary import HOME_SUMMARY_FILE, home_summary_block
 from app.reports.render import ASSIGNMENT_LABELS, SECTION_FEEDS
+from app.reports.render_company import COMPANY_SECTION_FEEDS, COMPANY_SECTIONS
 
 
 GROUPS = ("primary", "references", "review")
@@ -96,8 +98,43 @@ def build_paragraphs(bundle, payload):
                     "accident_date": record.get("accident_date"), "published_date": record.get("published_date"),
                     "accident_type": record.get("accident_type"), "region": record.get("region"),
                     "cause_object": record.get("cause_object"), "source_url": record.get("source_url"),
+                    # 전사 브리핑은 파일명·긴 제목 사이렌의 제목을 원문 사고 설명으로 다시 만듭니다(홈 요약도 같은 규칙).
+                    "description": record.get("description") if record.get("feed") == "KOSHA_SIRENS" else None,
                     "analysis": analysis,
                 })
+
+    return paragraphs
+
+
+def unassigned_paragraphs(bundle, payload):
+    """전사 브리핑에는 실리지만 어느 분야에도 배정되지 않은 보고 대상일 소식입니다(DAILY 본문 전용).
+
+    전사 브리핑(render_company.render_index)과 같은 기준·문장을 씁니다. kind·group을 따로 둬서
+    분야별 항목 조회(주 담당·참조), 백엔드 리포트 상세(LEAD·SECTION·OTHER), 과거 리포트 검색에 섞이지 않습니다.
+    """
+
+    assigned = {item["evidence_id"] for report in bundle["reports"].values() for group in GROUPS
+                for item in report[group]}
+    paragraphs = []
+
+    for key, record in (bundle.get("evidence") or payload["evidence"]).items():
+        code = COMPANY_SECTION_FEEDS.get(record.get("feed"))
+
+        if code is None or record.get("published_date") != bundle["period"]["end"] or key in assigned:
+            continue
+
+        facts = record.get("description") or record.get("major_changes") or record.get("body_excerpt")
+        # reports.json의 근거에는 content_id가 없어 원본 근거(evidence.json)에서 가져옵니다(소식 상세 이동용).
+        source = payload["evidence"].get(key, {})
+        paragraphs.append({
+            "kind": "BRIEFING_ITEM", "group": "unassigned", "domain": None, "evidence_id": key,
+            "content_id": source.get("content_id", record.get("content_id")), "feed": record.get("feed"),
+            "title": record.get("title") or COMPANY_SECTIONS[code], "facts": facts,
+            "accident_date": record.get("accident_date"), "published_date": record.get("published_date"),
+            "accident_type": record.get("accident_type"), "region": record.get("region"),
+            "cause_object": record.get("cause_object"), "source_url": record.get("source_url"),
+            "description": record.get("description") if record.get("feed") == "KOSHA_SIRENS" else None,
+        })
 
     return paragraphs
 
@@ -240,6 +277,12 @@ def store_daily_report(connection, folder, *, pdf_keys=None):
 
     domains = load_routing()["domains"]
     paragraphs = build_paragraphs(bundle, payload)
+    unassigned = unassigned_paragraphs(bundle, payload)
+    # 배치가 만든 홈 AI 요약은 전사(DAILY) 본문에만 붙입니다. 생성에 실패해 파일이 없으면 붙이지 않습니다.
+    home_path = folder / HOME_SUMMARY_FILE
+    home = json.loads(home_path.read_text(encoding="utf-8")) if home_path.exists() else None
+    home_blocks = ([home_summary_block(home)]
+                   if home and home["source"]["target_date"] == bundle["period"]["end"] else [])
     results = {}
     content_count = 0
 
@@ -268,7 +311,8 @@ def store_daily_report(connection, folder, *, pdf_keys=None):
             trends = [{"kind": "SECTION", "title": "최근 동향" if domain else f"{code} 최근 동향",
                        "body": "\n".join(item["text"] for item in flow["insights"])}
                       for code, flow in bundle.get("insights", {}).items() if code in reports and flow.get("insights")]
-            blocks = ([{"kind": "LEAD", "text": summary}] if summary else []) + trends + items
+            blocks = (([{"kind": "LEAD", "text": summary}] if summary else []) + trends + items
+                      + (unassigned + home_blocks if domain is None else []))
             rows = _citation_rows({"reports": reports}, payload)
 
             if domain is None:

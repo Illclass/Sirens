@@ -31,10 +31,13 @@ from pathlib import Path
 import psycopg
 from botocore.exceptions import BotoCoreError, ClientError
 from dotenv import load_dotenv
+from openai import OpenAIError
 
 from app.paths import DATA_DIR, ENV_FILE
 from app.reports.analyses import add_impact_references, attach_analyses
 from app.reports.evidence import load_routing
+from app.reports.home_generation import generate_home_summary, home_source
+from app.reports.home_summary import HOME_SUMMARY_FILE
 from app.reports.pdf_storage import upload_report_pdfs
 from app.reports.render import SIREN_URL_ENV, check_siren_url_template, write_report_files
 from app.reports.store import store_daily_report
@@ -127,6 +130,32 @@ def run_analyses(evidence, analyses, model, workers, previous=None):
 
         output.replace(analyses)
         return code, result
+
+
+def write_home_summary(folder, evidence, report, model):
+    """홈 AI 요약을 만들어 실행 폴더에 둡니다. 입력(브리핑 소식)이 같으면 이전 결과를 재사용합니다.
+
+    출력: (상태, run.json 상세). 실패하면 이전 결과가 다른 입력으로 만든 것이므로 지워서 DB에 붙지 않게 합니다.
+    """
+
+    path = folder / HOME_SUMMARY_FILE
+
+    try:
+        bundle = json.loads((report / "reports.json").read_text(encoding="utf-8"))
+        source = home_source(bundle, json.loads(evidence.read_text(encoding="utf-8")))
+        previous = json.loads(path.read_text(encoding="utf-8")) if path.exists() else None
+
+        if previous and previous.get("source") == source:
+            return "reused", {"output": str(path)}
+
+        result = generate_home_summary(source, model=model)
+        temporary = path.with_suffix(".json.tmp")
+        temporary.write_text(json.dumps(result, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        temporary.replace(path)
+        return "done", {"output": str(path), "topics": len(result["topics"])}
+    except (OSError, KeyError, ValueError, OpenAIError) as error:
+        path.unlink(missing_ok=True)
+        return "failed", {"error": f"{type(error).__name__}: {error}"}
 
 
 def analysis_pending(result):
@@ -297,6 +326,14 @@ def run_day(args, folder):
         bundle = json.loads((report / "reports.json").read_text(encoding="utf-8"))
         run.step("report", "done", started, output=str(report), draft_failures=len(bundle.get("draft_failures", [])),
                  draft_omissions=len(bundle.get("draft_omissions", [])))
+
+    # 3-1) 홈 'AI 전체 요약' 문장. 실패해도 PDF·적재는 계속하고, 홈 카드는 브리핑 문장을 그대로 씁니다.
+    started = time.monotonic()
+    status, detail = write_home_summary(folder, evidence, report, args.model)
+    run.step("home_summary", status, None if status == "reused" else started, **detail)
+
+    if status == "failed":
+        print(f"경고: 홈 AI 요약을 만들지 못했습니다. 브리핑 문장으로 대체합니다. ({detail['error']})", file=sys.stderr)
 
     # 4) PDF(선택). 분석이 미완료면 발행용 인쇄를 보류합니다.
     store_deferred = args.store and not args.no_analysis and analysis_pending(result)
