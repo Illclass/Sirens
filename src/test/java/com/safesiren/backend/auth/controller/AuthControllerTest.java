@@ -7,6 +7,8 @@ import static org.mockito.Mockito.verify;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 
 import com.safesiren.backend.auth.service.AuthService;
 import com.safesiren.backend.global.config.SecurityConfig;
@@ -21,6 +23,7 @@ import org.springframework.context.annotation.Import;
 import org.springframework.http.HttpHeaders;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
+
 
 /** AUTH-03 로그아웃 컨트롤러 테스트 (실제 보안 규칙 적용) */
 @WebMvcTest(AuthController.class)
@@ -69,4 +72,14 @@ class AuthControllerTest {
 
         verify(authService).logout("refresh-token");
     }
+
+    /** 공통 405: 지원하지 않는 메서드 (명세 예시 GET /api/auth/login) */
+    @Test
+    void 지원하지_않는_메서드면_405_이고_Allow_헤더에_POST() throws Exception {
+        mockMvc.perform(get("/api/auth/login"))
+                .andExpect(status().isMethodNotAllowed())
+                .andExpect(jsonPath("$.error.code").value("COMMON_METHOD_NOT_ALLOWED"))
+                .andExpect(header().string(HttpHeaders.ALLOW, containsString("POST")));
+    }
+
 }
