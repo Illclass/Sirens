@@ -22,6 +22,17 @@ spec:
       labels:
         app: react
     spec:
+      terminationGracePeriodSeconds: 30
+      # 주간 2파드 운영 시 가능하면 서로 다른 워커 노드에 분산 배치 (노드 1대여도 스케줄링 허용)
+      affinity:
+        podAntiAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 100
+              podAffinityTerm:
+                labelSelector:
+                  matchLabels:
+                    app: react
+                topologyKey: kubernetes.io/hostname
       containers:
         - name: react
           image: 123456789012.dkr.ecr.ap-northeast-2.amazonaws.com/teams/u2-3/app:frontend-57fcf82a9afdf58059ded42babc48af6546016ac
@@ -50,6 +61,12 @@ spec:
               port: 80
             initialDelaySeconds: 15
             periodSeconds: 20
+
+          # Ingress 엔드포인트 전파 전 연결 종료(502) 방지
+          lifecycle:
+            preStop:
+              exec:
+                command: ["sh", "-c", "sleep 5"]
 ---
 
 apiVersion: v1
