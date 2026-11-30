@@ -4,8 +4,8 @@ from datetime import date
 from types import SimpleNamespace
 from unittest.mock import MagicMock
 
-from app.reports.agent_overview import (OverviewWriting, _decomposition, build_overview, explain_targets, load_news,
-                                        overview_cards)
+from app.reports.agent_overview import (OverviewAnalysis, _decomposition, build_overview, explain_targets, flow_evidence,
+                                        load_news, outlook_evidence, overview_data)
 from app.reports.agent_statistics import build_statistics
 from tests.unit.test_agent_statistics import cumulative, dataset
 
@@ -23,13 +23,29 @@ def rows_with_big_fire():
 
 
 class OverviewTests(unittest.TestCase):
-    def test_cards_cover_year_industries_rankings_season_and_severity(self):
-        cards = overview_cards(build_statistics(dataset()), date(2026, 12, 1))
+    def test_data_bundle_carries_everything_charts_need(self):
+        data = overview_data(build_statistics(dataset()), date(2026, 12, 1))
 
-        self.assertIn("2026년 1~9월 전체 사고사망은 120명으로 전년 같은 기간 150명보다 30명(-20.0%) 줄었다.", cards["year"]["lines"])
-        self.assertEqual(cards["season"]["title"], "다가오는 분기(1~3월)에 많아지는 유형")
-        self.assertEqual([group["scope"] for group in cards["industries"]["groups"]], ["construction", "manufacturing", "other"])
-        self.assertEqual(cards["rankings"]["groups"]["accident_types"]["rising"][0]["name"], "끼임")
+        self.assertEqual(data["upcoming_quarter"], {"quarter": 1, "months": "1~3월"})
+        self.assertEqual(data["overall"]["year_to_date"]["current"], 120)
+        self.assertEqual(data["overall"]["quarter_change"]["previous"], 40)
+        self.assertEqual(set(data["accident_types"]), {"all", "construction", "manufacturing", "other"})
+        self.assertIn("rising", data["rankings"]["accident_types"])
+
+    def test_flow_and_outlook_evidence_explain_rather_than_restate(self):
+        rows = rows_with_big_fire() + cumulative("떨어짐", {2025: [20, 25, 30, 25], 2026: [10, 15, 20]}, scope="construction")
+        statistics = build_statistics(rows)
+
+        flow = flow_evidence(statistics).text
+        outlook = outlook_evidence(statistics).text
+
+        # 전체는 줄었고(−30명), 가장 큰 기여는 떨어짐 감소, 화재는 반대로 늘었습니다.
+        self.assertIn("가장 큰 기여:", flow)
+        self.assertIn("사고 1건당 사망 1.0명→1.0명: 사고 1건당 사망은 그대로여서 사고 자체가 줄었다.", flow)
+        self.assertIn("초안: 올해 사고사망 감소(-30명)의 대부분은 건설업 떨어짐(-30명)에서 나왔고", flow)
+        self.assertIn("초안: 예년 비율이면 4분기에", outlook)
+        self.assertIn("4분기(10~12월)부터 연말까지", outlook)
+        self.assertIn("사고 1건당 사망이 가장 큰 유형은", outlook)
 
     def test_decomposition_tells_count_driven_from_size_driven(self):
         size = _decomposition({"current": 31, "previous": 13, "change": 18,
@@ -63,26 +79,40 @@ class OverviewTests(unittest.TestCase):
         self.assertEqual([item["document_id"] for item in found], [1, 4])
         self.assertEqual(found[0]["deaths"], 14)
 
-    def test_build_overview_writes_summary_and_reasons_from_evidence(self):
+    def test_build_overview_returns_data_and_four_analyses(self):
         statistics = build_statistics(rows_with_big_fire())
         connection = MagicMock()
         connection.execute.return_value.fetchall.return_value = []
-        writing = OverviewWriting.model_validate({
-            "summary": [{"text": "2026년 1~9월 전체 사고사망은 120명이다.", "evidence_ids": ["stat:overview"]}],
-            "reasons": [{"category": "화재·폭발·파열", "text": "사고 1건당 사망이 늘어 대형 사고 영향이다.",
+        analysis = OverviewAnalysis.model_validate({
+            "flow": [{"text": "올해 사고사망 감소(-30명)는 떨어짐 사고 자체가 줄어든 결과다.", "evidence_ids": ["flow"]}],
+            "notable": [{"category": "화재·폭발·파열", "text": "사고 1건당 사망이 늘어 한 번에 여러 명이 숨졌다.",
                          "evidence_ids": ["target:1"]}],
-            "gaps": []})
+            "prepare": [], "outlook": [], "gaps": []})
         client = MagicMock()
         client.chat.completions.parse.return_value = SimpleNamespace(
-            choices=[SimpleNamespace(message=SimpleNamespace(parsed=writing))])
+            choices=[SimpleNamespace(message=SimpleNamespace(parsed=analysis))])
 
         overview = build_overview(connection, statistics, date(2026, 12, 1), client=client, model="gpt-test")
 
         self.assertEqual(overview["dropped"], [])
-        self.assertEqual(overview["summary"][0]["text"], "2026년 1~9월 전체 사고사망은 120명이다.")
-        self.assertIn("화재·폭발·파열", overview["reasons"])
-        self.assertTrue(overview["targets"][0]["lines"])
-        self.assertIn("stat:overview", overview["evidence"])
+        self.assertEqual(overview["analysis"]["notable"][0]["category"], "화재·폭발·파열")
+        self.assertIn("overall", overview["data"])
+        self.assertEqual(sorted(overview["evidence"]), ["flow", "target:1"])
+
+
+class AnalysisCheckTests(unittest.TestCase):
+    def check(self, field, text):
+        from app.agents.evidence import Trace
+        from app.reports.agent_overview import Finding, _analysis_check
+
+        return _analysis_check(field, Finding(text=text, evidence_ids=["flow"]), Trace(evidence={}))
+
+    def test_vague_words_advice_and_restating_are_rejected(self):
+        self.assertIn("정도를 흐리는", self.check("flow", "전체 감소는 건설업 떨어짐이 주도했다."))
+        self.assertIn("당부 문장", self.check("outlook", "담당자는 화재 위험을 살펴야 한다."))
+        self.assertIn("다시 읽고", self.check("notable", "화재 사고사망은 38명으로 전년 같은 기간보다 12명 늘었다."))
+        self.assertIn("한 문장", self.check("prepare", "1~3월은 무너짐이 몰린다. 담당자는 점검해야 한다."))
+        self.assertIsNone(self.check("prepare", "1~3월은 무너짐 사망이 몰리는 시기이고 올해 늘어, 굴착 작업 점검이 우선이다."))
 
 
 if __name__ == "__main__":

@@ -1,14 +1,14 @@
-"""에이전트 모드의 '통계 분석' 화면을 만듭니다.
+"""에이전트 모드의 '재해 통계와 전망' 내용을 만듭니다(화면 배치는 프론트가 정함).
 
-1. 카드(코드): 올해 한눈에 · 업종별 주력 위험 · 늘어난 곳/줄어든 곳 · 다가오는 분기에 많아지는 유형 · 한 번 나면 큰 유형.
-   숫자와 문장 모두 공식 사고사망 통계(agent_statistics)로 코드가 만듭니다.
-2. 이유(코드 + 모델): 변화가 큰 항목을 코드가 골라 다음 근거를 모읍니다.
-   - 건수·규모 분해: 사고 건수가 변했는지, 사고 1건당 사망이 변했는지(대형 사고 영향)
-   - 업종별 증가분: 유형 변화가 어느 업종에서 나왔는지
-   - 공개 사이렌 사례: 그 유형·업종의 올해 사고가 어떤 작업에서 났는지(작업 단어별 건수와 경위)
-   - 수집 기사·판결 기사·보도자료: 같은 기간 같은 유형·지역의 사고 보도(사망자 수가 많은 순)
-   모델은 이 근거만으로 맨 위 요약 3줄과 항목별 이유를 쓰고, 문장마다 근거·숫자 검사를 받습니다.
-   통계에 없는 원인은 추정하지 않습니다. 기사로 확인된 사고는 '있었다'로, 인과는 사망자 수가 맞을 때만 씁니다.
+A. 숫자 데이터(코드): 기준 정보, 올해 누적(전체·유형·업종), 분기 추이, 증감 순위, 계절성, 전망, 사고 1건당 사망.
+   공식 사고사망 통계(agent_statistics)를 그래프에 바로 쓸 수 있게 묶습니다.
+B. AI 분석(모델): 그래프 숫자를 되풀이하지 않고 '왜'와 '그래서 무엇을'만 씁니다.
+   1) flow: 올해 흐름을 만든 것(업종×유형 기여, 건수·규모 분해)
+   2) notable: 눈에 띄는 변화와 그 이유(건수·규모, 업종별 증가분, 공개 사이렌 사례, 같은 기간 기사)
+   3) prepare: 다가오는 분기에 대비할 것(계절성 + 올해 흐름 + 사이렌 작업)
+   4) outlook: 전망이 뜻하는 것(남은 기간 범위, 사고 1건당 사망)
+   근거는 코드가 모으고, 문장마다 근거·숫자 검사를 받습니다. 통계에 없는 원인은 추정하지 않습니다.
+통계는 분기마다 바뀌므로 '오늘의' 표현 없이 기준 분기를 함께 넘깁니다.
 """
 import re
 from collections import Counter
@@ -63,67 +63,6 @@ def _change_sentence(label, change):
     direction = "늘었다" if change["change"] > 0 else "줄었다" if change["change"] < 0 else "같다"
     return (f"{label} 사고사망은 {change['current']}명으로 전년 같은 기간 {change['previous']}명보다 "
             f"{abs(change['change'])}명{_rate_text(change)} {direction}.")
-
-
-def overview_cards(statistics, as_of):
-    """화면 카드 ①~⑤입니다. 문장(lines)과 그래프 데이터(data)를 코드가 만듭니다."""
-
-    period, overall = _period(statistics), statistics["overall"]
-    forecast = overall["forecast"]
-    year_lines = [_change_sentence(f"{period} 전체", overall["year_to_date"])]
-
-    if forecast["this_year"]:
-        this = forecast["this_year"]
-        year_lines.append(f"예년 분기 비율로 보면 {statistics['basis']['year']}년 전체는 {this['low']}~{this['high']}명으로 예상된다.")
-
-    if forecast["next_year"]:
-        nxt = forecast["next_year"]
-        year_lines.append(f"최근 연간 변동 폭을 적용하면 다음 해는 {nxt['low']}~{nxt['high']}명 범위다.")
-
-    industries = []
-
-    for scope in ("construction", "manufacturing", "other"):
-        items = sorted((item for item in statistics["accident_types"][scope] if item["year_to_date"]),
-                       key=lambda item: (-item["year_to_date"]["current"], item["name"]))[:2]
-        label = SCOPES[scope] if scope != "other" else "그 밖의 업종"
-        industries.append({"scope": scope, "label": label,
-                           "lines": [_change_sentence(f"{label} {item['name']}", item["year_to_date"]) for item in items]})
-
-    rankings = {}
-
-    for key, label in (("accident_types", "유형"), ("industries", "업종"), ("regions", "지역")):
-        ranking = statistics["rankings"][key]
-        rankings[key] = {"label": label, "rising": ranking["rising"][:3], "falling": ranking["falling"][:3]}
-
-    upcoming = _quarter(as_of) % 4 + 1 if as_of else None
-    season = []
-
-    if upcoming:
-        ranked = sorted((item for item in statistics["accident_types"]["all"] if item["seasonality"]),
-                        key=lambda item: (-item["seasonality"]["shares"][upcoming - 1], item["name"]))[:3]
-        season = [f"{QUARTER_MONTHS[upcoming]}에는 예년 기준 {item['name']} 사망의 "
-                  f"{item['seasonality']['shares'][upcoming - 1]}%가 발생했다." for item in ranked]
-
-    average = overall["severity"]
-    severe = sorted((item for item in statistics["accident_types"]["all"]
-                     if item["severity"] and average and item["severity"]["accidents"] >= 10
-                     and item["severity"]["per_accident"] >= average["per_accident"] * 1.2),
-                    key=lambda item: -item["severity"]["per_accident"])
-    severe_lines = [f"{item['name']}은 사고 1건당 {item['severity']['per_accident']}명이 사망했다"
-                    f"(사고 {item['severity']['accidents']}건, 사망 {item['severity']['fatalities']}명)." for item in severe]
-
-    if severe_lines and average:
-        severe_lines.append(f"전체 평균은 사고 1건당 {average['per_accident']}명 사망이다.")
-
-    return {
-        "year": {"title": "올해 한눈에", "lines": year_lines,
-                 "data": {"quarterly": overall["quarterly"], "annual": overall["annual"], "forecast": forecast}},
-        "industries": {"title": "업종별 주력 위험", "groups": industries},
-        "rankings": {"title": "늘어난 곳, 줄어든 곳", "groups": rankings},
-        "season": {"title": f"다가오는 분기({QUARTER_MONTHS[upcoming]})에 많아지는 유형" if upcoming else "계절별 유형",
-                   "lines": season},
-        "severe": {"title": "한 번 나면 큰 유형", "lines": severe_lines},
-    }
 
 
 def _decomposition(change):
@@ -187,9 +126,35 @@ def explain_targets(statistics):
     return targets[:MAX_TARGETS]
 
 
+def _notable_draft(target):
+    """눈에 띄는 변화의 첫 문장 초안(건수·규모 분해)과 업종 증가분 구절입니다."""
+
+    change, parts = target["change"], target.get("decomposition")
+
+    if not parts:
+        return ""
+
+    if parts["driver"] == "규모":
+        text = (f"{target['label']}은 사고 수가 {parts['accidents_before']}건에서 {parts['accidents_now']}건으로 "
+                f"{'줄었는데' if parts['accidents_now'] <= parts['accidents_before'] else '비슷한데'} 사망이 "
+                f"{change['previous']}명에서 {change['current']}명으로 늘었다.")
+    else:
+        text = (f"{target['label']}은 사고 1건당 사망은 같고 사고 자체가 {parts['accidents_before']}건에서 "
+                f"{parts['accidents_now']}건으로 {'늘었다' if change['change'] > 0 else '줄었다'}.")
+
+    top = max((target.get("contributions") or {}).items(), key=lambda pair: pair[1], default=None)
+
+    if top and top[1] > 0 and change["change"] > 0:
+        portion = "대부분" if top[1] >= change["change"] * 0.7 else "일부"
+        text += f" 증가분 {portion}({_signed(top[1])}명)이 {_scope_label(top[0])}이다."
+
+    return text
+
+
 def _target_lines(target, period):
     change, parts = target["change"], target.get("decomposition")
     lines = [_change_sentence(f"{period} {target['label']}", change)]
+    draft = _notable_draft(target)
 
     if parts:
         lines.append(f"사고 건수는 {parts['accidents_before']}건에서 {parts['accidents_now']}건, 사고 1건당 사망은 "
@@ -197,6 +162,9 @@ def _target_lines(target, period):
         lines.append({"규모": "사망 변화는 사고 건수보다 사고 1건당 사망 변화에서 나왔다(대형 사고 영향).",
                       "건수": "사망 변화는 주로 사고 건수 변화에서 나왔다.",
                       "건수와 규모": "사망 변화에는 사고 건수와 사고 1건당 사망이 함께 작용했다."}[parts["driver"]])
+
+    if draft:
+        lines.append("초안: " + draft)
 
     if target.get("contributions"):
         lines.append("업종별 증감: " + ", ".join(
@@ -301,19 +269,287 @@ def target_evidence(connection, statistics, target, index, as_of):
     return found
 
 
-OVERVIEW_GOAL = """안전 담당자가 읽는 올해 사고사망 통계 분석을 보고서체 평서문("~다")으로 쓴다. 비유·수사적 표현을 쓰지 않는다.
-숫자는 근거에 적힌 그대로 쓴다. 통계에 없는 원인(단속, 경기, 정책 효과 등)은 추정하지 않는다.
-- summary: 맨 위 요약 3개. 올해 전체 흐름, 가장 눈에 띄는 변화와 그 이유, 담당자가 이번 분기에 주목할 점을 한 문장씩 쓴다.
-  각 문장은 숫자 하나 이상을 담고 stat:overview나 target:<번호> 근거를 인용한다.
-- reasons: 설명 대상(target:<번호>)마다 이유 1개(1~3문장). category에는 대상 이름을 근거 제목에 적힌 그대로 쓴다.
-  다음 순서로 확인된 것만 쓴다:
-  ① 건수·규모: 사망 변화가 사고 건수에서 나왔는지, 사고 1건당 사망(대형 사고)에서 나왔는지
-  ② 업종: 변화가 어느 업종에서 나왔는지(업종별 증감이 있을 때)
-  ③ 사례: 공개 사이렌 사례가 어떤 작업에서 났는지("공개 사례에서는"을 붙인다)
-  ④ 보도: 통계 기간(근거 제목의 '1~○월') 안에 난 사고를 다룬 보도만 쓴다. 보도일이 아니라 사고가 난 때를 본문에서 확인하고,
-     통계 기간 밖의 사고는 쓰지 않는다. 해당하는 보도가 있으면 그 사고를 "~ 사고가 있었다"로 쓴다. 보도의 사망자 수가 통계 증가분을 설명할 만큼
-     클 때만 "이 사고가 증가에 영향을 줬다"고 쓴다. 보도가 없으면 ④를 쓰지 않는다.
-- 근거가 없는 대상은 reasons에서 빼고 gaps에 쓴다."""
+def _upcoming_quarter(as_of):
+    return _quarter(as_of) % 4 + 1
+
+
+def overview_data(statistics, as_of):
+    """A. 그래프에 쓸 숫자 묶음입니다(모델 없음)."""
+
+    def ytd(item):
+        change = item["year_to_date"]
+        return change and {**change, "decomposition": _decomposition(change)}
+
+    def series(item):
+        return {"name": item["name"], "year_to_date": ytd(item), "quarterly": item["quarterly"],
+                "seasonality": item["seasonality"], "forecast": item["forecast"], "severity": item["severity"]}
+
+    overall = statistics["overall"]
+    quarterly = overall["quarterly"]
+    last, previous = (quarterly[-1], quarterly[-2]) if len(quarterly) > 1 else (None, None)
+    quarter_change = None
+
+    if last and previous:
+        quarter_change = {"current": last["fatalities"], "previous": previous["fatalities"],
+                          "change": last["fatalities"] - previous["fatalities"],
+                          "rate": round((last["fatalities"] - previous["fatalities"]) / previous["fatalities"] * 100, 1)
+                          if previous["fatalities"] >= 10 else None}
+
+    return {
+        "basis": statistics["basis"],
+        "overall": {**series(overall), "quarter_change": quarter_change},
+        "accident_types": {scope: [series(item) for item in items] for scope, items in statistics["accident_types"].items()},
+        "industries": [series(item) for item in statistics["industries"]],
+        "regions": [series(item) for item in statistics["regions"]],
+        "rankings": statistics["rankings"],
+        "upcoming_quarter": {"quarter": _upcoming_quarter(as_of), "months": QUARTER_MONTHS[_upcoming_quarter(as_of)]},
+        "severity_average": overall["severity"],
+    }
+
+
+def _contributions(statistics, limit=5):
+    """올해 전체 증감에 크게 기여한 업종×유형 조합입니다(증감 절댓값 순)."""
+
+    found = []
+
+    for scope in ("construction", "manufacturing", "other"):
+        label = SCOPES[scope] if scope != "other" else "그 밖의 업종"
+        found += [(label, item["name"], item["year_to_date"]) for item in statistics["accident_types"][scope]
+                  if item["year_to_date"] and item["year_to_date"]["change"]]
+
+    return sorted(found, key=lambda entry: -abs(entry[2]["change"]))[:limit]
+
+
+def _driver_phrase(parts, change):
+    """건수·규모 분해를 한 구절로 바꿉니다."""
+
+    if not parts:
+        return ""
+
+    head = (f"사고 건수 {parts['accidents_before']}건→{parts['accidents_now']}건, "
+            f"사고 1건당 사망 {parts['per_before']}명→{parts['per_now']}명")
+
+    if parts["driver"] == "건수":
+        return f"{head}: 사고 1건당 사망은 그대로여서 사고 자체가 {'늘었다' if change > 0 else '줄었다'}."
+
+    if parts["driver"] == "규모":
+        return f"{head}: 사고 수는 그대로이거나 줄었는데 한 번에 여러 명이 숨진 사고 때문에 사망이 {'늘었다' if change > 0 else '줄었다'}."
+
+    return f"{head}: 사고 건수와 사고 1건당 사망이 함께 변했다."
+
+
+def _scope_label(scope):
+    return SCOPES[scope] if scope != "other" else "그 밖의 업종"
+
+
+def flow_evidence(statistics):
+    """1) 올해 흐름: 전체 증감, 같은 방향 기여 1위(업종×유형)와 그 건수·규모 분해, 반대 방향 업종과 그 안에서 반대로 움직인 유형."""
+
+    period, overall = _period(statistics), statistics["overall"]["year_to_date"]
+    sign = 1 if overall["change"] >= 0 else -1
+    lines = [_change_sentence(f"{period} 전체", overall)]
+    same = [(scope, item) for scope in ("construction", "manufacturing", "other")
+            for item in statistics["accident_types"][scope]
+            if item["year_to_date"] and item["year_to_date"]["change"] * sign > 0]
+
+    if same:
+        scope, item = max(same, key=lambda pair: abs(pair[1]["year_to_date"]["change"]))
+        change = item["year_to_date"]
+        share = round(abs(change["change"]) / abs(overall["change"]) * 100) if overall["change"] else 0
+        lines.append(f"가장 큰 기여: {_scope_label(scope)} {item['name']} {_signed(change['change'])}명"
+                     f"(전체 {_signed(overall['change'])}명 중 {share}%). "
+                     + _driver_phrase(_decomposition(change), change["change"]))
+
+    for industry in statistics["industries"]:
+        change = industry["year_to_date"]
+        scope = {"건설업": "construction", "제조업": "manufacturing"}.get(industry["name"])
+
+        if not change or not scope or change["change"] * sign >= 0 or abs(change["change"]) < MIN_TARGET_CHANGE:
+            continue
+
+        moving = sorted((item for item in statistics["accident_types"][scope]
+                         if item["year_to_date"] and item["year_to_date"]["change"] * sign < 0),
+                        key=lambda item: -abs(item["year_to_date"]["change"]))[:2]
+        lines.append(f"반대 방향 업종: {industry['name']} 전체 {_signed(change['change'])}명. 업종 안에서 반대로 움직인 유형: "
+                     + ", ".join(f"{item['name']} {_signed(item['year_to_date']['change'])}명" for item in moving))
+
+    draft = _flow_draft(statistics, overall, same, sign)
+
+    if draft:
+        lines.append("초안: " + draft)
+
+    return Evidence(evidence_id="flow", kind="statistics", title=f"고용노동부 사고사망 통계 · 올해 흐름 ({period} 잠정)",
+                    text="\n".join(lines))
+
+
+def _flow_draft(statistics, overall, same, sign):
+    """목표 문장 형태의 흐름 초안입니다. 모델은 이 초안을 기본으로 씁니다."""
+
+    if not same:
+        return ""
+
+    scope, item = max(same, key=lambda pair: abs(pair[1]["year_to_date"]["change"]))
+    change, parts = item["year_to_date"], _decomposition(item["year_to_date"])
+    word = "감소" if sign < 0 else "증가"
+    share = round(abs(change["change"]) / abs(overall["change"]) * 100) if overall["change"] else 0
+    lead = "대부분은" if share >= 50 else f"{share}%는"
+    text = (f"올해 사고사망 {word}({_signed(overall['change'])}명)의 {lead} {_scope_label(scope)} {item['name']}"
+            f"({_signed(change['change'])}명)에서 나왔고")
+
+    if parts and parts["driver"] == "건수":
+        text += f", 사고 1건당 사망은 그대로여서 {item['name']} 사고 자체가 {'줄었다' if sign < 0 else '늘었다'}."
+    elif parts and parts["driver"] == "규모":
+        text += ", 사고 수보다 한 번에 여러 명이 숨진 사고의 영향이 컸다."
+    else:
+        text += "."
+
+    for industry in statistics["industries"]:
+        ytd = industry["year_to_date"]
+        scope = {"건설업": "construction", "제조업": "manufacturing"}.get(industry["name"])
+
+        if ytd and scope and ytd["change"] * sign < 0 and abs(ytd["change"]) >= MIN_TARGET_CHANGE:
+            moving = sorted((entry for entry in statistics["accident_types"][scope]
+                             if entry["year_to_date"] and entry["year_to_date"]["change"] * sign < 0),
+                            key=lambda entry: -abs(entry["year_to_date"]["change"]))[:2]
+            names = "과 ".join(f"{entry['name']}({_signed(entry['year_to_date']['change'])}명)" for entry in moving)
+            text += (f" 반면 {industry['name']}은 {names}이 {'늘어' if sign < 0 else '줄어'} 업종 전체로 "
+                     f"{_signed(ytd['change'])}명이었다.")
+            break
+
+    return text
+
+
+def prepare_evidence(connection, statistics, as_of):
+    """3) 다가오는 분기: 그 분기 비중 상위 3개 유형 중, 올해 어느 업종에서든 늘어난 첫 유형과 그 업종 증감·올해 사이렌 작업."""
+
+    upcoming = _upcoming_quarter(as_of)
+    seasonal = sorted((item for item in statistics["accident_types"]["all"] if item["seasonality"]),
+                      key=lambda item: (-item["seasonality"]["shares"][upcoming - 1], item["name"]))
+    chosen = None
+
+    for rank, item in enumerate(seasonal[:3], 1):
+        rising = sorted(((scope, entry) for scope in ("construction", "manufacturing", "other")
+                         for entry in statistics["accident_types"][scope]
+                         if entry["name"] == item["name"] and entry["year_to_date"] and entry["year_to_date"]["change"] > 0),
+                        key=lambda pair: -pair[1]["year_to_date"]["change"])
+
+        if rising:
+            chosen = (rank, item, *rising[0])
+            break
+
+    if chosen is None:
+        return []
+
+    rank, item, scope, entry = chosen
+    share = item["seasonality"]["shares"][upcoming - 1]
+    lines = [f"{QUARTER_MONTHS[upcoming]}에는 예년 {item['name']} 사망의 {share}%(약 {round(share)}%)가 발생했다"
+             f"({QUARTER_MONTHS[upcoming]} 비중 {rank}위 유형).",
+             "올해 " + _change_sentence(f"{_scope_label(scope)} {item['name']}", entry["year_to_date"])]
+    found = [Evidence(evidence_id="prepare", kind="statistics",
+                      title=f"고용노동부 사고사망 통계 · 다가오는 분기({QUARTER_MONTHS[upcoming]}) ({_period(statistics)} 잠정)",
+                      text="\n".join(lines))]
+    start = date(statistics["basis"]["year"], 1, 1)
+    sirens = [siren for siren in load_type_sirens(connection, item["name"], start, as_of)
+              if scope == "other" or industry_scope(siren["industry"]) == scope]
+    words = Counter(filter(None, (work_keyword(siren["description"]) for siren in sirens)))
+
+    work = "·".join(word for word, _ in words.most_common(2))
+    direction = "늘어" if entry["year_to_date"]["change"] > 0 else "줄어"
+    found[0] = found[0].model_copy(update={"text": found[0].text + (
+        f"\n초안: {QUARTER_MONTHS[upcoming]}은 예년 {item['name']} 사망의 {round(share)}%가 몰린 시기다. 올해 {_scope_label(scope)} "
+        f"{item['name']}은 이미 전년보다 {direction}({_signed(entry['year_to_date']['change'])}명), "
+        + (f"{work} 작업 점검이 우선이다." if work else "이 유형의 작업 점검이 우선이다."))})
+
+    if words:
+        found.append(Evidence(evidence_id="prepare:sirens", kind="pattern",
+                              title=f"공개 사이렌 사고 · 올해 {_scope_label(scope)} {item['name']}(공개 사이렌 사고 기준)",
+                              text=f"공개 사이렌 {_scope_label(scope)} {item['name']} 사고 {len(sirens)}건 · 작업별: "
+                                   + ", ".join(f"{word} {count}건" for word, count in words.most_common(5))))
+
+    return found
+
+
+def outlook_evidence(statistics):
+    """4) 전망: 남은 기간 추가 범위와, 사고 1건당 사망이 가장 큰 유형 하나."""
+
+    basis, overall = statistics["basis"], statistics["overall"]
+    lines = []
+    this_year = overall["forecast"]["this_year"]
+
+    if this_year and basis["quarter"] < 4:
+        rest = basis["quarter"] + 1
+        lines.append(f"예년 분기 비율이면 {rest}분기({QUARTER_MONTHS[rest]})부터 연말까지 {this_year['low'] - this_year['year_to_date']}~"
+                     f"{this_year['high'] - this_year['year_to_date']}명이 더 발생한다(연간 {this_year['low']}~{this_year['high']}명).")
+
+    average = overall["severity"]
+    severe = [item for item in statistics["accident_types"]["all"]
+              if item["severity"] and average and item["severity"]["accidents"] >= 10]
+
+    if severe:
+        top = max(severe, key=lambda item: item["severity"]["per_accident"])
+        lines.append(f"사고 1건당 사망이 가장 큰 유형은 {top['name']}로 {top['severity']['per_accident']}명이다"
+                     f"(전체 평균 {average['per_accident']}명).")
+
+        if this_year and basis["quarter"] < 4:
+            lines.append(f"초안: 예년 비율이면 {basis['quarter'] + 1}분기에 {this_year['low'] - this_year['year_to_date']}~"
+                         f"{this_year['high'] - this_year['year_to_date']}명이 더 발생한다. {top['name']}은 사고 1건당 "
+                         f"{top['severity']['per_accident']}명이 사망하는 유형이라, 한 건이 전망 범위를 크게 흔들 수 있다.")
+
+    return Evidence(evidence_id="outlook", kind="statistics", title=f"고용노동부 사고사망 통계 · 전망 ({_period(statistics)} 잠정)",
+                    text="\n".join(lines))
+
+
+OVERVIEW_GOAL = """안전 담당자가 읽는 사고사망 통계 분석을 단정한 보고서체 평서문("~다")으로 쓴다. 분량은 필요한 만큼 쓰되,
+읽을 것이 없는 문장(숫자 되읽기, 당부, 흐린 표현, 같은 말 반복)은 한 문장도 넣지 않는다.
+근거의 '초안:' 줄은 코드가 계산으로 만든 문장이다. 각 항목은 초안을 그대로 쓰고, 어색한 조사만 고친다.
+초안에 없는 문장은 notable의 이유(공개 사이렌 사례, 통계 기간 안에 난 사고의 보도)를 한 문장 덧붙일 때만 쓴다.
+숫자는 근거에 적힌 그대로 쓰고, 통계에 없는 원인(단속, 경기, 정책 효과 등)은 추정하지 않는다.
+- flow: flow 근거의 '가장 큰 기여'와 그 분해, '반대 방향 업종'을 엮는다.
+  목표: "올해 사고사망 감소(−91명)의 대부분은 건설업 떨어짐(−54명)에서 나왔고, 사고 1건당 사망은 그대로여서 추락 사고 자체가 줄었다.
+  반면 제조업은 화재·폭발과 끼임이 늘어 업종 전체로 +13명이었다."
+- notable: 2개. target 근거마다 건수·규모 분해와 그 이유(업종별 증가분, 공개 사이렌 사례, 통계 기간 안에 난 사고의 보도)를 쓴다.
+  같은 사고나 같은 원인을 두 항목에 쓰지 않는다. category는 대상 이름 그대로. 보도의 사망자 수가 증가분을 설명할 만큼일 때만 원인이라고 쓴다.
+  목표: "화재·폭발·파열은 사고 수가 21건에서 17건으로 줄었는데 사망이 26명에서 38명으로 늘었다. 3월 대전 안전공업 화재(14명 사망)처럼
+  한 번에 여러 명이 숨진 사고가 원인이다." / "깔림·뒤집힘은 사고 1건당 사망은 같고 사고 자체가 30건에서 41건으로 늘었다.
+  증가분 대부분(+10명)이 제조업이고, 공개 사례에서는 지게차 사고가 8건으로 가장 많았다."
+- prepare: prepare 근거의 유형 하나로, 시기 → 올해 흐름 → 할 일을 잇는다. 할 일의 작업은 prepare:sirens의 작업이나 그 시기 특성에서 고른다.
+  목표: "1~3월은 예년 무너짐 사망의 31%가 몰린 시기다. 올해 건설업 무너짐은 이미 전년보다 늘어(+3명), 해빙기 굴착·석축 작업 점검이 우선이다."
+- outlook: outlook 근거의 남은 범위와 사고 1건당 사망이 가장 큰 유형을 잇는다.
+  목표: "예년 비율이면 4분기에 96~121명이 더 발생한다. 화재·폭발은 사고 1건당 1.52명이 사망하는 유형이라, 한 건이 전망 범위를 크게 흔들 수 있다."
+- 근거가 없는 항목은 빈 배열로 두고 gaps에 쓴다."""
+
+
+# prepare 말고는 쓰지 않을 당부 문장입니다.
+ADVICE = re.compile(r"담당자는|살펴야|관리해야|주의해야|유의해야|점검해야")
+# 정도를 흐리는 말입니다. 근거의 숫자로 얼마나인지 쓰게 합니다.
+VAGUE = re.compile(r"주도했|주도하|두드러졌|두드러지|맞닿아|좌우했|좌우하")
+# 그래프에 보이는 숫자를 읽어 주는 첫머리입니다('사고사망은 38명으로 전년 같은 기간보다 12명 늘었').
+RESTATE = re.compile(r"사고사망은\s*\d+명으로\s*(?:전년\s*같은\s*기간\s*)?[^.]{0,20}(?:늘었|줄었)")
+
+
+def _analysis_check(field, item, trace):
+    """의미 없는 글자(당부, 정도를 흐리는 말, 그래프 숫자 다시 읽기)를 다시 쓰게 합니다. 분량은 제한하지 않습니다."""
+
+    problem = _judgment_check(field, item, trace)
+
+    if problem:
+        return problem
+
+    if field != "prepare" and ADVICE.search(item.text):
+        return "당부 문장이 있습니다. 원인이나 의미만 쓰고 할 일은 prepare에만 쓰세요."
+
+    vague = VAGUE.search(item.text)
+
+    if vague:
+        return f"'{vague.group(0)}'처럼 정도를 흐리는 말입니다. 근거의 숫자로 얼마나인지 쓰세요."
+
+    if field == "prepare" and "담당자는" in item.text:
+        return "prepare는 '담당자는' 없이 시기 → 올해 흐름 → 할 일이 이어지는 한 문장으로 쓰세요."
+
+    if RESTATE.search(item.text):
+        return "그래프에 보이는 증감을 다시 읽고 있습니다. 그 변화가 왜 생겼는지만 쓰세요."
+
+    return None
 
 
 class Finding(BaseModel):
@@ -321,59 +557,53 @@ class Finding(BaseModel):
     evidence_ids: list[str]
 
 
-class Reason(BaseModel):
+class Notable(BaseModel):
     category: str
     text: str
     evidence_ids: list[str]
 
 
-class OverviewWriting(BaseModel):
-    summary: list[Finding]
-    reasons: list[Reason]
+class OverviewAnalysis(BaseModel):
+    flow: list[Finding]
+    notable: list[Notable]
+    prepare: list[Finding]
+    outlook: list[Finding]
     gaps: list[str]
 
 
-def _cards_evidence(statistics, cards):
-    lines = [line for key in ("year", "season", "severe") for line in cards[key]["lines"]]
-    lines += [line for group in cards["industries"]["groups"] for line in group["lines"]]
-    return Evidence(evidence_id="stat:overview", kind="statistics",
-                    title=f"고용노동부 사고사망 통계 요약 ({_period(statistics)} 잠정)", text="\n".join(lines))
-
-
 def build_overview(connection, statistics, as_of, *, client=None, model=DEFAULT_MODEL):
-    """통계 분석 화면 전체를 만듭니다.
+    """재해 통계와 전망 내용 전체입니다.
 
-    출력: {"basis", "cards", "targets": [{label, kind, lines, evidence_ids}], "summary": [...],
-           "reasons": {대상 이름: {"text", "evidence_ids"}}, "evidence": {근거 ID: 근거}, "dropped": [...]}
+    출력: {"data": A 숫자 묶음, "analysis": {"flow", "notable": [{category, text, evidence_ids}], "prepare", "outlook"},
+           "targets": [{label, kind}], "evidence": {근거 ID: 근거}, "gaps", "dropped"}
     """
 
-    cards = overview_cards(statistics, as_of)
-    targets = explain_targets(statistics)
     trace = Trace(evidence={})
-    trace.evidence["stat:overview"] = _cards_evidence(statistics, cards)
-    target_ids = []
+    trace.evidence["flow"] = flow_evidence(statistics)
+    trace.evidence["outlook"] = outlook_evidence(statistics)
+    trace.evidence.update({item.evidence_id: item for item in prepare_evidence(connection, statistics, as_of)})
+    # 눈에 띄는 변화는 늘어난 유형 2개로 좁힙니다(같은 사고가 업종·지역 항목에 되풀이되지 않게).
+    targets = [target for target in explain_targets(statistics)
+               if target["kind"] == "type" and target["change"]["change"] > 0][:2]
 
     for index, target in enumerate(targets, 1):
-        items = target_evidence(connection, statistics, target, index, as_of)
-        target_ids.append([item.evidence_id for item in items])
-        trace.evidence.update({item.evidence_id: item for item in items})
+        trace.evidence.update({item.evidence_id: item for item in target_evidence(connection, statistics, target, index, as_of)})
 
     state = {"subject": {"kind": "statistics_overview", "basis": statistics["basis"],
                          "targets": [f"target:{index} {target['label']}" for index, target in enumerate(targets, 1)]},
              "trace": trace, "assessments": []}
 
     with nullcontext(client) if client else make_client(model) as active:
-        writing, dropped = write_with_evidence(active, model, OVERVIEW_GOAL, state, OverviewWriting,
-                                               extra_check=_judgment_check, drop_unknown_ids=True)
+        analysis, dropped = write_with_evidence(active, model, OVERVIEW_GOAL, state, OverviewAnalysis,
+                                                extra_check=_analysis_check, drop_unknown_ids=True)
 
-    cited = {key for item in writing.summary + writing.reasons for key in item.evidence_ids}
+    cited = {key for name in ("flow", "notable", "prepare", "outlook") for item in getattr(analysis, name)
+             for key in item.evidence_ids}
     return {
-        "basis": statistics["basis"], "cards": cards,
-        "targets": [{"label": target["label"], "kind": target["kind"],
-                     "lines": _target_lines(target, _period(statistics)), "evidence_ids": ids}
-                    for target, ids in zip(targets, target_ids)],
-        "summary": [item.model_dump() for item in writing.summary],
-        "reasons": {item.category: {"text": item.text, "evidence_ids": item.evidence_ids} for item in writing.reasons},
-        "gaps": writing.gaps, "dropped": dropped,
+        "data": overview_data(statistics, as_of),
+        "analysis": {name: [item.model_dump() for item in getattr(analysis, name)]
+                     for name in ("flow", "notable", "prepare", "outlook")},
+        "targets": [{"label": target["label"], "kind": target["kind"]} for target in targets],
+        "gaps": analysis.gaps, "dropped": dropped,
         "evidence": {key: trace.evidence[key].model_dump() for key in sorted(cited) if key in trace.evidence},
     }
