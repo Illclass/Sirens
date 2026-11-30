@@ -25,6 +25,7 @@ public record ReportMailSummaryResponse(
             long sentCount, // 성공: SENT
             long failedCount, // 실패: FAILED + UNKNOWN
             long pendingCount, // 진행·재시도 중: PENDING + SENDING + RETRY
-            OffsetDateTime lastSentAt) { // 가장 늦게 성공한 발송 시각, 없으면 null
+            OffsetDateTime lastSentAt, // 가장 늦게 성공한 발송 시각, 없으면 null
+            OffsetDateTime lastReadAt) { // 가장 늦게 읽은 시각, 아무도 안 읽었으면 null
     }
 }

@@ -208,7 +208,8 @@ public interface NotificationRepository extends JpaRepository<Notification, Long
                    count(*) filter (where n.email_status = 'SENT')                           as "sentCount",
                    count(*) filter (where n.email_status in ('FAILED', 'UNKNOWN'))           as "failedCount",
                    count(*) filter (where n.email_status in ('PENDING', 'SENDING', 'RETRY')) as "pendingCount",
-                   max(n.emailed_at) as "lastSentAt"
+                   max(n.emailed_at) as "lastSentAt",
+                   max(n.read_at)    as "lastReadAt"
             from report r
             left join work_domain wd on wd.domain_code = r.domain_code
             left join notification n
@@ -235,7 +236,8 @@ public interface NotificationRepository extends JpaRepository<Notification, Long
                    n.email_status        as "emailStatus",
                    n.email_last_error    as "emailLastError",
                    n.email_attempt_count as "emailAttemptCount",
-                   n.emailed_at          as "emailedAt"
+                   n.emailed_at          as "emailedAt",
+                   n.read_at             as "readAt"
             from notification n
             join users u on u.user_id = n.user_id
             where n.report_id = :reportId
@@ -310,6 +312,8 @@ public interface NotificationRepository extends JpaRepository<Notification, Long
         Long getPendingCount();
 
         Instant getLastSentAt(); // 성공한 메일이 없으면 null
+
+        Instant getLastReadAt(); // 가장 늦게 읽은 시각, 아무도 안 읽었으면 null
     }
 
     /** ADMIN-02 수신자별 발송 내역 한 줄 */
@@ -331,5 +335,7 @@ public interface NotificationRepository extends JpaRepository<Notification, Long
         Integer getEmailAttemptCount();
 
         Instant getEmailedAt();
+        
+        Instant getReadAt(); // 읽은 시각, 안 읽었으면 null
     }
 }

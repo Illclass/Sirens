@@ -74,7 +74,8 @@ public class AdminReportMailService {
                 countOrZero(row.getSentCount()),
                 countOrZero(row.getFailedCount()),
                 countOrZero(row.getPendingCount()),
-                toKst(row.getLastSentAt()));
+                toKst(row.getLastSentAt()),
+                toKst(row.getLastReadAt()));
     }
 
     /** 수신자 한 줄 → 응답 한 줄 */
@@ -88,7 +89,8 @@ public class AdminReportMailService {
                 row.getEmailStatus(),
                 row.getEmailLastError(),
                 row.getEmailAttemptCount() == null ? 0 : row.getEmailAttemptCount(),
-                toKst(row.getEmailedAt()));
+                toKst(row.getEmailedAt()),
+                toKst(row.getReadAt()));
     }
 
     /** DB 시각 → 한국 시간(+09:00), 없으면 null */
