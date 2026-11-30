@@ -146,7 +146,9 @@ class DailyReportDraftTests(unittest.TestCase):
         self.assertNotIn("<dt>업무 영향</dt>", markup)
         self.assertIn("https://example.test/kosha", markup)
         self.assertIn("https://example.test/deadline", markup)
-        self.assertIn('href="#deadline-1"', markup)
+        # 마감 임박 건은 '주요 마감일' 표에만 두고 '먼저 확인'에는 다시 싣지 않습니다.
+        self.assertIn('id="deadline-1"', markup)
+        self.assertNotIn('href="#deadline-1"', markup)
         self.assertIn("11. 26.", markup)
         self.assertNotIn(SOURCE["prevention_measures"][0], markup)
 

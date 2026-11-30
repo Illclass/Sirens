@@ -240,19 +240,16 @@ def _requirement(text):
 
 
 # 심층 분석 분량. 문장은 자르지 않고 보여줄 항목 수만 줄입니다. None은 전부입니다.
+# 법령 개정 영향은 조항별 변경이 '바뀐 내용'에 이미 있으므로, 단계와 관계없이 개요·제재·쟁점을 한두 개로 묶어 짧게 둡니다.
+LAW_DETAIL = {"effective": 1, "obligations": 0, "background": 1, "applies_to": 1, "penalties": 1, "related_rules": 0,
+              "issues": 1, "history": 1}
 ANALYSIS_DETAIL = {
-    "full": {"causes": None, "rules": None, "rule_text": "full", "similar": 3, "stats": None,
-             "changes": None, "before": True, "effective": None, "obligations": None,
-             "background": None, "applies_to": None, "penalties": None, "related_rules": None, "issues": None,
-             "trends": None, "history": None},
-    "standard": {"causes": 2, "rules": 4, "rule_text": "requirement", "similar": 2, "stats": 1,
-                 "changes": 5, "before": False, "effective": 2, "obligations": 4,
-                 "background": 1, "applies_to": 1, "penalties": 2, "related_rules": 2, "issues": 2,
-                 "trends": 2, "history": 2},
-    "brief": {"causes": 1, "rules": 4, "rule_text": "name", "similar": 1, "stats": 1,
-              "changes": 3, "before": False, "effective": 2, "obligations": 3,
-              "background": 1, "applies_to": 1, "penalties": 1, "related_rules": 0, "issues": 1,
-              "trends": 1, "history": 1},
+    "full": {"causes": None, "rules": None, "rule_text": "full", "similar": 3, "stats": None, "changes": None,
+             "trends": None, **LAW_DETAIL},
+    "standard": {"causes": 2, "rules": 4, "rule_text": "requirement", "similar": 2, "stats": 1, "changes": 5,
+                 "trends": 2, **LAW_DETAIL},
+    "brief": {"causes": 1, "rules": 4, "rule_text": "name", "similar": 1, "stats": 1, "changes": 3,
+              "trends": 1, **LAW_DETAIL},
 }
 
 
@@ -353,21 +350,16 @@ def _analysis_rows(analysis, domain, ai_tag, detail="standard", record=None, sim
     else:
         title = "개정 영향"
 
-        def change(item):
-            # 현행·개정은 항목의 '바뀐 내용'에 있으므로 여기서는 조항 이름 아래에 실무 의미 문장만 둡니다(표지 없음).
-            meaning = escape(item.get("meaning") or "")
-            return _lines(escape(item["what"])) + (f'<p class="report-line-sub">{meaning}</p>' if meaning else "")
-
         def texts(key):
             # 예전 분석 결과에는 개정 이유·적용 대상·제재·관련 규정·쟁점이 없으므로 빈 목록으로 봅니다.
             return [escape(item["text"]) for item in take(result.get(key, []), key)]
 
-        # 분야별 영향은 확인·조치의 '업무 영향'으로 보여주므로 여기서는 개정 자체의 분석만 둡니다.
-        # 아홉 갈래를 네 행으로 모으고, 원래 갈래 이름은 행 안의 작은 표지로 둡니다.
+        # 조항별 현행·개정은 항목의 '바뀐 내용'에 있으므로 여기서는 개요·제재·쟁점만 둡니다.
+        # 조항별 실무 의미와 분야별 영향은 analyses.json에 남깁니다.
+        # 갈래를 세 행으로 모으고, 원래 갈래 이름은 행 안의 작은 제목으로 둡니다.
         rows = [
             ("개정 개요", [_labeled("개정 이유", texts("background")), _labeled("적용 대상", texts("applies_to")),
                          _labeled("시행·기한", [escape(item["text"]) for item in take(result["effective"], "effective")])]),
-            ("조항별 의미", [change(item) for item in take(result["changes"], "changes")]),
             ("의무·제재", [
                 _labeled("새 의무", [f"[{escape(item['category'])}] {escape(item['text'])}"
                                    for item in take(result["obligations"], "obligations")]),
@@ -754,10 +746,10 @@ def _render_domain(bundle, domain, siren_url, details, compact_others):
         text = escape(item["text"])
 
         if item["reason"] == "due_soon":
-            anchor = deadlines[key]
-            text = "공식 의견 제출 " + _deadline(evidence[key])
-        else:
-            anchor = anchors[key]
+            # 마감 임박 건은 머리글의 '주요 마감일' 표에 이미 있으므로 '먼저 확인'에 다시 싣지 않습니다.
+            continue
+
+        anchor = anchors[key]
 
         priority_lines.append(f'<li><a href="#{anchor}">{escape(item["title"])}</a> — {text}</li>')
 

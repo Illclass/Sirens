@@ -56,11 +56,12 @@ class CustomReportLayoutTests(unittest.TestCase):
         self.assertIn("공식 의견 제출", item)
 
     def test_empty_priority_box_is_hidden(self):
+        # 테스트 bundle의 우선 항목은 모두 마감 임박이라 '주요 마감일' 표에만 나오고 '먼저 확인' 칸은 생략됩니다.
         bundle = law_bundle()
-        self.assertIn("먼저 확인", render_daily_report(bundle, "M5"))
-
-        bundle["reports"]["M5"]["priorities"] = []
+        self.assertTrue(bundle["reports"]["M5"]["priorities"])
         markup = render_daily_report(bundle, "M5")
+
+        self.assertIn("주요 마감일", markup)
 
         self.assertNotIn("먼저 확인", markup)
         self.assertNotIn("우선 조치 항목이 없습니다", markup)

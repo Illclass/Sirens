@@ -273,7 +273,7 @@ class RenderTests(unittest.TestCase):
         markup = render_daily_report(bundle, "M6")
 
         self.assertIn('class="report-group">개정 영향', markup)
-        self.assertIn("<dt>조항별 의미</dt>", markup)
+        self.assertNotIn("<dt>조항별 의미</dt>", markup)
         self.assertIn('<ul class="report-changes">', markup)
         # 분야 영향은 별도 행 대신 확인·조치의 업무 영향·할 일로 나오고, 비교 근거·확인 못한 점은 싣지 않습니다.
         for hidden in ("<dt>비교 근거</dt>", "<dt>이 분야 영향</dt>", "<dt>확인 못한 점</dt>"):
@@ -382,11 +382,14 @@ class LawImpactInReportTests(unittest.TestCase):
         block = markup.split('class="report-group">개정 영향', 1)[1].split("<dt>근거</dt>", 1)[0]
 
         labels = re.findall(r"<dt>([^<]+)</dt>", block)
-        self.assertEqual(labels, ["개정 개요", "조항별 의미", "의무·제재", "검토할 점"])
+        self.assertEqual(labels, ["개정 개요", "의무·제재", "검토할 점"])
         # 합친 행 안에는 원래 갈래 이름이 작은 표지로 남습니다.
-        for label in ("개정 이유", "적용 대상", "시행·기한", "새 의무", "위반 시 제재", "검토 쟁점"):
+        for label in ("개정 이유", "적용 대상", "시행·기한", "위반 시 제재", "검토 쟁점"):
             self.assertIn(f'<span class="report-sub-label">{label}</span>', block)
-        self.assertIn('<p class="report-line-sub">일정 교육을 이수하면', block)
+        # 새 의무는 '바뀐 내용'의 조항별 개정과 겹쳐 싣지 않습니다.
+        self.assertNotIn('<span class="report-sub-label">새 의무</span>', block)
+        # 조항별 현행·개정은 '바뀐 내용'에 두고, 개정 영향에는 조항별 실무 의미를 다시 싣지 않습니다.
+        self.assertNotIn('일정 교육을 이수하면', block)
         self.assertNotIn('실무 의미', block)
 
     def test_statistics_are_split_one_period_per_line(self):
