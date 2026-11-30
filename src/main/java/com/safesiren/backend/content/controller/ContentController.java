@@ -6,10 +6,12 @@ import com.safesiren.backend.content.dto.RelatedLawResponse;
 import com.safesiren.backend.content.entity.ContentType;
 import com.safesiren.backend.content.service.ContentRelatedService;
 import com.safesiren.backend.content.service.ContentService;
+import com.safesiren.backend.content.dto.ContentCalendarResponse;
 import com.safesiren.backend.global.common.ApiResponse;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import java.time.LocalDate;
+import java.time.YearMonth;
 import java.util.List;
 import lombok.RequiredArgsConstructor;
 import org.springframework.format.annotation.DateTimeFormat;
@@ -38,6 +40,13 @@ public class ContentController {
             @RequestParam(defaultValue = "1") @Min(1) int page,
             @RequestParam(defaultValue = "10") @Min(1) @Max(100) int size) {
         return ResponseEntity.ok(ApiResponse.of(contentService.getContents(type, keyword, date, page, size)));
+    }
+    
+    /** CONTENT-08 홈 달력 월별 수집 건수 (예: ?month=2026-11) */
+    @GetMapping("/calendar")
+    public ResponseEntity<ApiResponse<ContentCalendarResponse>> getCalendar(
+            @RequestParam YearMonth month) { // YYYY-MM 필수. 없거나 틀리면 400 (fieldErrors: month)
+        return ResponseEntity.ok(ApiResponse.of(contentService.getCalendar(month)));
     }
 
     /** CONTENT-06 연관 법령 */

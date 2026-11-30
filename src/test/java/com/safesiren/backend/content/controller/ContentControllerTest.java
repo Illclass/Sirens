@@ -19,6 +19,8 @@ import com.safesiren.backend.content.service.ContentService;
 import com.safesiren.backend.global.common.PageResponse;
 import com.safesiren.backend.global.config.SecurityConfig;
 import com.safesiren.backend.global.security.JwtProvider;
+import com.safesiren.backend.content.dto.ContentCalendarResponse;
+import java.time.YearMonth;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
@@ -96,6 +98,55 @@ class ContentControllerTest {
                 .andExpect(status().isOk());
 
         verify(contentService).getContents(isNull(), isNull(), isNull(), eq(1), eq(10)); // 기본 page 1, size 10
+    }
+
+    // ===== CONTENT-08 홈 달력 =====
+
+    private static final String CALENDAR_URL = "/api/contents/calendar";
+
+    @Test
+    void 달력_토큰이_없으면_401() throws Exception {
+        mockMvc.perform(get(CALENDAR_URL).param("month", "2026-11"))
+                .andExpect(status().isUnauthorized());
+        verifyNoInteractions(contentService);
+    }
+
+    @Test
+    void 달력_month_가_없으면_400() throws Exception {
+        mockMvc.perform(get(CALENDAR_URL).with(user("1").roles("USER")))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error.code").value("COMMON_VALIDATION"))
+                .andExpect(jsonPath("$.error.fieldErrors[0].field").value("month"));
+        verifyNoInteractions(contentService);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = { "2026-13", "2026-1", "2026-11-01", "202611", "abc" })
+    void 달력_month_형식이_틀리면_400(String badMonth) throws Exception {
+        mockMvc.perform(get(CALENDAR_URL).param("month", badMonth).with(user("1").roles("USER")))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error.code").value("COMMON_VALIDATION"))
+                .andExpect(jsonPath("$.error.fieldErrors[0].field").value("month"));
+        verifyNoInteractions(contentService);
+    }
+
+    @Test
+    void 달력_month_가_맞으면_200_이고_JSON_키가_명세와_같음() throws Exception {
+        Map<ContentType, Long> counts = Map.of(
+                ContentType.NEWS, 3L, ContentType.LAW, 0L, ContentType.MOEL, 2L, ContentType.SIREN, 0L);
+        given(contentService.getCalendar(YearMonth.of(2026, 11))).willReturn(new ContentCalendarResponse(
+                "2026-11", 5, counts, List.of(new ContentCalendarResponse.Day(LocalDate.of(2026, 11, 1), 5, counts))));
+
+        mockMvc.perform(get(CALENDAR_URL).param("month", "2026-11").with(user("1").roles("USER")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.month").value("2026-11"))
+                .andExpect(jsonPath("$.data.total").value(5))
+                .andExpect(jsonPath("$.data.totalByType.MOEL").value(2))
+                .andExpect(jsonPath("$.data.days[0].date").value("2026-11-01"))
+                .andExpect(jsonPath("$.data.days[0].total").value(5))
+                .andExpect(jsonPath("$.data.days[0].countByType.SIREN").value(0));
+
+        verify(contentService).getCalendar(YearMonth.of(2026, 11)); // "2026-11" → YearMonth 로 전달
     }
 
     /** 빈 응답 (4종 건수 0) */

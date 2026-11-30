@@ -3,6 +3,7 @@ package com.safesiren.backend.content.repository;
 import com.safesiren.backend.content.dto.ContentListRow;
 import com.safesiren.backend.content.entity.Content;
 import java.util.List;
+import java.time.LocalDate;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
@@ -78,8 +79,35 @@ public interface ContentRepository extends JpaRepository<Content, Long> {
             @Param("start") String start,
             @Param("end") String end);
 
+    /** CONTENT-08 홈 달력: 한 달 동안 날짜(KST)×종류별 건수
+     * - start·end: 그달 1일 0시 ~ 다음 달 1일 0시 (한국 시간)
+     * - 법령 원문 제외는 CONTENT-01 과 같은 상수 → 탭 건수와 달력 건수가 맞음
+     * - ::date 는 JPA 가 :파라미터로 오해할 수 있어 cast 사용
+     */
+    @Query(value = """
+            select cast(c.content_date at time zone 'Asia/Seoul' as date) as "day",
+                   c.content_type                                         as "type",
+                   count(*)                                               as "count"
+            from content c
+            where c.content_date >= cast(:start as timestamptz)
+              and c.content_date <  cast(:end as timestamptz)
+            """ + NOT_LAW_ORIGINAL + """
+            group by 1, 2
+            order by 1, 2
+            """, nativeQuery = true)
+    List<CalendarCountRow> countByDayAndType(@Param("start") String start, @Param("end") String end);
+
     /** countByType 결과 한 줄 (별칭은 큰따옴표로 감싸야 getter 와 연결됨) */
     interface TypeCountRow {
+        String getType();
+
+        Long getCount();
+    }
+    
+    /** countByDayAndType 결과 한 줄 */
+    interface CalendarCountRow {
+        LocalDate getDay();
+
         String getType();
 
         Long getCount();
