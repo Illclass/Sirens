@@ -51,6 +51,7 @@ _LOG_SUMMARIES = (
     "홈 AI 요약 문장을 만들지 못했습니다. 원문 문장으로 대체합니다.",
     "홈 AI 요약 실패",
     "크롬을 찾지 못해 PDF를 만들지 않았습니다.",
+    "크롬을 찾지 못했습니다(REPORT_CHROME_PATH)",
     "--no-analysis",
     "--pdf 없음",
     "--store 없음",
