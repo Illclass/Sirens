@@ -81,7 +81,9 @@ public interface NotificationRepository extends JpaRepository<Notification, Long
 
     /**
      * 배치 A: 그날 리포트마다 받는 사람별 메일 기록(PENDING) 생성
-     * - DAILY  → 활성 사용자 전원 / CUSTOM → 그 분야 활성 사용자
+     * - DAILY  → 활성 사용자 전원 (기획담당자 포함)
+     * - CUSTOM → 그 분야 활성 일반 사용자(USER)만. 기획담당자(ADMIN)는 담당 분야가 있어도 받지 않음
+     *   (기획담당자는 발송 현황 ADMIN-03 으로 모든 분야 리포트를 봄. 받으면 분야 담당자의 열람 집계에 섞임)
      * - (user_id, report_id) 가 이미 있으면 건너뜀 → 여러 번 실행해도 메일이 중복으로 안 생김
      * - uq_notification_user_report 가 부분 유니크 인덱스라 on conflict 에도 같은 where 조건을 적음
      * @return 새로 만든 기록 수
@@ -95,7 +97,8 @@ public interface NotificationRepository extends JpaRepository<Notification, Long
                     join users u
                       on u.status = 'ACTIVE'
                      and u.deleted_at is null
-                     and (r.report_type = 'DAILY' or u.domain_code = r.domain_code)
+                     and (r.report_type = 'DAILY'
+                          or (u.role = 'USER' and u.domain_code = r.domain_code))
                     where r.report_date = :reportDate
                     on conflict (user_id, report_id) where report_id is not null do nothing
                     """,
