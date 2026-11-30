@@ -54,6 +54,8 @@ spec:
               value: "update"
             - name: JPA_FORMAT_SQL
               value: "false"
+            - name: MAIL_BATCH_ENABLED
+              value: "true"
             - name: MAIL_BATCH_REPORT_LINK
               value: "https://u2-3.skala-us.com/reports"
 
