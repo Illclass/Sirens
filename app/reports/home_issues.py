@@ -19,12 +19,15 @@ ISSUE_TEXT_CHARS = 700
 
 _KOREAN_COUNTS = {"한": 1, "두": 2, "세": 3, "네": 4, "다섯": 5, "여섯": 6, "일곱": 7, "여덟": 8, "아홉": 9, "열": 10}
 _COUNT = r"(\d+|" + "|".join(sorted(_KOREAN_COUNTS, key=len, reverse=True)) + r")\s*명"
-# '2명이 추락하여 사망', '2명 차량 사이 끼여 숨져'처럼 인원과 결과 사이에 숫자 없는 낱말 네 개까지 허용합니다.
-_GAP = r"(?:이|은|도|가|의)?(?:\s*[^\s\d,.·()]+){0,4}?\s*"
+# 인원 뒤가 주격·보조사·공백·구두점일 때만 그 인원의 결과로 봅니다('동료 2명과 … 사망'은 2명이 사망한 것이 아님).
+_SUBJECT = r"(?=[이은는도가의\s,.)]|$)"
+# '2명이 추락하여 사망', '2명 차량 사이 끼여 숨져'처럼 인원과 결과 사이에 낱말 네 개까지 허용합니다.
+# 사이 낱말에는 숫자와 '명'을 넣지 않아 '2명이 다치고 한 명이 숨져'의 2명을 사망으로 잇지 않습니다.
+_GAP = r"(?:이|은|는|도|가|의)?(?:\s*[^\s\d,.·()명]+){0,4}?\s*"
 _DEATH = r"(?:사망|숨[지진졌져])"
 _INJURY = r"(?:중경상|부상|다치|다쳐|다쳤|중상|경상|상해|화상)"
-DEATHS = (re.compile(_COUNT + _GAP + _DEATH), re.compile(r"(?:사망자?|숨진\s*사람)\s*(?:은|는|이|가)?\s*" + _COUNT))
-INJURIES = (re.compile(_COUNT + _GAP + _INJURY), re.compile(r"(?:부상자?|중상자?|경상자?)\s*(?:은|는|이|가)?\s*" + _COUNT))
+DEATHS = (re.compile(_COUNT + _SUBJECT + _GAP + _DEATH), re.compile(r"(?:사망자?|숨진\s*사람)\s*(?:은|는|이|가)?\s*" + _COUNT))
+INJURIES = (re.compile(_COUNT + _SUBJECT + _GAP + _INJURY), re.compile(r"(?:부상자?|중상자?|경상자?)\s*(?:은|는|이|가)?\s*" + _COUNT))
 FATAL = re.compile(_DEATH)
 # '올해 사망자 120명'처럼 다른 사고를 합친 통계는 이 사고의 피해 인원이 아닙니다.
 _AGGREGATE = re.compile(r"올해|누적|연간|지난해|작년|전국|매년|한\s*해|통계|평균")
@@ -36,17 +39,20 @@ FINE = re.compile(r"벌금(?:형)?\s*(\d[\d,]*(?:\s*[억천백만]\s*[\d,]*)*)\s
 
 
 def casualties(text):
-    """원문에서 (사망, 부상) 인원을 뽑습니다. 숫자 없이 '사망'·'숨진'만 있으면 사망 1명으로 봅니다."""
+    """원문에서 (사망, 부상) 인원을 뽑습니다. 숫자 없이 '사망'·'숨진'만 있으면 사망 1명으로 봅니다.
+
+    '사망 0명'처럼 인원이 적혀 있으면 그 값을 씁니다(0명도 사망 낱말로 1명이 되지 않음).
+    """
 
     text = text or ""
 
     def most(patterns):
         found = [_count(match.group(1)) for pattern in patterns for match in pattern.finditer(text)
                  if not _AGGREGATE.search(text[max(0, match.start() - 12):match.start()])]
-        return max(found, default=0)
+        return max(found, default=None)
 
-    deaths = most(DEATHS) or int(bool(FATAL.search(text)))
-    return deaths, most(INJURIES)
+    deaths = most(DEATHS)
+    return (int(bool(FATAL.search(text))) if deaths is None else deaths), most(INJURIES) or 0
 
 
 def _count(value):
@@ -91,6 +97,9 @@ def _small(text):
 
 
 def _won_label(amount):
+    if amount < 10 ** 4:
+        return f"{amount:,}원"
+
     eok, rest = divmod(amount, 10 ** 8)
     man = rest // 10 ** 4
     return "".join(filter(None, (f"{eok}억" if eok else "", f"{man}만" if man else ""))) + " 원"
@@ -131,7 +140,9 @@ def verdict_severity(verdict):
     if worst["rank"] == 3:
         highlight = f"{worst['kind']} {_term(worst['months'])}"
     elif worst["rank"] == 2:
-        highlight = f"{worst['kind']} {_term(worst['months'])}·집행유예 {_term(worst['probation'])}"
+        # '징역 1년 집행유예 확정'처럼 유예 기간이 없으면 기간 없이 씁니다.
+        highlight = " ".join(filter(None, (f"{worst['kind']} {_term(worst['months'])}·집행유예",
+                                           _term(worst["probation"]))))
     else:
         highlight = f"벌금 {_won_label(fine)}"
 
@@ -179,7 +190,8 @@ def penalty_candidates(evidence, target_date):
 
         deaths = max((casualties(item.get("casualties"))[0] for item in verdict.get("accidents") or []), default=0)
         outcomes = "\n".join(f"{item.get('role')}: {item.get('outcome')}" for item in verdict.get("defendants") or [])
-        text = "\n".join(filter(None, (record.get("body_excerpt"), outcomes)))
+        # 판결 근거 대목은 최대 1100자라 모델 입력 길이(ISSUE_TEXT_CHARS)에서 잘릴 수 있어 형량 목록을 앞에 둡니다.
+        text = "\n".join(filter(None, (outcomes, record.get("body_excerpt"))))
         candidates.append({
             "type": "penalty", "tier": severity["tier"], "highlight": severity["highlight"],
             "order": (TIERS.index(severity["tier"]), *(-value for value in severity["order"]), -deaths, key),

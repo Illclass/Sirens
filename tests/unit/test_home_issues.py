@@ -36,6 +36,9 @@ class CasualtyTests(unittest.TestCase):
             "노동자 사망": (1, 0), "작업자가 지게차에 부딪혀 다쳤다.": (0, 0), "두 명이 숨졌다": (2, 0),
             # 다른 사고를 합친 통계 숫자는 이 사고의 피해가 아닙니다.
             "올해 건설현장 사망자 120명 중 1명 사망": (1, 0),
+            # 함께 있던 사람 수, 앞 사람의 부상 인원, 0명 표기는 사망 인원이 아닙니다.
+            "동료 2명과 작업 중 떨어져 사망": (1, 0), "작업자 2명이 다치고 한 명이 숨져": (1, 2),
+            "사망 0명, 부상 2명": (0, 2),
         }
 
         for text, expected in cases.items():
@@ -72,6 +75,8 @@ class PenaltyTests(unittest.TestCase):
         self.assertEqual(severity("1심", "징역 2년에 집행유예 3년"), ("B", "징역 2년·집행유예 3년"))
         self.assertEqual(severity("항소심", "벌금 1억원"), ("B", "벌금 1억 원"))
         self.assertEqual(severity("항소심", "벌금 1000만원"), ("C", "벌금 1000만 원"))
+        self.assertEqual(severity("항소심", "벌금 5000원"), ("C", "벌금 5,000원"))
+        self.assertEqual(severity("상고심", "징역 1년 집행유예 확정"), ("B", "징역 1년·집행유예"))
         self.assertIsNone(severity("1심", "무죄"))
         # 송치·기소·구형은 아직 처벌 결과가 없어 후보가 아닙니다.
         for stage in ("송치", "기소", "구형"):
@@ -113,6 +118,13 @@ class SelectionTests(unittest.TestCase):
         penalties = penalty_candidates(self.evidence(verdict("document:9", "1심", "벌금 2억 원")), TARGET)
 
         self.assertEqual([issue["type"] for issue in select_issues(accidents, penalties, [])], ["accident"])
+
+    def test_long_verdict_text_keeps_the_sentences(self):
+        key, record = verdict("document:9", "1심", "징역 1년 4개월")
+        record["body_excerpt"] = "가" * 1100  # 판결 근거 대목의 최대 길이
+        issue = select_issues([], penalty_candidates({key: record}, TARGET), [])[0]
+
+        self.assertIn("대표: 징역 1년 4개월", issue["text"])
 
     def test_early_stage_and_other_day_verdicts_are_not_candidates(self):
         evidence = self.evidence(verdict("document:1", "기소", "기소"), verdict("document:2", "송치", "송치"),
