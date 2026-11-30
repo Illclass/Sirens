@@ -43,6 +43,7 @@ from app.reports.render import SIREN_URL_ENV, check_siren_url_template, publishe
 from app.reports.store import store_daily_report
 from scripts.reports import analyze_daily, collect_evidence, generate_daily
 
+from app.logging_config import run_daily_report_batch
 
 DEFAULT_ROOT = DATA_DIR / "reports" / "daily"
 CHROME_CANDIDATES = ("chromium", "chromium-browser", "google-chrome", "google-chrome-stable",
@@ -251,14 +252,12 @@ def main(argv=None):
     folder = args.output_root / args.report_date.isoformat()
     folder.mkdir(parents=True, exist_ok=True)
 
-    with (folder / ".run.lock").open("a") as lock:
-        try:
+    def _run():
+        with (folder / ".run.lock").open("a") as lock:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError:
-            print("같은 날짜의 리포트가 이미 실행 중입니다.", file=sys.stderr)
-            return 1
+            return run_day(args, folder)
 
-        return run_day(args, folder)
+    return run_daily_report_batch(args.report_date.isoformat(), folder, _run, logger_name=__name__)
 
 
 def run_day(args, folder):

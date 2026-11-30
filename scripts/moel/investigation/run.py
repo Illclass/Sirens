@@ -20,6 +20,8 @@ from app.documents.pdf.moel.investigation import VERSION as STRUCTURE_VERSION
 from scripts.moel.embed_chunks import DIMENSIONS, MODEL
 from scripts.moel.investigation import chunk, embed, load, structure
 
+from app.logging_config import run_moel_source
+
 
 PIPELINE_STAGES = ("structure", "chunk", "embed", "load", "completed")
 PROCESSOR_VERSION = f"{STRUCTURE_VERSION}/{CHUNK_VERSION}/{MODEL}/{DIMENSIONS}"
@@ -227,13 +229,16 @@ def main(stage=None):
     root = args.root.resolve()
 
     if stage == "pipeline":
-        try:
-            result = run_pipeline(root, baseline_size=args.baseline_size, max_pages=args.max_pages,
-                                  archive_originals=not args.without_s3)
-        except (CollectionError, OSError, ValueError) as error:
-            result = {"failed": 1, "error": str(error)}
-        print(json.dumps(result, ensure_ascii=False, indent=2))
-        return int(result["failed"] > 0)
+        return run_moel_source(
+            "investigation",
+            lambda: run_pipeline(root, baseline_size=args.baseline_size, max_pages=args.max_pages,
+                                 archive_originals=not args.without_s3),
+            logger_name=__name__,
+            detail_types=(),
+            result_error_types=(CollectionError, OSError, ValueError),
+            print_local_output=lambda result: print(json.dumps(result, ensure_ascii=False, indent=2)),
+            exit_code_for=lambda result: int(result["failed"] > 0),
+        )
 
     result = {"collection": None, "processing": None, "failed": 0}
 
