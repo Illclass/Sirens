@@ -57,8 +57,8 @@ public class SecurityConfig {
                                 "/api/v3/api-docs/**",
                                 "/actuator/**")
                         .permitAll()
-                        // 로그인·토큰 재발급은 인증 전에도 호출 가능
-                        .requestMatchers("/api/auth/login", "/api/auth/refresh").permitAll()
+                        // 로그인·토큰 재발급·로그아웃은 Access 토큰 없이 호출 가능 (로그아웃은 Refresh 쿠키로 처리)
+                        .requestMatchers("/api/auth/login", "/api/auth/refresh", "/api/auth/logout").permitAll()
                         // 기획담당자 전용 API
                         .requestMatchers("/api/teams", "/api/admin/**").hasRole("ADMIN")
                         // 나머지는 로그인 필수
