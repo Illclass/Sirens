@@ -1,0 +1,81 @@
+name: Scheduled HPA Scaling (9-6)
+
+on:
+  schedule:
+    # 평일 08:45 KST (UTC 일~목 23:45, cron 지연 감안해 09:00 전 준비) → 주간 2파드
+    - cron: '45 23 * * 0-4'
+    # 평일 18:00 KST (UTC 월~금 09:00) → 저녁·야간·주말 1파드
+    - cron: '0 9 * * 1-5'
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: '수동 스케일링 모드 (daytime=2, night=1)'
+        required: true
+        type: choice
+        options:
+          - daytime
+          - night
+
+permissions:
+  id-token: write
+  contents: read
+
+# infra 배포(deploy.yml)와 HPA 패치가 동시에 겹치지 않도록 순차 실행 보장
+concurrency:
+  group: deploy-infra
+  cancel-in-progress: false
+
+jobs:
+  scale:
+    runs-on: self-hosted
+    steps:
+      - name: Add Homebrew and Docker to PATH
+        run: echo "/opt/homebrew/bin:/usr/local/bin" >> $GITHUB_PATH
+
+      - name: Configure AWS credentials (OIDC)
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: arn:aws:iam::123456789012:role/gha-u2-3
+          aws-region: ap-northeast-2
+
+      - name: Patch HPA minReplicas
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          SCHEDULE: ${{ github.event.schedule }}
+          INPUT_MODE: ${{ inputs.mode }}
+        run: |
+          set -euo pipefail
+
+          # 1) 목표 minReplicas 결정
+          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+            if [ "$INPUT_MODE" = "daytime" ]; then
+              TARGET_MIN=2
+            else
+              TARGET_MIN=1
+            fi
+          elif [ "$SCHEDULE" = "45 23 * * 0-4" ]; then
+            TARGET_MIN=2
+          else
+            TARGET_MIN=1
+          fi
+
+          # 2) 임시 kubeconfig 격리 및 EKS 연결
+          TMP_DIR=$(mktemp -d)
+          trap 'rm -rf "$TMP_DIR"' EXIT
+          export KUBECONFIG="$TMP_DIR/kubeconfig"
+          aws eks update-kubeconfig --name skala-us --region ap-northeast-2 --kubeconfig "$KUBECONFIG"
+
+          # 3) 팀 포털에서 자원을 꺼 둔 상태(replicas=0)면 깨우지 않고 스킵
+          CUR_REPLICAS=$(kubectl -n u2-3 get deploy spring-deploy --ignore-not-found -o jsonpath='{.spec.replicas}')
+          if [ "${CUR_REPLICAS:-1}" = "0" ]; then
+            echo "[INFO] spring-deploy replicas=0 (포털 자원 꺼짐 상태) → 스케일링 스킵"
+            exit 0
+          fi
+
+          # 4) React · Spring HPA minReplicas 패치
+          kubectl -n u2-3 patch hpa spring-hpa --type merge -p "{\"spec\":{\"minReplicas\":${TARGET_MIN}}}"
+          kubectl -n u2-3 patch hpa react-hpa  --type merge -p "{\"spec\":{\"minReplicas\":${TARGET_MIN}}}"
+
+          echo "[INFO] HPA minReplicas → ${TARGET_MIN} 적용 완료"
+          kubectl -n u2-3 get hpa spring-hpa react-hpa
+          kubectl -n u2-3 get pods -l 'app in (spring,react)'
