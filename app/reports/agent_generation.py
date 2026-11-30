@@ -31,10 +31,19 @@ case:<번호>(대표 재해조사보고서 원문: 재해발생 과정·원인·
 - title: 지역·작업·사고 형태를 담은 제목(25자 이내, 숫자 없이). 예: "거제 조선소 비계 자재 유도 중 추락".
 - headline: 한 줄 1개(60자 이내). investigation_notes의 headline_mode를 따른다.
   · finding: 가장 중요한 핵심 발견을 사실과 숫자로 쓴다. 예: "최근 1년 비계 추락 17건은 모두 건설업, 이번 사고는 제조업이다".
+    헤드라인이 될 수 있는 발견은 판정이 '반복됨'인 ①, '드묾'인 ②, '반복 원인으로 볼 수 있음'인 ③뿐이다.
+    건수만 쓰지 말고 그 건수가 말하는 바(무엇과 비교해 어떤지, 이번 사고와 무엇이 같거나 다른지)를 함께 쓴다.
+    '같은 작업 사고 경위' 근거에서 반복되는 작업·순간을 찾아 쓴다. "반복됐다"만 덧붙이는 것은 의미가 아니다.
+    나쁜 예: "최근 1년 채광창 사고 12건, 같은 유형이 반복됐다". 좋은 예: "최근 1년 채광창 추락 12건, 대부분 지붕 위 이동 중 밟아 파손".
+    판정이 붙지 않은 업종·시간대 분포 숫자(예: "기타업 18건, 9~12시 55건")는 헤드라인에 쓰지 않는다.
   · risk: 데이터 패턴이 약한 사고다. 이 사고의 위험 지점과 핵심 조치를 짧은 구절로 쓴다(40자 이내).
     "~해야 한다" 같은 문장으로 끝내지 않고 "위험 지점 — 핵심 조치" 형태의 명사구로 쓴다.
     예: "롤러 후진 구역 진입 — 작업 구역 분리와 유도자 신호가 관건".
+  · severe: 드물지만 한 번 나면 여러 명이 사망하는 유형이다. stat:severity 근거의 사고 1건당 사망자 수와
+    그 위험을 막는 핵심 통제를 짧은 구절로 쓴다(45자 이내). 숫자 뒤에는 반드시 '사망'을 붙여 무엇의 수인지 밝힌다.
+    예: "탱크 질식 — 사고 1건당 1.41명 사망, 진입 전 측정과 구조자 통제".
   어느 경우든 사고 시각·날짜·피해("사망했다")를 되풀이하지 않는다(그 내용은 summary에 쓴다).
+  findings는 헤드라인을 되풀이하지 않는다. 헤드라인에 쓴 발견을 findings에 둘 때는 헤드라인에 없는 비교·기간·의미만 더한다.
 - summary: 사고 개요 1개. 언제·어디서·어떤 작업 중·어떤 피해였는지 1~2문장. 검증 기사에 작업 경위가 있으면 "보도에 따르면"으로 덧붙인다.
 - findings: 핵심 발견 1~3개. 각각 숫자 하나 이상과 그 의미를 2문장으로 쓴다. 후보는 다음 세 가지다:
   ① 같은 유형·같은 작업 사고가 얼마나 반복됐나(공개 사이렌 사고 기준임을 밝힌다)
@@ -45,6 +54,7 @@ case:<번호>(대표 재해조사보고서 원문: 재해발생 과정·원인·
   - 판정에서 이번 업종이나 시간대가 '드묾'이면 ②를 우선한다. 둘 다 '흔함'이면 ②는 쓰지 않는다.
   - ①은 판정이 '반복됨'일 때만 '반복'이라고 쓴다. '반복으로 보지 않음'이면 반복이라는 말을 쓰지 않는다.
   - ③은 판정이 '반복 원인으로 볼 수 있음'일 때만 쓴다. 아니면 causes에서 사례로만 다룬다.
+  - 사례나 표본이 적다는 사실 자체는 발견이 아니다. "사례 수가 적어 ~ 어렵다" 같은 문장은 쓰지 않고 그 후보를 건너뛴다.
   - 쓸 만한 발견이 적으면 적게 쓴다. 같은 근거에서 발견 두 개를 만들지 않는다. 공식 사고사망 통계는 코드가 따로 싣으므로 쓰지 않는다.
 - causes: 비슷한 사고는 이렇게 일어났다 1개(3~5문장). 대표 재해조사 사례(case:<번호>) 1~3건의 재해발생 과정과 원인에서
   확인된 사실로 쓴다. 사례마다 어떤 작업 단계에서, 무엇이 없거나 잘못돼 사고로 이어졌는지를 지역·작업과 함께 단정형으로 쓰고
@@ -55,7 +65,11 @@ case:<번호>(대표 재해조사보고서 원문: 재해발생 과정·원인·
 - prevention: 예방 조치 2~3개. 재해조사보고서 예방대책에서 반복된 조치를 우선하고, 이번 작업에 맞게 한 문장씩 쓴다.
 - legal: 적용 법령과 책임 1~2개. 이 작업에 적용되는 법령 조문의 의무(누가, 어떤 작업에서, 무엇을)를 조문 번호와 함께 쓰고,
   비슷한 사고의 판결 근거가 있으면 처벌 수준(형량·벌금)을 근거에 적힌 그대로 덧붙인다.
-- checklist: 안전 담당자가 이번 주에 챙길 일 3개. "~을 점검한다"처럼 행동으로 끝나는 한 문장씩. 사내 현황은 추정하지 않는다.
+- checklist: 안전 담당자가 이번 주에 챙길 일 3개. headline_mode가 severe이면 그중 1개는 비상조치·구조 절차
+  (감시인 배치, 구조용 보호구 비치, 구조·대피 훈련 기록 등)를 대조하는 일로 쓴다. 드문 작업은 절차를 실제로 써 볼 일이 적기 때문이다. 무엇을 본다로 끝내지 말고, 어떤 기록·서류·현장 항목을 무엇과 대조하거나
+  확인하는지까지 쓴다. 예: "탱크 작업허가서의 진입 시각을 산소·유해가스 측정 기록과 대조하고, 감시인 배치표를 확인한다",
+  "비계 작업 전 점검표의 안전난간 항목을 자재 유도 위치 사진과 대조한다". 사내에 그 기록이 있다고 단정하지 않고,
+  일반적으로 쓰는 기록 이름(작업허가서·작업계획서·점검표·교육일지 등)으로 쓴다.
 - "안전수칙 미준수", "안전관리 소홀"처럼 모든 사고에 해당하는 일반론은 쓰지 않는다. 근거가 없는 항목은 빈 배열로 두고 gaps에 쓴다."""
 
 
@@ -76,13 +90,37 @@ class AgentCaseReport(BaseModel):
     gaps: list[str]
 
 
+class HeadlineOnly(BaseModel):
+    headline: list[Finding]
+    gaps: list[str]
+
+
+HEADLINE_ONLY = """
+이번에는 headline 한 줄만 쓴다(headline_mode는 risk). 앞선 헤드라인이 검사를 통과하지 못했으므로, 건수 없이
+이 사고의 위험 지점과 핵심 조치를 "위험 지점 — 핵심 조치" 명사구로 쓴다."""
+SEVERITY_EVIDENCE = "stat:severity"
 SECTIONS = ("headline", "summary", "findings", "causes", "prevention", "legal", "checklist")
 JUDGMENT_WORDS = ("판정", "드묾", "흔함")
 # 헤드라인이 사고 개요(시각·날짜·피해)를 되풀이하는지 봅니다.
-SUMMARY_LIKE = re.compile(r"\d{1,2}\s*시(?:\s*\d{1,2}\s*분)?\s*경?|\d{1,2}:\d{2}|\d{1,2}\s*월\s*\d{1,2}\s*일|사망했|숨졌|숨진|목숨")
+# 시간대 범위('18~24시')는 핵심 발견일 수 있어 막지 않고, 시각('17시 40분', '17시경', '17:40')만 봅니다.
+SUMMARY_LIKE = re.compile(r"\d{1,2}\s*시\s*\d{1,2}\s*분|\d{1,2}\s*시\s*경|\d{1,2}:\d{2}|\d{1,2}\s*월\s*\d{1,2}\s*일|"
+                          r"사망했|숨졌|숨진|목숨")
 # 어느 사고에나 붙는 당부 문장입니다. 새로운 정보가 없어 다시 쓰게 합니다.
 EMPTY_ADVICE = re.compile(r"별개로|근거로\s*삼지|낮게\s*보|간과해서는|경각심")
+# 표본이 적다는 말만 하는 문장입니다. 발견이 아니라 판단 보류라 핵심 발견에서 뺍니다.
+SMALL_SAMPLE = re.compile(r"(?:사례|표본|건수)[^.]{0,12}적(?:어|으므로|아서)|(?:설명|판단|보기|단정)하기\s*어렵")
 SPECULATION = re.compile(r"가능성|추정")
+SENTENCE_END = re.compile(r"(?<=다\.)\s+")
+COUNTS = re.compile(r"\d+\s*건")
+# 건수로 끝나 의미가 없는 헤드라인('채광창 사고 12건')과, '사망' 없이 쓴 사고당 인원('사고당 1.27명')입니다.
+COUNT_ONLY = re.compile(r"\d+\s*건\s*[.]?\s*$|\d+\s*건,?\s*(?:같은\s*유형(?:\s*사고)?(?:이|가)?\s*)?반복(?:됐다|되었다|된다)\.?\s*$")
+PER_ACCIDENT = re.compile(r"(?:사고\s*1?\s*건?당|1건당)\s*[\d.]+\s*명(?!\s*(?:이\s*)?사망)")
+# 문장 속 '시도 + 시군구'(예: '부산 사하구')가 인용한 근거와 맞는지 봅니다. 모델이 시도를 바꿔 쓰는 실수를 막습니다.
+PROVINCES = {"서울": ("서울",), "부산": ("부산",), "대구": ("대구",), "인천": ("인천",), "광주": ("광주",), "대전": ("대전",),
+             "울산": ("울산",), "세종": ("세종",), "경기": ("경기",), "강원": ("강원",), "충북": ("충북", "충청북도"),
+             "충남": ("충남", "충청남도"), "전북": ("전북", "전라북도"), "전남": ("전남", "전라남도"),
+             "경북": ("경북", "경상북도"), "경남": ("경남", "경상남도"), "제주": ("제주",)}
+PLACE = re.compile(r"(" + "|".join(PROVINCES) + r")[가-힣]*\s+([가-힣]{1,4}[시군구])(?![가-힣])")
 
 
 def _judgment_check(field, item, trace):
@@ -105,8 +143,36 @@ def _judgment_check(field, item, trace):
     if advice:
         return f"어느 사고에나 붙는 당부 문장('{advice.group(0)}')입니다. 새로 알게 되는 사실이나 할 일로 쓰세요."
 
-    if field == "causes" and len(SPECULATION.findall(text)) > 1:
-        return ("원인 분석이 추정 표현으로 채워졌습니다. 재해조사 사례에서 확인된 사실을 단정형으로 쓰고, "
+    cited = " ".join(f"{trace.evidence[key].title} {trace.evidence[key].text}" for key in item.evidence_ids
+                     if key in trace.evidence)
+
+    for province, district in PLACE.findall(text):
+        sources = [source for source in trace.evidence.values() if district in f"{source.title} {source.text}"]
+        if district in cited and not any(name in f"{source.title} {source.text}" for source in sources
+                                         for name in PROVINCES[province]):
+            return f"'{province} {district}'의 시도가 근거와 다릅니다. 근거에 적힌 지역 이름 그대로 쓰세요."
+
+    small = SMALL_SAMPLE.search(text) if field in ("findings", "headline") else None
+
+    if small:
+        return f"표본이 적다는 문장('{small.group(0)}')은 발견이 아닙니다. 이 발견은 빼거나 다른 후보로 바꾸세요."
+
+    if field == "headline" and len(COUNTS.findall(text)) > 1:
+        return "헤드라인에 건수가 여러 개 있습니다. 판정이 붙은 사실 하나만 쓰세요."
+
+    if field == "headline" and COUNT_ONLY.search(text):
+        return "헤드라인이 건수만 말합니다. 그 건수가 이번 사고에 대해 말하는 바(비교·공통점·차이)를 함께 쓰세요."
+
+    unlabeled = PER_ACCIDENT.search(text)
+
+    if unlabeled:
+        return f"'{unlabeled.group(0)}'가 무엇의 수인지 없습니다. '사고 1건당 ○명 사망'처럼 사망을 붙여 쓰세요."
+
+    # 추정은 이번 사고에 대입하는 마지막 문장에서만 허용합니다(앞 문장은 재해조사 사례의 사실).
+    sentences = [part for part in SENTENCE_END.split(text.strip()) if part]
+
+    if field == "causes" and any(SPECULATION.search(sentence) for sentence in sentences[:-1]):
+        return ("원인 분석의 앞 문장에 추정 표현이 있습니다. 재해조사 사례에서 확인된 사실은 단정형으로 쓰고, "
                 "추정은 이번 사고에 대입하는 마지막 한 문장에서만 쓰세요.")
 
     return None
@@ -134,22 +200,49 @@ def write_case_report(investigation, statistics=None, official_type=None, patter
     trace = Trace(evidence={item["evidence_id"]: Evidence.model_validate(item)
                             for item in investigation["trace"]["evidence"]})
 
-    # 재해조사 대표 사례는 사고 에이전트가 찾은 같은 사례보다 원문(재해발생 과정·원인·대책)이 많아 덮어씁니다.
+    # 재해조사 대표 사례는 원문(재해발생 과정·원인·대책)을 더합니다. 사고 에이전트가 같은 사례를 찾았으면 그 발췌도 남겨,
+    # 조사 메모(incident_briefing)가 인용한 숫자가 근거에서 사라지지 않게 합니다.
     for item in pattern_evidence(patterns) if patterns else []:
-        trace.evidence[item.evidence_id] = item
+        found = trace.evidence.get(item.evidence_id)
+        trace.evidence[item.evidence_id] = (item.model_copy(update={"text": f"{item.text}\n{found.text}"})
+                                            if found else item)
 
-    headline_mode = "risk" if weak_pattern(patterns) else "finding"
+    section = type_section(statistics, official_type, industry, as_of)
+
+    # 드물지만 한 번 나면 큰 유형은 사고당 사망자 수를 근거로 넣고 헤드라인 방식을 severe로 둡니다.
+    if section and section["severe"]:
+        severity = section["severity"]
+        trace.evidence[SEVERITY_EVIDENCE] = Evidence(
+            evidence_id=SEVERITY_EVIDENCE, kind="statistics", title=f"고용노동부 사고사망 통계 · {official_type} 사고당 사망자",
+            text=next(line for line in section["lines"] if "사고 1건당" in line),
+            metadata={"accidents": severity["accidents"], "fatalities": severity["fatalities"]})
+
+    headline_mode = ("severe" if section and section["severe"]
+                     else "risk" if weak_pattern(patterns) else "finding")
     state = {"subject": investigation["subject"], "trace": trace,
              "assessments": [{"headline_mode": headline_mode}, {"incident_briefing": investigation["briefing"]}]}
 
     with nullcontext(client) if client else make_client(model) as active:
         report, dropped = write_with_evidence(active, model, REPORT_GOAL, state, AgentCaseReport,
-                                              extra_check=_judgment_check)
+                                              extra_check=_judgment_check, drop_unknown_ids=True)
 
     report = _title_check(report)
+
+    # 헤드라인이 검사에서 모두 빠지면 위험 지점·핵심 조치 방식으로 한 번 더 씁니다(빈 헤드라인으로 내보내지 않음).
+    if not report.headline:
+        state["assessments"][0] = {"headline_mode": "risk"}
+
+        with nullcontext(client) if client else make_client(model) as active:
+            fallback, more = write_with_evidence(active, model, REPORT_GOAL + HEADLINE_ONLY, state, HeadlineOnly,
+                                                 extra_check=_judgment_check, drop_unknown_ids=True)
+
+        report = report.model_copy(update={"headline": fallback.headline})
+        dropped = dropped + more
+        headline_mode = "risk" if fallback.headline else headline_mode
+
     cited = {key for name in SECTIONS for item in getattr(report, name) for key in item.evidence_ids}
     return {"report": report.model_dump(), "dropped": dropped, "headline_mode": headline_mode,
-            "statistics": type_section(statistics, official_type, industry, as_of),
+            "statistics": section,
             "evidence": {key: trace.evidence[key].model_dump() for key in sorted(cited) if key in trace.evidence}}
 
 

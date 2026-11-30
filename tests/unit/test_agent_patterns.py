@@ -2,7 +2,7 @@
 import unittest
 from datetime import date, time
 
-from app.reports.agent_patterns import case_pattern, factors, points, siren_pattern, work_keyword
+from app.reports.agent_patterns import case_pattern, factors, pattern_evidence, points, related_types, siren_pattern, work_keyword
 
 CAUSES = """❍ 작업발판 미설치
 - 추락 위험 장소에 작업발판을 설치하지 않음
@@ -23,6 +23,24 @@ class PatternTests(unittest.TestCase):
         self.assertEqual(work_keyword("비계 발판에서 자재 유도"), "비계")
         self.assertIsNone(work_keyword("사무실에서 넘어짐"))
 
+    def test_specific_keywords_win_over_the_words_they_contain(self):
+        self.assertEqual(work_keyword("타워크레인 해체 중"), "타워크레인")
+        self.assertEqual(work_keyword("달비계 작업 중"), "달비계")
+        self.assertEqual(work_keyword("크레인으로 인양 중"), "크레인")
+
+    def test_points_accept_other_bullet_markers(self):
+        text = "m 황화수소 감지경보 설비 미설치\n- 경보 설비가 없음\n1) 접지를 실시하지 않음\nㅇ 작업계획서 미작성"
+
+        self.assertEqual([item["title"] for item in points(text)],
+                         ["황화수소 감지경보 설비 미설치", "접지를 실시하지 않음", "작업계획서 미작성"])
+        self.assertEqual(points(text)[0]["detail"], "경보 설비가 없음")
+
+    def test_related_types_pool_types_with_the_same_accident_mechanism(self):
+        self.assertEqual(related_types("질식"), ["질식", "중독·질식"])
+        self.assertEqual(set(related_types("화재")), {"화재", "폭발·파열", "화재·폭발"})
+        self.assertEqual(related_types("익사"), ["익사", "빠짐·익사"])
+        self.assertEqual(related_types(None), [])
+
     def test_points_and_factors_from_investigation_text(self):
         items = points(CAUSES)
 
@@ -32,7 +50,7 @@ class PatternTests(unittest.TestCase):
         self.assertEqual(factors(items), {"작업발판·안전난간", "안전대 부착설비", "작업계획서·작업지휘자", "중량물·인양 취급"})
 
     def test_siren_pattern_places_this_case_inside_or_outside_the_pattern(self):
-        past = [siren(date(2026, month, 1), 10, "건설업", "비계에서 떨어짐") for month in range(1, 7)]
+        past = [siren(date(2026, month, day), 10, "건설업", "비계에서 떨어짐") for month in range(1, 7) for day in (1, 2)]
         past.append(siren(date(2025, 1, 1), 10, "건설업", "비계에서 떨어짐"))  # 1년 밖
         past.append(siren(date(2026, 3, 1), 10, "제조업", "사다리에서 떨어짐"))
         case = siren(date(2026, 11, 13), 18, "제조업", "비계 발판 위 자재 유도 중 떨어짐")
@@ -40,11 +58,59 @@ class PatternTests(unittest.TestCase):
         pattern = siren_pattern(past, case, date(2026, 11, 18))
 
         self.assertEqual((pattern["total"], pattern["work_keyword"], pattern["same_work"], pattern["basis"]),
-                         (7, "비계", 6, "same_work"))
-        self.assertEqual(pattern["industries"], [("건설업", 6)])
+                         (13, "비계", 12, "same_work"))
+        self.assertEqual(pattern["industries"], [("건설업", 12)])
         self.assertEqual(pattern["this_case"]["industry_count"], 0)
         self.assertEqual((pattern["this_case"]["time_band"], pattern["this_case"]["time_band_count"]), ("18~24시", 0))
         self.assertEqual(pattern["judgments"], {"repeated": True, "rare_industry": True, "rare_time_band": True})
+
+    def test_missing_times_do_not_make_a_recorded_time_band_rare(self):
+        day = date(2026, 5, 1)
+        known = siren(day, 10, "제조업", "질식")
+        unknown = {**known, "accident_time": None}
+        as_of = date(2026, 11, 18)
+
+        with_mixed_times = siren_pattern([known] * 5 + [unknown] * 95, known, as_of)
+        with_no_times = siren_pattern([unknown] * 5, known, as_of)
+
+        self.assertEqual(with_mixed_times["time_bands"], [("9~12시", 5)])
+        self.assertFalse(with_mixed_times["judgments"]["rare_time_band"])
+        self.assertFalse(with_no_times["judgments"]["rare_time_band"])
+
+    def test_small_comparison_groups_are_never_called_rare(self):
+        past = [siren(date(2026, 5, day), 10, "건설업", "탱크 질식") for day in (1, 2, 3)]
+        case = siren(date(2026, 11, 5), 13, "제조업", "저장탱크 내부 질식")
+
+        pattern = siren_pattern(past, case, date(2026, 11, 18))
+
+        self.assertEqual(pattern["this_case"]["industry_count"], 0)
+        self.assertEqual(pattern["judgments"], {"repeated": False, "rare_industry": False, "rare_time_band": False})
+
+    def test_working_hour_bands_are_never_called_rare(self):
+        past = [siren(date(2026, 5, day), 10, "건설업", "채광창 추락") for day in range(1, 13)]
+        case = siren(date(2026, 11, 13), 12, "건설업", "채광창 밟고 추락")
+
+        pattern = siren_pattern(past, case, date(2026, 11, 18))
+
+        self.assertEqual(pattern["this_case"]["time_band_count"], 0)
+        self.assertFalse(pattern["judgments"]["rare_time_band"])
+
+    def test_missing_industry_is_never_called_rare(self):
+        past = [siren(date(2026, 5, day), 10, "건설업", "비계에서 떨어짐") for day in range(1, 13)]
+        case = {**siren(date(2026, 11, 13), 18, None, "비계 위 작업 중 떨어짐"), "industry": None}
+
+        self.assertFalse(siren_pattern(past, case, date(2026, 11, 18))["judgments"]["rare_industry"])
+
+    def test_case_title_has_no_stray_space_without_industry(self):
+        cases = {"total": 1, "work_keyword": None, "same_work": 0, "enough_for_factors": False, "cause_factors": [],
+                 "prevention_factors": [], "representative": [
+                     {"content_id": 7, "accident_date": date(2023, 9, 1), "industry_name": None, "accident_summary": "개요",
+                      "cause_points": [], "measure_points": [], "same_work": False}]}
+        sirens = {"total": 0}
+
+        titles = [item.title for item in pattern_evidence({"sirens": sirens, "cases": cases})]
+
+        self.assertIn("재해조사보고서(2023. 9. 1.)", titles)
 
     def test_few_same_work_cases_are_not_called_repeated(self):
         past = [siren(date(2026, 5, day), 10, "건설업", "롤러 후진") for day in (1, 2, 3)]

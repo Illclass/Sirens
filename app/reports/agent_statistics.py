@@ -23,6 +23,9 @@ from statistics import mean
 
 # 증감률을 낼 최소 비교 기준(전년 같은 기간 사망자 수)과, 유형별 연간 전망·연관성을 낼 최소 사망자 수입니다.
 MIN_RATE_BASE = 10
+# 사고 1건당 사망자가 전체 평균의 이 배수 이상이고 사고가 이만큼 있으면 '한 번 나면 큰 유형'으로 봅니다.
+SEVERE_RATIO = 1.2
+MIN_SEVERITY_ACCIDENTS = 10
 MIN_FORECAST_COUNT = 30
 MIN_CORRELATION_TOTAL = 30
 CORRELATION_THRESHOLD = 0.5
@@ -209,6 +212,19 @@ def _seasonality(quarterly):
     return {"shares": average, "peak_quarter": average.index(max(average)) + 1, "basis_years": len(shares)}
 
 
+def _severity(annual):
+    """연간 값을 모두 더한 사고 1건당 사망자 수입니다(확정·잠정 연간 그대로). 사고가 없으면 None입니다."""
+
+    accidents = sum(value["accidents"] for value in annual)
+    fatalities = sum(value["fatalities"] for value in annual)
+
+    if not accidents:
+        return None
+
+    return {"accidents": accidents, "fatalities": fatalities, "per_accident": round(fatalities / accidents, 2),
+            "years": [annual[0]["year"], annual[-1]["year"]]}
+
+
 def _pearson(xs, ys):
     mx, my = mean(xs), mean(ys)
     sx = sum((x - mx) ** 2 for x in xs) ** 0.5
@@ -277,8 +293,8 @@ def build_statistics(rows):
 
     입력: load_rows 결과(dict 목록)
     출력: {"basis", "overall", "accident_types"{범위: [...]}, "industries", "regions", "rankings", "correlations"}
-          각 항목은 name, quarterly(분기 값), annual(연간 값), seasonality(분기 비중), year_to_date(올해 누적 증감),
-          forecast(올해·내년 전망)를 가집니다.
+          각 항목은 name, quarterly(분기 값), annual(연간 값), seasonality(분기 비중), severity(사고당 사망자),
+          year_to_date(올해 누적 증감), forecast(올해·내년 전망)를 가집니다.
     """
 
     provisional = [row for row in rows if row["statistics_kind"] == "provisional"]
@@ -297,6 +313,7 @@ def build_statistics(rows):
         this_year = _this_year_forecast(entry, year, quarter)
         quarterly = _quarterly(entry["cumulative"])
         return {"name": key[2], "quarterly": quarterly, "annual": annual, "seasonality": _seasonality(quarterly),
+                "severity": _severity(annual),
                 "year_to_date": _year_to_date(entry, year, quarter),
                 "forecast": {"this_year": this_year, "next_year": _next_year_forecast(
                     [value for value in annual if value["year"] < year], this_year)}}
@@ -352,7 +369,8 @@ def _ranked(items):
 def type_section(statistics, official_type, industry=None, as_of=None):
     """보고서의 '통계로 본 이 유형' 칸입니다. 모델 없이 코드가 이 사고에 맞는 세 가지를 문장으로 만듭니다.
 
-    1) 무게: 이 유형이 올해 사고사망에서 차지하는 비중과 순위(무엇부터 챙길지)
+    1) 무게: 이 유형이 올해 사고사망에서 차지하는 비중과 순위(무엇부터 챙길지). 사고 1건당 사망자가 전체 평균의
+       1.2배 이상인 유형(화재·폭발, 산소결핍 등)은 '한 번 나면 큰 유형'으로 표시하고 그 배수를 문장으로 씁니다(severe).
     2) 내 업종: 이번 사고 업종(건설·제조·그 밖)에서 이 유형의 올해 증감
     3) 남은 기간: 예년 분기 비율로 본 올해 남은 기간 추가 사망 범위와, 지금 분기가 예년에 차지한 비중
 
@@ -372,12 +390,26 @@ def type_section(statistics, official_type, industry=None, as_of=None):
     basis = statistics["basis"]
     period = f"{basis['year']}년 1~{basis['quarter'] * 3}월"
     current = item["year_to_date"]["current"]
-    total = statistics["overall"]["year_to_date"]["current"]
-    ranked = _ranked(entries)
-    rank = next(index for index, entry in enumerate(ranked, 1) if entry["name"] == official_type)
-    order = "가장 많다" if rank == 1 else f"{rank}번째로 많다"
-    lines = [f"{official_type} 사고사망은 {period} {current}명으로 전체 {total}명의 {round(current / total * 100)}%이며, "
-             f"사고 유형 중 {order}."]
+    overall = statistics["overall"]["year_to_date"]
+    total = overall["current"] if overall else 0
+    if total:
+        ranked = _ranked(entries)
+        rank = next(index for index, entry in enumerate(ranked, 1) if entry["name"] == official_type)
+        order = "가장 많다" if rank == 1 else f"{rank}번째로 많다"
+        lines = [f"{official_type} 사고사망은 {period} {current}명으로 전체 {total}명의 {round(current / total * 100)}%이며, "
+                 f"사고 유형 중 {order}."]
+    else:
+        lines = [f"{official_type} 사고사망은 {period} {current}명이다."]
+
+    severity, average = item["severity"], statistics["overall"]["severity"]
+    severe = bool(severity and average and severity["accidents"] >= MIN_SEVERITY_ACCIDENTS
+                  and severity["per_accident"] >= average["per_accident"] * SEVERE_RATIO)
+
+    if severe:
+        ratio = round(severity["per_accident"] / average["per_accident"], 1)
+        lines.append(f"{official_type}은 {severity['years'][0]}~{severity['years'][1]}년 사고 {severity['accidents']}건에 "
+                     f"{severity['fatalities']}명이 사망해 사고 1건당 {severity['per_accident']}명으로, "
+                     f"전체 평균({average['per_accident']}명)의 {ratio}배다. 한 번 발생하면 여러 명이 함께 사망하는 경우가 많다.")
 
     scope = industry_scope(industry)
     scope_label = SCOPES[scope] if scope != "other" else "건설·제조 외 업종"
@@ -392,9 +424,11 @@ def type_section(statistics, official_type, industry=None, as_of=None):
 
     this_year = item["forecast"]["this_year"]
     seasonality = item["seasonality"]
-    now_quarter = _quarter(as_of) if as_of else None
+    # 발행일이 통계 기준 연도를 지났으면(통계가 늦게 나오는 1~2월) '올해 남은 기간'과 '지금'을 말하지 않습니다.
+    same_year = as_of is None or as_of.year == basis["year"]
+    now_quarter = _quarter(as_of) if as_of and same_year else None
 
-    if this_year and basis["quarter"] < 4:
+    if this_year and basis["quarter"] < 4 and same_year:
         low, high = this_year["low"] - current, this_year["high"] - current
         rest = f"{QUARTER_MONTHS[basis['quarter'] + 1].split('~')[0]}~12월"
         sentence = f"예년 분기 비율로 보면 올해 남은 {rest}에 {low}~{high}명이 더 발생할 수 있다."
@@ -409,6 +443,7 @@ def type_section(statistics, official_type, industry=None, as_of=None):
                      f"{seasonality['shares'][now_quarter - 1]}%가 발생한 시기다.")
 
     return {"name": official_type, "scope": scope, "scope_label": scope_label, "source": basis["source"],
+            "severe": severe, "severity": severity,
             "basis": {"year": basis["year"], "quarter": basis["quarter"], "kind": basis["kind"]},
             "lines": lines,
             "chart": {"all": item["quarterly"], "scope": scoped["quarterly"] if scoped else [],

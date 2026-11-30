@@ -15,19 +15,27 @@ from collections import Counter
 from datetime import timedelta
 
 from app.agents.evidence import Evidence
+from app.reports.agent_cases import OFFICIAL_TYPES
 
 WINDOW_DAYS = 365
 MAX_REPRESENTATIVE_CASES = 3
-# 판정 기준(코드가 정하고 모델은 따름): 같은 작업 사고 5건 이상이면 반복, 이번 사고의 업종·시간대가 비교 대상의
-# 10% 미만이면 드묾, 같은 유형 재해조사보고서 5건 이상이어야 반복 원인으로 봅니다.
+# 판정 기준(코드가 정하고 모델은 따름): 같은 작업 사고 5건 이상이면 반복, 비교 대상이 10건 이상일 때 이번 사고의
+# 업종·시간대가 그중 10% 미만이면 드묾, 같은 유형 재해조사보고서 5건 이상이어야 반복 원인으로 봅니다.
 MIN_REPEAT = 5
 RARE_SHARE = 10
+# 비교 대상이 이보다 적으면 업종·시간대가 드문지 판정하지 않습니다(3건 중 0건을 '드묾'으로 보지 않음).
+MIN_COMPARISON = 10
+# 근무 시간대는 표본이 적어 드물어 보여도 의미가 없어 '드문 시간대'로 판정하지 않습니다(새벽·이른 아침·저녁 이후만).
+WORKING_BANDS = {"9~12시", "12~15시", "15~18시"}
 MIN_CASES_FOR_FACTORS = 5
-POINT = re.compile(r"❍\s*([^\n]+)((?:\n(?!\s*❍)[^\n]*)*)")
+SAME_WORK_EXAMPLES = 4
+# 원인·대책 항목의 글머리: '❍', 'm '(❍가 깨진 글자), 'ㅇ ', 'o ', '1)' 처럼 줄 첫머리에 옵니다.
+BULLET = re.compile(r"^\s*(?:❍|[mㅇo]\s|\d{1,2}\)\s*)\s*")
 
 # 사고 설명에서 찾을 작업·설비 단어(앞에 있을수록 구체적이라 먼저 고릅니다).
 WORK_KEYWORDS = (
-    "고소작업대", "이동식비계", "비계", "사다리", "채광창", "슬레이트", "지붕", "개구부", "작업발판", "철골", "거푸집",
+    "고소작업대", "이동식비계", "비계", "사다리", "채광창", "슬레이트", "지붕", "옥상", "개구부", "작업발판", "철골", "거푸집",
+    "외벽", "단부", "엘리베이터", "피트", "선박", "블록",
     "달비계", "곤돌라", "승강기", "리프트", "맨홀", "트럭", "덤프", "지게차", "굴착기", "크레인", "인양", "타워크레인",
     "컨베이어", "롤러", "프레스", "혼합기", "배합기", "파쇄기", "절단기", "벨트", "회전체", "탱크", "저장조", "집수정",
     "밀폐공간", "배관", "용접", "절단", "도장", "벌목", "토사", "굴착", "옹벽", "석축", "중량물", "코일", "전선", "분전반",
@@ -59,7 +67,10 @@ def work_keyword(*texts):
     """사고 설명·제목에서 가장 구체적인 작업·설비 단어 하나를 고릅니다. 없으면 None입니다."""
 
     joined = " ".join(text or "" for text in texts)
-    return next((keyword for keyword in WORK_KEYWORDS if keyword in joined), None)
+    found = [keyword for keyword in WORK_KEYWORDS if keyword in joined]
+    # '달비계'가 있으면 그 안의 '비계'가 아니라 '달비계'를 고릅니다(더 긴 단어에 포함된 짧은 단어는 뺌).
+    specific = [keyword for keyword in found if not any(keyword != other and keyword in other for other in found)]
+    return specific[0] if specific else None
 
 
 def time_band(value):
@@ -70,15 +81,19 @@ def time_band(value):
 
 
 def points(text):
-    """'❍ 제목 - 설명' 형식의 원인·대책 항목을 [{"title", "detail"}]로 나눕니다."""
+    """'❍ 제목 - 설명' 형식의 원인·대책 항목을 [{"title", "detail"}]로 나눕니다(글머리 'm', 'ㅇ', '1)'도 받음)."""
 
     found = []
 
-    for title, detail in POINT.findall(text or ""):
-        detail = " ".join(line.strip().lstrip("-").strip() for line in detail.splitlines() if line.strip())
-        found.append({"title": title.strip(), "detail": detail})
+    for line in (text or "").splitlines():
+        bullet = BULLET.match(line)
 
-    return found
+        if bullet and line[bullet.end():].strip():
+            found.append({"title": line[bullet.end():].strip(), "lines": []})
+        elif found and line.strip():
+            found[-1]["lines"].append(line.strip().lstrip("-").strip())
+
+    return [{"title": item["title"], "detail": " ".join(item["lines"])} for item in found]
 
 
 def factors(items):
@@ -106,6 +121,7 @@ def siren_pattern(sirens, case, as_of):
     base = same_work if len(same_work) >= MIN_REPEAT else recent
     industries = Counter(item.get("industry") or "미상" for item in base)
     bands = Counter(band for band in (time_band(item.get("accident_time")) for item in base) if band)
+    known_times = sum(bands.values())
     months = Counter(item["accident_date"].strftime("%Y-%m") for item in base)
     industry, band = case.get("industry") or "미상", time_band(case.get("accident_time"))
     month = case["accident_date"].strftime("%Y-%m") if case.get("accident_date") else None
@@ -113,14 +129,19 @@ def siren_pattern(sirens, case, as_of):
         "period": {"start": start.isoformat(), "end": (as_of - timedelta(days=1)).isoformat()},
         "accident_type": case.get("accident_type"), "total": len(recent),
         "work_keyword": keyword, "same_work": len(same_work), "basis": "same_work" if base is same_work else "type",
+        # 같은 작업 사고가 실제로 어떤 경위였는지(최근 순 몇 건). 건수에 의미를 붙일 재료입니다.
+        "same_work_examples": [_clip(item.get("description"), 90) for item in
+                               sorted(same_work, key=lambda item: item["accident_date"], reverse=True)[:SAME_WORK_EXAMPLES]],
         "industries": industries.most_common(5), "time_bands": bands.most_common(), "months": sorted(months.items()),
         "this_case": {"industry": industry, "industry_count": industries.get(industry, 0), "time_band": band,
                       "time_band_count": bands.get(band, 0) if band else 0, "month": month,
                       "month_count": months.get(month, 0) if month else 0},
         "judgments": {
             "repeated": len(same_work) >= MIN_REPEAT,
-            "rare_industry": _share(industries.get(industry, 0), len(base)) < RARE_SHARE if base else False,
-            "rare_time_band": bool(band) and bool(base) and _share(bands.get(band, 0), len(base)) < RARE_SHARE,
+            "rare_industry": bool(case.get("industry")) and len(base) >= MIN_COMPARISON
+                             and _share(industries.get(industry, 0), len(base)) < RARE_SHARE,
+            "rare_time_band": bool(band) and band not in WORKING_BANDS and known_times >= MIN_COMPARISON
+                              and _share(bands.get(band, 0), known_times) < RARE_SHARE,
         },
     }
 
@@ -165,14 +186,29 @@ def weak_pattern(patterns):
     return not (any(judgments.values()) or patterns["cases"]["enough_for_factors"])
 
 
+# 공식 통계 유형이 같지 않아도 사고 경위가 겹치는 유형입니다(질식·중독은 중독·질식 보고서와 함께 봅니다).
+RELATED_TYPES = {"질식": ("중독·질식",), "중독": ("중독·질식",), "중독·질식": ("질식", "중독")}
+
+
+def related_types(accident_type):
+    """같이 볼 재해유형 이름들입니다. 공식 통계 유형이 같은 사이렌 유형(화재·폭발·파열 등)과 RELATED_TYPES를 더합니다."""
+
+    if not accident_type:
+        return []
+
+    official = OFFICIAL_TYPES.get(accident_type)
+    same = [name for name, target in OFFICIAL_TYPES.items() if official and target == official]
+    return list(dict.fromkeys([accident_type, *same, *RELATED_TYPES.get(accident_type, ())]))
+
+
 def load_type_sirens(connection, accident_type, as_of):
     rows = connection.execute(
         """
         SELECT s.id, s.title, s.accident_date, s.accident_time, s.industry, s.description
         FROM public.sirens s JOIN public.accident_types t ON t.id = s.accident_type_id
-        WHERE t.name = %s AND s.accident_date >= %s::date - %s AND s.accident_date < %s
+        WHERE t.name = ANY(%s) AND s.accident_date >= %s::date - %s AND s.accident_date < %s
         """,
-        (accident_type, as_of, WINDOW_DAYS, as_of),
+        (related_types(accident_type), as_of, WINDOW_DAYS, as_of),
     ).fetchall()
     keys = ("siren_id", "title", "accident_date", "accident_time", "industry", "description")
     return [dict(zip(keys, row)) for row in rows]
@@ -196,10 +232,10 @@ def load_type_cases(connection, accident_type):
             JOIN public.source_document sd ON sd.document_id = cd.document_id
             WHERE cd.content_id = a.content_id ORDER BY sd.document_id LIMIT 1
         ) d ON true
-        WHERE t.name = %s
+        WHERE t.name = ANY(%s)
         ORDER BY a.accident_date DESC NULLS LAST, a.content_id
         """,
-        (accident_type,),
+        (related_types(accident_type),),
     ).fetchall()
     keys = ("content_id", "accident_date", "industry_name", "business_size_text", "accident_summary", "causes",
             "prevention_measures", "source_url", "process")
@@ -260,6 +296,7 @@ def pattern_evidence(patterns):
             f"시간대 {this['time_band'] or '미상'}(같은 시간대 {this['time_band_count']}건), "
             f"사고 달 {this['month'] or '미상'}(같은 달 {this['month_count']}건)",
             _judgment_line(sirens),
+            *(f"같은 작업 사고 경위: {example}" for example in sirens.get("same_work_examples", [])),
         ]
         found.append(Evidence(evidence_id="pattern:sirens", kind="pattern",
                               title=f"공개 사이렌 사고 패턴 · {sirens['accident_type']} · 최근 1년(공개 사이렌 사고 기준)",
@@ -277,7 +314,7 @@ def pattern_evidence(patterns):
 
     for case in cases["representative"]:
         day = case["accident_date"]
-        label = f"{day.year}. {day.month}. {day.day}. " if day else ""
+        label = " ".join(filter(None, [f"{day.year}. {day.month}. {day.day}." if day else "", case.get("industry_name")]))
         text = "\n".join(filter(None, [
             f"사고 개요: {_clip(case.get('accident_summary'), 400)}",
             f"재해발생 과정: {_clip(_process(case.get('process')), 700)}" if case.get("process") else "",
@@ -286,7 +323,7 @@ def pattern_evidence(patterns):
             f"사업장 규모: {case['business_size_text']}" if case.get("business_size_text") else "",
         ]))
         found.append(Evidence(evidence_id=f"case:{case['content_id']}", kind="investigation_case",
-                              title=f"재해조사보고서({label}{case.get('industry_name') or ''})".replace("( ", "(").strip(),
+                              title=f"재해조사보고서({label})" if label else "재해조사보고서",
                               text=text, source_url=case.get("source_url"),
                               metadata={"accident_date": str(day) if day else None, "same_work": case["same_work"]}))
 
