@@ -46,8 +46,6 @@ spec:
               value: "false"
             - name: MAIL_BATCH_REPORT_LINK
               value: "https://u2-3.skala-us.com/reports"
-            - name: AI_API_BASE_URL
-              value: "http://fastapi-svc:8000"
 
           envFrom:
             - secretRef:

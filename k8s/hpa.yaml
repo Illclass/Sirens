@@ -1,5 +1,5 @@
 # ==========================================================
-# 웹 · API 3종 HorizontalPodAutoscaler (Redis 단일 인스턴스는 제외)
+# 웹 · API 2종 HorizontalPodAutoscaler (Redis 단일 인스턴스는 제외)
 # - 현재: min 1 / max 2 (추후 4x8 쿼터 적용 후 min 2 / max 3 전환 가능)
 # ==========================================================
 apiVersion: autoscaling/v2
@@ -49,41 +49,6 @@ spec:
     apiVersion: apps/v1
     kind: Deployment
     name: react-deploy
-  minReplicas: 1
-  maxReplicas: 2
-  metrics:
-    - type: Resource
-      resource:
-        name: cpu
-        target:
-          type: Utilization
-          averageUtilization: 70
-  behavior:
-    scaleUp:
-      stabilizationWindowSeconds: 30
-      policies:
-        - type: Pods
-          value: 1
-          periodSeconds: 60
-    scaleDown:
-      stabilizationWindowSeconds: 300
-      policies:
-        - type: Pods
-          value: 1
-          periodSeconds: 60
----
-apiVersion: autoscaling/v2
-kind: HorizontalPodAutoscaler
-metadata:
-  name: fastapi-hpa
-  namespace: u2-3
-  labels:
-    app: fastapi
-spec:
-  scaleTargetRef:
-    apiVersion: apps/v1
-    kind: Deployment
-    name: fastapi-deploy
   minReplicas: 1
   maxReplicas: 2
   metrics:
