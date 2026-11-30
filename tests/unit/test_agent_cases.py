@@ -5,10 +5,10 @@ from types import SimpleNamespace
 from unittest.mock import MagicMock
 
 from app.reports.agent_cases import OFFICIAL_TYPES, official_type, order_cases
-from app.reports.agent_generation import STATISTICS_EVIDENCE, AgentCaseReport, statistics_evidence, write_case_report
-from tests.unit.test_agent_statistics import dataset
+from app.reports.agent_generation import AgentCaseReport, write_case_report
+from tests.unit.test_agent_statistics import cumulative, dataset
 from app.reports.agent_patterns import pattern_evidence, weak_pattern
-from app.reports.agent_statistics import build_statistics
+from app.reports.agent_statistics import build_statistics, type_section
 
 
 def siren(siren_id, kind, description, day):
@@ -64,32 +64,40 @@ class CaseSelectionTests(unittest.TestCase):
 
 
 class CaseReportTests(unittest.TestCase):
-    def test_statistics_evidence_carries_year_to_date_and_forecast(self):
+    def test_type_section_writes_weight_industry_and_remaining_year(self):
         stats = build_statistics(dataset())
-        evidence = statistics_evidence(stats, "떨어짐")
 
-        self.assertEqual(evidence.evidence_id, STATISTICS_EVIDENCE)
-        self.assertIn("2026년 1~9월 사망 45명, 전년 같은 기간 75명, 증감 -30명(-40.0%)", evidence.text)
-        self.assertIn("많이 발생하는 분기: 3분기(7~9월)", evidence.text)
-        self.assertIn("판정: 변화 큼", evidence.text)
-        self.assertIn("많이 나는 분기에 발생", statistics_evidence(stats, "떨어짐", 8).text)
-        self.assertIn("많이 나는 분기 아님", statistics_evidence(stats, "떨어짐", 11).text)
-        self.assertIsNone(statistics_evidence(stats, None))
-        self.assertIsNone(statistics_evidence(stats, "없는 유형"))
+        section = type_section(stats, "떨어짐", "제조업", date(2026, 11, 18))
+
+        # 떨어짐 45명 / 전체 120명 = 38%, 유형 중 1위. 제조업 행은 데이터에 없어 업종 문장은 생략됩니다.
+        self.assertEqual(section["lines"][0], "떨어짐 사고사망은 2026년 1~9월 45명으로 전체 120명의 38%이며, 사고 유형 중 가장 많다.")
+        self.assertEqual((section["scope"], section["scope_label"]), ("manufacturing", "제조업"))
+        self.assertIn("올해 남은 10~12월에", section["lines"][-1])
+        self.assertIn("지금(10~12월)은 예년 연간 사망의 25.0%가 발생한 시기다.", section["lines"][-1])
+        self.assertEqual(len(section["chart"]["all"]), 19)
+        self.assertIsNone(type_section(stats, None))
+        self.assertIsNone(type_section(stats, "없는 유형"))
+
+    def test_type_section_compares_the_accident_industry(self):
+        rows = dataset() + cumulative("떨어짐", {2025: [5, 5, 5, 5], 2026: [3, 3, 4]}, scope="construction")
+
+        section = type_section(build_statistics(rows), "떨어짐", "건설업", date(2026, 11, 18))
+
+        self.assertIn("건설업의 떨어짐 사고사망은 10명으로 전년 같은 기간 15명보다 5명(-33.3%) 줄었다.", section["lines"])
 
     def test_report_keeps_only_sentences_backed_by_cited_evidence(self):
         good = report(
             headline=[finding("비계 추락이 반복된다.", "case:1")],
             summary=[finding("11월 13일 비계에서 떨어져 1명이 사망했다.", "siren:s1")],
-            causes=[finding("안전난간이 없었을 가능성이 크다.", "case:1")],
+            causes=[finding("부산 사례는 비계 단부에서 안전난간이 없어 떨어졌다.", "case:1")],
             # 근거에 없는 숫자(3명)는 검사에서 빠져야 합니다.
-            impact=[finding("같은 유형 사고로 3명이 숨졌다.", "case:1")],
+            legal=[finding("같은 유형 사고로 3명이 숨졌다.", "case:1")],
             checklist=[finding("비계 안전난간 설치 여부를 점검한다.", "case:1")])
 
         written = write_case_report(investigation(), client=client_returning(good, good), model="gpt-test")
 
-        self.assertEqual(written["report"]["impact"], [])
-        self.assertEqual(written["dropped"][0]["field"], "impact")
+        self.assertEqual(written["report"]["legal"], [])
+        self.assertEqual(written["dropped"][0]["field"], "legal")
         self.assertEqual(sorted(written["evidence"]), ["case:1", "siren:s1"])
         self.assertEqual(written["report"]["title"], "김해 물류창고 지붕 추락")
 
@@ -109,8 +117,7 @@ class CaseReportTests(unittest.TestCase):
                                           "measure_points": [{"title": "안전난간 설치", "detail": ""}],
                                           "business_size_text": None, "same_work": True}]},
         }
-        cited = report(findings=[{**finding("최근 1년 비계 추락 17건은 모두 건설업이었다.", "pattern:sirens"),
-                                  "reason": "이번 사고 업종이 패턴에서 드묾"}],
+        cited = report(findings=[finding("최근 1년 비계 추락 17건은 모두 건설업이었다.", "pattern:sirens")],
                        cases=[finding("이동식비계 보수 중 추락했고 안전난간 미설치가 원인이었다.", "case:1")])
 
         written = write_case_report(investigation(), patterns=patterns, client=client_returning(cited), model="gpt-test")
@@ -122,21 +129,29 @@ class CaseReportTests(unittest.TestCase):
                       written["evidence"]["pattern:sirens"]["text"])
         cases_evidence = next(item for item in pattern_evidence(patterns) if item.evidence_id == "pattern:cases")
         self.assertIn("판정: 사례가 충분해 반복 원인으로 볼 수 있음", cases_evidence.text)
-        self.assertEqual(written["report"]["findings"][0]["reason"], "이번 사고 업종이 패턴에서 드묾")
 
-    def test_type_statistics_are_attached_even_when_sentences_skip_them(self):
+    def test_statistics_section_is_attached_by_code(self):
         stats = build_statistics(dataset())
 
-        written = write_case_report(investigation(), stats, "떨어짐", client=client_returning(report()), model="gpt-test")
+        written = write_case_report(investigation(), stats, "떨어짐", industry="제조업", as_of=date(2026, 11, 18),
+                                    client=client_returning(report()), model="gpt-test")
 
         self.assertEqual(written["statistics"]["name"], "떨어짐")
-        self.assertEqual(written["statistics"]["year_to_date"]["current"], 45)
-        self.assertEqual(len(written["statistics"]["quarterly"]), 19)
-        self.assertIsNone(write_case_report(investigation(), stats, None, client=client_returning(report()),
-                                            model="gpt-test")["statistics"])
+        self.assertTrue(written["statistics"]["lines"])
+
+    def test_empty_advice_and_speculative_causes_are_rewritten_or_dropped(self):
+        weak = report(findings=[finding("전체 통계 감소와 별개로 추락 위험을 관리해야 한다.", "case:1")],
+                      causes=[finding("난간이 없었을 가능성이 있다. 관리가 부족했을 가능성도 있다.", "case:1")])
+
+        written = write_case_report(investigation(), client=client_returning(weak, weak), model="gpt-test")
+
+        self.assertEqual((written["report"]["findings"], written["report"]["causes"]), ([], []))
+        reasons = " ".join(item["reason"] for item in written["dropped"])
+        self.assertIn("당부 문장", reasons)
+        self.assertIn("추정 표현", reasons)
 
     def test_internal_judgment_words_do_not_reach_the_report(self):
-        leaked = report(findings=[{**finding("비계 사고 판정은 반복이다.", "case:1"), "reason": "반복 여부"}])
+        leaked = report(findings=[finding("비계 사고 판정은 반복이다.", "case:1")])
 
         written = write_case_report(investigation(), client=client_returning(leaked, leaked), model="gpt-test")
 
@@ -173,7 +188,7 @@ class CaseReportTests(unittest.TestCase):
 
 def report(**sections):
     base = {"title": "김해 물류창고 지붕 추락", "headline": [], "summary": [], "findings": [], "causes": [], "cases": [],
-            "prevention": [], "impact": [], "checklist": [], "gaps": []}
+            "prevention": [], "legal": [], "checklist": [], "gaps": []}
     return AgentCaseReport.model_validate({**base, **sections})
 
 

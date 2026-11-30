@@ -332,3 +332,84 @@ def build_statistics(rows):
                      "regions": _ranking(regions)},
         "correlations": _correlations({entry["name"]: entry["quarterly"] for entry in accident_types["all"]}),
     }
+
+
+QUARTER_MONTHS = {1: "1~3월", 2: "4~6월", 3: "7~9월", 4: "10~12월"}
+
+
+def industry_scope(industry):
+    """사이렌 업종 글자를 통계 업종 범위로 바꿉니다(건설업·제조업·그 밖)."""
+
+    industry = industry or ""
+    return "construction" if "건설" in industry else "manufacturing" if "제조" in industry else "other"
+
+
+def _ranked(items):
+    measured = [entry for entry in items if entry["year_to_date"]]
+    return sorted(measured, key=lambda entry: (-entry["year_to_date"]["current"], entry["name"]))
+
+
+def type_section(statistics, official_type, industry=None, as_of=None):
+    """보고서의 '통계로 본 이 유형' 칸입니다. 모델 없이 코드가 이 사고에 맞는 세 가지를 문장으로 만듭니다.
+
+    1) 무게: 이 유형이 올해 사고사망에서 차지하는 비중과 순위(무엇부터 챙길지)
+    2) 내 업종: 이번 사고 업종(건설·제조·그 밖)에서 이 유형의 올해 증감
+    3) 남은 기간: 예년 분기 비율로 본 올해 남은 기간 추가 사망 범위와, 지금 분기가 예년에 차지한 비중
+
+    입력: build_statistics 결과, official_type(공식 유형), industry(사고 업종 글자), as_of(발행일)
+    출력: {"name", "scope", "scope_label", "lines": [문장], "chart": {"all": 분기값, "scope": 분기값}} 또는 None
+    """
+
+    if not statistics or not official_type:
+        return None
+
+    entries = statistics["accident_types"]["all"]
+    item = next((entry for entry in entries if entry["name"] == official_type), None)
+
+    if item is None or not item["year_to_date"]:
+        return None
+
+    basis = statistics["basis"]
+    period = f"{basis['year']}년 1~{basis['quarter'] * 3}월"
+    current = item["year_to_date"]["current"]
+    total = statistics["overall"]["year_to_date"]["current"]
+    ranked = _ranked(entries)
+    rank = next(index for index, entry in enumerate(ranked, 1) if entry["name"] == official_type)
+    order = "가장 많다" if rank == 1 else f"{rank}번째로 많다"
+    lines = [f"{official_type} 사고사망은 {period} {current}명으로 전체 {total}명의 {round(current / total * 100)}%이며, "
+             f"사고 유형 중 {order}."]
+
+    scope = industry_scope(industry)
+    scope_label = SCOPES[scope] if scope != "other" else "건설·제조 외 업종"
+    scoped = next((entry for entry in statistics["accident_types"][scope] if entry["name"] == official_type), None)
+
+    if scoped and scoped["year_to_date"]:
+        change = scoped["year_to_date"]
+        direction = "늘었다" if change["change"] > 0 else "줄었다" if change["change"] < 0 else "같다"
+        amount = f"{abs(change['change'])}명" + (f"({change['rate']:+}%)" if change["rate"] is not None else "")
+        lines.append(f"{scope_label}의 {official_type} 사고사망은 {change['current']}명으로 전년 같은 기간 "
+                     f"{change['previous']}명보다 " + (f"{amount} {direction}." if change["change"] else "같다."))
+
+    this_year = item["forecast"]["this_year"]
+    seasonality = item["seasonality"]
+    now_quarter = _quarter(as_of) if as_of else None
+
+    if this_year and basis["quarter"] < 4:
+        low, high = this_year["low"] - current, this_year["high"] - current
+        rest = f"{QUARTER_MONTHS[basis['quarter'] + 1].split('~')[0]}~12월"
+        sentence = f"예년 분기 비율로 보면 올해 남은 {rest}에 {low}~{high}명이 더 발생할 수 있다."
+
+        if seasonality and now_quarter:
+            share = seasonality["shares"][now_quarter - 1]
+            sentence += f" 지금({QUARTER_MONTHS[now_quarter]})은 예년 연간 사망의 {share}%가 발생한 시기다."
+
+        lines.append(sentence)
+    elif seasonality and now_quarter:
+        lines.append(f"지금({QUARTER_MONTHS[now_quarter]})은 예년 {official_type} 연간 사망의 "
+                     f"{seasonality['shares'][now_quarter - 1]}%가 발생한 시기다.")
+
+    return {"name": official_type, "scope": scope, "scope_label": scope_label, "source": basis["source"],
+            "basis": {"year": basis["year"], "quarter": basis["quarter"], "kind": basis["kind"]},
+            "lines": lines,
+            "chart": {"all": item["quarterly"], "scope": scoped["quarterly"] if scoped else [],
+                      "seasonality": seasonality, "forecast": item["forecast"]}}
