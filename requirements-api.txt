@@ -1,6 +1,0 @@
-# 경량 조회 API(app/api) 전용 의존성 (OCR·torch·배치 패키지 제외)
-fastapi==0.165.0
-uvicorn==0.54.0
-psycopg[binary]==3.3.7
-python-dotenv==1.2.4
-prometheus-fastapi-instrumentator==8.1.0
