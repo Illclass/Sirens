@@ -1,0 +1,310 @@
+/* 받은 소식 리포트 본문 (메일 PDF 구조) */
+#app .rv {
+  --rv-ink: #1d2230;
+  --rv-sub: #566073;
+  --rv-line: #e3e6ee;
+  --rv-ac: #3318c8;
+  --rv-tint: #eeebfc;
+  color: var(--rv-ink);
+  font-size: 15px;
+  line-height: 1.65;
+}
+#app .rv p {
+  margin: 0;
+}
+#app .rv-head {
+  position: relative;
+  margin: 0 0 22px;
+  padding: 22px 0 0;
+}
+#app .rv-head::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 auto;
+  height: 4px;
+  border-radius: 2px;
+  background: linear-gradient(90deg, #3318c8, #ff4d6d);
+}
+#app .rv-head h2 {
+  margin: 0 0 6px;
+  color: var(--rv-ink);
+  font-size: clamp(24px, 2.4vw, 32px);
+  letter-spacing: -0.03em;
+  line-height: 1.3;
+}
+#app .rv-domain {
+  color: var(--rv-ac);
+  font-size: 14px;
+  font-weight: 700;
+}
+#app .rv-meta {
+  color: var(--rv-sub);
+  font-size: 13px;
+}
+#app .rv-block {
+  margin: 0 0 18px;
+  padding: 20px 22px;
+  border: 1px solid var(--rv-line);
+  border-radius: 10px;
+  background: #fff;
+}
+#app .rv-block > header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin: 0 0 14px;
+  padding: 0 0 10px;
+  border-bottom: 1px solid #dcd8f6;
+}
+#app .rv-block h3 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  color: var(--rv-ac);
+  font-size: 18px;
+  letter-spacing: -0.02em;
+}
+#app .rv-count {
+  padding: 1px 10px;
+  border-radius: 999px;
+  background: var(--rv-tint);
+  color: var(--rv-ac);
+  font-size: 12px;
+  font-weight: 700;
+}
+#app .rv-badge {
+  padding: 0 7px;
+  border-radius: 4px;
+  background: var(--rv-tint);
+  color: var(--rv-ac);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0;
+  line-height: 1.7;
+}
+#app .rv h4 {
+  margin: 0 0 4px;
+  color: var(--rv-ink);
+  font-size: 16px;
+  line-height: 1.45;
+  letter-spacing: -0.02em;
+  word-break: keep-all;
+}
+#app .rv-date {
+  margin: 0 0 6px;
+  color: var(--rv-sub);
+  font-size: 13px;
+}
+#app .rv-empty {
+  color: var(--rv-sub);
+}
+#app .rv-tag {
+  display: block;
+  color: var(--rv-ac);
+  font-weight: 700;
+}
+#app .rv-text-item + .rv-text-item {
+  margin-top: 16px;
+  padding-top: 16px;
+  border-top: 1px solid var(--rv-line);
+}
+#app .rv-text-item img,
+#app .rv-siren img {
+  display: block;
+  width: 100%;
+  height: auto;
+  margin: 12px 0 0;
+  border-radius: 6px;
+}
+#app .rv-text-item .rv-caption {
+  display: block;
+  margin-top: 6px;
+  color: #535f73;
+  font-size: 12.5px;
+}
+
+/* 데일리: 사이렌 2열 카드 */
+#app .rv-siren-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 22px 24px;
+}
+#app .rv-siren {
+  min-width: 0;
+  padding-bottom: 6px;
+}
+#app .rv-related {
+  margin: 12px 0 0;
+}
+#app .rv-related strong {
+  display: block;
+  margin: 0 0 4px;
+  color: var(--rv-ac);
+  font-size: 13px;
+}
+#app .rv-related ul {
+  margin: 0;
+  padding: 0 0 0 18px;
+}
+#app .rv-related li {
+  font-size: 14px;
+}
+#app .rv-related button {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+#app .rv-related small {
+  color: var(--rv-sub);
+}
+
+/* 내 담당: 먼저 확인, 최근 동향, 현장 사고 */
+#app .rv-checks {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+#app .rv-checks li {
+  padding: 9px 0;
+  border-top: 1px solid var(--rv-line);
+}
+#app .rv-checks li:first-child {
+  padding-top: 0;
+  border-top: 0;
+}
+#app .rv-checks span {
+  color: #3a4558;
+}
+#app .rv-trend + .rv-trend {
+  margin-top: 10px;
+}
+#app .rv-lead {
+  font-weight: 600;
+}
+#app .rv-incident {
+  padding: 18px 0 8px;
+  border-top: 1px solid var(--rv-line);
+}
+#app .rv-incident:first-of-type {
+  padding-top: 0;
+  border-top: 0;
+}
+#app .rv-incident dl {
+  margin: 10px 0 0;
+}
+#app .rv-row {
+  display: grid;
+  grid-template-columns: 108px minmax(0, 1fr);
+  gap: 4px 16px;
+  padding: 9px 0;
+}
+#app .rv-row dt {
+  color: var(--rv-sub);
+  font-size: 13px;
+  font-weight: 700;
+}
+#app .rv-row dt .rv-badge {
+  display: block;
+  width: fit-content;
+  margin-top: 3px;
+}
+#app .rv-row dd {
+  min-width: 0;
+  margin: 0;
+}
+#app .rv-row dd p + p {
+  margin-top: 8px;
+}
+#app .rv-deep {
+  margin: 10px 0 0;
+  padding: 8px 0 0;
+  border-top: 1px dashed #cfcbee;
+  color: var(--rv-ac);
+  font-size: 13px;
+  font-weight: 700;
+}
+#app .rv-deep .rv-badge {
+  margin-left: 6px;
+}
+#app .rv-sub + .rv-sub {
+  margin-top: 10px;
+}
+#app .rv-sub strong,
+#app .rv-kv b {
+  display: block;
+  color: #2d3a52;
+  font-size: 13px;
+}
+#app .rv-list {
+  margin: 0;
+  padding: 0 0 0 18px;
+}
+#app .rv-list > li + li {
+  margin-top: 12px;
+}
+#app .rv-list p {
+  margin-top: 4px;
+}
+#app .rv-kv {
+  display: block;
+  margin-top: 6px;
+}
+#app .rv-evidence li {
+  margin-top: 4px !important;
+  color: var(--rv-ac);
+  font-size: 14px;
+}
+
+@media (max-width: 820px) {
+  #app .rv-siren-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  #app .rv-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  #app .rv-block {
+    padding: 16px;
+  }
+}
+
+#app .rv-block > p + p,
+#app .rv-text-item p + p {
+  margin-top: 8px;
+}
+#app .rv-basic .rv-text-item h4 {
+  margin-bottom: 6px;
+}
+
+/* 법령·제도 동향: 개정 전·후 비교 */
+#app .rv-compare {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  margin: 12px 0 0;
+}
+#app .rv-compare > div {
+  padding: 12px 14px;
+  border-radius: 6px;
+  background: #f2f5fd;
+}
+#app .rv-compare h5 {
+  margin: 0 0 6px;
+  color: var(--rv-ac);
+  font-size: 13px;
+}
+#app .rv-compare p {
+  font-size: 14px;
+}
+@media (max-width: 820px) {
+  #app .rv-compare {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

@@ -6,6 +6,7 @@ import Lenis from "lenis";
 import { el, state } from "./session.js";
 import { setShowArticleAnalysis } from "./news.js";
 import { activeReportDay } from "./report.js";
+import { isFollowingHash, syncHash } from "./router.js";
 let motionPreference;
 let workspaceScroll;
 let articleScroll;
@@ -174,10 +175,12 @@ function render() {
   returnAlignment?.disconnect();
   el("app")?.querySelector(".detail-return")?.remove();
   if (!state.demoUser || state.page === "home") detailTrail.length = 0;
-  else if (!returningToDetail && renderedView !== state.page && renderedView !== "login") {
+  // 브라우저 뒤로가기·앞으로가기로 화면이 바뀔 때는 화면 안 이동 기록을 쌓지 않는다
+  else if (!returningToDetail && !isFollowingHash() && renderedView !== state.page && renderedView !== "login") {
     detailTrail.push({page:renderedView || "home", y:window.scrollY});
   }
   updateView();
+  syncHash();
   const view = state.demoUser ? state.page : "login";
   if (renderedView && renderedView !== view && !motionPreference.matches) {
     const isSessionChange = view === "login" || renderedView === "login";
