@@ -1,8 +1,9 @@
 """고용노동부 자료 다섯 종류를 순차 수집·적재합니다."""
 import argparse
-import json
 import subprocess
 import sys
+
+from app.logging_config import run_moel_batch
 
 
 # 운영 크론잡(infra k8s/ai-batch-cronjob.yaml의 moel-batch-cron)과 같은 명령입니다.
@@ -19,13 +20,11 @@ PIPELINES = (
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.parse_args(argv)
-
-    collection = {
-        command[0]: subprocess.run([sys.executable, "-B", "-m", *command], check=False).returncode
-        for command in PIPELINES
-    }
-    print(json.dumps({"collection": collection}, ensure_ascii=False, indent=2))
-    return int(any(collection.values()))
+    return run_moel_batch(
+        PIPELINES,
+        lambda command: subprocess.run([sys.executable, "-B", "-m", *command], check=False).returncode,
+        logger_name=__name__,
+    )
 
 
 if __name__ == "__main__":

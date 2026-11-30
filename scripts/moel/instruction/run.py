@@ -26,6 +26,7 @@ from scripts.moel.embed_chunks import DIMENSIONS, MODEL, embed_chunks
 from scripts.moel.law_common.load_post import read_post
 from scripts.moel.law_common.structure_attachment import HWPX_VERSION
 
+from app.logging_config import run_moel_source
 
 LOCK_KEY = 73459211027
 
@@ -216,17 +217,18 @@ def main(argv=None):
     parser.add_argument("--local-only", action="store_true", help="구조화·청킹까지만 실행")
     parser.add_argument("--without-s3", action="store_true", help="원본 다운로드 URL과 SHA-256으로 적재")
     args = parser.parse_args(argv)
-    try:
-        result = run_pipeline(root=args.data_dir, post_id=args.post_id, skip_collection=args.skip_collection,
-                              baseline_size=args.baseline_size, max_pages=args.max_pages,
-                              max_embeddings=args.max_embeddings, force=args.force, local_only=args.local_only,
-                              archive_originals=not args.without_s3)
-    except Exception as error:
-        detail = str(error) if type(error) in (CollectionError, ValueError, RuntimeError) else type(error).__name__
-        print_result({"error": detail})
-        return 1
-    print_result(result)
-    return int(result.get("status", "success") != "success" or result["failed"] > 0)
+
+    return run_moel_source(
+        "instruction",
+        lambda: run_pipeline(root=args.data_dir, post_id=args.post_id, skip_collection=args.skip_collection,
+                             baseline_size=args.baseline_size, max_pages=args.max_pages,
+                             max_embeddings=args.max_embeddings, force=args.force, local_only=args.local_only,
+                             archive_originals=not args.without_s3),
+        logger_name=__name__,
+        detail_types=(CollectionError, ValueError, RuntimeError),
+        print_local_output=print_result,
+        print_local_error=lambda detail: print_result({"error": detail}),
+    )
 
 
 if __name__ == "__main__":
