@@ -245,8 +245,40 @@ def compact_moel_summary(source: str, result: dict) -> dict:
     }
 
 
+SAFE_DAILY_STEP_KEYS = frozenset({
+    "status",
+    "seconds",
+    "exit_code",
+    "targets",
+    "completed",
+    "errors",
+    "draft_failures",
+    "draft_omissions",
+    "issues",
+    "files",
+    "reason",
+    "sqlstate",
+    "report_id",
+    "paragraphs",
+    "contents",
+    "assignments",
+    "analyses",
+})
+
+
+def _extract_error_type(value) -> str | None:
+    """'UniqueViolation: 상세 메시지...' 에서 예외 클래스명만 안전하게 추출합니다."""
+
+    if not isinstance(value, str) or not value.strip():
+        return None
+    head = value.split(":", 1)[0].strip()
+    if head and all(part.isidentifier() for part in head.split(".")):
+        return head
+    return "Error"
+
+
 def compact_daily_report_steps(record: dict) -> dict:
-    """run.json의 steps에서 경로 문자열을 빼고 Loki 조회용 핵심 상태·소요시간만 추출합니다."""
+    """run.json의 steps에서 경로·예외 원문을 제거하고 Loki 조회용 안전 필드만 추출합니다."""
 
     compact = {}
     for name, detail in (record.get("steps") or {}).items():
@@ -254,12 +286,25 @@ def compact_daily_report_steps(record: dict) -> dict:
             continue
         entry = {}
         for key, value in detail.items():
-            if key == "output":
+            if key not in SAFE_DAILY_STEP_KEYS:
                 continue
-            if key == "files" and isinstance(value, list):
-                entry["files"] = len(value)
+            if key == "files":
+                if isinstance(value, list):
+                    entry["files"] = len(value)
+                elif isinstance(value, int) and not isinstance(value, bool):
+                    entry["files"] = value
+            elif key == "errors":
+                if isinstance(value, int) and not isinstance(value, bool):
+                    entry["errors"] = value
+            elif key == "sqlstate":
+                if isinstance(value, str) and value.isalnum() and len(value) <= 10:
+                    entry["sqlstate"] = value
             else:
                 entry[key] = value
+
+        if error_type := _extract_error_type(detail.get("error")):
+            entry["error_type"] = error_type
+
         compact[name] = entry
     return compact
 
@@ -397,8 +442,14 @@ def run_moel_source(
         return exit_code_for(result)
     return int(result.get("status", "success") != "success" or result.get("failed", 0) > 0)
 
-
-def run_daily_report_batch(report_day: str, folder, runner, *, logger_name: str) -> int:
+def run_daily_report_batch(
+    report_day: str,
+    folder,
+    runner,
+    *,
+    logger_name: str,
+    pdf_requested: bool = False,
+) -> int:
     """일일 리포트 배치를 실행하고 LOG_FORMAT=json이면 시작·완료(run.json 단계 요약) 한 줄 JSON을 남깁니다."""
 
     json_mode = is_json_logging()
@@ -429,16 +480,28 @@ def run_daily_report_batch(report_day: str, folder, runner, *, logger_name: str)
         log_event(
             logger, logging.ERROR, f"일일 리포트 배치 중단: {type(error).__name__}",
             report_date=report_day, status="failed", duration_sec=round(time.monotonic() - started, 1),
-            error=type(error).__name__,
+            error_type=type(error).__name__,
         )
         return 1
 
     duration_sec = round(time.monotonic() - started, 1)
     run_path = folder / "run.json"
-    record = json.loads(run_path.read_text(encoding="utf-8")) if run_path.exists() else {}
+    try:
+        record = json.loads(run_path.read_text(encoding="utf-8")) if run_path.exists() else {}
+    except (OSError, ValueError):
+        record = {}
     steps = compact_daily_report_steps(record)
+
+    pdf_step = steps.get("pdf") or {}
+    publish_step = steps.get("publish") or {}
+    pdf_status = pdf_step.get("status", "none")
+    publish_status = publish_step.get("status", "none")
+    pdf_files = pdf_step.get("files")
+    published_files = publish_step.get("files")
+
     fatal = any((steps.get(step) or {}).get("status") == "failed" for step in ("evidence", "report", "store"))
-    has_warning = code != 0 or any(
+    pdf_missing = pdf_requested and pdf_status not in ("done", "reused")
+    has_warning = code != 0 or pdf_missing or any(
         (detail or {}).get("status") in ("failed", "deferred") for detail in steps.values()
     )
 
@@ -450,11 +513,20 @@ def run_daily_report_batch(report_day: str, folder, runner, *, logger_name: str)
         status, level = "success", logging.INFO
 
     store_status = (steps.get("store") or {}).get("status", "none")
-    pdf_count = (steps.get("publish") or steps.get("pdf") or {}).get("files", 0)
+    pdf_label = f"{pdf_files}건({pdf_status})" if pdf_files is not None else pdf_status
+    publish_label = f"{published_files}건({publish_status})" if published_files is not None else publish_status
     log_event(
         logger, level,
         f"일일 리포트 배치 완료 (date={report_day}, status={status}, store={store_status}, "
-        f"pdf={pdf_count}건, {duration_sec}s)",
-        report_date=report_day, status=status, duration_sec=duration_sec, exit_code=code, steps=steps,
+        f"pdf={pdf_label}, publish={publish_label}, {duration_sec}s)",
+        report_date=report_day,
+        status=status,
+        duration_sec=duration_sec,
+        exit_code=code,
+        pdf_status=pdf_status,
+        pdf_files=pdf_files,
+        publish_status=publish_status,
+        published_files=published_files,
+        steps=steps,
     )
     return code

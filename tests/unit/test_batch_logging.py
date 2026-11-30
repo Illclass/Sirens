@@ -133,6 +133,76 @@ class BatchLoggingTests(unittest.TestCase):
         self.assertEqual(rows[0]["job"], "moel-batch")
         self.assertEqual(rows[1]["status"], "success")
         self.assertEqual(rows[1]["level"], "INFO")
+    
+    def test_compact_daily_report_steps_redacts_db_error_message_and_keeps_type_and_sqlstate(self):
+        steps = compact_daily_report_steps({
+            "steps": {
+                "store": {
+                    "status": "failed",
+                    "seconds": 0.4,
+                    "sqlstate": "23505",
+                    "error": "UniqueViolation: duplicate key value\nDETAIL: Key (title)=(민감한-행-데이터) already exists.",
+                }
+            }
+        })
+        serialized = json.dumps(steps, ensure_ascii=False)
+        self.assertNotIn("민감한-행-데이터", serialized)
+        self.assertNotIn("error", steps["store"])
+        self.assertEqual(steps["store"]["error_type"], "UniqueViolation")
+        self.assertEqual(steps["store"]["sqlstate"], "23505")
+
+    def test_run_daily_report_batch_marks_missing_requested_pdf_as_partial(self):
+        out = StringIO()
+        with TemporaryDirectory() as temp:
+            folder = Path(temp)
+            (folder / "run.json").write_text(json.dumps({
+                "steps": {
+                    "evidence": {"status": "done", "seconds": 1.0},
+                    "report": {"status": "done", "seconds": 5.0},
+                    "pdf": {"status": "skipped", "reason": "크롬을 찾지 못했습니다(REPORT_CHROME_PATH)"},
+                    "store": {"status": "skipped", "reason": "--store 없음"},
+                }
+            }), encoding="utf-8")
+
+            with patch.dict(os.environ, {"LOG_FORMAT": "json"}), redirect_stdout(out):
+                code = run_daily_report_batch(
+                    "2026-11-30", folder, lambda: 0, logger_name="tests.daily.pdf_missing", pdf_requested=True,
+                )
+
+        self.assertEqual(code, 0)
+        rows = [json.loads(line) for line in out.getvalue().splitlines() if line.strip()]
+        self.assertEqual(rows[1]["status"], "partial")
+        self.assertEqual(rows[1]["level"], "WARN")
+        self.assertEqual(rows[1]["pdf_status"], "skipped")
+
+    def test_run_daily_report_batch_separates_created_pdfs_from_publish_failure(self):
+        out = StringIO()
+        with TemporaryDirectory() as temp:
+            folder = Path(temp)
+            (folder / "run.json").write_text(json.dumps({
+                "steps": {
+                    "pdf": {"status": "done", "seconds": 10.0, "output": "/app/data/pdf", "files": ["index.pdf", "M6.pdf"]},
+                    "publish": {"status": "failed", "seconds": 0.5, "error": "ClientError: AccessDenied bucket=secret"},
+                    "store": {"status": "inserted", "seconds": 0.8},
+                }
+            }), encoding="utf-8")
+
+            with patch.dict(os.environ, {"LOG_FORMAT": "json"}), redirect_stdout(out):
+                code = run_daily_report_batch(
+                    "2026-11-30", folder, lambda: 1, logger_name="tests.daily.publish_fail", pdf_requested=True,
+                )
+
+        self.assertEqual(code, 1)
+        rows = [json.loads(line) for line in out.getvalue().splitlines() if line.strip()]
+        self.assertEqual(rows[1]["status"], "partial")
+        self.assertEqual(rows[1]["level"], "WARN")
+        self.assertEqual(rows[1]["pdf_files"], 2)
+        self.assertEqual(rows[1]["pdf_status"], "done")
+        self.assertIsNone(rows[1]["published_files"])
+        self.assertEqual(rows[1]["publish_status"], "failed")
+        self.assertIn("pdf=2건(done)", rows[1]["message"])
+        self.assertIn("publish=failed", rows[1]["message"])
+        self.assertNotIn("bucket=secret", out.getvalue())
 
 
 if __name__ == "__main__":

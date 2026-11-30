@@ -257,8 +257,13 @@ def main(argv=None):
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
             return run_day(args, folder)
 
-    return run_daily_report_batch(args.report_date.isoformat(), folder, _run, logger_name=__name__)
-
+    return run_daily_report_batch(
+        args.report_date.isoformat(),
+        folder,
+        _run,
+        logger_name=__name__,
+        pdf_requested=bool(args.pdf or args.publish_pdf),
+    )
 
 def run_day(args, folder):
     evidence, analyses, report, pdf = (folder / "evidence.json", folder / "analyses.json", folder / "report",
@@ -393,7 +398,9 @@ def run_day(args, folder):
             with psycopg.connect(os.environ["DATABASE_URL"], connect_timeout=5) as connection:
                 stored = store_daily_report(connection, folder, **store_options)
         except (KeyError, OSError, ValueError, psycopg.Error) as error:
-            run.step("store", "failed", started, error=f"{type(error).__name__}: {error}")
+            sqlstate = getattr(error, "sqlstate", None)
+            extra = {"sqlstate": sqlstate} if sqlstate else {}
+            run.step("store", "failed", started, error=f"{type(error).__name__}: {error}", **extra)
             print(f"경고: 리포트 DB 적재 실패 ({type(error).__name__})", file=sys.stderr)
             return 1
 
