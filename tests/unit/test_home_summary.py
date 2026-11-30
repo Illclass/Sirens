@@ -85,13 +85,11 @@ class HomeSummaryTests(unittest.TestCase):
                     legacy = [{key: value for key, value in block.items() if key != "description"} for block in blocks]
                     self.assertEqual(briefing_items(legacy, target)[0]["title"], expected)
 
-    def test_selected_date_reads_the_previous_day_and_picks_one_per_section(self):
+    def test_selected_date_counts_the_previous_day_without_a_saved_block(self):
         blocks = [
             {"kind": "LEAD", "text": "먼저 확인"},
-            block("siren:a", "KOSHA_SIRENS", "지게차 부딪힘 사고", "작업자가 지게차에 부딪혀 다쳤다.",
-                  accident_date="2026-11-27"),
-            block("siren:b", "KOSHA_SIRENS", "비계 떨어짐 사고", "작업자가 비계에서 떨어져 사망.",
-                  accident_date="2026-11-26"),
+            block("siren:a", "KOSHA_SIRENS", "지게차 부딪힘 사고", "작업자가 지게차에 부딪혀 다쳤다."),
+            block("siren:b", "KOSHA_SIRENS", "비계 떨어짐 사고", "작업자가 비계에서 떨어져 사망."),
             block("siren:b", "KOSHA_SIRENS", "참조 제목", "참조 문장.", group="references", domain="M5"),
             block("document:1", "MOEL_LAWMAKING", "집무규정 행정예고", "규정을 정비하는 개정안을 예고했다."),
             block("document:2", "MOEL_PRESS", "합동 감독 결과 발표", "감독 결과를 발표했다."),
@@ -100,66 +98,40 @@ class HomeSummaryTests(unittest.TestCase):
         result = home_summary(date(2026, 11, 29), {"report_id": 7, "blocks": blocks})
 
         self.assertEqual((result["status"], result["target_date"], result["total"]), ("ready", "2026-11-28", 4))
-        self.assertEqual([topic["evidence_id"] for topic in result["topics"]], ["siren:b", "document:1", "document:2"])
-        self.assertEqual(result["topic_count"], 3)
-        self.assertEqual(result["topics"][0]["summary"], "작업자가 비계에서 떨어져 사망했다.")
-        self.assertEqual((result["topics"][0]["label"], result["topics"][0]["siren_id"]), ("사이렌", "b"))
-        self.assertTrue(result["topics"][0]["fatal"])
-        # 도넛·범례는 소식이 없는 섹션도 0건으로 싣고, '수집 현황' 문장에는 건수가 있는 섹션만 넣습니다.
-        self.assertEqual(result["sections"], [
+        # 도넛·범례는 소식이 없는 섹션도 0건으로 싣습니다. 배치 블록이 없는 이전 적재분은 이슈를 비웁니다.
+        self.assertEqual(result["counts"], [
             {"key": "news", "label": "중대재해 뉴스", "count": 0}, {"key": "siren", "label": "사이렌", "count": 2},
             {"key": "law", "label": "법령", "count": 1}, {"key": "moel", "label": "고용노동부 소식", "count": 1},
         ])
-        self.assertEqual(result["collection"], "사이렌 2건, 법령 1건, 고용노동부 소식 1건을 모았습니다.")
+        self.assertEqual((result["issues"], result["generated"]), ([], False))
 
-    def test_fatal_news_comes_before_other_sections(self):
-        blocks = [
-            block("document:1", "MOEL_LAWMAKING", "집무규정 행정예고", "규정을 정비한다."),
-            block("siren:a", "KOSHA_SIRENS", "지게차 부딪힘 사고", "작업자가 다쳤다."),
-            block("document:9", "NAVER_NEWS", "공사장 추락 사고", "작업자가 떨어져 숨졌다."),
-            block("document:2", "MOEL_PRESS", "감독 결과 발표", "결과를 발표했다."),
-        ]
-        topics = home_summary(date(2026, 11, 29), {"report_id": 1, "blocks": blocks})["topics"]
+    def test_saved_block_is_the_screen_value(self):
+        saved = {"kind": "HOME_SUMMARY", "version": 2, "target_date": "2026-11-28", "total": 3,
+                 "counts": [{"key": "siren", "label": "사이렌", "count": 3}],
+                 "issues": [{"rank": 1, "type": "accident", "title": "추락 사고"}], "generated": True, "model": "m"}
+        old = {**saved, "version": None, "target_date": "2026-11-28", "total": 99}
+        result = home_summary(date(2026, 11, 29), {"report_id": 1, "blocks": [old, saved]})
 
-        self.assertEqual([topic["section"] for topic in topics], ["news", "siren", "law", "moel"])
-
-    def test_day_without_news_keeps_zero_counts(self):
-        result = home_summary(date(2026, 11, 29), {"report_id": 1, "blocks": []})
-
-        self.assertEqual((result["status"], result["total"], result["topic_count"]), ("ready", 0, 0))
-        self.assertEqual([section["count"] for section in result["sections"]], [0, 0, 0, 0])
-        self.assertEqual(result["collection"], "새로 모은 소식이 없습니다.")
+        self.assertEqual((result["total"], result["issues"], result["generated"]), (3, saved["issues"], True))
 
     def test_long_first_sentence_is_shortened_instead_of_left_blank(self):
         long_sentence = "개정안은 " + "사업주가 지켜야 할 안전보건 조치와 서식, 위임 규정을 정비하고 " * 8 + "행정예고했다."
         blocks = [block("document:1", "MOEL_LAWMAKING", "집무규정 행정예고", long_sentence)]
-        summary = home_summary(date(2026, 11, 29), {"report_id": 1, "blocks": blocks})["topics"][0]["summary"]
+        summary = briefing_items(blocks, date(2026, 11, 28))[0]["summary"]
 
         self.assertGreater(len(long_sentence), 240)  # 브리핑은 이 문장을 싣지 않습니다.
         self.assertTrue(summary.startswith("개정안은 사업주가"))
         self.assertTrue(summary.endswith("…"))
-        self.assertLessEqual(len(summary), 121)
-
-    def test_only_accident_news_is_marked_fatal(self):
-        blocks = [
-            block("document:1", "MOEL_PRESS", "중대재해 사망사고 감축 대책 발표", "사망사고를 줄이기 위한 대책을 발표했다."),
-            block("document:2", "MOEL_LAWMAKING", "집무규정 행정예고", "규정을 정비한다."),
-            block("siren:a", "KOSHA_SIRENS", "지게차 부딪힘 사고", "작업자가 다쳤다."),
-        ]
-        topics = home_summary(date(2026, 11, 29), {"report_id": 1, "blocks": blocks})["topics"]
-
-        self.assertEqual([(topic["section"], topic["fatal"]) for topic in topics],
-                         [("siren", False), ("law", False), ("moel", False)])
+        self.assertLessEqual(len(summary), 120)
 
     def test_missing_daily_report_is_preparing(self):
         connection = MagicMock()
         connection.execute.return_value.fetchone.return_value = None
         result = load_home_summary(connection, date(2026, 11, 29))
 
-        self.assertEqual((result["status"], result["report_id"], result["collection"], result["topics"]),
-                         ("preparing", None, None, []))
+        self.assertEqual((result["status"], result["report_id"], result["issues"]), ("preparing", None, []))
         self.assertEqual((result["date"], result["target_date"]), ("2026-11-29", "2026-11-28"))
-        self.assertEqual([section["count"] for section in result["sections"]], [0, 0, 0, 0])
+        self.assertEqual([section["count"] for section in result["counts"]], [0, 0, 0, 0])
         self.assertEqual(connection.execute.call_args.args[1], (date(2026, 11, 29),))
 
 

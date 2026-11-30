@@ -278,11 +278,12 @@ def store_daily_report(connection, folder, *, pdf_keys=None):
     domains = load_routing()["domains"]
     paragraphs = build_paragraphs(bundle, payload)
     unassigned = unassigned_paragraphs(bundle, payload)
-    # 배치가 만든 홈 AI 요약은 전사(DAILY) 본문에만 붙입니다. 생성에 실패해 파일이 없으면 붙이지 않습니다.
+    # 배치가 만든 홈 AI 요약은 전사(DAILY) 본문에만 붙입니다. 파일이 없거나, 다른 날짜이거나,
+    # 이전 형식(generated 없음)으로 만든 파일이면 붙이지 않습니다.
     home_path = folder / HOME_SUMMARY_FILE
     home = json.loads(home_path.read_text(encoding="utf-8")) if home_path.exists() else None
     home_blocks = ([home_summary_block(home)]
-                   if home and home["source"]["target_date"] == bundle["period"]["end"] else [])
+                   if home and "generated" in home and home["source"]["target_date"] == bundle["period"]["end"] else [])
     results = {}
     content_count = 0
 
