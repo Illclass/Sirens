@@ -1,0 +1,164 @@
+"""에이전트 브리핑 사고 보고서를 씁니다(모델).
+
+사고 한 건마다 근거를 모읍니다.
+- 사고 에이전트(app.agents.incident)의 조사: 사고 설명·검증 기사·법령 조문·유사 사고·판결·추세
+- 데이터 패턴(agent_patterns): 최근 1년 공개 사이렌 사고의 반복·업종·시간대, 재해조사보고서의 반복 원인·대책과 대표 사례 원문
+- 공식 통계(agent_statistics): 같은 유형의 올해 증감·계절성·전망
+이 근거로 핵심 발견(숫자와 의미)·원인 분석·대표 사례·예방·회사 영향·담당자가 챙길 일을 보고서체로 씁니다.
+
+문장마다 인용한 근거가 있는지, 숫자가 인용한 근거에 그대로 있는지 write_with_evidence가 검사하고,
+통과하지 못한 문장은 보고서에서 빼고 dropped에 남깁니다.
+"""
+from contextlib import nullcontext
+from datetime import date
+
+from pydantic import BaseModel
+
+from app.agents.evidence import Evidence, Trace
+from app.agents.incident import investigate_incident
+from app.agents.llm import DEFAULT_MODEL, make_client
+from app.agents.writing import write_with_evidence
+from app.reports.agent_patterns import build_patterns, pattern_evidence
+
+STATISTICS_EVIDENCE = "stat:agent"
+QUARTER_NAMES = {1: "1분기(1~3월)", 2: "2분기(4~6월)", 3: "3분기(7~9월)", 4: "4분기(10~12월)"}
+REPORT_GOAL = """안전 담당자가 읽는 사고 분석 보고서를 보고서체 평서문("~다")으로 쓴다. 비유·감탄·수사적 표현을 쓰지 않는다.
+한 문장은 한 가지 사실이나 판단만 담고, 숫자는 근거에 적힌 그대로 쓴다.
+분석의 중심은 데이터 패턴이다. pattern:sirens(최근 1년 공개 사이렌 사고), pattern:cases(재해조사보고서 반복 원인·대책),
+case:<번호>(대표 재해조사보고서 원문)를 적극 인용해, 이 사고가 반복되는 패턴 안에 있는지 밖에 있는지와 그 의미를 짚는다.
+- title: 지역·작업·사고 형태를 담은 제목(25자 이내, 숫자 없이). 예: "거제 조선소 비계 자재 유도 중 추락".
+- headline: 핵심 발견 한 줄 1개(60자 이내). 사실과 숫자로 쓴다. 예: "최근 1년 비계 추락 17건은 모두 건설업, 이번은 조선업 현장".
+- summary: 사고 개요 1개. 언제·어디서·어떤 작업 중·어떤 피해였는지 1~2문장. 검증 기사에 작업 경위가 있으면 "보도에 따르면"으로 덧붙인다.
+- findings: 핵심 발견 3개. 각각 숫자 하나 이상과 그 의미를 2문장으로 쓴다. 다음에서 고른다:
+  ① 같은 유형·같은 작업 사고가 얼마나 반복됐나(공개 사이렌 사고 기준임을 밝힌다)
+  ② 이번 사고가 업종·시간대·달 패턴과 같은지 다른지, 다르면 왜 주목해야 하나
+  ③ 재해조사보고서에서 가장 많이 반복된 원인 요인과 그 비중(○건 중 ○건)
+  ④ 공식 통계(stat:agent)의 올해 증감·전망
+- causes: 원인 분석 1개(3~4문장). 재해조사보고서에서 반복된 원인 요인을 이번 사고의 작업에 대입해 직접 원인 → 관리 공백 순으로 쓰고,
+  추정임을 밝힌다("~했을 가능성이 크다"). 대표 사례의 재해발생 과정에서 확인되는 공통 단계(예: 작업 위치를 옮기는 중)를 근거로 든다.
+- cases: 대표 재해조사 사례 1~2개. 사례마다 무슨 작업 중 어떻게 사고가 났는지, 조사에서 확인된 원인, 보고서가 제시한 대책을 2~3문장으로 쓴다.
+- prevention: 예방 조치 2~3개. 재해조사보고서 예방대책에서 반복된 조치를 우선하고, 이번 작업에 맞게 한 문장씩 쓴다.
+- impact: 회사에 주는 영향 1~2개. 이 작업에 적용되는 법령 의무, 비슷한 사고의 처벌 수준(판결 근거가 있을 때만), 공식 통계 흐름에서 고른다.
+- checklist: 안전 담당자가 이번 주에 챙길 일 3개. "~을 점검한다"처럼 행동으로 끝나는 한 문장씩. 사내 현황은 추정하지 않는다.
+- "안전수칙 미준수", "안전관리 소홀"처럼 모든 사고에 해당하는 일반론은 쓰지 않는다. 근거가 없는 항목은 빈 배열로 두고 gaps에 쓴다."""
+
+
+class Finding(BaseModel):
+    text: str
+    evidence_ids: list[str]
+
+
+class AgentCaseReport(BaseModel):
+    title: str
+    headline: list[Finding]
+    summary: list[Finding]
+    findings: list[Finding]
+    causes: list[Finding]
+    cases: list[Finding]
+    prevention: list[Finding]
+    impact: list[Finding]
+    checklist: list[Finding]
+    gaps: list[str]
+
+
+SECTIONS = ("headline", "summary", "findings", "causes", "cases", "prevention", "impact", "checklist")
+
+
+def statistics_evidence(statistics, official_type):
+    """공식 통계에서 이 사고 유형의 숫자를 근거 하나로 만듭니다. 연결된 공식 유형이 없거나 통계가 없으면 None입니다."""
+
+    if not statistics or not official_type:
+        return None
+
+    item = next((entry for entry in statistics["accident_types"]["all"] if entry["name"] == official_type), None)
+
+    if item is None:
+        return None
+
+    basis = statistics["basis"]
+    period = f"{basis['year']}년 1~{basis['quarter'] * 3}월"
+    lines = []
+
+    if item["year_to_date"]:
+        change = item["year_to_date"]
+        rate = f"({change['rate']:+}%)" if change["rate"] is not None else ""
+        lines.append(f"{period} 사망 {change['current']}명, 전년 같은 기간 {change['previous']}명, "
+                     f"증감 {change['change']:+}명{rate}")
+
+    if item["annual"]:
+        lines.append("연간 사망: " + ", ".join(
+            f"{value['year']}년 {value['fatalities']}명({'확정' if value['kind'] == 'final' else '잠정'})"
+            for value in item["annual"]))
+
+    if item["seasonality"]:
+        peak = item["seasonality"]["peak_quarter"]
+        lines.append(f"많이 발생하는 분기: {QUARTER_NAMES[peak]}, 연간의 {item['seasonality']['shares'][peak - 1]}%")
+
+    this_year = item["forecast"]["this_year"]
+
+    if this_year:
+        lines.append(f"{basis['year']}년 연간 사망 전망 {this_year['low']}~{this_year['high']}명"
+                     f"(지난 {this_year['basis_years']}개 해 분기 비율 기준)")
+
+    if not lines:
+        return None
+
+    return Evidence(evidence_id=STATISTICS_EVIDENCE, kind="statistics",
+                    title=f"고용노동부 사고사망 통계 · {official_type} · 전체 업종 ({basis['year']}년 {basis['quarter']}분기 잠정 기준)",
+                    text="\n".join(lines), source_url=(basis["source_urls"] or [None])[0],
+                    metadata={"category": official_type})
+
+
+def _title_check(report):
+    """제목은 근거 검사를 받지 않는 칸이라 숫자를 막고 길이를 제한합니다. 어기면 빈 값으로 둡니다."""
+
+    title = report.title if report.title and not any(ch.isdigit() for ch in report.title) and len(report.title) <= 30 else ""
+    return report.model_copy(update={"title": title})
+
+
+def write_case_report(investigation, statistics=None, official_type=None, patterns=None, *, client=None,
+                      model=DEFAULT_MODEL):
+    """사고 에이전트 조사 결과로 보고서를 씁니다.
+
+    입력: investigation(investigate_incident 결과), statistics(agent_statistics.build_statistics 결과),
+          official_type(공식 통계 유형), patterns(agent_patterns.build_patterns 결과), client·model(OpenAI)
+    출력: {"report": AgentCaseReport dict, "dropped": [...], "evidence": {근거 ID: 근거 dict}}
+          evidence는 보고서가 인용한 근거만 담아 화면의 근거 링크에 씁니다.
+    """
+
+    trace = Trace(evidence={item["evidence_id"]: Evidence.model_validate(item)
+                            for item in investigation["trace"]["evidence"]})
+    stat = statistics_evidence(statistics, official_type)
+
+    if stat:
+        trace.evidence[stat.evidence_id] = stat
+
+    # 재해조사 대표 사례는 사고 에이전트가 찾은 같은 사례보다 원문(재해발생 과정·원인·대책)이 많아 덮어씁니다.
+    for item in pattern_evidence(patterns) if patterns else []:
+        trace.evidence[item.evidence_id] = item
+
+    state = {"subject": investigation["subject"], "trace": trace,
+             "assessments": [{"incident_briefing": investigation["briefing"]}]}
+
+    with nullcontext(client) if client else make_client(model) as active:
+        report, dropped = write_with_evidence(active, model, REPORT_GOAL, state, AgentCaseReport)
+
+    report = _title_check(report)
+    cited = {key for name in SECTIONS for item in getattr(report, name) for key in item.evidence_ids}
+    return {"report": report.model_dump(), "dropped": dropped,
+            "evidence": {key: trace.evidence[key].model_dump() for key in sorted(cited) if key in trace.evidence}}
+
+
+def build_case_report(connection, case, statistics=None, *, client=None, model=DEFAULT_MODEL, as_of=None):
+    """사고 한 건을 조사하고 보고서까지 씁니다. 출력은 write_case_report 결과에 사고 정보와 조사 메타를 더한 dict입니다."""
+
+    with nullcontext(client) if client else make_client(model) as active:
+        investigation = investigate_incident(connection, case["siren_id"], client=active, model=model, as_of=as_of)
+        patterns = build_patterns(connection, case, as_of or date.today())
+        written = write_case_report(investigation, statistics, case.get("official_type"), patterns,
+                                    client=active, model=model)
+
+    return {**written, "patterns": patterns, "siren_id": case["siren_id"], "accident_type": case.get("accident_type"),
+            "official_type": case.get("official_type"),
+            "investigation": {"model": investigation["model"], "stop_reason": investigation["stop_reason"],
+                              "dropped": investigation["dropped"]}}
