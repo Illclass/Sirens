@@ -13,9 +13,13 @@ import com.safesiren.backend.content.dto.ContentListRow;
 import com.safesiren.backend.content.entity.ContentType;
 import com.safesiren.backend.content.repository.ContentRepository;
 import com.safesiren.backend.content.repository.ContentRepository.TypeCountRow;
+import com.safesiren.backend.content.dto.ContentCalendarResponse;
+import com.safesiren.backend.content.repository.ContentRepository.CalendarCountRow;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
+import java.time.YearMonth;
+import java.util.Map;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -131,6 +135,53 @@ class ContentServiceTest {
                 .hasSize(4);
     }
 
+    // ===== CONTENT-08 홈 달력 =====
+
+    @Test
+    void 달력은_그달_1일_0시부터_다음달_1일_0시까지_조회_12월은_다음해로() {
+        given(contentRepository.countByDayAndType(any(), any())).willReturn(List.of());
+
+        contentService.getCalendar(YearMonth.of(2026, 11));
+        contentService.getCalendar(YearMonth.of(2026, 12));
+
+        verify(contentRepository).countByDayAndType("2026-11-01T00:00+09:00", "2026-12-01T00:00+09:00");
+        verify(contentRepository).countByDayAndType("2026-12-01T00:00+09:00", "2027-01-01T00:00+09:00");
+    }
+
+    @Test
+    void 달력은_날짜별로_묶고_4종을_0으로_채우고_합계를_냄() {
+        given(contentRepository.countByDayAndType(any(), any())).willReturn(List.of(
+                calendarRow("2026-11-26", "MOEL", 2), // 순서가 섞여 와도 날짜순으로
+                calendarRow("2026-11-01", "NEWS", 3),
+                calendarRow("2026-11-01", "MOEL", 2)));
+
+        ContentCalendarResponse res = contentService.getCalendar(YearMonth.of(2026, 11));
+
+        assertThat(res.month()).isEqualTo("2026-11");
+        assertThat(res.total()).isEqualTo(7); // totalByType 합
+        assertThat(res.totalByType()).containsExactlyInAnyOrderEntriesOf(Map.of(
+                ContentType.NEWS, 3L, ContentType.LAW, 0L, ContentType.MOEL, 4L, ContentType.SIREN, 0L));
+
+        assertThat(res.days()).extracting(ContentCalendarResponse.Day::date)
+                .containsExactly(LocalDate.of(2026, 11, 1), LocalDate.of(2026, 11, 26)); // 날짜 오름차순
+        ContentCalendarResponse.Day first = res.days().get(0);
+        assertThat(first.total()).isEqualTo(5);
+        assertThat(first.countByType()).containsExactlyInAnyOrderEntriesOf(Map.of(
+                ContentType.NEWS, 3L, ContentType.LAW, 0L, ContentType.MOEL, 2L, ContentType.SIREN, 0L));
+    }
+
+    @Test
+    void 소식이_없는_달은_days_가_비고_숫자는_모두_0() {
+        given(contentRepository.countByDayAndType(any(), any())).willReturn(List.of());
+
+        ContentCalendarResponse res = contentService.getCalendar(YearMonth.of(2030, 1));
+
+        assertThat(res.days()).isEmpty();
+        assertThat(res.total()).isZero();
+        assertThat(res.totalByType()).containsExactlyInAnyOrderEntriesOf(Map.of(
+                ContentType.NEWS, 0L, ContentType.LAW, 0L, ContentType.MOEL, 0L, ContentType.SIREN, 0L));
+    }
+
     // ===== 테스트용 도우미 =====
 
     /** 목록·건수 둘 다 빈 결과를 돌려주도록 설정 (넘긴 값만 검사할 때 사용) */
@@ -158,4 +209,14 @@ class ContentServiceTest {
             public Long getCount() { return count; }
         };
     }
+
+    /** 가짜 달력 한 줄 (날짜·종류·건수) */
+    private static CalendarCountRow calendarRow(String day, String type, long count) {
+        return new CalendarCountRow() {
+            public LocalDate getDay() { return LocalDate.parse(day); }
+            public String getType() { return type; }
+            public Long getCount() { return count; }
+        };
+    }
+
 }
