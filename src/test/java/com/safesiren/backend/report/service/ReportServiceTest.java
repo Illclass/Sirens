@@ -1,7 +1,6 @@
 package com.safesiren.backend.report.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.mock;
 
@@ -11,7 +10,6 @@ import com.safesiren.backend.report.entity.Report;
 import com.safesiren.backend.report.entity.ReportType;
 import com.safesiren.backend.report.repository.ReportContentRepository;
 import com.safesiren.backend.report.repository.ReportRepository;
-import com.safesiren.backend.siren.repository.SirenRepository;
 import com.safesiren.backend.workdomain.repository.WorkDomainRepository;
 import java.time.LocalDate;
 import java.util.List;
@@ -35,16 +33,10 @@ class ReportServiceTest {
     private ReportContentRepository reportContentRepository;
 
     @Mock
-    private SirenRepository sirenRepository;
-
-    @Mock
     private WorkDomainRepository workDomainRepository;
 
     @Mock
     private S3UrlService s3UrlService;
-
-    @Mock
-    private ReportBodyParser reportBodyParser;
 
     @InjectMocks
     private ReportService reportService;
@@ -90,7 +82,6 @@ class ReportServiceTest {
         given(report.getDomainCode()).willReturn(domainCode);
         given(report.getPdfKey()).willReturn(pdfKey);
         given(reportRepository.findById(101L)).willReturn(Optional.of(report));
-        given(reportBodyParser.parse(any(), any())).willReturn(List.of());
         given(reportContentRepository.findItems(101L)).willReturn(List.of());
     }
 }
