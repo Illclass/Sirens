@@ -63,9 +63,14 @@ class CustomReportLayoutTests(unittest.TestCase):
 
             self.assertEqual(sorted(path.name for path in output.glob("*.html")), ["M5.html", "index.html"])
 
-        # 마감 알림만 있는 분야는 리포트를 만듭니다.
+        # 마감 알림이나 검토 후보만 있는 분야는 새 소식이 없으므로 리포트를 만들지 않습니다.
         bundle["reports"]["M3"]["deadline_reminders"] = [{"evidence_id": "document:ra", "days_remaining": 1,
                                                           "routing_status": "suggested"}]
+        bundle["reports"]["M3"]["review"] = [{"evidence_id": "document:ra"}]
+        self.assertEqual(published_domains(bundle), ["M5"])
+
+        # 참고 항목이 하나라도 있으면 리포트를 만듭니다.
+        bundle["reports"]["M3"]["references"] = [{"evidence_id": "document:ra"}]
         self.assertEqual(published_domains(bundle), ["M5", "M3"])
 
     def test_store_saves_custom_rows_and_pdf_keys_only_for_published_domains(self):
