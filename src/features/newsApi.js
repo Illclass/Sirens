@@ -1,5 +1,20 @@
 import { apiClient } from "../api/client";
-import { render } from "./workspace.js";
+import { render as renderNow } from "./workspace.js";
+
+// 검색창에 입력하는 중에 서버 응답으로 화면이 다시 그려져도 커서가 사라지지 않게 한다
+function render() {
+  const input = document.getElementById("newsSearch");
+  const focused = Boolean(input) && document.activeElement === input;
+  const start = focused ? input.selectionStart : 0;
+  const end = focused ? input.selectionEnd : 0;
+  renderNow();
+  if (!focused) return;
+  const next = document.getElementById("newsSearch");
+  if (next && document.activeElement !== next) {
+    next.focus({ preventScroll: true });
+    if (start != null && end != null) next.setSelectionRange(start, end);
+  }
+}
 
 const PAGE_SIZE = 10;
 const MAX_LISTS = 50;
@@ -15,6 +30,7 @@ export const isServerNews = () => !demoMode;
 
 const lists = new Map();
 const details = new Map();
+const related = new Map(); // 사이렌 연관 뉴스·법령 (소식 번호별)
 let counts = null;
 let todayCounts = null;
 let todayCountsDate = ""; // 집계한 날짜. 자정이 지나면 다시 센다
@@ -46,6 +62,7 @@ export function clearNewsCache() {
   timer = null;
   lists.clear();
   details.clear();
+  related.clear();
   counts = null;
   todayCounts = null;
   todayCountsDate = "";
@@ -222,5 +239,48 @@ export function getDetail(article) {
     .finally(() => {
       if (g === gen) render();
     });
+  return entry;
+}
+
+// 연관 뉴스(CONTENT-07)와 연관 법령(CONTENT-06). 한쪽이 실패해도 다른 쪽은 보여 줍니다
+async function loadRelated(id, key, g) {
+  // 한쪽만 실패해 재시도할 때는 이미 성공한 쪽을 다시 요청하지 않고 그대로 둡니다
+  const prev = related.get(key);
+  const bothOk = prev?.news.status === "ok" && prev?.laws.status === "ok";
+  const keep = (part) => !bothOk && prev?.[part]?.status === "ok";
+  const [news, laws] = await Promise.allSettled([
+    keep("news") ? Promise.resolve(null) : apiClient.get(`/contents/${id}/related-contents`),
+    keep("laws") ? Promise.resolve(null) : apiClient.get(`/contents/${id}/related-laws`),
+  ]);
+  if (g !== gen) return;
+  // 실패해도 이전에 성공한 데이터가 있으면 덮어쓰지 않습니다
+  const pick = (r, old) =>
+    r.status === "fulfilled"
+      ? r.value === null
+        ? old
+        : { status: "ok", items: Array.isArray(r.value.data?.data) ? r.value.data.data : [] }
+      : old?.status === "ok"
+        ? old
+        : { status: "error", items: [] };
+  related.set(key, { news: pick(news, prev?.news), laws: pick(laws, prev?.laws), at: Date.now(), loading: false });
+  render();
+}
+
+export function getRelated(article) {
+  syncToken();
+  const key = String(article.id);
+  const hit = related.get(key);
+  if (hit) {
+    const failed = hit.news.status === "error" || hit.laws.status === "error";
+    const stale = !hit.loading && (Date.now() - hit.at > (failed ? RETRY_AFTER_MS : DETAIL_TTL_MS));
+    if (!stale) return hit;
+    // 갱신하는 동안에는 이전 결과를 그대로 보여 줍니다
+    related.set(key, { ...hit, loading: true });
+    loadRelated(article.id, key, gen);
+    return hit;
+  }
+  const entry = { news: { status: "loading", items: [] }, laws: { status: "loading", items: [] }, at: Date.now(), loading: true };
+  related.set(key, entry);
+  loadRelated(article.id, key, gen);
   return entry;
 }
