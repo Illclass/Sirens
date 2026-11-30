@@ -1,6 +1,6 @@
 # SafeSiren AI
 
-중대재해 사이렌, 산업재해 뉴스, 고용노동부 자료와 안전보건 법령을 수집해 PostgreSQL에 저장합니다. 수집한 근거로 전사 안전보건 일일 브리핑과 M1~M7 담당자 맞춤 리포트를 만듭니다. DB에 적재한 리포트는 FastAPI로 조회할 수 있습니다.
+중대재해 사이렌, 산업재해 뉴스, 고용노동부 자료와 안전보건 법령을 수집해 PostgreSQL에 저장합니다. 수집한 근거로 전사 안전보건 일일 브리핑과 M1~M7 담당자 맞춤 리포트를 만듭니다.
 
 ## 시작하기
 
@@ -39,19 +39,6 @@ python -B -m scripts.reports.run_daily --report-date 2026-11-27
 - `--store`는 전사 `DAILY`와 분야별 `CUSTOM` 리포트, 인용 근거와 분야 배정을 DB에 저장합니다. 요청한 분석이나 최근 동향이 미완료면 적재를 보류합니다. 같은 날짜의 본문과 근거가 바뀌면 DB를 갱신합니다. 적재 결과는 다음 리포트의 최근 동향 생성에 쓰입니다.
 - `--store --publish-pdf`는 PDF를 생성해 S3에 올리고 `report.pdf_key`에 객체 키를 저장합니다. `REPORT_PUBLISH_PDF=1`이면 `--store` 실행 시 발행하고, `--no-publish-pdf`로 해당 실행의 발행을 끌 수 있습니다. PDF 발행이 실패하면 본문은 적재하고 실행은 종료 코드 `1`을 반환합니다.
 
-## 조회 API
-
-```bash
-python -m pip install -r requirements-api.txt
-python -m uvicorn app.api.main:app --host 0.0.0.0 --port 8000 --proxy-headers
-```
-
-조회 API는 `DATABASE_URL`로 DB에 연결합니다. `/ai/docs`에서 경로·응답 예시를 확인하고 호출할 수 있습니다.
-
-- `GET /ai/health`는 프로세스를, `GET /ai/health/db`는 DB 연결을 확인합니다. DB 확인이 실패하면 `503`을 반환합니다.
-- `GET /ai/reports/daily?date=YYYY-MM-DD`는 전사 `DAILY` 요약, 분야별 항목 수, 최근 동향을 반환합니다. `date`를 생략하면 가장 최근 리포트를 조회합니다.
-- `GET /ai/reports/daily/{date}/{domain}`은 M1~M7 중 지정한 분야의 `CUSTOM` 리포트를 반환합니다. 분야별 행이 없는 이전 날짜는 `DAILY`에서 해당 분야를 조회합니다.
-
 ## 수집·적재
 
 아래 모듈은 `python -B -m <모듈>`로 실행합니다. 세부 옵션은 각 명령의 `--help`를 참고하세요.
@@ -62,6 +49,7 @@ python -m uvicorn app.api.main:app --host 0.0.0.0 --port 8000 --proxy-headers
 | 기존 사이렌의 법령 연결 보완 | `scripts.sirens.link_laws --backfill` |
 | 독립 중대재해 뉴스 | `scripts.news.collect --save --days 3` |
 | 송치·기소·판결 뉴스 | `scripts.news.collect --save --verdicts --days 7 --max-pages 2` |
+| 고용노동부 수집 배치 전체 | `scripts.moel.run` |
 | 고용노동부 보도자료 | `scripts.moel.press.run` |
 | 최근 제·개정 법령 / 입법·행정예고 | `scripts.moel.revision.run` / `scripts.moel.lawmaking.run` |
 | 훈령·예규·고시 / 재해조사보고서 | `scripts.moel.instruction.run` / `scripts.moel.investigation.run pipeline` |
@@ -74,19 +62,22 @@ python -m uvicorn app.api.main:app --host 0.0.0.0 --port 8000 --proxy-headers
 
 판결 뉴스는 같은 사건 보도를 한 건만 남기고, 기사에 다시 적힌 원래 사고(날짜·지역·재해유형)로 사이렌과 독립 사고 기사에 `VERDICT_NEWS` 관계로 연결합니다. 리포트에서는 '판결·수사' 섹션에 1심 이상은 M1 주 담당·M2 참조, 송치·기소·구형은 M1 참조로 나오고, 사고 심층 분석은 유사 사고에 연결된 처분을 함께 봅니다.
 
+## 홈 AI 요약
+
+홈에서 선택한 날짜를 전사 일일 리포트의 발행일(`report_date`)로 조회합니다. 예를 들어 11월 29일을 선택하면 기존 `GET /ai/reports/daily?date=2026-11-29`로 11월 28일 자료를 바탕으로 작성한 리포트의 요약을 읽습니다. 현재 응답의 `summary`는 리포트의 ‘먼저 확인’ 항목 제목을 담습니다.
+
 ## 배포
 
-`main`에 배포 대상 변경을 푸시하면 GitHub Actions가 테스트를 실행한 뒤 변경된 이미지를 ECR에 푸시하고 EKS `u2-3` 네임스페이스에 반영합니다. 워크플로를 수동 실행하면 배치와 API 이미지를 모두 빌드합니다. [배포 워크플로](.github/workflows/deploy.yml)
+`main`에 배포 대상 변경을 푸시하면 GitHub Actions가 테스트를 실행한 뒤 변경된 이미지를 ECR에 푸시하고 EKS `u2-3` 네임스페이스에 반영합니다. 워크플로를 수동 실행하면 배치를 빌드합니다. [배포 워크플로](.github/workflows/deploy.yml)
 
 - 배치 이미지(`Dockerfile`)는 `sirens-batch-cron`, `moel-batch-cron`, 그리고 생성된 경우 `daily-report-cron`에 배포합니다.
-- 조회 API 이미지(`Dockerfile.api`)는 전용 의존성으로 빌드합니다. `fastapi-deploy`가 있으면 `fastapi` 컨테이너 이미지를 교체하고 롤아웃 완료를 확인합니다. 서비스는 `fastapi-svc:8000`이며, 헬스체크에는 `/ai/health`와 `/ai/health/db`를 사용합니다. API 자체 인증이 없으므로 클러스터 내부 또는 IP 제한이 적용된 Ingress로 접근합니다.
 
 설계·검증 산출물과 리포트 예시는 [산출물 문서](docs/README.md), 수집 상태와 로컬 산출물은 [데이터 안내](data/README.md)에 있습니다.
 
 ## 테스트
 
 ```bash
-python -m pip install -r requirements.txt -r requirements-api.txt
+python -m pip install -r requirements.txt
 python -B -m tests
 ```
 

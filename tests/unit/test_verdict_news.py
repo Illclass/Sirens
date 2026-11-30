@@ -10,7 +10,15 @@ from app.news.verdicts import (
     Defendant, VerdictAccident, VerdictExtraction, candidate_title, extract_verdict, known_case_in_title, same_case,
     verdict_summary,
 )
-from app.reports.evidence import VERDICT_FEED, _assign, _match_routes, load_routing
+from app.reports.evidence import (
+    VERDICT_FEED,
+    _assign,
+    _company_only,
+    _domain_routes,
+    _match_routes,
+    _read_verdict_sources,
+    load_routing,
+)
 
 
 BODY = ("전주지법 군산지원은 24일 중대재해처벌법 위반 혐의로 기소된 세아베스틸 전 대표이사에게 징역 2년에 집행유예 3년을, "
@@ -111,19 +119,74 @@ class VerdictMatchingTests(unittest.TestCase):
         self.assertEqual(matching_accidents(self.connection(sirens, []), month.model_copy(update={"kind": None})), [])
 
 
+def rules_domains(rules):
+    return sorted({domain for rule in rules.values() for domain in (rule["primary"], *rule["references"])})
+
+
 class VerdictRoutingTests(unittest.TestCase):
-    def test_court_decisions_go_to_m1_and_m2_but_early_stages_are_m1_references(self):
+    def test_linked_accidents_without_date_or_region_do_not_write_none(self):
+        cursor = MagicMock()
+        cursor.fetchall.return_value = [{
+            "summary": "세아베스틸 1심", "verdict_news": {"evidence": "법원은 징역 1년을 선고했다."},
+            "verdict_accidents": [
+                {"kind": "news", "accident_date": None, "region": "경기 화성시", "text": "작업자 끼임 사망"},
+                {"kind": "news", "accident_date": None, "region": None, "text": "추락 사고"},
+                {"kind": "siren", "accident_date": "2024-03-02", "region": "충북 청주시", "text": "끼임 사망"},
+            ],
+        }]
+
+        body = _read_verdict_sources(cursor, date(2026, 11, 27), date(2026, 11, 27))[0]["body_text"]
+
+        self.assertNotIn("None", body)
+        self.assertIn("연결된 원래 사고: 경기 화성시 · 작업자 끼임 사망", body)
+        self.assertIn("연결된 원래 사고: 추락 사고", body)
+        self.assertIn("연결된 원래 사고: 2024-03-02 충북 청주시 · 끼임 사망", body)
+
+    def test_court_decisions_go_to_m1_only_and_early_stages_stay_out_of_domain_reports(self):
         rules = load_routing()["rules"]
 
-        for stage, expected in (("1심", {"M1": "primary", "M2": "references"}), ("송치", {"M1": "references"})):
+        for stage, expected in (("1심", {"M1": "primary"}), ("송치", {})):
             with self.subTest(stage=stage):
                 codes, matches = _match_routes({"feed": VERDICT_FEED, "verdict_news": {"stage": stage}}, rules)
                 reports = {domain: {"primary": [], "references": [], "review": []} for domain in ("M1", "M2", "M5")}
-                _assign(reports, "document:1", rules, codes, matches)
+
+                if not _company_only(codes, matches, rules):
+                    _assign(reports, "document:1", rules, codes, matches)
 
                 placed = {domain: group for domain, report in reports.items() for group, items in report.items() if items}
                 self.assertEqual(placed, expected)
 
+    def test_accidents_are_company_briefing_only(self):
+        rules = load_routing()["rules"]
+
+        for feed in ("KOSHA_SIRENS", "NAVER_NEWS", "MOEL_ACCIDENT_INVESTIGATION"):
+            with self.subTest(feed=feed):
+                codes, matches = _match_routes({"feed": feed, "title": "추락 사망", "siren_id": "1"}, rules)
+                self.assertTrue(_company_only(codes, matches, rules))
+
+        codes, matches = _match_routes({"feed": "MOEL_LAWMAKING", "title": "위험성평가 고시 개정"}, rules)
+        self.assertFalse(_company_only(codes, matches, rules))
+
+    def test_accident_response_laws_are_common_work_and_skip_domain_reports(self):
+        rules = load_routing()["rules"]
+
+        def placed(title, details=""):
+            source = {"feed": "MOEL_LAWMAKING", "title": title, "purpose": details, "major_changes": ""}
+            codes, matches = _match_routes(source, rules)
+            reports = {domain: {"primary": [], "references": [], "review": []} for domain in rules_domains(rules)}
+
+            if not _company_only(codes, matches, rules):
+                _assign(reports, "document:1", rules, *_domain_routes(codes, matches, rules))
+
+            return {domain: group for domain, report in reports.items() for group, items in report.items() if items}
+
+        # 중대재해처벌법·비상대응은 모든 담당자의 공통 업무라 전사 브리핑에만 싣습니다(판결 규칙에도 걸리지 않음).
+        self.assertEqual(placed("중대재해처벌법 시행령 일부개정령안 입법예고"), {})
+        self.assertEqual(placed("비상대응 매뉴얼 개정"), {})
+        # 산업안전 법령 제·개정(M2)이 함께 걸리면 그 규칙으로만 배정하고, M5는 위험성평가만 받습니다.
+        self.assertEqual(placed("산업안전보건법 시행규칙 일부개정령(안) 입법예고", "중대재해처벌법 경영책임자 의무"),
+                         {"M2": "primary"})
+        self.assertEqual(placed("사업장 위험성평가에 관한 지침 일부개정 고시"), {"M5": "primary", "M6": "references"})
 
 if __name__ == "__main__":
     unittest.main()

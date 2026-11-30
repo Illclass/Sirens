@@ -161,7 +161,7 @@ def _action_rows(item, ai_tag, checks, domain=None):
     """분야별 필드를 본문 행에 표시합니다. 필드가 여러 개면 한 행으로 합치고 필드 이름을 작은 표지로 둡니다."""
 
     if not item.get("details"):
-        return f'<dt>확인·조치</dt><dd>{escape(item["action"])}{ai_tag}{checks}</dd>'
+        return f'<dt>확인·조치{ai_tag}</dt><dd>{escape(item["action"])}{checks}</dd>'
 
     # 자료 한계 문장만 있던 필드는 비게 되므로 싣지 않습니다.
     details = [{**detail, "text": _clean(detail["text"])} for detail in item["details"]
@@ -169,7 +169,7 @@ def _action_rows(item, ai_tag, checks, domain=None):
     details = [detail for detail in details if detail["text"]]
 
     if len(details) <= 1:
-        return "".join(f"<dt>{escape(detail['label'])}</dt><dd>{escape(detail['text'])}{ai_tag}</dd>" for detail in details)
+        return "".join(f"<dt>{escape(detail['label'])}{ai_tag}</dt><dd>{escape(detail['text'])}</dd>" for detail in details)
 
     blocks = "".join(f'<div class="report-line-sub">{_labeled(escape(detail["label"]), [escape(detail["text"])])}</div>'
                      for detail in details)
@@ -196,6 +196,10 @@ def _list(lines):
 
     if len(lines) == 1:
         return lines[0]
+
+    # '개정 이유'·'적용 대상'처럼 작은 제목이 붙은 묶음은 글머리표 없이 제목과 본문을 같은 왼쪽 선에 맞춥니다.
+    if all(line.startswith('<span class="report-sub-label">') for line in lines):
+        return "".join(f'<div class="report-block">{line}</div>' for line in lines)
 
     return '<ul class="report-findings">' + "".join(f"<li>{line}</li>" for line in lines) + "</ul>"
 
@@ -236,19 +240,16 @@ def _requirement(text):
 
 
 # 심층 분석 분량. 문장은 자르지 않고 보여줄 항목 수만 줄입니다. None은 전부입니다.
+# 법령 개정 영향은 조항별 변경이 '바뀐 내용'에 이미 있으므로, 단계와 관계없이 개요·제재·쟁점을 한두 개로 묶어 짧게 둡니다.
+LAW_DETAIL = {"effective": 1, "obligations": 0, "background": 1, "applies_to": 1, "penalties": 1, "related_rules": 0,
+              "issues": 1, "history": 1}
 ANALYSIS_DETAIL = {
-    "full": {"causes": None, "rules": None, "rule_text": "full", "similar": 3, "stats": None,
-             "changes": None, "before": True, "effective": None, "obligations": None,
-             "background": None, "applies_to": None, "penalties": None, "related_rules": None, "issues": None,
-             "trends": None, "history": None},
-    "standard": {"causes": 2, "rules": 4, "rule_text": "requirement", "similar": 2, "stats": 1,
-                 "changes": 5, "before": False, "effective": 2, "obligations": 4,
-                 "background": 1, "applies_to": 1, "penalties": 2, "related_rules": 2, "issues": 2,
-                 "trends": 2, "history": 2},
-    "brief": {"causes": 1, "rules": 4, "rule_text": "name", "similar": 1, "stats": 1,
-              "changes": 3, "before": False, "effective": 2, "obligations": 3,
-              "background": 1, "applies_to": 1, "penalties": 1, "related_rules": 0, "issues": 1,
-              "trends": 1, "history": 1},
+    "full": {"causes": None, "rules": None, "rule_text": "full", "similar": 3, "stats": None, "changes": None,
+             "trends": None, **LAW_DETAIL},
+    "standard": {"causes": 2, "rules": 4, "rule_text": "requirement", "similar": 2, "stats": 1, "changes": 5,
+                 "trends": 2, **LAW_DETAIL},
+    "brief": {"causes": 1, "rules": 4, "rule_text": "name", "similar": 1, "stats": 1, "changes": 3,
+              "trends": 1, **LAW_DETAIL},
 }
 
 
@@ -298,7 +299,6 @@ def _analysis_rows(analysis, domain, ai_tag, detail="standard", record=None, sim
         return items if spec[key] is None else items[:spec[key]]
 
     if analysis["kind"] == "incident":
-        title = "심층 분석"
         rules = take(result["applicable_rules"], "rules")
         linked = list((record or {}).get("related_laws", ()))
         matched = set()
@@ -347,23 +347,17 @@ def _analysis_rows(analysis, domain, ai_tag, detail="standard", record=None, sim
         ]
         merged_similar = bool(similar)
     else:
-        title = "개정 영향"
-
-        def change(item):
-            before = escape(item["before"]) if spec["before"] and item["before"] else ""
-            return _lines(escape(item["what"]), ("현행", before), ("개정", escape(item["after"])),
-                          ("실무 의미", escape(item.get("meaning") or "")))
 
         def texts(key):
             # 예전 분석 결과에는 개정 이유·적용 대상·제재·관련 규정·쟁점이 없으므로 빈 목록으로 봅니다.
             return [escape(item["text"]) for item in take(result.get(key, []), key)]
 
-        # 분야별 영향은 확인·조치의 '업무 영향'으로 보여주므로 여기서는 개정 자체의 분석만 둡니다.
-        # 아홉 갈래를 네 행으로 모으고, 원래 갈래 이름은 행 안의 작은 표지로 둡니다.
+        # 조항별 현행·개정은 항목의 '바뀐 내용'에 있으므로 여기서는 개요·제재·쟁점만 둡니다.
+        # 조항별 실무 의미와 분야별 영향은 analyses.json에 남깁니다.
+        # 갈래를 세 행으로 모으고, 원래 갈래 이름은 행 안의 작은 제목으로 둡니다.
         rows = [
             ("개정 개요", [_labeled("개정 이유", texts("background")), _labeled("적용 대상", texts("applies_to")),
                          _labeled("시행·기한", [escape(item["text"]) for item in take(result["effective"], "effective")])]),
-            ("바뀐 내용", [change(item) for item in take(result["changes"], "changes")]),
             ("의무·제재", [
                 _labeled("새 의무", [f"[{escape(item['category'])}] {escape(item['text'])}"
                                    for item in take(result["obligations"], "obligations")]),
@@ -375,8 +369,53 @@ def _analysis_rows(analysis, domain, ai_tag, detail="standard", record=None, sim
 
     # 확인하지 못한 점(gaps)과 비교 근거, 재발 방지는 화면에 싣지 않고 reports.json의 analyses에 남깁니다.
     # 재발 방지는 리포트 초안의 감소대책·할 일과, 인용 문서는 '근거' 행과 겹치기 때문입니다.
-    body = "".join(f"<dt>{label}</dt><dd>{_list(lines)}</dd>" for label, lines in rows if any(lines))
-    return (f'<dt class="report-group">{title}{ai_tag}</dt>{body}' if body else ""), merged_laws, merged_similar and bool(body)
+    # 분석 행은 '바뀐 내용'과 같은 위계의 라벨로 나란히 두고, 별도 큰 제목('개정 영향'·'심층 분석')은 두지 않습니다.
+    # AI 별은 첫 분석 행 라벨 뒤에 붙입니다.
+    shown = [(label, lines) for label, lines in rows if any(lines)]
+    body = "".join(f"<dt>{label}{ai_tag if index == 0 else ''}</dt><dd>{_list(lines)}</dd>"
+                   for index, (label, lines) in enumerate(shown))
+    return body, merged_laws, merged_similar and bool(body)
+
+
+def _law_changes(analysis, detail):
+    """법령 개정 영향의 조항별 변경을 '조항 — 개정 내용' 목록 항목으로 만듭니다. 분석이 없으면 빈 문자열입니다."""
+
+    if not analysis or analysis["kind"] != "law" or detail is None:
+        return ""
+
+    limit = ANALYSIS_DETAIL[detail]["changes"]
+    items = [item for item in analysis["result"].get("changes", []) if item.get("after")]
+    items = items if limit is None else items[:limit]
+
+    def row(label, text):
+        return f'<span class="report-change-row"><span class="report-sub-label">{label}</span>{escape(text)}</span>'
+
+    # 근거에 현행 문구가 있으면 '현행 → 개정'으로, 없으면 개정 내용만 씁니다.
+    def body(item):
+        # 현행이 없으면 '개정' 표지 없이 개정 내용만 조항 이름 아래에 둡니다.
+        if not item.get("before"):
+            return f'<span class="report-change-row">{escape(item["after"])}</span>'
+        return row("현행", item["before"]) + row("개정", item["after"])
+
+    lines = "".join(f'<li><strong>{escape(item["what"])}</strong>{body(item)}</li>' for item in items)
+    # 전부개정 고시처럼 원문에 신구조문 대비가 없으면 그 사실을 한 줄로 밝힙니다.
+    note = ("" if any(item.get("before") for item in items)
+            else '<li class="report-change-note">원문에 신구조문 대비가 없어 현행 문구는 싣지 못했습니다.</li>')
+    return lines + note if lines else ""
+
+
+def _ai_mark(label):
+    """AI가 쓴 내용 표시. 글자 대신 반짝이(✦) 모양 아이콘을 두고, 'AI 제안' 같은 뜻은 툴팁·스크린리더로 전합니다."""
+
+    # 별은 언제나 라벨·제목 글자 바로 뒤에 둡니다(간격은 CSS margin 하나로 통일).
+    return (f'<span class="report-ai-tag" title="{label}" role="img" aria-label="{label}">'
+            '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2C12.6 7.2 16.8 11.4 22 12C16.8 12.6 12.6 16.8 12 22'
+            'C11.4 16.8 7.2 12.6 2 12C7.2 11.4 11.4 7.2 12 2Z"/></svg></span>')
+
+
+# 항목의 첫 칸 이름. 담당자 리포트는 법령·정책 변화 중심이라 '바뀐 내용 → 마감일' 순서로 보여줍니다.
+FACT_LABELS = {"law": "바뀐 내용", "policy": "주요 내용", "verdict": "판결 내용", "incident": "핵심 내용"}
+CHECK_LABEL = "확인할 점"
 
 
 def _entry(item, record, domain, anchor, group, *, title_url=None, analysis=None, analysis_detail="standard", compact=False,
@@ -385,29 +424,28 @@ def _entry(item, record, domain, anchor, group, *, title_url=None, analysis=None
     label = '<span class="review-label">· 검토 후보</span>' if group == "review" else ""
 
     # 모델이 쓰지 않은 원문 기반 항목(generated=False)에는 'AI 제안'을 붙이지 않습니다.
-    ai_tag = ' <span class="report-ai-tag">AI 제안</span>' if item.get("generated", True) else ""
-    own_impacts = [impact for impact in analysis["result"].get("domain_impacts", []) if impact["domain"] == domain] \
-        if analysis and analysis["kind"] == "law" else []
-
-    if own_impacts:
-        # 법령 에이전트가 신구조문으로 판단한 이 분야 영향이 있으면 '업무 영향'을 그 내용으로 씁니다.
-        # 초안 모델 문장은 문서 요약만 보고 쓴 것이라 화면에서는 대체하고 reports.json에는 그대로 남깁니다.
-        item = {**item, "details": [{"label": "업무 영향", "text": " ".join(impact["impact"] for impact in own_impacts)}]}
-        ai_tag = ' <span class="report-ai-tag">AI 조사</span>'
-    dates = []
-
-    if record.get("accident_date"):
-        dates.append("사고일 " + _day(record["accident_date"]))
-
-    if record.get("opinion_end_date"):
-        dates.append("공식 의견 제출 " + _deadline(record))
-
-    detail = f'<p class="report-date">{" · ".join(dates)}</p>' if dates else ""
+    ai_tag = _ai_mark("AI 제안") if item.get("generated", True) else ""
+    # 법령·정책·판결 항목은 '확인할 점' 칸을 싣지 않습니다(바뀐 내용·개정 영향으로 충분). 사고 항목만 분야별 필드를 둡니다.
+    # 초안 모델의 확인할 점은 reports.json에 남고 '먼저 확인' 목록 문장으로 계속 쓰입니다.
+    show_action = SECTION_FEEDS.get(record.get("feed")) == "incident"
+    # 사고일은 제목 아래에, 의견 제출 마감일은 바뀐 내용 다음에 둡니다.
+    detail = f'<p class="report-date">사고일 {_day(record["accident_date"])}</p>' if record.get("accident_date") else ""
+    deadline = (f'<dt>마감일</dt><dd class="report-deadline">공식 의견 제출 {_deadline(record)}</dd>'
+                if record.get("opinion_end_date") else "")
+    fact_label = FACT_LABELS.get(SECTION_FEEDS.get(record.get("feed"), "policy"), "핵심 내용")
     facts = item["facts"].splitlines()
     fact_body = escape(item["facts"])
 
     if len(facts) > 1:
         fact_body = '<ul class="report-findings">' + "".join(f"<li>{escape(line)}</li>" for line in facts if line.strip()) + "</ul>"
+
+    # 법령 에이전트가 조항별 변경을 찾았으면 '바뀐 내용'에 요약 한 문단과 조항별 개정 내용을 함께 둡니다.
+    # 개정 영향의 조항 행에는 실무 의미만 남겨 같은 문장이 두 번 나오지 않게 합니다.
+    changes = _law_changes(analysis, analysis_detail)
+
+    if changes:
+        fact_body = f'<p>{fact_body}</p><ul class="report-changes">{changes}</ul>' if item["facts"].strip() \
+            else f'<ul class="report-changes">{changes}</ul>'
 
     # 모델이 분야별 관점으로 조치를 쓴 항목에는 공식 예방대책 목록을 다시 붙이지 않습니다(분야·모델마다 같은 목록이 반복됨).
     # 원문은 근거의 KOSHA 링크와 reports.json의 prevention_checks에 남고, 원문 발췌로 대체한 항목에서만 목록을 보여줍니다.
@@ -418,7 +456,7 @@ def _entry(item, record, domain, anchor, group, *, title_url=None, analysis=None
     citations, cited_urls = _citations(item, record, domain, analysis)
     similar = [] if compact else _similar_links(record, siren_template)
     analysis_rows, merged_laws, merged_similar = _analysis_rows(
-        analysis, domain, ' <span class="report-ai-tag">AI 조사</span>', analysis_detail, record, similar)
+        analysis, domain, _ai_mark("AI 조사"), analysis_detail, record, similar)
     # 심층 분석의 '적용 법령'에 연결 조문을 합쳤으면 따로 '관련 법령' 행을 두지 않습니다.
     law_rows = "" if compact or merged_laws else _related_laws(record)
     return f"""
@@ -426,8 +464,9 @@ def _entry(item, record, domain, anchor, group, *, title_url=None, analysis=None
       <h3 id="{anchor}-title">{title} {label}</h3>
       {detail}
       <dl class="report-entry-data">
-        <dt>핵심 내용</dt><dd>{fact_body}</dd>
-        {"" if compact else _action_rows(item, ai_tag, checks, domain)}
+        <dt>{fact_label}{ai_tag}</dt><dd>{fact_body}</dd>
+        {"" if compact or not show_action else _action_rows(item, ai_tag, checks, domain)}
+        {deadline}
         {analysis_rows}
         {"" if compact else _news_rows(record, cited_urls, [] if merged_similar else similar)}
         {law_rows}
@@ -588,7 +627,7 @@ def _flow_section(flow):
     items = "".join(f"<p>{escape(text)}</p>" for text in kept)
     return f"""
   <section aria-labelledby="flow-title">
-    <h2 id="flow-title">최근 동향 <span class="report-ai-tag">AI 분석</span></h2>
+    <h2 id="flow-title">최근 동향{_ai_mark("AI 분석")}</h2>
     <div class="report-item report-flow">{items}</div>
   </section>"""
 
@@ -626,7 +665,7 @@ DETAIL_STEPS = ("brief", "standard", "full")
 
 
 def render_daily_report(bundle, domain, *, siren_url=None, max_pages=MAX_PAGES):
-    """담당 분야 리포트를 공문서 양식으로 그립니다. '먼저 확인' 아래에 출처 기준 4개 섹션(현장 사고·법령·판결·수사·고용노동부 보도자료)을 둡니다.
+    """담당 분야 리포트를 공문서 양식으로 그립니다. '먼저 확인' 아래에 출처 기준 4개 섹션(현장 사고·법령·판결·고용노동부 보도자료)을 둡니다.
 
     입력: bundle(reports.json 형식), domain(M1~M7), siren_url(프론트엔드 사이렌 상세 URL 규칙, 선택),
           max_pages(A4 최대 쪽수, None이면 제한 없음)
@@ -710,10 +749,10 @@ def _render_domain(bundle, domain, siren_url, details, compact_others):
         text = escape(item["text"])
 
         if item["reason"] == "due_soon":
-            anchor = deadlines[key]
-            text = "공식 의견 제출 " + _deadline(evidence[key])
-        else:
-            anchor = anchors[key]
+            # 마감 임박 건은 머리글의 '주요 마감일' 표에 이미 있으므로 '먼저 확인'에 다시 싣지 않습니다.
+            continue
+
+        anchor = anchors[key]
 
         priority_lines.append(f'<li><a href="#{anchor}">{escape(item["title"])}</a> — {text}</li>')
 
@@ -722,6 +761,13 @@ def _render_domain(bundle, domain, siren_url, details, compact_others):
     else:
         status = "우선 조치 항목이 없습니다." if entries else "전날 게시분 기준으로 새로 배정된 소식이 없습니다."
         priority_body = f'<p>{status}</p>'
+
+    # 먼저 확인할 항목이 없는 날은 빈 칸을 두지 않습니다. 소식이 아예 없는 리포트는 안내 문구를 남깁니다.
+    priority_section = "" if not priority_lines and entries else f"""
+  <section aria-labelledby="priority-title">
+    <h2 id="priority-title">먼저 확인 {_count(len(priority_lines))}</h2>
+    <div class="report-item report-priority">{priority_body}</div>
+  </section>"""
 
     # 분야 리포트는 역할에 맞는 순서로 두고, 소식이 없는 섹션은 싣지 않습니다(전사 종합은 모든 섹션을 보여줍니다).
     sections = "".join(_section(code, bodies[code], len(layout["buckets"][code]))
@@ -738,10 +784,7 @@ def _render_domain(bundle, domain, siren_url, details, compact_others):
     </div>
     <img class="report-logo" src="data:image/svg+xml;base64,{logo}" alt="SK텔레콤">
   </header>{_deadline_table(layout["deadline_rows"])}
-  <section aria-labelledby="priority-title">
-    <h2 id="priority-title">먼저 확인 {_count(len(priority_lines))}</h2>
-    <div class="report-item report-priority">{priority_body}</div>
-  </section>{_flow_section(bundle.get("insights", {}).get(domain))}{sections}
+{priority_section}{sections}{_flow_section(bundle.get("insights", {}).get(domain))}
 </article>""")
 
 

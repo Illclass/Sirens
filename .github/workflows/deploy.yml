@@ -1,4 +1,4 @@
-name: Build and Deploy AI Images
+name: Build and Deploy AI Batch Image
 
 on:
   workflow_dispatch:
@@ -32,9 +32,7 @@ jobs:
         with:
           python-version: '3.11'
           cache: 'pip'
-          cache-dependency-path: |
-            requirements.txt
-            requirements-api.txt
+          cache-dependency-path: requirements.txt
 
       - name: Install system dependencies
         run: |
@@ -44,10 +42,10 @@ jobs:
       - name: Install dependencies and run unit tests
         run: |
           python -m pip install --upgrade pip
-          pip install -r requirements.txt -r requirements-api.txt
+          pip install -r requirements.txt
           python -B -m tests
 
-  # 2단계: 변경 대상 판별 → 선택적 Docker 빌드·ECR 푸시 → EKS 반영 (Self-Hosted Runner)
+  # 2단계: 배치 변경 판별 → Docker 빌드·ECR 푸시 → EKS CronJob 반영 (Self-Hosted Runner)
   build-and-deploy:
     needs: test
     runs-on: self-hosted
@@ -60,7 +58,7 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: Detect changed targets (batch / api)
+      - name: Detect batch changes
         id: changes
         env:
           EVENT_NAME: ${{ github.event_name }}
@@ -69,26 +67,17 @@ jobs:
         run: |
           set -euo pipefail
           batch=false
-          api=false
 
           if [ "$EVENT_NAME" != "push" ] \
              || [ "$BEFORE_SHA" = "0000000000000000000000000000000000000000" ] \
              || ! git cat-file -e "${BEFORE_SHA}^{commit}" 2>/dev/null; then
             batch=true
-            api=true
           else
             CHANGED_FILES=$(git diff --name-only "$BEFORE_SHA" "$AFTER_SHA")
             while IFS= read -r file; do
               [ -z "$file" ] && continue
               case "$file" in
-                .dockerignore|app/__init__.py|app/paths.py|app/reports/routing.json)
-                  batch=true
-                  api=true
-                  ;;
-                Dockerfile.api|requirements-api.txt|app/api/*)
-                  api=true
-                  ;;
-                Dockerfile|requirements.txt|app/*|scripts/*|data/*)
+                .dockerignore|Dockerfile|requirements.txt|app/*|scripts/*|data/*)
                   batch=true
                   ;;
               esac
@@ -96,23 +85,22 @@ jobs:
           fi
 
           echo "batch=$batch" >> "$GITHUB_OUTPUT"
-          echo "api=$api" >> "$GITHUB_OUTPUT"
-          echo "[INFO] 배포 대상 판별 결과 → batch=$batch, api=$api"
+          echo "[INFO] 배포 대상 판별 결과 → batch=$batch"
 
       - name: Configure AWS credentials (OIDC)
-        if: steps.changes.outputs.batch == 'true' || steps.changes.outputs.api == 'true'
+        if: steps.changes.outputs.batch == 'true'
         uses: aws-actions/configure-aws-credentials@v4
         with:
           role-to-assume: arn:aws:iam::123456789012:role/gha-u2-3
           aws-region: ap-northeast-2
 
       - name: Login to Amazon ECR
-        if: steps.changes.outputs.batch == 'true' || steps.changes.outputs.api == 'true'
+        if: steps.changes.outputs.batch == 'true'
         id: ecr
         uses: aws-actions/amazon-ecr-login@v2
 
       - name: Set up Docker Buildx
-        if: steps.changes.outputs.batch == 'true' || steps.changes.outputs.api == 'true'
+        if: steps.changes.outputs.batch == 'true'
         uses: docker/setup-buildx-action@v3
         with:
           name: sksirens-builder
@@ -127,23 +115,10 @@ jobs:
           platforms: linux/amd64
           tags: ${{ steps.ecr.outputs.registry }}/teams/u2-3/app:ai-${{ github.sha }}
 
-      - name: Build and push API Docker image to ECR
-        if: steps.changes.outputs.api == 'true'
-        uses: docker/build-push-action@v6
-        with:
-          context: .
-          file: ./Dockerfile.api
-          push: true
-          platforms: linux/amd64
-          tags: ${{ steps.ecr.outputs.registry }}/teams/u2-3/app:fastapi-${{ github.sha }}
-
-      - name: Update CronJobs and API on EKS
-        if: steps.changes.outputs.batch == 'true' || steps.changes.outputs.api == 'true'
+      - name: Update CronJobs on EKS
+        if: steps.changes.outputs.batch == 'true'
         env:
-          UPDATE_BATCH: ${{ steps.changes.outputs.batch }}
-          UPDATE_API: ${{ steps.changes.outputs.api }}
           BATCH_IMAGE: ${{ steps.ecr.outputs.registry }}/teams/u2-3/app:ai-${{ github.sha }}
-          API_IMAGE: ${{ steps.ecr.outputs.registry }}/teams/u2-3/app:fastapi-${{ github.sha }}
         run: |
           set -euo pipefail
           TMP_DIR=$(mktemp -d)
@@ -151,23 +126,11 @@ jobs:
           export KUBECONFIG="$TMP_DIR/kubeconfig"
           aws eks update-kubeconfig --name skala-us --region ap-northeast-2 --kubeconfig "$KUBECONFIG"
 
-          if [ "$UPDATE_BATCH" = "true" ]; then
-            kubectl -n u2-3 set image cronjob/sirens-batch-cron sirens-batch=$BATCH_IMAGE
-            kubectl -n u2-3 set image cronjob/moel-batch-cron moel-batch=$BATCH_IMAGE
-            REPORT_CRON=$(kubectl -n u2-3 get cronjob/daily-report-cron --ignore-not-found -o name)
-            if [ -n "$REPORT_CRON" ]; then
-              kubectl -n u2-3 set image cronjob/daily-report-cron daily-report=$BATCH_IMAGE
-            else
-              echo "cronjob/daily-report-cron 없음: 리포트 배치 이미지 교체를 건너뜁니다."
-            fi
-          fi
-
-          if [ "$UPDATE_API" = "true" ]; then
-            API_DEPLOY=$(kubectl -n u2-3 get deployment/fastapi-deploy --ignore-not-found -o name)
-            if [ -n "$API_DEPLOY" ]; then
-              kubectl -n u2-3 set image deployment/fastapi-deploy fastapi=$API_IMAGE
-              kubectl -n u2-3 rollout status deployment/fastapi-deploy --timeout=180s
-            else
-              echo "deployment/fastapi-deploy 없음: API 이미지 교체를 건너뜁니다."
-            fi
+          kubectl -n u2-3 set image cronjob/sirens-batch-cron sirens-batch=$BATCH_IMAGE
+          kubectl -n u2-3 set image cronjob/moel-batch-cron moel-batch=$BATCH_IMAGE
+          REPORT_CRON=$(kubectl -n u2-3 get cronjob/daily-report-cron --ignore-not-found -o name)
+          if [ -n "$REPORT_CRON" ]; then
+            kubectl -n u2-3 set image cronjob/daily-report-cron daily-report=$BATCH_IMAGE
+          else
+            echo "cronjob/daily-report-cron 없음: 리포트 배치 이미지 교체를 건너뜁니다."
           fi

@@ -26,6 +26,7 @@ OFFICIAL_FEEDS = (
 VERDICT_FEED = "NEWS_VERDICT"
 SOURCE_RULES = {SIREN_FEED: "NEWS-SI", "MOEL_ACCIDENT_INVESTIGATION": "NEWS-AC",
                 **dict.fromkeys(NEWS_FEEDS, "NEWS-AC")}
+SOURCE_ONLY_RULES = {*SOURCE_RULES.values(), "NEWS-VD"}
 # 사이렌 다시 읽기 신호(siren_signal)를 찾을 관련 기사 앞부분 길이와, 검토 후보가 아니라 참조로 붙는 배정 근거.
 NEWS_LEAD_CHARS = 800
 SENTENCE_MARKS = ("다.", ". ", "\n")
@@ -154,7 +155,9 @@ def _read_verdict_sources(cur, start, end):
 
     for row in cur.fetchall():
         verdict = row["verdict_news"]
-        linked = [f"연결된 원래 사고: {item['accident_date']} {item['region']} · {item['text']}"
+        # 사고일·지역이 없는 연결도 있어 값이 있는 것만 이어 붙입니다('None' 문자열이 근거에 섞이지 않게).
+        linked = ["연결된 원래 사고: " + " · ".join(filter(None, (
+                      " ".join(filter(None, (item.get("accident_date"), item.get("region")))), item.get("text"))))
                   for item in row["verdict_accidents"]]
         rows.append({**row, "body_text": "\n".join([row.pop("summary") or "", verdict["evidence"], *linked]).strip()})
 
@@ -362,7 +365,7 @@ def _match_routes(source, rules):
     forced = SOURCE_RULES.get(source["feed"])
 
     if source["feed"] == VERDICT_FEED:
-        # 1심 이상 판결은 M1 주 담당·M2 참조, 송치·기소·구형은 아직 처벌 결과가 없어 M1 참조로만 둡니다.
+        # 1심 이상 판결만 M1 주 담당입니다. 송치·기소·구형은 아직 처벌 결과가 없어 담당자 리포트에 싣지 않습니다(전사 브리핑만).
         if source["verdict_news"]["stage"] in COURT_STAGES:
             return ["NEWS-VD"], [{"code": "NEWS-VD", "basis": "source", "keywords": []}]
 
@@ -379,6 +382,10 @@ def _match_routes(source, rules):
     matches = []
 
     for code, rule in rules.items():
+        if code in SOURCE_ONLY_RULES:
+            # 사이렌·사고 기사·판결 규칙은 출처로만 정해집니다. '중대재해처벌법' 같은 단어로 법령 문서에 걸리지 않게 합니다.
+            continue
+
         terms = rule.get("match_terms", rule["keywords"])
         title_hits = [term for term in terms if _contains(title, term)]
 
@@ -545,6 +552,26 @@ def _news_excerpt(siren, body):
     return None
 
 
+def _company_only(codes, matches, rules):
+    """담당자 리포트에 배정하지 않고 전사 브리핑에만 싣는 근거인지 판단합니다.
+
+    배정 규칙이 모두 전사 전용(company_only)이거나 초기 단계 수사 기사면 전사 전용입니다.
+    법령처럼 다른 규칙(예: 산업안전 법령 제·개정 M2)도 함께 걸리면 그 규칙으로는 배정합니다(_domain_routes).
+    """
+
+    return ((bool(codes) and all(rules[code].get("company_only") for code in codes))
+            or any(match["basis"] == "early_stage" for match in matches))
+
+
+def _domain_routes(codes, matches, rules):
+    """전사 전용 규칙(중대재해 대응 등)을 뺀 배정 규칙과 근거입니다. 남은 규칙으로만 분야를 배정합니다."""
+
+    def kept(code):
+        return not rules[code].get("company_only")
+
+    return [code for code in codes if kept(code)], [match for match in matches if kept(match["code"])]
+
+
 def _assign(reports, evidence_id, rules, codes, matches, *, reminder_days=None):
     for domain, report in reports.items():
         primary = next((code for code in codes if rules[code]["primary"] == domain), None)
@@ -687,7 +714,11 @@ def collect_evidence(connection, config, domains, start, end, as_of, *, daily=Fa
             "related_laws": related_laws[:law_policy["max_items"]],
             "similar_accidents": similar.get(source.get("siren_id"), []),
         }
-        _assign(reports, evidence_id, rules, codes, matches, reminder_days=reminder_days)
+        # 사고(사이렌·사고 기사·재해조사), 중대재해 대응(중대재해처벌법·비상대응)과 초기 단계 수사 기사는
+        # 모든 담당자의 공통 업무라 담당자 리포트에 배정하지 않고, 근거에 남겨 전사 브리핑의 미배정 소식으로 싣습니다.
+        if not _company_only(codes, matches, rules):
+            domain_codes, domain_matches = _domain_routes(codes, matches, rules)
+            _assign(reports, evidence_id, rules, domain_codes, domain_matches, reminder_days=reminder_days)
 
     return {
         "routing_version": config["version"],

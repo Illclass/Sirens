@@ -18,7 +18,7 @@ from app.agents.writing import write_with_evidence
 
 
 FLOW_DAYS = 30
-SECTION_NAMES = {"incident": "현장 사고", "law": "법령·제도 변경", "verdict": "판결·수사", "policy": "고용노동부 보도자료"}
+SECTION_NAMES = {"incident": "현장 사고", "law": "법령·제도 변경", "verdict": "판결", "policy": "고용노동부 보도자료"}
 
 
 def _as_date(value):
@@ -40,7 +40,7 @@ def past_paragraphs(connection, as_of, *, domain=None, keyword=None, accident_ty
           AND (%s::text IS NULL OR p.value->>'domain' = %s)
           AND (%s::text IS NULL OR p.value->>'accident_type' = %s)
           AND (%s::text IS NULL OR strpos(concat_ws(' ', p.value->>'title', p.value->>'facts'), %s) > 0)
-          AND p.value ? 'evidence_id' AND p.value->>'group' <> 'review'
+          AND p.value ? 'evidence_id' AND p.value->>'group' IN ('primary', 'references')
         ORDER BY r.report_date DESC, r.report_id DESC
         """,
         (as_of, as_of - timedelta(days=days), domain, domain, accident_type, accident_type, keyword, keyword),
@@ -103,14 +103,15 @@ def past_reports_tool():
                 PastReportArguments, run)
 
 
-FLOW_GOAL = """이 담당 분야 리포트 맨 위에 둘 '최근 동향' 인사이트를 쓴다. 쓸 만한 인사이트가 없으면 빈 목록이 정답이다.
+FLOW_GOAL = """이 담당 분야 리포트 맨 아래에 둘 '최근 동향' 인사이트를 쓴다. 쓸 만한 인사이트가 없으면 빈 목록이 정답이다.
+담당자 리포트는 법령·정책 변화 중심이므로 사고 사례의 반복이나 사고 추세는 다루지 않는다.
 - insights: 0~2개. 아래 중 하나에 해당할 때만 쓴다.
-  ① 오늘 소식과 같은 회사·사업장·작업·설비의 사고나 소식이 최근 리포트(past_report)에 있어 반복되고 있다.
-  ② 오늘 사고 유형의 사이렌 게시 추세 판정이 '증가'다.
-  ③ 오늘 법령·제도 소식이 앞서 리포트에서 다룬 개정·예고의 후속이다.
-  추세 판정이 '비슷'·'감소'·'표본 적음'이거나, 리포트 항목 수를 센 집계만 있으면 쓰지 않는다.
-- 건수는 다시 나열하지 않는다(각 사고의 '통계·추세'에 이미 나온다). 무엇이 반복·증가하는지와 그래서 담당자가
-  이번 주에 무엇을 먼저 점검·공유해야 하는지를 한두 문장으로 쓴다.
+  ① 오늘 법령·제도 소식이 앞서 리포트(past_report)에서 다룬 입법·행정예고나 개정의 후속이다(예: 예고 → 공포·시행).
+  ② 같은 법령·제도·감독 분야의 개정이나 정책 소식이 최근 리포트에 이어서 나와 한 방향으로 바뀌고 있다.
+  ③ 오늘 판결과 같은 쟁점(경영책임자 의무, 도급인 책임 등)의 판결이 최근 리포트에 있다.
+  리포트 항목 수를 센 집계만 있으면 쓰지 않는다.
+- 건수는 다시 나열하지 않는다. 무엇이 이어지거나 바뀌고 있는지와 그래서 담당자가 어느 사내 기준·문서·일정을
+  먼저 확인해야 하는지를 한두 문장으로 쓴다.
 - "~로 해석할 근거는 없다", "~는 확인되지 않는다", "~로 합산해 해석하지 않아야 한다" 같은 한계 문장과
   오늘 소식만 요약하는 문장은 쓰지 않는다."""
 
@@ -156,7 +157,9 @@ def domain_flow(connection, client, model, payload, domain, as_of):
                      text=clip(record.get("description") or record.get("body_excerpt") or record.get("title") or "", 300),
                      source_url=record.get("source_url"),
                      metadata={"accident_type": record.get("accident_type")}) for key, record in today]
-    past = past_paragraphs(connection, as_of, domain=domain, days=FLOW_DAYS, limit=15)
+    # 개편 전 리포트에 남아 있는 사고 항목은 법령·정책 흐름의 근거로 쓰지 않습니다.
+    past = [item for item in past_paragraphs(connection, as_of, domain=domain, days=FLOW_DAYS, limit=40)
+            if item["paragraph"].get("section") != "incident"][:15]
     seed.extend(paragraph_evidence(item) for item in past)
 
     if past:

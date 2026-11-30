@@ -150,3 +150,22 @@ class InstructionDocumentTests(unittest.TestCase):
         groups = extract_legacy(source, ".xlsx")["text_groups"]
 
         self.assertEqual(groups, [["시트", [{"marker": "", "text": "안전보건과 | B1: 2"}]]])
+
+    def test_non_numeric_shared_string_index_reports_the_xlsx_problem(self):
+        ns = 'xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"'
+        source = BytesIO()
+
+        with ZipFile(source, "w") as workbook:
+            workbook.writestr("xl/workbook.xml", f'<workbook {ns} xmlns:r="http://schemas.openxmlformats.org/'
+                                                 'officeDocument/2006/relationships"><sheets>'
+                                                 '<sheet name="정원" r:id="rId1"/></sheets></workbook>')
+            workbook.writestr("xl/_rels/workbook.xml.rels", '<Relationships><Relationship Id="rId1" Type="http://'
+                                                            'schemas.openxmlformats.org/officeDocument/2006/'
+                                                            'relationships/worksheet" Target="worksheets/'
+                                                            'sheet1.xml"/></Relationships>')
+            workbook.writestr("xl/sharedStrings.xml", f'<sst {ns}><si><t>안전보건과</t></si></sst>')
+            workbook.writestr("xl/worksheets/sheet1.xml", f'<worksheet {ns}><sheetData><row r="1">'
+                                                          '<c r="A1" t="s"><v>1.0</v></c></row></sheetData></worksheet>')
+
+        with self.assertRaisesRegex(ValueError, "공유 문자열 번호가 올바르지 않습니다"):
+            extract_legacy(source, ".xlsx")

@@ -58,7 +58,7 @@ def spreadsheet_groups(source):
                     value = cell.findtext("x:v", default="", namespaces=SHEET_NS)
 
                     if style == "s" and value:
-                        index = int(value)
+                        index = int(value) if value.strip().isdigit() else -1
 
                         if not 0 <= index < len(shared):
                             raise ValueError("XLSX 공유 문자열 번호가 올바르지 않습니다.")

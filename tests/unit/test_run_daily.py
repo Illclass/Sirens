@@ -51,10 +51,21 @@ class FakeSteps:
             (folder / "reports.json").write_text(json.dumps(bundle), encoding="utf-8")
         return self.codes[2]
 
+    def home(self, folder, evidence, report, model):
+        # 실제 모델을 부르지 않고, 두 번째 실행에서는 만든 요약을 재사용한 것으로 기록합니다.
+        path = folder / run_daily.HOME_SUMMARY_FILE
+
+        if path.exists():
+            return "reused", {"output": str(path)}
+
+        path.write_text("{}", encoding="utf-8")
+        return "done", {"output": str(path)}
+
     def run(self, root, *extra):
         with patch.object(run_daily.collect_evidence, "main", self.collect), \
                 patch.object(run_daily.analyze_daily, "main", self.analyze), \
-                patch.object(run_daily.generate_daily, "main", self.generate), patch("builtins.print"):
+                patch.object(run_daily.generate_daily, "main", self.generate), \
+                patch.object(run_daily, "write_home_summary", self.home), patch("builtins.print"):
             return run_daily.main(["--report-date", "2026-11-13", "--output-root", str(root), *extra])
 
 
