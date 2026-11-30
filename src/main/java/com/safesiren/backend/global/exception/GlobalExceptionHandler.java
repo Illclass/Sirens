@@ -1,9 +1,12 @@
 package com.safesiren.backend.global.exception;
 
 import java.util.List;
+import java.util.Set;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
+import org.springframework.http.HttpMethod;
+import org.springframework.web.HttpRequestMethodNotSupportedException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
@@ -11,6 +14,7 @@ import org.springframework.web.method.annotation.HandlerMethodValidationExceptio
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 import org.springframework.web.servlet.resource.NoResourceFoundException;
 import org.springframework.web.bind.MissingServletRequestParameterException;
+
 
 /** 전역 예외 처리: 예외를 공통 에러 응답(ErrorResponse)으로 변환 */
 @Slf4j
@@ -64,6 +68,22 @@ public class GlobalExceptionHandler {
                 .body(ErrorResponse.of(ErrorCode.COMMON_NOT_FOUND));
     }
 
+    /**
+     * 지원하지 않는 HTTP 메서드 → 405 (예: GET /api/auth/login)
+     * - 이 처리가 없으면 맨 아래 Exception 처리에 걸려 500 으로 나감
+     * - 응답 헤더 Allow 에 쓸 수 있는 메서드를 알려 줌 (HTTP 규칙)
+     */
+    @ExceptionHandler(HttpRequestMethodNotSupportedException.class)
+    public ResponseEntity<ErrorResponse> handleMethodNotSupported(HttpRequestMethodNotSupportedException e) {
+        log.warn("[COMMON_METHOD_NOT_ALLOWED] {}", e.getMessage());
+        ResponseEntity.BodyBuilder response = ResponseEntity.status(ErrorCode.COMMON_METHOD_NOT_ALLOWED.getStatus());
+        Set<HttpMethod> allowed = e.getSupportedHttpMethods();
+        if (allowed != null) {
+            response.allow(allowed.toArray(HttpMethod[]::new)); // 예: Allow: POST
+        }
+        return response.body(ErrorResponse.of(ErrorCode.COMMON_METHOD_NOT_ALLOWED));
+    }
+    
     @ExceptionHandler(HttpMessageNotReadableException.class)
     public ResponseEntity<ErrorResponse> handleNotReadable(HttpMessageNotReadableException e) {
         log.warn("[COMMON_VALIDATION] {}", e.getMessage());
