@@ -18,6 +18,11 @@ from app.agents.evidence import Evidence
 
 WINDOW_DAYS = 365
 MAX_REPRESENTATIVE_CASES = 3
+# 판정 기준(코드가 정하고 모델은 따름): 같은 작업 사고 5건 이상이면 반복, 이번 사고의 업종·시간대가 비교 대상의
+# 10% 미만이면 드묾, 같은 유형 재해조사보고서 5건 이상이어야 반복 원인으로 봅니다.
+MIN_REPEAT = 5
+RARE_SHARE = 10
+MIN_CASES_FOR_FACTORS = 5
 POINT = re.compile(r"❍\s*([^\n]+)((?:\n(?!\s*❍)[^\n]*)*)")
 
 # 사고 설명에서 찾을 작업·설비 단어(앞에 있을수록 구체적이라 먼저 고릅니다).
@@ -98,7 +103,7 @@ def siren_pattern(sirens, case, as_of):
     recent = [item for item in sirens if item["accident_date"] and start <= item["accident_date"] < as_of]
     keyword = work_keyword(case.get("description"), case.get("title"))
     same_work = [item for item in recent if keyword and keyword in (item.get("description") or "")]
-    base = same_work if len(same_work) >= 5 else recent
+    base = same_work if len(same_work) >= MIN_REPEAT else recent
     industries = Counter(item.get("industry") or "미상" for item in base)
     bands = Counter(band for band in (time_band(item.get("accident_time")) for item in base) if band)
     months = Counter(item["accident_date"].strftime("%Y-%m") for item in base)
@@ -112,6 +117,11 @@ def siren_pattern(sirens, case, as_of):
         "this_case": {"industry": industry, "industry_count": industries.get(industry, 0), "time_band": band,
                       "time_band_count": bands.get(band, 0) if band else 0, "month": month,
                       "month_count": months.get(month, 0) if month else 0},
+        "judgments": {
+            "repeated": len(same_work) >= MIN_REPEAT,
+            "rare_industry": _share(industries.get(industry, 0), len(base)) < RARE_SHARE if base else False,
+            "rare_time_band": bool(band) and bool(base) and _share(bands.get(band, 0), len(base)) < RARE_SHARE,
+        },
     }
 
 
@@ -140,6 +150,7 @@ def case_pattern(cases, keyword=None):
                                                        -(case["accident_date"].toordinal() if case.get("accident_date") else 0),
                                                        case["content_id"]))[:MAX_REPRESENTATIVE_CASES]
     return {"total": len(cases), "work_keyword": keyword, "same_work": sum(case["same_work"] for case in parsed),
+            "enough_for_factors": len(cases) >= MIN_CASES_FOR_FACTORS,
             "cause_factors": cause_counts.most_common(), "prevention_factors": prevention_counts.most_common(),
             "representative": representative}
 
@@ -206,6 +217,19 @@ def _clip(text, limit):
     return text if len(text) <= limit else text[:limit - 1] + "…"
 
 
+def _judgment_line(sirens):
+    """코드가 내린 판정을 근거에 적어, 모델이 문턱값을 다시 판단하지 않게 합니다."""
+
+    judgments, this = sirens["judgments"], sirens["this_case"]
+    work = sirens["work_keyword"]
+    repeated = (f"'{work}' 관련 사고가 반복됨" if judgments["repeated"]
+                else (f"'{work}' 관련 사고는 적어 반복으로 보지 않음" if work else "같은 작업 기준 판정 없음"))
+    industry = f"이번 업종({this['industry']})은 이 패턴에서 {'드묾' if judgments['rare_industry'] else '흔함'}"
+    band = (f"이번 시간대({this['time_band']})는 {'드묾' if judgments['rare_time_band'] else '흔함'}"
+            if this["time_band"] else "시간대 판정 없음")
+    return f"판정: {repeated}, {industry}, {band}"
+
+
 def pattern_evidence(patterns):
     """패턴을 보고서 작성 모델이 인용할 근거로 만듭니다(pattern:sirens, pattern:cases, case:<id>)."""
 
@@ -225,6 +249,7 @@ def pattern_evidence(patterns):
             f"이번 사고: 업종 {this['industry']}(같은 업종 {this['industry_count']}건), "
             f"시간대 {this['time_band'] or '미상'}(같은 시간대 {this['time_band_count']}건), "
             f"사고 달 {this['month'] or '미상'}(같은 달 {this['month_count']}건)",
+            _judgment_line(sirens),
         ]
         found.append(Evidence(evidence_id="pattern:sirens", kind="pattern",
                               title=f"공개 사이렌 사고 패턴 · {sirens['accident_type']} · 최근 1년(공개 사이렌 사고 기준)",
@@ -233,6 +258,8 @@ def pattern_evidence(patterns):
     if cases["total"]:
         lines = [f"같은 유형 재해조사보고서 {cases['total']}건"
                  + (f", 그중 '{cases['work_keyword']}' 관련 {cases['same_work']}건" if cases["work_keyword"] else ""),
+                 "판정: " + ("사례가 충분해 반복 원인으로 볼 수 있음" if cases["enough_for_factors"]
+                            else "사례가 적어 반복 원인으로 보지 않음(대표 사례로만 다룸)"),
                  "원인에 나온 요인(사례 수): " + ", ".join(f"{name} {count}건" for name, count in cases["cause_factors"]),
                  "예방대책에 나온 요인(사례 수): " + ", ".join(f"{name} {count}건" for name, count in cases["prevention_factors"])]
         found.append(Evidence(evidence_id="pattern:cases", kind="pattern",

@@ -44,6 +44,17 @@ class PatternTests(unittest.TestCase):
         self.assertEqual(pattern["industries"], [("건설업", 6)])
         self.assertEqual(pattern["this_case"]["industry_count"], 0)
         self.assertEqual((pattern["this_case"]["time_band"], pattern["this_case"]["time_band_count"]), ("18~24시", 0))
+        self.assertEqual(pattern["judgments"], {"repeated": True, "rare_industry": True, "rare_time_band": True})
+
+    def test_few_same_work_cases_are_not_called_repeated(self):
+        past = [siren(date(2026, 5, day), 10, "건설업", "롤러 후진") for day in (1, 2, 3)]
+        past += [siren(date(2026, 6, day), 10, "건설업", "트럭 후진") for day in range(1, 11)]
+        case = siren(date(2026, 11, 13), 10, "건설업", "롤러 후진 중 부딪힘")
+
+        pattern = siren_pattern(past, case, date(2026, 11, 18))
+
+        self.assertEqual((pattern["same_work"], pattern["basis"]), (3, "type"))
+        self.assertEqual(pattern["judgments"], {"repeated": False, "rare_industry": False, "rare_time_band": False})
 
     def test_case_pattern_counts_factors_once_per_case_and_prefers_same_work_cases(self):
         cases = [
@@ -58,6 +69,7 @@ class PatternTests(unittest.TestCase):
         self.assertEqual(dict(pattern["cause_factors"])["작업발판·안전난간"], 2)
         self.assertEqual(pattern["same_work"], 1)
         self.assertEqual(pattern["representative"][0]["content_id"], 2)
+        self.assertFalse(pattern["enough_for_factors"])
 
 
 if __name__ == "__main__":

@@ -7,6 +7,7 @@ from unittest.mock import MagicMock
 from app.reports.agent_cases import OFFICIAL_TYPES, official_type, order_cases
 from app.reports.agent_generation import STATISTICS_EVIDENCE, AgentCaseReport, statistics_evidence, write_case_report
 from tests.unit.test_agent_statistics import dataset
+from app.reports.agent_patterns import pattern_evidence
 from app.reports.agent_statistics import build_statistics
 
 
@@ -70,6 +71,9 @@ class CaseReportTests(unittest.TestCase):
         self.assertEqual(evidence.evidence_id, STATISTICS_EVIDENCE)
         self.assertIn("2026년 1~9월 사망 45명, 전년 같은 기간 75명, 증감 -30명(-40.0%)", evidence.text)
         self.assertIn("많이 발생하는 분기: 3분기(7~9월)", evidence.text)
+        self.assertIn("판정: 변화 큼", evidence.text)
+        self.assertIn("많이 나는 분기에 발생", statistics_evidence(stats, "떨어짐", 8).text)
+        self.assertIn("많이 나는 분기 아님", statistics_evidence(stats, "떨어짐", 11).text)
         self.assertIsNone(statistics_evidence(stats, None))
         self.assertIsNone(statistics_evidence(stats, "없는 유형"))
 
@@ -95,8 +99,9 @@ class CaseReportTests(unittest.TestCase):
                        "work_keyword": "비계", "same_work": 17, "basis": "same_work", "industries": [("건설업", 17)],
                        "time_bands": [("9~12시", 9)], "months": [("2026-11", 1)],
                        "this_case": {"industry": "제조업", "industry_count": 0, "time_band": "18~24시",
-                                     "time_band_count": 0, "month": "2026-11", "month_count": 1}},
-            "cases": {"total": 45, "work_keyword": "비계", "same_work": 18,
+                                     "time_band_count": 0, "month": "2026-11", "month_count": 1},
+                       "judgments": {"repeated": True, "rare_industry": True, "rare_time_band": True}},
+            "cases": {"total": 45, "work_keyword": "비계", "same_work": 18, "enough_for_factors": True,
                       "cause_factors": [("작업발판·안전난간", 20)], "prevention_factors": [("작업발판·안전난간", 20)],
                       "representative": [{"content_id": 1, "accident_date": date(2023, 9, 1), "industry_name": "건설업",
                                           "accident_summary": "이동식비계 위에서 보수 중 추락", "process": "재해발생 과정 14:00 이동",
@@ -104,7 +109,8 @@ class CaseReportTests(unittest.TestCase):
                                           "measure_points": [{"title": "안전난간 설치", "detail": ""}],
                                           "business_size_text": None, "same_work": True}]},
         }
-        cited = report(findings=[finding("최근 1년 비계 추락 17건은 모두 건설업이었다.", "pattern:sirens")],
+        cited = report(findings=[{**finding("최근 1년 비계 추락 17건은 모두 건설업이었다.", "pattern:sirens"),
+                                  "reason": "이번 사고 업종이 패턴에서 드묾"}],
                        cases=[finding("이동식비계 보수 중 추락했고 안전난간 미설치가 원인이었다.", "case:1")])
 
         written = write_case_report(investigation(), patterns=patterns, client=client_returning(cited), model="gpt-test")
@@ -112,6 +118,30 @@ class CaseReportTests(unittest.TestCase):
         self.assertEqual(written["dropped"], [])
         self.assertIn("공개 사이렌 떨어짐 사고 129건, 그중 '비계' 관련 17건", written["evidence"]["pattern:sirens"]["text"])
         self.assertIn("원인: 안전난간 미설치(최상부 난간 없음)", written["evidence"]["case:1"]["text"])
+        self.assertIn("판정: '비계' 관련 사고가 반복됨, 이번 업종(제조업)은 이 패턴에서 드묾, 이번 시간대(18~24시)는 드묾",
+                      written["evidence"]["pattern:sirens"]["text"])
+        cases_evidence = next(item for item in pattern_evidence(patterns) if item.evidence_id == "pattern:cases")
+        self.assertIn("판정: 사례가 충분해 반복 원인으로 볼 수 있음", cases_evidence.text)
+        self.assertEqual(written["report"]["findings"][0]["reason"], "이번 사고 업종이 패턴에서 드묾")
+
+    def test_type_statistics_are_attached_even_when_sentences_skip_them(self):
+        stats = build_statistics(dataset())
+
+        written = write_case_report(investigation(), stats, "떨어짐", client=client_returning(report()), model="gpt-test")
+
+        self.assertEqual(written["statistics"]["name"], "떨어짐")
+        self.assertEqual(written["statistics"]["year_to_date"]["current"], 45)
+        self.assertEqual(len(written["statistics"]["quarterly"]), 19)
+        self.assertIsNone(write_case_report(investigation(), stats, None, client=client_returning(report()),
+                                            model="gpt-test")["statistics"])
+
+    def test_internal_judgment_words_do_not_reach_the_report(self):
+        leaked = report(findings=[{**finding("비계 사고 판정은 반복이다.", "case:1"), "reason": "반복 여부"}])
+
+        written = write_case_report(investigation(), client=client_returning(leaked, leaked), model="gpt-test")
+
+        self.assertEqual(written["report"]["findings"], [])
+        self.assertIn("판정", written["dropped"][0]["reason"])
 
     def test_title_with_numbers_is_blanked(self):
         written = write_case_report(investigation(), client=client_returning(report(title="11월 13일 김해 추락")),
