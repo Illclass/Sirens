@@ -161,7 +161,7 @@ def _action_rows(item, ai_tag, checks, domain=None):
     """분야별 필드를 본문 행에 표시합니다. 필드가 여러 개면 한 행으로 합치고 필드 이름을 작은 표지로 둡니다."""
 
     if not item.get("details"):
-        return f'<dt>확인·조치</dt><dd>{escape(item["action"])}{ai_tag}{checks}</dd>'
+        return f'<dt>확인·조치{ai_tag}</dt><dd>{escape(item["action"])}{checks}</dd>'
 
     # 자료 한계 문장만 있던 필드는 비게 되므로 싣지 않습니다.
     details = [{**detail, "text": _clean(detail["text"])} for detail in item["details"]
@@ -169,7 +169,7 @@ def _action_rows(item, ai_tag, checks, domain=None):
     details = [detail for detail in details if detail["text"]]
 
     if len(details) <= 1:
-        return "".join(f"<dt>{escape(detail['label'])}</dt><dd>{escape(detail['text'])}{ai_tag}</dd>" for detail in details)
+        return "".join(f"<dt>{escape(detail['label'])}{ai_tag}</dt><dd>{escape(detail['text'])}</dd>" for detail in details)
 
     blocks = "".join(f'<div class="report-line-sub">{_labeled(escape(detail["label"]), [escape(detail["text"])])}</div>'
                      for detail in details)
@@ -405,7 +405,8 @@ def _law_changes(analysis, detail):
 def _ai_mark(label):
     """AI가 쓴 내용 표시. 글자 대신 반짝이(✦) 모양 아이콘을 두고, 'AI 제안' 같은 뜻은 툴팁·스크린리더로 전합니다."""
 
-    return (f' <span class="report-ai-tag" title="{label}" role="img" aria-label="{label}">'
+    # 별은 언제나 라벨·제목 글자 바로 뒤에 둡니다(간격은 CSS margin 하나로 통일).
+    return (f'<span class="report-ai-tag" title="{label}" role="img" aria-label="{label}">'
             '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2C12.6 7.2 16.8 11.4 22 12C16.8 12.6 12.6 16.8 12 22'
             'C11.4 16.8 7.2 12.6 2 12C7.2 11.4 11.4 7.2 12 2Z"/></svg></span>')
 

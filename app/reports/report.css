@@ -135,7 +135,7 @@ html, body { margin: 0; background: #fff; }
 }
 .report-sheet .report-meta.report-meta-stack { grid-template-columns: minmax(0, 1fr); gap: 10px; }
 .report-sheet thead th { font-weight: 400; }
-.report-sheet .report-ai-tag { display: inline-block; vertical-align: -1px; line-height: 0; }
+.report-sheet .report-ai-tag { display: inline-block; margin-left: 4px; vertical-align: middle; line-height: 0; position: relative; top: -1px; }
 .report-sheet .report-ai-tag svg { width: 12px; height: 12px; fill: var(--t-blue); }
 .report-sheet .report-domain-links { margin: 2px 0 0; color: #333; font-size: 13px; }
 .report-sheet :is(.report-domain-links, td, .report-priority) .report-domain-link { color: var(--section-ink); }
@@ -179,7 +179,6 @@ html, body { margin: 0; background: #fff; }
   color: var(--section-ink);
   font: 700 14px/1.5 var(--document-body);
 }
-.report-sheet .report-entry-data .report-ai-tag { margin-left: 4px; }
 .report-sheet :is(.report-source, .report-laws) { margin-top: 16px; }
 @media (max-width: 405px) {
   .report-sheet .report-entry-data { grid-template-columns: minmax(0, 1fr); row-gap: 6px; }
