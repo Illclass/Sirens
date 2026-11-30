@@ -54,8 +54,68 @@ spec:
               value: "update"
             - name: JPA_FORMAT_SQL
               value: "false"
+            - name: MAIL_BATCH_ENABLED
+              value: "true"
             - name: MAIL_BATCH_REPORT_LINK
               value: "https://u2-3.skala-us.com/reports"
+            # app-secret 중 Spring 백엔드에 필요한 키만 선택 주입 (최소 권한 — 외부 AI·검색 API 키 차단)
+            - name: REDIS_HOST
+              valueFrom:
+                secretKeyRef:
+                  name: app-secret
+                  key: REDIS_HOST
+            - name: REDIS_PORT
+              valueFrom:
+                secretKeyRef:
+                  name: app-secret
+                  key: REDIS_PORT
+            - name: REDIS_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: app-secret
+                  key: REDIS_PASSWORD
+                  optional: true
+            - name: JWT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: app-secret
+                  key: JWT_SECRET
+            - name: JWT_ACCESS_EXPIRATION_MS
+              valueFrom:
+                secretKeyRef:
+                  name: app-secret
+                  key: JWT_ACCESS_EXPIRATION_MS
+            - name: JWT_REFRESH_EXPIRATION_MS
+              valueFrom:
+                secretKeyRef:
+                  name: app-secret
+                  key: JWT_REFRESH_EXPIRATION_MS
+            - name: MAIL_HOST
+              valueFrom:
+                secretKeyRef:
+                  name: app-secret
+                  key: MAIL_HOST
+            - name: MAIL_PORT
+              valueFrom:
+                secretKeyRef:
+                  name: app-secret
+                  key: MAIL_PORT
+            - name: MAIL_USERNAME
+              valueFrom:
+                secretKeyRef:
+                  name: app-secret
+                  key: MAIL_USERNAME
+            - name: MAIL_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: app-secret
+                  key: MAIL_PASSWORD
+            - name: CORS_ALLOWED_ORIGINS
+              valueFrom:
+                secretKeyRef:
+                  name: app-secret
+                  key: CORS_ALLOWED_ORIGINS
+                  optional: true
 
           envFrom:
             - secretRef:
@@ -63,9 +123,6 @@ spec:
 
             - configMapRef:
                 name: s3-config
-
-            - secretRef:
-                name: app-secret
 
           resources:
             requests:

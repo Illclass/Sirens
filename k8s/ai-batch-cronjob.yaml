@@ -74,13 +74,27 @@ spec:
                   value: "65536"
                 - name: FLAGS_allocator_strategy
                   value: "naive_best_fit"
+                # app-secret 중 사이렌·뉴스 수집 배치에 필요한 키만 선택 주입 (최소 권한)
+                - name: OPENAI_API_KEY
+                  valueFrom:
+                    secretKeyRef:
+                      name: app-secret
+                      key: OPENAI_API_KEY
+                - name: NAVER_CLIENT_ID
+                  valueFrom:
+                    secretKeyRef:
+                      name: app-secret
+                      key: NAVER_CLIENT_ID
+                - name: NAVER_CLIENT_SECRET
+                  valueFrom:
+                    secretKeyRef:
+                      name: app-secret
+                      key: NAVER_CLIENT_SECRET
               envFrom:
                 - secretRef:
                     name: rds-credentials
                 - configMapRef:
                     name: s3-config
-                - secretRef:
-                    name: app-secret
               volumeMounts:
                 - name: sirens-data
                   mountPath: /app/data/sirens/collection
@@ -160,13 +174,17 @@ spec:
                   value: "1"
                 - name: MALLOC_TRIM_THRESHOLD_
                   value: "65536"
+                # app-secret 중 MOEL 배치에 필요한 키만 선택 주입 (최소 권한)
+                - name: OPENAI_API_KEY
+                  valueFrom:
+                    secretKeyRef:
+                      name: app-secret
+                      key: OPENAI_API_KEY
               envFrom:
                 - secretRef:
                     name: rds-credentials
                 - configMapRef:
                     name: s3-config
-                - secretRef:
-                    name: app-secret
               volumeMounts:
                 - name: moel-data
                   mountPath: /app/data/moel
@@ -237,13 +255,23 @@ spec:
                   value: "1"
                 - name: REPORT_CHROME_NO_SANDBOX
                   value: "1"
+                # app-secret 중 일일 리포트 배치에 필요한 키만 선택 주입 (최소 권한)
+                - name: OPENAI_API_KEY
+                  valueFrom:
+                    secretKeyRef:
+                      name: app-secret
+                      key: OPENAI_API_KEY
+                - name: REPORT_SIREN_URL_TEMPLATE
+                  valueFrom:
+                    secretKeyRef:
+                      name: app-secret
+                      key: REPORT_SIREN_URL_TEMPLATE
+                      optional: true
               envFrom:
                 - secretRef:
                     name: rds-credentials
                 - configMapRef:
                     name: s3-config
-                - secretRef:
-                    name: app-secret
               resources:
                 requests:
                   cpu: "100m"

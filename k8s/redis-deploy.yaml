@@ -9,7 +9,6 @@ metadata:
   labels:
     app: redis
 spec:
-  replicas: 1
   revisionHistoryLimit: 2
   # 단일 캐시 서버 중복 기동 방지
   strategy:
@@ -25,9 +24,13 @@ spec:
       containers:
         - name: redis
           image: redis:7-alpine
-          # 컨테이너 메모리 limit(64Mi) 초과 OOMKilled 방지를 위해 48MB 상한 및 TTL 키 대상 LRU 축출 설정
+          # 컨테이너 메모리 limit(64Mi) 초과 OOMKilled 방지를 위해 48MB 상한·TTL LRU 축출 및 불필요한 디스크 스냅샷(fork) 비활성화
           args:
             - "redis-server"
+            - "--save"
+            - ""
+            - "--appendonly"
+            - "no"
             - "--maxmemory"
             - "48mb"
             - "--maxmemory-policy"
