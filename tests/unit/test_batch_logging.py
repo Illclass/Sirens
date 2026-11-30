@@ -4,10 +4,14 @@ import json
 import logging
 import os
 from pathlib import Path
+import sys
 from tempfile import TemporaryDirectory
 import unittest
 from types import SimpleNamespace
 from unittest.mock import patch
+
+import httpx
+from openai import APIStatusError
 
 from app.logging_config import (
     compact_daily_report_steps,
@@ -18,12 +22,108 @@ from app.logging_config import (
     run_daily_report_batch,
     run_moel_source,
     run_siren_batch,
+    safe_error,
     setup_batch_logging,
 )
 from scripts.moel import run as moel_run
+from scripts.reports import run_daily
+from tests.unit.test_run_daily import FakeSteps
+
+SECRET = "Key (title)=(가짜-민감-행)"
+
+
+class SafeErrorTests(unittest.TestCase):
+    def test_exception_keeps_type_and_codes_but_drops_raw_message(self):
+        error = type("UniqueViolation", (Exception,), {"sqlstate": "23505"})(f"duplicate key {SECRET}")
+        self.assertEqual(safe_error(error), {"error_type": "UniqueViolation", "sqlstate": "23505"})
+
+    def test_internal_message_is_summarized_and_subclasses_are_not_trusted(self):
+        self.assertEqual(safe_error(RuntimeError("사이렌 파이프라인이 이미 실행 중입니다.")),
+                         {"error_type": "RuntimeError", "error": "사이렌 파이프라인이 이미 실행 중입니다."})
+        self.assertEqual(safe_error(ValueError(f"PDF 대기: {SECRET}")), {"error_type": "ValueError", "error": "PDF 대기"})
+        subclass = type("ValidationError", (ValueError,), {})(f"input {SECRET}")
+        self.assertEqual(safe_error(subclass), {"error_type": "ValidationError"})
+        self.assertEqual(safe_error(ValueError("안내"), message_types=()), {"error_type": "ValueError"})
+
+    def test_os_error_drops_file_path(self):
+        error = FileNotFoundError(2, "No such file or directory", "/app/data/secret.json")
+        self.assertEqual(safe_error(error), {"error_type": "FileNotFoundError", "error": "No such file or directory"})
+
+    def test_text_forms_from_batch_scripts(self):
+        self.assertEqual(safe_error(f"UniqueViolation: {SECRET}"), {"error_type": "UniqueViolation"})
+        self.assertEqual(safe_error("DB 근거 조회 실패 (UndefinedTable, 42P01)"),
+                         {"error_type": "UndefinedTable", "error": "DB 근거 조회 실패", "sqlstate": "42P01"})
+        self.assertEqual(safe_error("리포트 DB 적재 실패 (UndefinedTable)"),
+                         {"error_type": "UndefinedTable", "error": "리포트 DB 적재 실패"})
+        self.assertEqual(safe_error("OpenAI 호출 실패 (APIStatusError, HTTP=500)"),
+                         {"error_type": "APIStatusError", "error": "OpenAI 호출 실패", "http_status": 500})
+        self.assertEqual(safe_error("APIStatusError: Error code: 503 - secret body"),
+                         {"error_type": "APIStatusError", "http_status": 503})
+        self.assertEqual(safe_error("PDF 생성 실패 (CalledProcessError, exit_code=1)"),
+                         {"error_type": "CalledProcessError", "error": "PDF 생성 실패", "exit_code": 1})
+        self.assertEqual(safe_error(f"M6 siren:123 항목은 초안 검증에 실패했습니다. (DraftError: {SECRET})"),
+                         {"error_type": "DraftError", "error": "M6 siren:123 항목은 초안 검증에 실패했습니다."})
+        self.assertNotIn("가짜", json.dumps(safe_error(f"리포트 생성 실패: {SECRET}"), ensure_ascii=False))
 
 
 class BatchLoggingTests(unittest.TestCase):
+    def test_stderr_warning_keeps_only_summary_and_error_type(self):
+        out = StringIO()
+        with TemporaryDirectory() as temp:
+            folder = Path(temp)
+            (folder / "run.json").write_text(json.dumps({"steps": {"store": {"status": "inserted"}}}), encoding="utf-8")
+
+            def runner():
+                print(f"경고: 홈 AI 요약 문장을 만들지 못했습니다. 원문 문장으로 대체합니다. (OpenAIError: {SECRET})",
+                      file=sys.stderr)
+                print("Creating model: PP-OCRv5_mobile_det", file=sys.stderr)
+                return 0
+
+            with patch.dict(os.environ, {"LOG_FORMAT": "json"}), redirect_stdout(out):
+                run_daily_report_batch("2026-11-30", folder, runner, logger_name="tests.daily.stderr")
+
+        self.assertNotIn(SECRET, out.getvalue())
+        rows = [json.loads(line) for line in out.getvalue().splitlines() if line.strip()]
+        warning = next(row for row in rows if row.get("error_type") == "OpenAIError")
+        self.assertEqual(warning["level"], "WARN")
+        self.assertEqual(warning["message"], "경고: 홈 AI 요약 문장을 만들지 못했습니다. 원문 문장으로 대체합니다.")
+        library_line = next(row for row in rows if row["message"] == "Creating model")
+        self.assertEqual(library_line["level"], "INFO")
+
+    def test_reused_pdf_without_files_is_partial(self):
+        out = StringIO()
+        with TemporaryDirectory() as temp:
+            folder = Path(temp)
+            (folder / "run.json").write_text(json.dumps({"steps": {
+                "evidence": {"status": "done"}, "report": {"status": "done"},
+                "pdf": {"status": "reused"}, "store": {"status": "skipped"},
+            }}), encoding="utf-8")
+            with patch.dict(os.environ, {"LOG_FORMAT": "json"}), redirect_stdout(out):
+                run_daily_report_batch("2026-11-30", folder, lambda: 0, logger_name="tests.daily.empty_pdf",
+                                       pdf_requested=True)
+
+        self.assertEqual(json.loads(out.getvalue().splitlines()[-1])["status"], "partial")
+
+    def test_siren_and_moel_failures_do_not_log_raw_messages(self):
+        out = StringIO()
+
+        def broken():
+            raise type("ValidationError", (ValueError,), {})(f"input {SECRET}")
+
+        moel_result = {"status": "partial", "failed": 1, "documents": [
+            {"post_id": "7", "status": "failed", "stage": "load", "error": f"PDF 대기: {SECRET}"},
+        ], "errors": [{"stage": "collect", "post_id": None, "error": f"[Errno 2] No such file: {SECRET}"}]}
+
+        with patch.dict(os.environ, {"LOG_FORMAT": "json"}), redirect_stdout(out):
+            self.assertEqual(run_siren_batch(broken, logger_name="tests.sirens.safe"), 1)
+            self.assertEqual(run_moel_source("revision", lambda: moel_result, logger_name="tests.moel.safe"), 1)
+
+        self.assertNotIn("가짜", out.getvalue())
+        rows = [json.loads(line) for line in out.getvalue().splitlines() if line.strip()]
+        self.assertEqual(rows[1]["error_type"], "ValidationError")
+        self.assertEqual(rows[2]["errors"][0], {"stage": "collect", "error": "[Errno 2] No such file"})
+        self.assertEqual(rows[2]["errors"][1], {"id": "7", "stage": "load", "status": "failed", "error": "PDF 대기"})
+
     def test_json_logger_outputs_loki_compatible_single_line_and_silences_prints(self):
         out = StringIO()
         with patch.dict(os.environ, {"LOG_FORMAT": "json", "APP_NAME": "safesiren-ai-batch"}):
@@ -203,6 +303,87 @@ class BatchLoggingTests(unittest.TestCase):
         self.assertIn("pdf=2건(done)", rows[1]["message"])
         self.assertIn("publish=failed", rows[1]["message"])
         self.assertNotIn("bucket=secret", out.getvalue())
+
+    def test_multiline_stderr_warnings_drop_continuation_lines_and_keep_following_logs(self):
+        out = StringIO()
+        with TemporaryDirectory() as temp:
+            folder = Path(temp)
+            (folder / "run.json").write_text(json.dumps({"steps": {"store": {"status": "inserted"}}}), encoding="utf-8")
+
+            def runner():
+                print("경고: 홈 AI 요약 실패 (HomeSummaryError: 첫 줄\n가짜-민감-둘째줄\n세번째-비밀)", file=sys.stderr)
+                print("리포트 생성 실패: 첫 줄\n가짜-민감-무괄호줄", file=sys.stderr)
+                print("Creating model: PP-OCRv5_mobile_det", file=sys.stderr)
+                return 0
+
+            with patch.dict(os.environ, {"LOG_FORMAT": "json"}), redirect_stdout(out):
+                run_daily_report_batch("2026-11-30", folder, runner, logger_name="tests.daily.multiline_stderr")
+
+        raw = out.getvalue()
+        self.assertNotIn("가짜-민감", raw)
+        self.assertNotIn("세번째-비밀", raw)
+        rows = [json.loads(line) for line in raw.splitlines() if line.strip()]
+        self.assertEqual(len(rows), 5)
+        self.assertEqual(rows[1]["level"], "WARN")
+        self.assertEqual(rows[1]["error_type"], "HomeSummaryError")
+        self.assertEqual(rows[2]["level"], "WARN")
+        self.assertEqual(rows[2]["message"], "리포트 생성 실패")
+        self.assertEqual(rows[3]["level"], "INFO")
+        self.assertEqual(rows[3]["message"], "Creating model")
+
+    def test_run_daily_json_mode_redacts_multiline_home_summary_openai_error_and_keeps_http_status(self):
+        out = StringIO()
+        with TemporaryDirectory() as temp:
+            root = Path(temp)
+            steps = FakeSteps()
+            response = httpx.Response(503, request=httpx.Request("POST", "https://api.openai.com/v1/chat/completions"))
+            api_error = APIStatusError(
+                "Error code: 503 - 가짜-비밀-본문\n가짜-민감-둘째줄",
+                response=response,
+                body={"message": "가짜-비밀-본문"},
+            )
+            with patch.dict(os.environ, {"LOG_FORMAT": "json"}), \
+                    redirect_stdout(out), \
+                    patch.object(run_daily.collect_evidence, "main", steps.collect), \
+                    patch.object(run_daily.analyze_daily, "main", steps.analyze), \
+                    patch.object(run_daily.generate_daily, "main", steps.generate), \
+                    patch.object(run_daily, "home_source",
+                                 return_value={"issues": [{"evidence_id": "siren:1", "title": "t", "brief": "b"}]}), \
+                    patch.object(run_daily, "generate_home_summary", side_effect=api_error):
+                code = run_daily.main(["--report-date", "2026-11-13", "--output-root", str(root), "--no-analysis"])
+
+        self.assertEqual(code, 0)
+        raw = out.getvalue()
+        self.assertNotIn("가짜-비밀", raw)
+        self.assertNotIn("가짜-민감", raw)
+        rows = [json.loads(line) for line in raw.splitlines() if line.strip()]
+        self.assertEqual(len(rows), 3)
+        self.assertEqual(rows[1]["level"], "WARN")
+        self.assertEqual(rows[1]["error_type"], "APIStatusError")
+        self.assertEqual(rows[1]["http_status"], 503)
+        self.assertEqual(rows[2]["status"], "partial")
+        self.assertEqual(rows[2]["steps"]["home_summary"]["error_type"], "APIStatusError")
+        self.assertEqual(rows[2]["steps"]["home_summary"]["http_status"], 503)
+
+    def test_run_moel_source_result_error_types_redacts_value_error_subclass_in_json_mode(self):
+        out = StringIO()
+
+        def broken():
+            raise type("ValidationError", (ValueError,), {})("민감한-입력값-그대로")
+
+        with patch.dict(os.environ, {"LOG_FORMAT": "json"}), redirect_stdout(out):
+            code = run_moel_source(
+                "investigation",
+                broken,
+                logger_name="tests.moel.investigation_safe",
+                detail_types=(),
+                result_error_types=(OSError, ValueError),
+            )
+
+        self.assertEqual(code, 1)
+        self.assertNotIn("민감한-입력값", out.getvalue())
+        row = json.loads(out.getvalue().strip())
+        self.assertEqual(row["errors"], [{"stage": "pipeline", "error_type": "ValidationError"}])
 
 
 if __name__ == "__main__":

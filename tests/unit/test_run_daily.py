@@ -216,6 +216,33 @@ class RunDailyTests(unittest.TestCase):
         self.assertIn("크롬", self.record()["steps"]["pdf"]["reason"])
         self.assertEqual(self.record()["steps"]["analyses"]["status"], "skipped")
 
+    def test_empty_pdf_folder_is_regenerated_instead_of_reused(self):
+        (self.root / "2026-11-13" / "pdf").mkdir(parents=True)
+
+        with patch.object(run_daily, "find_chrome", return_value="chromium"), \
+                patch.object(run_daily, "print_pdfs", return_value=["index.pdf"]) as render:
+            self.assertEqual(FakeSteps().run(self.root, "--pdf", "--no-analysis"), 0)
+
+        render.assert_called_once()
+        self.assertEqual(self.record()["steps"]["pdf"]["status"], "done")
+
+    def test_complete_pdf_folder_is_reused_with_file_names(self):
+        steps = FakeSteps()
+        with patch.object(run_daily, "find_chrome", return_value=None), patch("sys.stderr"):
+            steps.run(self.root, "--no-analysis")
+        report = self.root / "2026-11-13" / "report"
+        pdf = self.root / "2026-11-13" / "pdf"
+        pdf.mkdir()
+        for name in run_daily.expected_pdf_names(report):
+            (pdf / name).write_bytes(b"%PDF-1.7 test")
+
+        with patch.object(run_daily, "print_pdfs") as render:
+            self.assertEqual(FakeSteps().run(self.root, "--pdf", "--no-analysis"), 0)
+
+        render.assert_not_called()
+        self.assertEqual(self.record()["steps"]["pdf"]["status"], "reused")
+        self.assertEqual(self.record()["steps"]["pdf"]["files"], run_daily.expected_pdf_names(report))
+
     def test_batch_pdf_publication_passes_confirmed_keys_to_the_store(self):
         bundle, _ = bundle_with({})
         keys = {None: "reports/index.pdf", "M6": "reports/M6.pdf"}

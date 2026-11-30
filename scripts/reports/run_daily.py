@@ -43,7 +43,7 @@ from app.reports.render import SIREN_URL_ENV, check_siren_url_template, publishe
 from app.reports.store import store_daily_report
 from scripts.reports import analyze_daily, collect_evidence, generate_daily
 
-from app.logging_config import run_daily_report_batch
+from app.logging_config import is_json_logging, run_daily_report_batch, safe_error
 
 DEFAULT_ROOT = DATA_DIR / "reports" / "daily"
 CHROME_CANDIDATES = ("chromium", "chromium-browser", "google-chrome", "google-chrome-stable",
@@ -96,6 +96,29 @@ def print_pdfs(chrome, html_dir, pdf_dir):
     return sorted(path.name for path in pdf_dir.glob("*.pdf"))
 
 
+def expected_pdf_names(html_dir):
+    """이번 리포트 HTML마다 하나씩 있어야 할 PDF 이름."""
+
+    return sorted(f"{page.stem}.pdf" for page in html_dir.glob("*.html"))
+
+
+def complete_pdfs(pdf_dir, expected):
+    """필요한 PDF가 모두 있고 PDF 형식인지 확인합니다. 하나라도 빠지면 재사용하지 않습니다."""
+
+    if not expected or not pdf_dir.is_dir():
+        return False
+
+    for name in expected:
+        try:
+            with (pdf_dir / name).open("rb") as file:
+                if file.read(5) != b"%PDF-":
+                    return False
+        except OSError:
+            return False
+
+    return True
+
+
 def run_analyses(evidence, analyses, model, workers, previous=None):
     """재시도 결과를 별도 파일에 완성한 뒤 마지막 분석 기록을 갱신합니다."""
 
@@ -133,6 +156,27 @@ def run_analyses(evidence, analyses, model, workers, previous=None):
         return code, result
 
 
+def _stderr_error_tag(value) -> str:
+    """JSON 로깅 모드에서 stderr 경고 괄호 안에 넣을 예외 유형·오류 코드만 만듭니다."""
+
+    fields = (
+        safe_error(value.get("error"), message_types=())
+        if isinstance(value, dict)
+        else safe_error(value, message_types=())
+    )
+    parts = [fields.get("error_type") or "Error"]
+    sqlstate = (value.get("sqlstate") if isinstance(value, dict) else None) or fields.get("sqlstate")
+    http_status = (value.get("http_status") if isinstance(value, dict) else None) or fields.get("http_status")
+    exit_code = (value.get("exit_code") if isinstance(value, dict) else None) or fields.get("exit_code")
+    if isinstance(sqlstate, str) and sqlstate:
+        parts.append(sqlstate)
+    if isinstance(http_status, int) and not isinstance(http_status, bool):
+        parts.append(f"HTTP={http_status}")
+    if isinstance(exit_code, int) and not isinstance(exit_code, bool):
+        parts.append(f"exit_code={exit_code}")
+    return ", ".join(parts)
+
+
 def write_home_summary(folder, evidence, report, model):
     """홈 AI 요약(건수·오늘의 이슈)을 만들어 실행 폴더에 둡니다. 입력이 같고 모델이 쓴 결과면 재사용합니다.
 
@@ -157,7 +201,9 @@ def write_home_summary(folder, evidence, report, model):
         result, status, detail = generate_home_summary(source, model=model), "done", {}
     except (OSError, KeyError, ValueError, OpenAIError) as error:
         result = {"source": source, "model": None, "issues": fallback_issues(source), "generated": False}
-        status, detail = "failed", {"error": f"{type(error).__name__}: {error}"}
+        status_code = getattr(error, "status_code", None)
+        extra = {"http_status": status_code} if isinstance(status_code, int) and not isinstance(status_code, bool) else {}
+        status, detail = "failed", {"error": f"{type(error).__name__}: {error}", **extra}
 
     temporary = path.with_suffix(".json.tmp")
     temporary.write_text(json.dumps(result, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
@@ -318,7 +364,8 @@ def run_day(args, folder):
                 refreshed = refresh_report(report, pdf, bundle, result)
         except (OSError, ValueError) as error:
             run.step("report", "failed", started, error=type(error).__name__)
-            print(f"경고: 복구한 분석을 리포트에 붙이지 못했습니다. ({error})", file=sys.stderr)
+            reason = _stderr_error_tag(error) if is_json_logging() else error
+            print(f"경고: 복구한 분석을 리포트에 붙이지 못했습니다. ({reason})", file=sys.stderr)
             return 1
 
         if refreshed:
@@ -343,7 +390,8 @@ def run_day(args, folder):
     run.step("home_summary", status, None if status == "reused" else started, **detail)
 
     if status == "failed":
-        print(f"경고: 홈 AI 요약 문장을 만들지 못했습니다. 원문 문장으로 대체합니다. ({detail['error']})", file=sys.stderr)
+        reason = _stderr_error_tag(detail) if is_json_logging() else detail["error"]
+        print(f"경고: 홈 AI 요약 문장을 만들지 못했습니다. 원문 문장으로 대체합니다. ({reason})", file=sys.stderr)
 
     # 4) PDF(선택). 분석이 미완료면 발행용 인쇄를 보류합니다.
     store_deferred = args.store and not args.no_analysis and analysis_pending(result)
@@ -352,8 +400,8 @@ def run_day(args, folder):
         run.step("pdf", "deferred", reason="심층 분석 또는 최근 동향 미완료")
     elif not (args.pdf or args.publish_pdf):
         run.step("pdf", "skipped", reason="--pdf 없음")
-    elif pdf.exists():
-        run.step("pdf", "reused", output=str(pdf))
+    elif complete_pdfs(pdf, expected := expected_pdf_names(report)):
+        run.step("pdf", "reused", output=str(pdf), files=expected)
     elif not (chrome := find_chrome()):
         run.step("pdf", "skipped", reason="크롬을 찾지 못했습니다(REPORT_CHROME_PATH)")
         print("경고: 크롬을 찾지 못해 PDF를 만들지 않았습니다.", file=sys.stderr)
@@ -361,10 +409,18 @@ def run_day(args, folder):
         started = time.monotonic()
 
         try:
+            # 빈 폴더나 일부만 있는 이전 PDF 폴더는 지우고 처음부터 다시 만듭니다.
+            if pdf.is_symlink() or pdf.is_file():
+                pdf.unlink()
+            elif pdf.exists():
+                shutil.rmtree(pdf)
             files = print_pdfs(chrome, report, pdf)
         except (OSError, subprocess.SubprocessError, RuntimeError) as error:
-            run.step("pdf", "failed", started, error=f"{type(error).__name__}: {error}")
-            print(f"경고: PDF 생성 실패 ({error})", file=sys.stderr)
+            returncode = getattr(error, "returncode", None)
+            extra = {"exit_code": returncode} if isinstance(returncode, int) and not isinstance(returncode, bool) else {}
+            run.step("pdf", "failed", started, error=f"{type(error).__name__}: {error}", **extra)
+            reason = _stderr_error_tag(error) if is_json_logging() else error
+            print(f"경고: PDF 생성 실패 ({reason})", file=sys.stderr)
         else:
             run.step("pdf", "done", started, output=str(pdf), files=files)
 
@@ -401,7 +457,8 @@ def run_day(args, folder):
             sqlstate = getattr(error, "sqlstate", None)
             extra = {"sqlstate": sqlstate} if sqlstate else {}
             run.step("store", "failed", started, error=f"{type(error).__name__}: {error}", **extra)
-            print(f"경고: 리포트 DB 적재 실패 ({type(error).__name__})", file=sys.stderr)
+            reason = _stderr_error_tag(error) if is_json_logging() else type(error).__name__
+            print(f"경고: 리포트 DB 적재 실패 ({reason})", file=sys.stderr)
             return 1
 
         run.step("store", stored.pop("status"), started, **stored)
