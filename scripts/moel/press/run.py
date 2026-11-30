@@ -8,7 +8,7 @@ from app.db.moel.schema import check_database
 from app.db.moel.source import get_connection, validate_attachment
 from app.paths import DATA_DIR
 from scripts.moel.press import collect, structure, chunk, embed, load
-
+from app.logging_config import run_moel_source
 
 STATE_PATH = DATA_DIR / "moel/press/pipeline/state.json"
 LOCK_PATH = STATE_PATH.with_suffix(".lock")
@@ -151,15 +151,15 @@ def main(argv=None):
 
     args = parser.parse_args(argv)
 
-    try:
-        result = run_pipeline(article_id=args.article_id, skip_collection=args.skip_collection,
-                              max_embeddings=args.max_embeddings, force=args.force)
-
-        return 0 if result["status"] == "success" else 1
-    except Exception as error:
-        print("파이프라인 중단:", type(error).__name__)
-
-        return 1
+    return run_moel_source(
+        "press",
+        lambda: run_pipeline(article_id=args.article_id, skip_collection=args.skip_collection,
+                             max_embeddings=args.max_embeddings, force=args.force),
+        logger_name=__name__,
+        detail_types=(),
+        print_local_error=lambda detail: print("파이프라인 중단:", detail),
+        exit_code_for=lambda result: 0 if result["status"] == "success" else 1,
+    )
 
 
 if __name__ == "__main__":

@@ -17,6 +17,7 @@ from app.db.sirens.schema import check_database_schema
 from app.db.news.siren_search import process_pending_news
 from scripts.news.collect import collect_recent_news, collect_recent_verdicts
 
+from app.logging_config import run_siren_batch
 
 LOCK_PATH = DATA_DIR / "sirens/pipeline.lock"
 
@@ -181,11 +182,11 @@ def main(argv=None) -> int:
     if args.max_attempts < 1:
         parser.error("재시도 한도는 1 이상의 정수여야 합니다.")
 
-    try:
+    def _run():
         with pipeline_lock():
             # 유료 구조화를 시작하기 전에 공통 테이블과 연결 키를 확인
             check_database_schema()
-            result = run_pipeline(
+            return run_pipeline(
                 max_downloads=args.max_downloads,
                 max_pages=args.max_pages,
                 max_ocr=args.max_ocr,
@@ -193,17 +194,8 @@ def main(argv=None) -> int:
                 retry_failed=args.retry_failed,
                 upload_images=args.upload_images,
             )
-    except Exception as error:
-        # DB 드라이버 오류 등에 포함될 수 있는 접속 비밀정보는 출력하지 않음
-        if isinstance(error, (ValueError, RuntimeError, FileNotFoundError)):
-            print(f"파이프라인 중단: {error}")
-        else:
-            print(f"파이프라인 중단: {type(error).__name__}. 연결과 설정을 확인하세요.")
 
-        return 1
-
-    return 1 if result["status"] == "partial" else 0
-
+    return run_siren_batch(_run, logger_name=__name__)
 
 if __name__ == "__main__":
     raise SystemExit(main())

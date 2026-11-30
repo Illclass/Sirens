@@ -29,6 +29,7 @@ from datetime import date, datetime, timezone
 from pathlib import Path
 
 import psycopg
+import pymupdf
 from botocore.exceptions import BotoCoreError, ClientError
 from dotenv import load_dotenv
 from openai import OpenAIError
@@ -43,6 +44,7 @@ from app.reports.render import SIREN_URL_ENV, check_siren_url_template, publishe
 from app.reports.store import store_daily_report
 from scripts.reports import analyze_daily, collect_evidence, generate_daily
 
+from app.logging_config import is_json_logging, run_daily_report_batch, safe_error
 
 DEFAULT_ROOT = DATA_DIR / "reports" / "daily"
 CHROME_CANDIDATES = ("chromium", "chromium-browser", "google-chrome", "google-chrome-stable",
@@ -70,7 +72,11 @@ def find_chrome():
 
 
 def print_pdfs(chrome, html_dir, pdf_dir):
-    """HTML마다 A4 PDF를 만듭니다. 모두 임시 폴더에 만든 뒤 pdf_dir로 옮겨, 중간에 실패하면 pdf_dir을 남기지 않습니다."""
+    """새 PDF를 모두 인쇄·검증한 뒤 기존 결과를 교체합니다."""
+
+    expected = expected_pdf_names(html_dir)
+    if not expected:
+        raise RuntimeError("인쇄할 리포트 HTML이 없습니다.")
 
     pdf_dir.parent.mkdir(parents=True, exist_ok=True)
 
@@ -90,9 +96,57 @@ def print_pdfs(chrome, html_dir, pdf_dir):
             if not target.exists():
                 raise RuntimeError(f"PDF가 만들어지지 않았습니다: {page.name}")
 
-        Path(staging).rename(pdf_dir)
+        staged = Path(staging)
+        if not complete_pdfs(staged, expected, html_dir):
+            raise RuntimeError("생성된 리포트 PDF를 열 수 없거나 페이지가 없습니다.")
 
-    return sorted(path.name for path in pdf_dir.glob("*.pdf"))
+        if pdf_dir.exists() or pdf_dir.is_symlink():
+            backup_dir = Path(tempfile.mkdtemp(dir=pdf_dir.parent, prefix=".pdf-previous-"))
+            backup = backup_dir / pdf_dir.name
+            try:
+                pdf_dir.rename(backup)
+                try:
+                    staged.rename(pdf_dir)
+                except OSError:
+                    backup.rename(pdf_dir)
+                    raise
+            except OSError:
+                # 복구 자체가 실패하면 기존 PDF는 백업 위치에 남깁니다.
+                if not (backup.exists() or backup.is_symlink()):
+                    backup_dir.rmdir()
+                raise
+            shutil.rmtree(backup_dir, ignore_errors=True)
+        else:
+            staged.rename(pdf_dir)
+
+    return expected
+
+
+def expected_pdf_names(html_dir):
+    """이번 리포트 HTML마다 하나씩 있어야 할 PDF 이름."""
+
+    return sorted(f"{page.stem}.pdf" for page in html_dir.glob("*.html"))
+
+
+def complete_pdfs(pdf_dir, expected, html_dir):
+    """현재 HTML마다 열 수 있고 페이지가 있는 PDF가 있는지 확인합니다."""
+
+    if not expected or not pdf_dir.is_dir():
+        return False
+
+    for name in expected:
+        pdf = pdf_dir / name
+        html = (html_dir / name).with_suffix(".html")
+        try:
+            if not pdf.is_file() or pdf.stat().st_mtime_ns < html.stat().st_mtime_ns:
+                return False
+            with pymupdf.open(pdf) as document:
+                if not document.is_pdf or document.is_repaired or document.is_encrypted or not document.page_count:
+                    return False
+        except (OSError, pymupdf.FileDataError):
+            return False
+
+    return True
 
 
 def run_analyses(evidence, analyses, model, workers, previous=None):
@@ -132,6 +186,27 @@ def run_analyses(evidence, analyses, model, workers, previous=None):
         return code, result
 
 
+def _stderr_error_tag(value) -> str:
+    """JSON 로깅 모드에서 stderr 경고 괄호 안에 넣을 예외 유형·오류 코드만 만듭니다."""
+
+    fields = (
+        safe_error(value.get("error"))
+        if isinstance(value, dict)
+        else safe_error(value)
+    )
+    parts = [fields.get("error_type") or "Error"]
+    sqlstate = (value.get("sqlstate") if isinstance(value, dict) else None) or fields.get("sqlstate")
+    http_status = (value.get("http_status") if isinstance(value, dict) else None) or fields.get("http_status")
+    exit_code = (value.get("exit_code") if isinstance(value, dict) else None) or fields.get("exit_code")
+    if isinstance(sqlstate, str) and sqlstate:
+        parts.append(sqlstate)
+    if isinstance(http_status, int) and not isinstance(http_status, bool):
+        parts.append(f"HTTP={http_status}")
+    if isinstance(exit_code, int) and not isinstance(exit_code, bool):
+        parts.append(f"exit_code={exit_code}")
+    return ", ".join(parts)
+
+
 def write_home_summary(folder, evidence, report, model):
     """홈 AI 요약(건수·오늘의 이슈)을 만들어 실행 폴더에 둡니다. 입력이 같고 모델이 쓴 결과면 재사용합니다.
 
@@ -156,7 +231,9 @@ def write_home_summary(folder, evidence, report, model):
         result, status, detail = generate_home_summary(source, model=model), "done", {}
     except (OSError, KeyError, ValueError, OpenAIError) as error:
         result = {"source": source, "model": None, "issues": fallback_issues(source), "generated": False}
-        status, detail = "failed", {"error": f"{type(error).__name__}: {error}"}
+        status_code = getattr(error, "status_code", None)
+        extra = {"http_status": status_code} if isinstance(status_code, int) and not isinstance(status_code, bool) else {}
+        status, detail = "failed", {"error": f"{type(error).__name__}: {error}", **extra}
 
     temporary = path.with_suffix(".json.tmp")
     temporary.write_text(json.dumps(result, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
@@ -169,7 +246,7 @@ def analysis_pending(result):
             or bool(result.get("insight_errors")))
 
 
-def refresh_report(report, pdf, bundle, result):
+def refresh_report(report, bundle, result):
     """복구된 분석을 기존 초안에 붙이고, 새 HTML이 준비된 뒤 이전 산출물을 교체합니다."""
 
     previous = (bundle.get("analyses", {}), bundle.get("insights", {}))
@@ -185,21 +262,14 @@ def refresh_report(report, pdf, bundle, result):
     with tempfile.TemporaryDirectory(dir=report.parent, prefix=".refresh-") as staging:
         folder = Path(staging)
         refreshed = folder / "refreshed"
-        previous_report, previous_pdf = folder / report.name, folder / pdf.name
+        previous_report = folder / report.name
         write_report_files(refreshed, bundle, siren_url=siren_url)
         report.rename(previous_report)
 
         try:
-            if pdf.exists():
-                pdf.rename(previous_pdf)
-
             refreshed.rename(report)
         except OSError:
             previous_report.rename(report)
-
-            if previous_pdf.exists():
-                previous_pdf.rename(pdf)
-
             raise
 
     return True
@@ -251,15 +321,18 @@ def main(argv=None):
     folder = args.output_root / args.report_date.isoformat()
     folder.mkdir(parents=True, exist_ok=True)
 
-    with (folder / ".run.lock").open("a") as lock:
-        try:
+    def _run():
+        with (folder / ".run.lock").open("a") as lock:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError:
-            print("같은 날짜의 리포트가 이미 실행 중입니다.", file=sys.stderr)
-            return 1
+            return run_day(args, folder)
 
-        return run_day(args, folder)
-
+    return run_daily_report_batch(
+        args.report_date.isoformat(),
+        folder,
+        _run,
+        logger_name=__name__,
+        pdf_requested=bool(args.pdf or args.publish_pdf),
+    )
 
 def run_day(args, folder):
     evidence, analyses, report, pdf = (folder / "evidence.json", folder / "analyses.json", folder / "report",
@@ -311,10 +384,11 @@ def run_day(args, folder):
             if use_analyses and (result.get("analyses") or result.get("insights")):
                 bundle = json.loads((report / "reports.json").read_text(encoding="utf-8"))
 
-                refreshed = refresh_report(report, pdf, bundle, result)
+                refreshed = refresh_report(report, bundle, result)
         except (OSError, ValueError) as error:
             run.step("report", "failed", started, error=type(error).__name__)
-            print(f"경고: 복구한 분석을 리포트에 붙이지 못했습니다. ({error})", file=sys.stderr)
+            reason = _stderr_error_tag(error) if is_json_logging() else error
+            print(f"경고: 복구한 분석을 리포트에 붙이지 못했습니다. ({reason})", file=sys.stderr)
             return 1
 
         if refreshed:
@@ -339,17 +413,20 @@ def run_day(args, folder):
     run.step("home_summary", status, None if status == "reused" else started, **detail)
 
     if status == "failed":
-        print(f"경고: 홈 AI 요약 문장을 만들지 못했습니다. 원문 문장으로 대체합니다. ({detail['error']})", file=sys.stderr)
+        reason = _stderr_error_tag(detail) if is_json_logging() else detail["error"]
+        print(f"경고: 홈 AI 요약 문장을 만들지 못했습니다. 원문 문장으로 대체합니다. ({reason})", file=sys.stderr)
 
     # 4) PDF(선택). 분석이 미완료면 발행용 인쇄를 보류합니다.
     store_deferred = args.store and not args.no_analysis and analysis_pending(result)
+    pdf_ready = False
 
     if store_deferred and args.publish_pdf and not args.pdf:
         run.step("pdf", "deferred", reason="심층 분석 또는 최근 동향 미완료")
     elif not (args.pdf or args.publish_pdf):
         run.step("pdf", "skipped", reason="--pdf 없음")
-    elif pdf.exists():
-        run.step("pdf", "reused", output=str(pdf))
+    elif complete_pdfs(pdf, expected := expected_pdf_names(report), report):
+        pdf_ready = True
+        run.step("pdf", "reused", output=str(pdf), files=expected)
     elif not (chrome := find_chrome()):
         run.step("pdf", "skipped", reason="크롬을 찾지 못했습니다(REPORT_CHROME_PATH)")
         print("경고: 크롬을 찾지 못해 PDF를 만들지 않았습니다.", file=sys.stderr)
@@ -359,9 +436,13 @@ def run_day(args, folder):
         try:
             files = print_pdfs(chrome, report, pdf)
         except (OSError, subprocess.SubprocessError, RuntimeError) as error:
-            run.step("pdf", "failed", started, error=f"{type(error).__name__}: {error}")
-            print(f"경고: PDF 생성 실패 ({error})", file=sys.stderr)
+            returncode = getattr(error, "returncode", None)
+            extra = {"exit_code": returncode} if isinstance(returncode, int) and not isinstance(returncode, bool) else {}
+            run.step("pdf", "failed", started, error=f"{type(error).__name__}: {error}", **extra)
+            reason = _stderr_error_tag(error) if is_json_logging() else error
+            print(f"경고: PDF 생성 실패 ({reason})", file=sys.stderr)
         else:
+            pdf_ready = True
             run.step("pdf", "done", started, output=str(pdf), files=files)
 
     # 5) DB 적재(선택). 다음 리포트의 에이전트가 과거 리포트로 읽습니다.
@@ -379,6 +460,8 @@ def run_day(args, folder):
             started = time.monotonic()
 
             try:
+                if not pdf_ready:
+                    raise ValueError("발행할 최신 PDF가 없습니다.")
                 bundle = json.loads((report / "reports.json").read_text(encoding="utf-8"))
                 store_options["pdf_keys"] = upload_report_pdfs(pdf, args.report_date, published_domains(bundle))
             except (KeyError, OSError, ValueError, BotoCoreError, ClientError) as error:
@@ -394,8 +477,11 @@ def run_day(args, folder):
             with psycopg.connect(os.environ["DATABASE_URL"], connect_timeout=5) as connection:
                 stored = store_daily_report(connection, folder, **store_options)
         except (KeyError, OSError, ValueError, psycopg.Error) as error:
-            run.step("store", "failed", started, error=f"{type(error).__name__}: {error}")
-            print(f"경고: 리포트 DB 적재 실패 ({type(error).__name__})", file=sys.stderr)
+            sqlstate = getattr(error, "sqlstate", None)
+            extra = {"sqlstate": sqlstate} if sqlstate else {}
+            run.step("store", "failed", started, error=f"{type(error).__name__}: {error}", **extra)
+            reason = _stderr_error_tag(error) if is_json_logging() else type(error).__name__
+            print(f"경고: 리포트 DB 적재 실패 ({reason})", file=sys.stderr)
             return 1
 
         run.step("store", stored.pop("status"), started, **stored)

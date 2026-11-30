@@ -136,11 +136,30 @@ def _problems(result, trace, extra_check):
     return problems
 
 
-def write_with_evidence(client, model, instructions, state, schema, *, extra_check=None):
+def _without_unknown_ids(result, trace):
+    """조사 기록에 없는 근거 ID를 뺍니다. 그 ID만 인용한 항목은 그대로 두어 검사에서 빠지게 합니다."""
+
+    updates = {}
+
+    for name, items in _item_lists(result):
+        fixed = []
+
+        for item in items:
+            known = [key for key in item.evidence_ids if key in trace.evidence]
+            fixed.append(item.model_copy(update={"evidence_ids": known}) if known and len(known) < len(item.evidence_ids)
+                         else item)
+
+        updates[name] = fixed
+
+    return result.model_copy(update=updates)
+
+
+def write_with_evidence(client, model, instructions, state, schema, *, extra_check=None, drop_unknown_ids=False):
     """조사 상태(subject, trace)로 schema 결과를 작성합니다.
 
     입력: client·model, instructions(작성 목표), state(조사 그래프 상태), schema(결과 pydantic 모델),
-          extra_check(필드 이름, 항목, trace) → 사유 또는 None (에이전트별 규칙)
+          extra_check(필드 이름, 항목, trace) → 사유 또는 None (에이전트별 규칙),
+          drop_unknown_ids(True면 다른 근거도 인용한 항목에서 조사 기록에 없는 근거 ID만 빼고 검사)
     출력: (검사를 통과한 항목만 남긴 결과, dropped[{"field", "item", "reason"}])
     """
 
@@ -154,12 +173,14 @@ def write_with_evidence(client, model, instructions, state, schema, *, extra_che
     }
     system = WRITER_RULES + instructions
     result = parse_structured(client, model, system, payload, schema)
+    result = _without_unknown_ids(result, trace) if drop_unknown_ids else result
     problems = _problems(result, trace, extra_check)
 
     if problems:
         retry = system + "\n직전 응답 검사에서 다음 항목이 실패했다. 근거를 고치거나 근거가 없으면 그 항목을 빼라.\n" + "\n".join(
             f"- {name}[{index}]: {reason}" for (name, index), reason in problems.items())
         result = parse_structured(client, model, retry, payload, schema)
+        result = _without_unknown_ids(result, trace) if drop_unknown_ids else result
         problems = _problems(result, trace, extra_check)
 
     dropped = []

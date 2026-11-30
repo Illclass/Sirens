@@ -20,6 +20,7 @@ from scripts.moel.law_common.load_post import read_post
 from scripts.moel.law_common.structure_attachment import HWPX_VERSION
 from scripts.moel.lawmaking import chunk, load, structure
 
+from app.logging_config import run_moel_source
 
 LOCK_KEY = 73459211026
 NOTICE_COLUMNS = {"content_id", "notice_kind", "notice_number", "announced_on", "opinion_end_date",
@@ -188,18 +189,15 @@ def main(argv=None):
     parser.add_argument("--max-embeddings", type=int, help="신규 API 요청이 필요한 첨부 수 한도")
     args = parser.parse_args(argv)
 
-    try:
-        result = run_pipeline(root=args.data_dir, post_id=args.post_id, skip_collection=args.skip_collection,
-                              force=args.force, baseline_size=args.baseline_size, max_pages=args.max_pages,
-                              max_embeddings=args.max_embeddings)
-    except Exception as error:
-        detail = str(error) if type(error) in (ValueError, RuntimeError) else type(error).__name__
-        print(json.dumps({"error": detail}, ensure_ascii=False))
-        return 1
-
-    print(json.dumps(result, ensure_ascii=False, indent=2))
-
-    return int(result["status"] != "success")
+    return run_moel_source(
+        "lawmaking",
+        lambda: run_pipeline(root=args.data_dir, post_id=args.post_id, skip_collection=args.skip_collection,
+                             force=args.force, baseline_size=args.baseline_size, max_pages=args.max_pages,
+                             max_embeddings=args.max_embeddings),
+        logger_name=__name__,
+        print_local_output=lambda result: print(json.dumps(result, ensure_ascii=False, indent=2)),
+        exit_code_for=lambda result: int(result["status"] != "success"),
+    )
 
 
 if __name__ == "__main__":
