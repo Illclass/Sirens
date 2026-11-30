@@ -90,7 +90,7 @@ class ImpactInReportTests(unittest.TestCase):
         self.assertNotIn("<dt>배정 이유</dt>", markup)
 
     def test_primary_and_reference_items_share_the_source_section(self):
-        judgment = ImpactBatch(items=[ItemImpact(item_id=1, impacts=[impact(domain="M5", task="사이렌 사례", ids=(2,))])])
+        judgment = ImpactBatch(items=[ItemImpact(item_id=1, impacts=[impact(domain="M5", task="위험성평가 고도화", ids=(2,))])])
         payload = payload_with_m3()
         payload["reports"]["M5"] = {"primary": [], "references": [], "review": [], "deadline_reminders": []}
         drafts = GeneratedBatch.model_validate({"entries": [

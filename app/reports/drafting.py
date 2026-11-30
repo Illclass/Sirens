@@ -51,7 +51,7 @@ DRAFT_PROMPT = """안전보건 담당자에게 전달할 한국어 일일 리포
 
 [필드]
 - title: 사고 유형이나 문서의 핵심을 짧게 쓴다. 법령·정책 문서는 원문 제목의 문서 종류와 상태(입법예고, 행정예고, 공포 등)를 유지한다. 주 담당·참조 같은 배정 구분은 붙이지 않는다.
-- facts: 무엇이 일어났거나 바뀌었는지 쓴다. 사고는 원문의 지역(시·군·구)과 작업을 넣어 다른 사고와 구분한다. 법령·정책 문서는 제·개정 이유와 주요 변경, 원문에 있는 시행일을 함께 쓴다. inspection_findings가 있으면 facts와 fact_sources는 비운다(코드가 지적 목록을 붙인다).
+- facts: 무엇이 일어났거나 바뀌었는지 쓴다. 사고는 원문의 지역(시·군·구)과 작업을 넣어 다른 사고와 구분한다. 법령·정책 문서는 바뀐 내용을 쓴다. 무엇이 어떻게 바뀌는지(현행과 개정안), 새로 생기거나 강화·완화되는 의무, 적용 대상(사업장·업종·작업), 원문에 있는 시행일을 쓰고 제·개정 이유는 한 구절로 줄인다. 판결 기사는 처벌 수준과 판결의 쟁점을 쓴다. inspection_findings가 있으면 facts와 fact_sources는 비운다(코드가 지적 목록을 붙인다).
 - news_fact: sources에 representative_news가 있을 때, 사이렌 설명에 더해 기사에서 확인된 사실을 한 문장으로 쓴다. 더할 내용이 없으면 빈 값으로 둔다. '보도에 따르면'은 코드가 붙인다. 이때 facts에는 사이렌 설명만 쓰고 기사의 수치나 결과를 섞지 않는다. 종합 기사라면 이 사고에 해당하는 대목만 쓴다.
 - details: detail_fields 순서대로 같은 개수의 문자열을 쓴다. 각 문자열은 해당 필드의 guide에 맞춰 이 항목의 원문 내용으로 쓰고 label은 쓰지 않는다. 필드끼리, 그리고 facts와 같은 내용을 반복하지 않는다. 공식 예방대책 문장을 그대로 나열하지 말고 이 분야가 그 대책을 어디에 어떻게 반영할지 쓴다. 감독 결과는 지적된 설비·항목을 사내 유사 설비의 점검 대상으로 연결하고, 감독받은 업체명은 쓰지 않는다.
 - fact_sources·action_sources: facts와 details를 각각 뒷받침하는 sources의 source_id를 1~5개 고른다.
@@ -149,6 +149,8 @@ class EvidenceRecord(BaseModel):
     source_url: str | None = None
     source_image_url: str | None = None
     selection: list[str]
+    # 근거 수집 때 걸린 배정 규칙. 전사 브리핑이 고용노동부 보도자료의 안전보건 관련 여부를 판단합니다(없으면 판단 보류).
+    suggested_routes: list[str] | None = None
     published_date: date | None = None
     accident_date: date | None = None
     accident_time: str | None = None
@@ -736,8 +738,14 @@ def _request_batch(client, model, inputs, config):
 
 
 def _priority_items(report, evidence, issue_date, policy):
+    """'먼저 확인' 항목입니다. 마감 임박(due_soon)은 '주요 마감일' 표에서 보여주므로 max_items 한도와 따로 셉니다.
+
+    출력: 한도 안의 조치 항목(before_work·operational_change 등) 뒤에 마감 임박 항목을 모두 붙인 목록.
+    마감 임박이면서 조치 사유도 있는 본문 항목은 조치 항목으로만 둡니다(마감은 표에 나옴).
+    """
+
     order = {rule["code"]: index for index, rule in enumerate(policy["order"])}
-    candidates = []
+    actions, due = [], []
 
     for section in BODY_SECTIONS:
         for item in report[section]:
@@ -747,22 +755,43 @@ def _priority_items(report, evidence, issue_date, policy):
             deadline = source.opinion_end_date
             due_soon = source.deadline_not_elapsed and deadline and 0 <= (deadline - issue_date).days <= 1
 
-            if due_soon and order["due_soon"] < order.get(reason, len(order)):
-                candidates.append((order["due_soon"], deadline.toordinal(), key, item["title"], "", "due_soon"))
-            elif reason in order:
+            if reason in order and reason != "due_soon":
                 event_date = source.accident_date or source.published_date or issue_date
-                candidates.append((order[reason], -event_date.toordinal(), key, item["title"], item["priority_line"], reason))
+                actions.append((order[reason], -event_date.toordinal(), key, item["title"], item["priority_line"], reason))
+            elif due_soon:
+                due.append((order["due_soon"], deadline.toordinal(), key, item["title"], "", "due_soon"))
 
     for reminder in report["deadline_reminders"]:
         if reminder["days_remaining"] in (0, 1):
             key = reminder["evidence_id"]
             record = evidence[key]
-            candidates.append((order["due_soon"], record.opinion_end_date.toordinal(), key, record.title, "", "due_soon"))
+            due.append((order["due_soon"], record.opinion_end_date.toordinal(), key, record.title, "", "due_soon"))
 
+    # 고시·지침을 알리는 보도자료는 같은 리포트의 법령 항목과 같은 소식이라 '먼저 확인'에 한 번만 둡니다.
+    law_titles = [title for _, _, key, title, _, _ in actions if title and evidence[key].feed in LAW_FEEDS]
+    actions = [candidate for candidate in actions
+               if not (evidence[candidate[2]].feed == "MOEL_PRESS" and _same_subject(candidate[3], law_titles))]
     return [
         {"evidence_id": key, "title": title or "의견 제출 마감", "text": text, "reason": reason}
-        for _, _, key, title, text, reason in sorted(candidates)[:policy["max_items"]]
+        for _, _, key, title, text, reason in sorted(actions)[:policy["max_items"]] + sorted(due)
     ]
+
+
+LAW_FEEDS = {"MOEL_REVISION", "MOEL_LAWMAKING", "MOEL_INSTRUCTION"}
+# 보도자료 제목에서 법령 항목과 같은 소식인지 가릴 때 빼는 일반 단어입니다.
+# 법령 이름·기관·대상처럼 여러 소식에 함께 나오는 말도 빼서, 같은 법을 다룬 다른 소식을 같은 소식으로 보지 않습니다.
+GENERIC_TITLE_WORDS = {"발령", "개정", "전부개정", "일부개정", "고시", "전부개정고시", "일부개정고시", "입법예고", "행정예고",
+                       "시행", "공포", "관한", "사업장", "안내", "개최", "추진", "법률", "시행령", "시행규칙", "개정안",
+                       "산업안전보건법", "산업안전보건", "산업안전", "안전보건", "중대재해처벌법", "중대재해", "고용노동부",
+                       "노동부", "근로자", "노동자", "사업주", "결과", "발표", "실시", "위반", "개정령", "규칙"}
+
+
+def _same_subject(title, law_titles):
+    """보도자료 제목의 고유 단어(3자 이상, 끝 조사 한 글자는 떼어 봄)가 법령 항목 제목에 있으면 같은 소식으로 봅니다."""
+
+    words = {form for word in re.findall(r"[가-힣]{3,}", title or "")
+             for form in (word, word[:-1] if len(word) > 3 else word) if form not in GENERIC_TITLE_WORDS}
+    return any(word in law_title for word in words for law_title in law_titles if law_title)
 
 
 def _add_impact_references(bundle, config, client, model):

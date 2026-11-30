@@ -39,7 +39,7 @@ from app.reports.evidence import load_routing
 from app.reports.home_generation import fallback_issues, generate_home_summary, home_source
 from app.reports.home_summary import HOME_SUMMARY_FILE
 from app.reports.pdf_storage import upload_report_pdfs
-from app.reports.render import SIREN_URL_ENV, check_siren_url_template, write_report_files
+from app.reports.render import SIREN_URL_ENV, check_siren_url_template, published_domains, write_report_files
 from app.reports.store import store_daily_report
 from scripts.reports import analyze_daily, collect_evidence, generate_daily
 
@@ -380,7 +380,7 @@ def run_day(args, folder):
 
             try:
                 bundle = json.loads((report / "reports.json").read_text(encoding="utf-8"))
-                store_options["pdf_keys"] = upload_report_pdfs(pdf, args.report_date, bundle["reports"])
+                store_options["pdf_keys"] = upload_report_pdfs(pdf, args.report_date, published_domains(bundle))
             except (KeyError, OSError, ValueError, BotoCoreError, ClientError) as error:
                 publish_failed = True
                 run.step("publish", "failed", started, error=f"{type(error).__name__}: {error}")

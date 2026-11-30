@@ -1,4 +1,5 @@
 import unittest
+from unittest.mock import patch
 
 from app.reports.drafting import generate_daily_reports
 from app.reports.render import check_siren_url_template, render_daily_report, render_index
@@ -42,8 +43,9 @@ class SectionLayoutTests(unittest.TestCase):
     def test_domains_order_sections_by_role(self):
         from app.reports.render import section_order
 
-        self.assertEqual(section_order("M1"), ["verdict", "incident", "law", "policy"])
-        self.assertEqual(section_order("M2")[0], "law")
+        # 담당자 리포트는 법령·정책 변화 중심이라 모든 분야가 법령 → 정책 → 판결 순서입니다.
+        for domain in ("M1", "M2", "M5", "M7"):
+            self.assertEqual(section_order(domain), ["law", "policy", "verdict", "incident"])
         self.assertEqual(section_order(), ["incident", "law", "verdict", "policy"])
 
     def test_sirens_are_ordered_by_accident_date_and_time(self):
@@ -159,7 +161,7 @@ class CompanyIndexTests(unittest.TestCase):
         self.assertEqual(markup.count(ENTRY["title"]), 1)
         self.assertIn(lead["facts"], markup)
         self.assertNotIn("참조 분야만의 요약", markup)
-        self.assertIn('href="https://example.test/kosha"', markup)
+        self.assertIn('href="https://u2-3.skala-us.com/#news"', markup)
         self.assertIn('id="siren-title">사이렌 <span>1건</span>', markup)
 
     def test_company_design_and_four_source_panels_are_separate_from_domain_reports(self):
@@ -180,7 +182,10 @@ class CompanyIndexTests(unittest.TestCase):
             panels[code] = fragment.split("</section>", 1)[0]
 
         self.assertIn("사고 기사", panels["news"])
-        self.assertNotIn("판결 기사", panels["news"])
+        self.assertIn("판결 기사", panels["news"])
+        self.assertIn("<span>2건</span>", panels["news"])
+        self.assertIn('style="width: 100.00%"', panels["news"])
+        self.assertIn('style="width: 50.00%"', panels["siren"])
         self.assertIn("법령 개정", panels["law"])
         self.assertIn("고용노동부 발표", panels["moel"])
         self.assertNotRegex(markup, r"\bM[1-7]\b")
@@ -237,13 +242,14 @@ class CompanyIndexTests(unittest.TestCase):
 
         self.assertEqual(positions, sorted(positions))
 
-    def test_company_siren_image_link_opens_in_a_new_tab(self):
+    def test_company_siren_title_opens_service_archive_in_a_new_tab(self):
         bundle = shared_bundle()
         bundle["evidence"][INCIDENT]["source_image_url"] = "https://example.test/card.png"
         markup = render_index(bundle)
 
-        self.assertIn('<a class="company-siren-image" href="https://example.test/card.png" '
+        self.assertIn('<a href="https://u2-3.skala-us.com/#news" '
                       'target="_blank" rel="noopener noreferrer">', markup)
+        self.assertNotIn("https://example.test/card.png", markup)
 
     def test_company_siren_headlines_use_description_when_source_title_is_a_file_name(self):
         bundle = shared_bundle()
@@ -283,13 +289,11 @@ class CompanyIndexTests(unittest.TestCase):
 
         markup = render_index(bundle)
 
-        self.assertIn('class="company-accident-date">사고일 2026. 11. 23 10:12</p>', markup)
-        self.assertIn('class="company-accident-date">사고일 2026. 11. 23</p>', markup)
-        self.assertIn("<p>작업자가 발판에서 떨어져 사망했다.</p>", markup)
-        self.assertIn("<p>작업자가 옥상에서 떨어져 사망했다.</p>", markup)
+        self.assertIn('class="company-accident-date">사고일 2026. 11. 23 10:12</span> 작업자가 발판에서 떨어져 사망했다.</p>', markup)
+        self.assertIn('class="company-accident-date">사고일 2026. 11. 23</span> 작업자가 옥상에서 떨어져 사망했다.</p>', markup)
         self.assertNotIn("10:12경", markup)
 
-    def test_siren_includes_the_image_related_news_and_prevention_law(self):
+    def test_company_list_keeps_the_summary_and_links_out_to_the_archive_for_details(self):
         bundle = shared_bundle()
         record = bundle["evidence"][INCIDENT]
         record["source_image_url"] = "https://example.test/card.png"
@@ -298,11 +302,37 @@ class CompanyIndexTests(unittest.TestCase):
         record["related_laws"] = [{"law_name": "산업안전보건기준에 관한 규칙", "article_number": "제44조",
                                    "source_url": "https://example.test/law", "basis": "related_work"}]
 
+        with patch.dict("os.environ", {"REPORT_ARCHIVE_URL": "https://app.example.test/#news"}):
+            markup = render_index(bundle)
+
+        self.assertNotIn('<img src="https://example.test/card.png"', markup)
+        self.assertNotIn("관련 사고 기사 · 대표 기사", markup)
+        self.assertNotIn("제44조 · 예방 참고", markup)
+        self.assertIn(ENTRY["facts"], markup)
+        self.assertEqual(markup.count('href="https://app.example.test/#news"'), 1)
+        self.assertNotIn("전체 아카이빙", markup)
+
+    def test_company_moel_press_keeps_only_safety_news(self):
+        bundle = shared_bundle()
+        record = bundle["evidence"][INCIDENT]
+        press = {**record, "feed": "MOEL_PRESS", "description": "보도자료 요약"}
+        bundle["evidence"].update({
+            "press:routed": {**press, "title": "중대재해 취약현장 일제 불시점검", "suggested_routes": ["GOV-PO"]},
+            "press:title": {**press, "title": "겨울 배달 노동자 이륜차 안전 점검", "suggested_routes": []},
+            "press:device": {**press, "title": "고소작업대 과부하방지장치 위법 개조 적발", "suggested_routes": []},
+            "press:off": {**press, "title": "폴리텍대학 뿌리산업센터 개소", "suggested_routes": []},
+            "press:insurance": {**press, "title": "일하는 사람의 든든한 사회안전매트", "suggested_routes": []},
+            "press:audit": {**press, "title": "일터의 안전부터 공공의 책임을 위한 감사 협력", "suggested_routes": []},
+            "press:legacy": {**press, "title": "예전 리포트의 보도자료"},
+        })
+
         markup = render_index(bundle)
 
-        self.assertIn('<img src="https://example.test/card.png"', markup)
-        self.assertIn("관련 사고 기사 · 대표 기사", markup)
-        self.assertIn("제44조 · 예방 참고", markup)
+        for title in ("중대재해 취약현장 일제 불시점검", "겨울 배달 노동자 이륜차 안전 점검", "고소작업대 과부하방지장치 위법 개조 적발",
+                      "예전 리포트의 보도자료"):
+            self.assertIn(title, markup)
+        for title in ("폴리텍대학 뿌리산업센터 개소", "일하는 사람의 든든한 사회안전매트", "공공의 책임을 위한 감사 협력"):
+            self.assertNotIn(title, markup)
 
     def test_company_labels_all_four_law_publication_types(self):
         bundle = shared_bundle()
@@ -315,7 +345,7 @@ class CompanyIndexTests(unittest.TestCase):
         markup = render_index(bundle)
 
         for label in ("입법예고", "행정예고", "최근 제·개정", "훈령·예규·고시"):
-            self.assertIn(f'<p class="company-kind">{label}</p>', markup)
+            self.assertIn(f'<span class="company-kind">{label}</span>', markup)
 
     def test_index_siren_link_uses_the_frontend_template(self):
         markup = render_index(shared_bundle(), siren_url="https://app.example.test/sirens/{siren_id}")

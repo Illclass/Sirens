@@ -4,8 +4,8 @@ from pathlib import Path
 
 from app.reports.evidence import load_routing
 from app.reports.home_summary import HOME_SUMMARY_FILE, home_summary_block
-from app.reports.render import ASSIGNMENT_LABELS, SECTION_FEEDS
-from app.reports.render_company import COMPANY_SECTION_FEEDS, COMPANY_SECTIONS
+from app.reports.render import ASSIGNMENT_LABELS, SECTION_FEEDS, published_domains
+from app.reports.render_company import COMPANY_SECTIONS, company_section
 
 
 GROUPS = ("primary", "references", "review")
@@ -118,7 +118,7 @@ def unassigned_paragraphs(bundle, payload):
     paragraphs = []
 
     for key, record in (bundle.get("evidence") or payload["evidence"]).items():
-        code = COMPANY_SECTION_FEEDS.get(record.get("feed"))
+        code = company_section(record)
 
         if code is None or record.get("published_date") != bundle["period"]["end"] or key in assigned:
             continue
@@ -272,7 +272,9 @@ def store_daily_report(connection, folder, *, pdf_keys=None):
     payload = json.loads((folder / "evidence.json").read_text(encoding="utf-8"))
     bundle = json.loads((folder / "report" / "reports.json").read_text(encoding="utf-8"))
     report_date = bundle["period"]["as_of"]
-    if pdf_keys is not None and (set(pdf_keys) != {None, *bundle["reports"]} or not all(pdf_keys.values())):
+    # 소식이 없는 분야는 리포트를 만들지 않으므로 CUSTOM 행과 PDF도 만든 분야만 다룹니다.
+    domains_published = published_domains(bundle)
+    if pdf_keys is not None and (set(pdf_keys) != {None, *domains_published} or not all(pdf_keys.values())):
         raise ValueError("전사 및 분야별 PDF 키가 모두 있어야 합니다.")
 
     domains = load_routing()["domains"]
@@ -294,12 +296,15 @@ def store_daily_report(connection, folder, *, pdf_keys=None):
             connection.execute(
                 """
                 INSERT INTO public.work_domain (domain_code, name, tasks_description) VALUES (%s, %s, %s)
-                ON CONFLICT DO NOTHING
+                ON CONFLICT (domain_code) DO UPDATE
+                SET name = EXCLUDED.name, tasks_description = EXCLUDED.tasks_description
+                WHERE (work_domain.name, work_domain.tasks_description)
+                      IS DISTINCT FROM (EXCLUDED.name, EXCLUDED.tasks_description)
                 """,
                 (code, spec["name"], ", ".join(spec["tasks"])),
             )
 
-        for domain in (None, *bundle["reports"]):
+        for domain in (None, *domains_published):
             reports = bundle["reports"] if domain is None else {domain: bundle["reports"][domain]}
             items = [paragraph for paragraph in paragraphs if domain is None or paragraph["domain"] == domain]
             priorities = [f"{code} · {item['title']}" if domain is None else item["title"]

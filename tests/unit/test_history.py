@@ -65,24 +65,30 @@ class PastReportTests(unittest.TestCase):
 
 
 class DomainFlowTests(unittest.TestCase):
-    def test_flow_keeps_insights_that_cite_history_or_trends(self):
+    def test_flow_keeps_law_follow_ups_and_skips_past_accidents(self):
+        past_law = {"evidence_id": "document:old", "domain": "M2", "group": "primary", "section": "law",
+                    "title": "산업안전보건법 시행규칙 일부개정령(안) 입법예고", "facts": "보고 대상을 넓히는 개정안을 예고했다.",
+                    "content_id": 8, "source_url": "https://moel.test/old"}
+        payload = {"period": {"as_of": "2026-11-13"},
+                   "reports": {"M2": {"primary": [{"evidence_id": "document:new"}], "references": []}},
+                   "evidence": {"document:new": {"title": "산업안전보건법 시행규칙 일부개정령 공포",
+                                                 "body_excerpt": "예고한 개정안을 공포했다.", "source_url": "https://moel.test/new"}}}
         client = MagicMock()
         client.chat.completions.parse.return_value = parsed(DomainFlow(insights=[
-            FlowInsight(text="최근 30일 떨어짐 사고 5건으로 증가했고, 지난 11-12에도 지붕 채광창 추락을 다뤘다.",
-                        evidence_ids=["pastreport:3:siren:old", "trend:" + __import__("hashlib").sha256("떨어짐".encode()).hexdigest()[:10]]),
-            FlowInsight(text="오늘 김해에서 추락 사고가 났다.", evidence_ids=["today:siren:a"]),
+            FlowInsight(text="지난 11-12 예고한 시행규칙 개정이 공포돼 보고 절차 반영 일정을 먼저 확인해야 한다.",
+                        evidence_ids=["pastreport:3:document:old"]),
+            FlowInsight(text="오늘 시행규칙 개정이 공포됐다.", evidence_ids=["today:document:new"]),
         ], gaps=[]))
-        client.chat.completions.parse.side_effect = None
 
-        flow = domain_flow(database([(3, date(2026, 11, 12), PAST)], count=5), client, "gpt-6-luna", PAYLOAD, "M5",
-                           "2026-11-13")
+        # 개편 전 리포트의 사고 항목(PAST)은 근거로 쓰지 않습니다.
+        flow = domain_flow(database([(3, date(2026, 11, 12), PAST), (3, date(2026, 11, 12), past_law)]), client,
+                           "gpt-6-luna", payload, "M2", "2026-11-13")
 
         self.assertEqual(len(flow["insights"]), 1)
-        self.assertEqual(flow["dropped"][0]["field"], "insights")
-        self.assertIn("pastreport:3:siren:old", flow["sources"])
-        payload = __import__("json").loads(client.chat.completions.parse.call_args.kwargs["messages"][1]["content"])
-        kinds = {item["kind"] for item in payload["evidence"]}
-        self.assertEqual(kinds, {"today", "past_report", "flow_counts", "trend"})
+        self.assertIn("pastreport:3:document:old", flow["sources"])
+        sent = __import__("json").loads(client.chat.completions.parse.call_args.kwargs["messages"][1]["content"])
+        self.assertNotIn("pastreport:3:siren:old", {item["evidence_id"] for item in sent["evidence"]})
+        self.assertIn("맨 아래", client.chat.completions.parse.call_args.kwargs["messages"][0]["content"])
 
     def test_flow_drops_insights_without_repetition_or_rising_trend(self):
         trend = "trend:" + __import__("hashlib").sha256("떨어짐".encode()).hexdigest()[:10]
