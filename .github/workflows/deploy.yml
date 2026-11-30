@@ -86,13 +86,11 @@ jobs:
             ' "$file" > "${file}.tmp" && mv "${file}.tmp" "$file"
           }
 
-                    # 1) 앱 레포에서 배포 관리하는 6개 컨테이너의 현재 운영 이미지 유지 (redis는 고정 태그라 제외)
+          # 1) 앱 레포에서 배포 관리하는 5개 컨테이너의 현재 운영 이미지 유지 (redis는 고정 태그라 제외)
           preserve_image "$TMP_DIR/spring-deploy.yaml" deployment spring-deploy spring \
             '{.spec.template.spec.containers[?(@.name=="spring")].image}'
           preserve_image "$TMP_DIR/react-deploy.yaml" deployment react-deploy react \
             '{.spec.template.spec.containers[?(@.name=="react")].image}'
-          preserve_image "$TMP_DIR/fastapi-deploy.yaml" deployment fastapi-deploy fastapi \
-            '{.spec.template.spec.containers[?(@.name=="fastapi")].image}'
           preserve_image "$TMP_DIR/ai-batch-cronjob.yaml" cronjob sirens-batch-cron sirens-batch \
             '{.spec.jobTemplate.spec.template.spec.containers[?(@.name=="sirens-batch")].image}'
           preserve_image "$TMP_DIR/ai-batch-cronjob.yaml" cronjob moel-batch-cron moel-batch \
@@ -106,7 +104,6 @@ jobs:
             -f "$TMP_DIR/spring-deploy.yaml" \
             -f "$TMP_DIR/react-deploy.yaml" \
             -f "$TMP_DIR/redis-deploy.yaml" \
-            -f "$TMP_DIR/fastapi-deploy.yaml" \
             -f "$TMP_DIR/ai-batch-cronjob.yaml" \
             -f "$TMP_DIR/ingress.yaml" \
             -f "$TMP_DIR/hpa.yaml"
@@ -114,4 +111,3 @@ jobs:
           # 3) 웹·API Deployment 새 파드가 정상 Ready 될 때까지 최대 3분간 검증
           kubectl -n u2-3 rollout status deployment/spring-deploy --timeout=180s
           kubectl -n u2-3 rollout status deployment/react-deploy --timeout=180s
-          kubectl -n u2-3 rollout status deployment/fastapi-deploy --timeout=180s
