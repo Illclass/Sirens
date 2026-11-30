@@ -7,7 +7,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import MagicMock
 
-from app.reports.drafting import GeneratedBatch, generate_daily_reports
+from app.reports.drafting import GeneratedBatch, _same_subject, generate_daily_reports
 from app.reports.render import published_domains, render_daily_report, write_report_files
 from app.reports.store import store_daily_report
 from tests.unit.test_report_drafting import REMINDER
@@ -51,6 +51,24 @@ class CustomReportLayoutTests(unittest.TestCase):
 
         self.assertEqual(labels[:3], ["바뀐 내용", "내 업무에서 확인할 것", "마감일"])
         self.assertIn("공식 의견 제출", item)
+
+    def test_empty_priority_box_is_hidden(self):
+        bundle = law_bundle()
+        self.assertIn("먼저 확인", render_daily_report(bundle, "M5"))
+
+        bundle["reports"]["M5"]["priorities"] = []
+        markup = render_daily_report(bundle, "M5")
+
+        self.assertNotIn("먼저 확인", markup)
+        self.assertNotIn("우선 조치 항목이 없습니다", markup)
+
+    def test_press_release_of_a_listed_law_is_the_same_subject(self):
+        laws = ["사업장 위험성평가에 관한 지침 전부개정"]
+
+        self.assertTrue(_same_subject("위험성평가 지침 전부개정고시 발령", laws))
+        self.assertTrue(_same_subject("‘위험성평가를’ 통해 모든 일터를 안전하게", laws))
+        self.assertFalse(_same_subject("겨울철 한랭질환 예방 집중점검", laws))
+        self.assertFalse(_same_subject("전부개정고시 발령 안내", laws))
 
     def test_empty_domains_get_no_report_file(self):
         bundle = law_bundle()

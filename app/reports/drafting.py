@@ -761,10 +761,28 @@ def _priority_items(report, evidence, issue_date, policy):
             record = evidence[key]
             candidates.append((order["due_soon"], record.opinion_end_date.toordinal(), key, record.title, "", "due_soon"))
 
+    # 고시·지침을 알리는 보도자료는 같은 리포트의 법령 항목과 같은 소식이라 '먼저 확인'에 한 번만 둡니다.
+    law_titles = [title for _, _, key, title, _, _ in candidates if evidence[key].feed in LAW_FEEDS]
+    candidates = [candidate for candidate in candidates
+                  if not (evidence[candidate[2]].feed == "MOEL_PRESS" and _same_subject(candidate[3], law_titles))]
     return [
         {"evidence_id": key, "title": title or "의견 제출 마감", "text": text, "reason": reason}
         for _, _, key, title, text, reason in sorted(candidates)[:policy["max_items"]]
     ]
+
+
+LAW_FEEDS = {"MOEL_REVISION", "MOEL_LAWMAKING", "MOEL_INSTRUCTION"}
+# 보도자료 제목에서 법령 항목과 같은 소식인지 가릴 때 빼는 일반 단어입니다.
+GENERIC_TITLE_WORDS = {"발령", "개정", "전부개정", "일부개정", "고시", "전부개정고시", "일부개정고시", "입법예고", "행정예고",
+                       "시행", "공포", "관한", "사업장", "안내", "개최", "추진", "법률", "시행령", "시행규칙", "개정안"}
+
+
+def _same_subject(title, law_titles):
+    """보도자료 제목의 고유 단어(3자 이상, 끝 조사 한 글자는 떼어 봄)가 법령 항목 제목에 있으면 같은 소식으로 봅니다."""
+
+    words = {form for word in re.findall(r"[가-힣]{3,}", title or "")
+             for form in (word, word[:-1] if len(word) > 3 else word) if form not in GENERIC_TITLE_WORDS}
+    return any(word in law_title for word in words for law_title in law_titles)
 
 
 def _add_impact_references(bundle, config, client, model):

@@ -18,7 +18,7 @@ SIREN_URL_ENV = "REPORT_SIREN_URL_TEMPLATE"
 SECTIONS = {
     "incident": "현장 사고",
     "law": "법령·제도 변경",
-    "verdict": "판결·수사",
+    "verdict": "판결",
     "policy": "고용노동부 보도자료",
 }
 SECTION_FEEDS = {

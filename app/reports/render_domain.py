@@ -630,7 +630,7 @@ DETAIL_STEPS = ("brief", "standard", "full")
 
 
 def render_daily_report(bundle, domain, *, siren_url=None, max_pages=MAX_PAGES):
-    """담당 분야 리포트를 공문서 양식으로 그립니다. '먼저 확인' 아래에 출처 기준 4개 섹션(현장 사고·법령·판결·수사·고용노동부 보도자료)을 둡니다.
+    """담당 분야 리포트를 공문서 양식으로 그립니다. '먼저 확인' 아래에 출처 기준 4개 섹션(현장 사고·법령·판결·고용노동부 보도자료)을 둡니다.
 
     입력: bundle(reports.json 형식), domain(M1~M7), siren_url(프론트엔드 사이렌 상세 URL 규칙, 선택),
           max_pages(A4 최대 쪽수, None이면 제한 없음)
@@ -727,6 +727,13 @@ def _render_domain(bundle, domain, siren_url, details, compact_others):
         status = "우선 조치 항목이 없습니다." if entries else "전날 게시분 기준으로 새로 배정된 소식이 없습니다."
         priority_body = f'<p>{status}</p>'
 
+    # 먼저 확인할 항목이 없는 날은 빈 칸을 두지 않습니다. 소식이 아예 없는 리포트는 안내 문구를 남깁니다.
+    priority_section = "" if not priority_lines and entries else f"""
+  <section aria-labelledby="priority-title">
+    <h2 id="priority-title">먼저 확인 {_count(len(priority_lines))}</h2>
+    <div class="report-item report-priority">{priority_body}</div>
+  </section>"""
+
     # 분야 리포트는 역할에 맞는 순서로 두고, 소식이 없는 섹션은 싣지 않습니다(전사 종합은 모든 섹션을 보여줍니다).
     sections = "".join(_section(code, bodies[code], len(layout["buckets"][code]))
                        for code in section_order(domain) if bodies[code])
@@ -742,10 +749,7 @@ def _render_domain(bundle, domain, siren_url, details, compact_others):
     </div>
     <img class="report-logo" src="data:image/svg+xml;base64,{logo}" alt="SK텔레콤">
   </header>{_deadline_table(layout["deadline_rows"])}
-  <section aria-labelledby="priority-title">
-    <h2 id="priority-title">먼저 확인 {_count(len(priority_lines))}</h2>
-    <div class="report-item report-priority">{priority_body}</div>
-  </section>{sections}{_flow_section(bundle.get("insights", {}).get(domain))}
+{priority_section}{sections}{_flow_section(bundle.get("insights", {}).get(domain))}
 </article>""")
 
 
