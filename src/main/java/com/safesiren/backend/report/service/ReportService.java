@@ -79,8 +79,9 @@ public class ReportService {
         // 5. 함께 볼 최근 소식 (sort_order 순)
         List<ReportItem> items = reportContentRepository.findItems(reportId);
 
-        // 6. PDF: 키가 있으면 10분짜리 링크, 없으면 링크·유효 시간 둘 다 null
-        String pdfUrl = s3UrlService.presignGet(report.getPdfKey()); // 키가 null 이면 null 반환
+        // 6. PDF: 키가 있으면 보기·다운로드용 10분 링크, 없으면 링크·유효 시간 모두 null
+        String pdfUrl = s3UrlService.presignPdfView(report.getPdfKey()); // 화면 보기용 (키가 null 이면 null)
+        String pdfDownloadUrl = s3UrlService.presignDownload(report.getPdfKey(), pdfFileName(report));
         Integer pdfExpiresIn = pdfUrl == null ? null : PDF_EXPIRES_IN_SECONDS;
 
         return new ReportDetailResponse(
@@ -96,6 +97,7 @@ public class ReportService {
                 otherSections,
                 items,
                 pdfUrl,
+                pdfDownloadUrl,
                 pdfExpiresIn);
     }
 
@@ -147,4 +149,12 @@ public class ReportService {
         return new ReportDetailResponse.Domain(code, name);
     }
 
+    /**
+     * 다운로드 파일 이름 (메일 첨부 이름과 같은 규칙, 영문만)
+     * 예: SIRENS_report_2026-11-26_M5.pdf, 전체 리포트는 SIRENS_report_2026-11-26_ALL.pdf
+     */
+    private String pdfFileName(Report report) {
+        String suffix = report.getDomainCode() == null ? "ALL" : report.getDomainCode();
+        return "SIRENS_report_" + report.getReportDate() + "_" + suffix + ".pdf";
+    }
 }

@@ -150,7 +150,7 @@ class AdminReportMailServiceTest {
     void 리포트_본문은_ReportService_결과를_그대로_주고_읽음_처리는_안_함() {
         ReportDetailResponse report = new ReportDetailResponse(102L, ReportType.CUSTOM, LocalDate.of(2026, 11, 26),
                 new ReportDetailResponse.Domain("M1", "경영·KPI"), "제목", null, null, null,
-                List.of(), List.of(), List.of(), null, null);
+                List.of(), List.of(), List.of(), null, null, null);
         given(reportService.getReport(102L)).willReturn(report);
 
         assertThat(adminReportMailService.getReport(102L)).isSameAs(report);

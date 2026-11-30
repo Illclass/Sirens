@@ -195,6 +195,6 @@ class UserMailServiceTest {
     private static ReportDetailResponse report() {
         return new ReportDetailResponse(101L, ReportType.CUSTOM, LocalDate.of(2026, 11, 26),
                 new ReportDetailResponse.Domain("M5", "위험성평가·재해 대응"),
-                "제목", "요약", "헤드라인", "리드", List.of(), List.of(), List.of(), null, null);
+                "제목", "요약", "헤드라인", "리드", List.of(), List.of(), List.of(), null, null, null);
     }
 }

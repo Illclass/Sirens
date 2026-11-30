@@ -175,7 +175,7 @@ class AdminReportMailControllerTest {
     void 관리자는_리포트_본문_조회_200() throws Exception {
         given(adminReportMailService.getReport(102L)).willReturn(new ReportDetailResponse(102L, ReportType.CUSTOM,
                 LocalDate.of(2026, 11, 26), new ReportDetailResponse.Domain("M1", "경영·KPI"),
-                "제목", "요약", "헤드라인", "리드", List.of(), List.of(), List.of(), null, null));
+                "제목", "요약", "헤드라인", "리드", List.of(), List.of(), List.of(), null, null, null));
 
         mockMvc.perform(get(URL + "/102/report").with(user("1").roles("ADMIN")))
                 .andExpect(status().isOk())

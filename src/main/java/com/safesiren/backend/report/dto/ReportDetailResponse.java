@@ -17,8 +17,9 @@ public record ReportDetailResponse(
         List<Section> sections, // 분석 항목 (SECTION 블록 순서대로, 없으면 [])
         List<Section> otherSections, // 그 밖에 알아둘 소식 (OTHER 블록 순서대로, 없으면 [])
         List<ReportItem> items, // 함께 볼 최근 소식 (sort_order 순, 없으면 [])
-        String pdfUrl, // PDF S3 임시 링크 (pdf_key 없으면 null)
-        Integer pdfExpiresIn // pdfUrl 유효 시간(초) = 600 (pdfUrl 이 null 이면 null)
+        String pdfUrl, // PDF 화면 보기용 S3 임시 링크 (iframe 에 넣으면 바로 열림, pdf_key 없으면 null)
+        String pdfDownloadUrl, // PDF 다운로드용 S3 임시 링크: 누르면 바로 저장 (pdf_key 없으면 null)
+        Integer pdfExpiresIn // 두 링크의 유효 시간(초) = 600 (pdf_key 없으면 null)
 ) {
 
     /** 리포트 분야 { "code": "M5", "name": "위험성평가·재해 대응" } */
