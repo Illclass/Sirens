@@ -274,6 +274,64 @@ class BatchLoggingTests(unittest.TestCase):
         self.assertEqual(steps["store"]["error_type"], "UniqueViolation")
         self.assertEqual(steps["store"]["sqlstate"], "23505")
 
+    def test_compact_daily_report_steps_keeps_agent_briefing_counts_and_types_only(self):
+        steps = compact_daily_report_steps({
+            "steps": {
+                "agent_briefing": {
+                    "status": "failed", "seconds": 412.3, "output": "/data/agent_briefing.json",
+                    "new_cases": 9, "cases": 8, "errors": 2, "error_types": ["APITimeoutError", "민감한-문구"],
+                    "sources": {"cases": "new", "overview": "previous", "weather": "민감한-값"},
+                    "error_details": {"8a0b429f-uuid": "APITimeoutError: 민감한-원문"},
+                }
+            }
+        })
+
+        agent = steps["agent_briefing"]
+        self.assertEqual(agent, {"status": "failed", "seconds": 412.3, "new_cases": 9, "cases": 8, "errors": 2,
+                                 "error_types": ["APITimeoutError"], "sources": {"cases": "new", "overview": "previous"}})
+        self.assertNotIn("민감한", json.dumps(steps, ensure_ascii=False))
+
+    def test_compact_daily_report_steps_keeps_weather_archive_and_insight_fields(self):
+        steps = compact_daily_report_steps({
+            "steps": {
+                "agent_briefing": {
+                    "status": "done", "archive_notes": 3, "weather_today": "failed",
+                    "weather_error": "기상청 예보를 한 시도도 받지 못했습니다(JSONDecodeError). 민감한-원문",
+                    "weather_hazards": ["cold", "민감한-값"], "weather_checked": 17, "weather_flagged": 2,
+                },
+                "home_summary": {"status": "done", "issues": 1, "insight": "weekly_rise"},
+                "store": {"status": "stored", "archive_notes": 3},
+            }
+        })
+
+        self.assertEqual(steps["agent_briefing"], {
+            "status": "done", "archive_notes": 3, "weather_today": "failed", "weather_hazards": ["cold"],
+            "weather_checked": 17, "weather_flagged": 2, "weather_error_type": "JSONDecodeError"})
+        self.assertEqual(steps["home_summary"]["insight"], "weekly_rise")
+        self.assertEqual(steps["store"]["archive_notes"], 3)
+        self.assertNotIn("민감한", json.dumps(steps, ensure_ascii=False))
+        self.assertNotIn("insight", compact_daily_report_steps({"steps": {"home_summary": {"insight": "아무 글"}}})["home_summary"])
+
+    def test_weather_warning_keeps_its_fixed_summary(self):
+        self.assertEqual(safe_error("오늘 기상청 예보를 받지 못했습니다. (JSONDecodeError)").get("error"),
+                         "오늘 기상청 예보를 받지 못했습니다.")
+
+    def test_network_failures_of_the_forecast_keep_their_error_type(self):
+        for name in ("ReadTimeout", "ConnectTimeout", "ConnectionError", "HTTPError", "SSLError"):
+            steps = compact_daily_report_steps({"steps": {"agent_briefing": {
+                "weather_today": "failed", "weather_error": f"기상청 예보를 한 시도도 받지 못했습니다({name})."}}})
+            self.assertEqual(steps["agent_briefing"]["weather_error_type"], name)
+
+    def test_moel_summary_marks_a_backfill_run(self):
+        summary = compact_moel_summary("press", {"status": "success", "since": "2026-01-01", "collection": 0})
+        self.assertEqual(summary["since"], "2026-01-01")
+        self.assertNotIn("since", compact_moel_summary("press", {"status": "success", "since": "아무 글", "collection": 0}))
+
+    def test_agent_briefing_warning_keeps_its_fixed_summary_in_json_logs(self):
+        fields = safe_error("에이전트 브리핑 일부를 만들지 못했습니다. (APITimeoutError, ValueError)")
+
+        self.assertEqual(fields, {"error_type": "APITimeoutError", "error": "에이전트 브리핑 일부를 만들지 못했습니다."})
+
     def test_run_daily_report_batch_marks_missing_requested_pdf_as_partial(self):
         out = StringIO()
         with TemporaryDirectory() as temp:
@@ -373,7 +431,8 @@ class BatchLoggingTests(unittest.TestCase):
                     patch.object(run_daily, "home_source",
                                  return_value={"issues": [{"evidence_id": "siren:1", "title": "t", "brief": "b"}]}), \
                     patch.object(run_daily, "generate_home_summary", side_effect=api_error):
-                code = run_daily.main(["--report-date", "2026-11-13", "--output-root", str(root), "--no-analysis"])
+                code = run_daily.main(["--report-date", "2026-11-13", "--output-root", str(root),
+                                       "--no-analysis", "--no-agent"])
 
         self.assertEqual(code, 0)
         raw = out.getvalue()

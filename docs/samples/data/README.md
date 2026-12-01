@@ -35,13 +35,3 @@
 | [representative_news.json](news/representative_news.json) | 사이렌 대표 기사 | 2026-11-18 서울 마포구 비계 해체 중 추락 사이렌에 연결된 검증 기사와 요약 |
 | [standalone_accident_news.json](news/standalone_accident_news.json) | 독립 사고 기사 | 사이렌에 없는 사고 기사와 추출 정보(사고일·지역·유형·피해·근거 대목) |
 | [verdict_news.json](news/verdict_news.json) | 송치·기소·판결 기사 | 처분 추출(단계·회사·혐의·처분·원래 사고)과 역매칭된 사이렌(2024-06-25 서울 강서구 맨홀 추락) |
-
-## 4. 일일 리포트 실행 결과 (`report-run/2026-11-10/`)
-[리포트 PDF 예시](../README.md)와 같은 실행의 중간·최종 데이터입니다.
-
-| 파일 | 단계 | 내용 |
-|---|---|---|
-| [evidence.json](report-run/2026-11-10/evidence.json) | 근거 수집·배정 | 전날 게시 자료, 분야별 주 담당·참조·검토 후보, 배정 근거(규칙·신호) |
-| [analyses.json](report-run/2026-11-10/analyses.json) | 심층 분석 | 사고 3건의 분석 결과와 조사 기록(trace), 분야별 최근 동향 |
-| [reports.json](report-run/2026-11-10/reports.json) | 초안 | M1~M7 항목 초안(핵심 내용·확인 항목·인용), 먼저 확인 |
-| [run.json](report-run/2026-11-10/run.json) | 실행 기록 | 단계별 상태와 소요 시간 |

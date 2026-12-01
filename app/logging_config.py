@@ -50,6 +50,8 @@ _LOG_SUMMARIES = (
     "복구한 분석을 리포트에 붙이지 못했습니다.",
     "홈 AI 요약 문장을 만들지 못했습니다. 원문 문장으로 대체합니다.",
     "홈 AI 요약 실패",
+    "에이전트 브리핑 일부를 만들지 못했습니다.",
+    "오늘 기상청 예보를 받지 못했습니다.",
     "크롬을 찾지 못해 PDF를 만들지 않았습니다.",
     "크롬을 찾지 못했습니다(REPORT_CHROME_PATH)",
     "--no-analysis",
@@ -61,7 +63,8 @@ _LOG_SUMMARIES = (
 )
 _TEXT_ERROR_TYPES = frozenset({
     "AgentModelError", "APIConnectionError", "APIError", "APIStatusError", "APITimeoutError",
-    "AuthenticationError", "BadRequestError", "BotoCoreError", "CalledProcessError", "CheckViolation",
+    "AuthenticationError", "BadRequestError", "CitationError", "ConnectionError", "ConnectTimeout", "HTTPError",
+    "ReadTimeout", "SSLError", "Timeout", "BotoCoreError", "CalledProcessError", "CheckViolation",
     "ClientError", "CollectionError", "DataError", "DraftError", "Error", "FileDataError",
     "FileNotFoundError", "ForeignKeyViolation", "HomeSummaryError", "IntegrityError",
     "InternalServerError", "JSONDecodeError", "KeyError", "NotNullViolation", "OpenAIError",
@@ -395,9 +398,13 @@ def compact_moel_summary(source: str, result: dict) -> dict:
     elif result.get("error"):
         errors.append({"stage": "pipeline", **safe_error(result["error"])})
 
+    since = result.get("since")
+    backfill = {"since": since} if isinstance(since, str) and re.fullmatch(r"\d{4}-\d{2}-\d{2}", since) else {}
+
     return {
         "source": source,
         "status": status,
+        **backfill,
         "collection": collection_summary,
         "completed": completed,
         "skipped": skipped,
@@ -428,7 +435,21 @@ SAFE_DAILY_STEP_KEYS = frozenset({
     "contents",
     "assignments",
     "analyses",
+    "new_cases",
+    "cases",
+    "sources",
+    "error_types",
+    "archive_notes",
+    "weather_today",
+    "weather_checked",
+    "weather_flagged",
+    "weather_hazards",
+    "insight",
 })
+# 새 단계 필드가 가질 수 있는 값입니다. 목록 밖 값은 로그에 남기지 않습니다.
+WEATHER_TODAY_VALUES = frozenset({"ok", "failed", "skipped", "previous", "none"})
+WEATHER_HAZARD_CODES = frozenset({"heavy_rain", "typhoon", "wind", "heat", "heavy_snow", "cold", "thaw"})
+INSIGHT_KINDS = frozenset({"weekly_rise", "cluster", "link", "penalty", "season", "none"})
 
 
 def compact_daily_report_steps(record: dict) -> dict:
@@ -453,11 +474,36 @@ def compact_daily_report_steps(record: dict) -> dict:
             elif key == "sqlstate":
                 if isinstance(value, str) and _SQLSTATE_VALUE.fullmatch(value):
                     entry["sqlstate"] = value
+            elif key in ("new_cases", "cases", "archive_notes", "weather_checked", "weather_flagged"):
+                if isinstance(value, int) and not isinstance(value, bool):
+                    entry[key] = value
+            elif key == "sources":
+                # 에이전트 브리핑 출처는 코드가 정한 짧은 값(new·same_day·previous·expired·none)만 남깁니다.
+                if isinstance(value, dict):
+                    entry["sources"] = {name: source for name, source in value.items()
+                                        if isinstance(name, str) and source in ("new", "same_day", "previous", "expired", "none")}
+            elif key == "weather_today":
+                if value in WEATHER_TODAY_VALUES:
+                    entry[key] = value
+            elif key == "weather_hazards":
+                if isinstance(value, list):
+                    entry[key] = [code for code in value if code in WEATHER_HAZARD_CODES]
+            elif key == "insight":
+                if value in INSIGHT_KINDS:
+                    entry[key] = value
+            elif key == "error_types":
+                if isinstance(value, list):
+                    entry["error_types"] = [name for name in value if name in _TEXT_ERROR_TYPES][:MAX_LOG_ITEMS]
             elif key == "reason":
                 if isinstance(value, str) and (reason := _safe_summary(value)):
                     entry["reason"] = reason
             else:
                 entry[key] = value
+
+        # 기상청 조회 실패는 사유 문장 대신 괄호 안 예외 유형만 남깁니다.
+        weather_error = safe_error(detail.get("weather_error")).get("error_type")
+        if weather_error:
+            entry["weather_error_type"] = weather_error
 
         # run.json의 error는 "유형: 원문" 형식이므로 유형·오류 코드만 꺼냅니다.
         error_fields = safe_error(detail.get("error"))
@@ -676,11 +722,12 @@ def run_daily_report_batch(
         status, level = "success", logging.INFO
 
     store_status = (steps.get("store") or {}).get("status", "none")
+    agent_status = (steps.get("agent_briefing") or {}).get("status", "none")
     pdf_label = f"{pdf_files}건({pdf_status})" if pdf_files is not None else pdf_status
     publish_label = f"{published_files}건({publish_status})" if published_files is not None else publish_status
     log_event(
         logger, level,
-        f"일일 리포트 배치 완료 (date={report_day}, status={status}, store={store_status}, "
+        f"일일 리포트 배치 완료 (date={report_day}, status={status}, store={store_status}, agent={agent_status}, "
         f"pdf={pdf_label}, publish={publish_label}, {duration_sec}s)",
         report_date=report_day,
         status=status,

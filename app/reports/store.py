@@ -2,6 +2,7 @@
 import json
 from pathlib import Path
 
+from app.reports.agent_briefing import AGENT_FILE, agent_blocks, archive_notes, read_agent_file
 from app.reports.evidence import load_routing
 from app.reports.home_summary import HOME_SUMMARY_FILE, home_summary_block
 from app.reports.render import ASSIGNMENT_LABELS, SECTION_FEEDS, published_domains
@@ -286,6 +287,9 @@ def store_daily_report(connection, folder, *, pdf_keys=None):
     home = json.loads(home_path.read_text(encoding="utf-8")) if home_path.exists() else None
     home_blocks = ([home_summary_block(home)]
                    if home and "generated" in home and home["source"]["target_date"] == bundle["period"]["end"] else [])
+    # 에이전트 브리핑(사고 분석 보고서 묶음, 재해 통계와 전망)도 같은 대상일 파일만 DAILY 본문에 붙입니다.
+    agent = read_agent_file(folder / AGENT_FILE)
+    home_blocks += agent_blocks(agent, bundle["period"]["end"])
     results = {}
     content_count = 0
 
@@ -356,9 +360,24 @@ def store_daily_report(connection, folder, *, pdf_keys=None):
                     (text, content_id),
                 ).rowcount
 
+        # 그날 새로 쓴 에이전트 사고 보고서의 세 줄 요약(같은 작업 사고·재해조사 반복 원인·관련 법령)으로
+        # 사이렌 아카이빙 '핵심 분석'을 채웁니다. 사고는 담당자 리포트 심층 분석 대상이 아니라 이 경로로만 채워집니다.
+        archived = 0
+
+        for siren_id, note in archive_notes(agent, bundle["period"]["end"]):
+            archived += connection.execute(
+                """
+                UPDATE public.content c SET analysis = %s
+                FROM public.sirens s
+                WHERE s.id = %s::uuid AND c.content_id = s.content_id AND c.analysis IS NULL
+                """,
+                (note, siren_id),
+            ).rowcount
+
     report_id, daily_status = results.pop(None)
     statuses = {status for _, status in results.values()} | {daily_status}
     status = "stored" if "stored" in statuses else "updated" if "updated" in statuses else "exists"
 
     return {"status": status, "report_id": report_id, "custom_reports": {code: id_ for code, (id_, _) in results.items()},
-            "paragraphs": len(paragraphs), "contents": content_count, "assignments": assigned, "analyses": filled}
+            "paragraphs": len(paragraphs), "contents": content_count, "assignments": assigned, "analyses": filled,
+            "archive_notes": archived}

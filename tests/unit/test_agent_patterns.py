@@ -161,6 +161,23 @@ class PatternTests(unittest.TestCase):
         self.assertEqual(pattern["representative"][0]["content_id"], 2)
         self.assertFalse(pattern["enough_for_factors"])
 
+    def test_case_pattern_counts_repeated_causes_only_among_same_work_cases(self):
+        scaffold = [{"content_id": index, "accident_date": date(2024, 1, index), "accident_summary": "비계 해체 작업",
+                     "causes": "❍ 안전대 부착설비 미설치\n- 부착설비 없음", "prevention_measures": ""} for index in range(1, 6)]
+        others = [{"content_id": index, "accident_date": date(2024, 2, index), "accident_summary": "지붕 작업",
+                   "causes": "❍ 안전모 미착용\n- 보호구 없음", "prevention_measures": ""} for index in range(10, 20)]
+
+        pattern = case_pattern(scaffold + others, "비계")
+
+        self.assertEqual((pattern["total"], pattern["same_work"], pattern["factor_basis"]), (15, 5, "same_work"))
+        self.assertTrue(pattern["enough_for_factors"])
+        self.assertEqual(sum(count for _, count in pattern["cause_factors"]), 5)
+
+        few = case_pattern(scaffold[:4] + others, "비계")
+
+        # 같은 작업 사례가 적으면 유형 전체로 세되, 반복 원인으로 판정하지 않습니다.
+        self.assertEqual((few["factor_basis"], few["enough_for_factors"]), ("type", False))
+
 
 if __name__ == "__main__":
     unittest.main()

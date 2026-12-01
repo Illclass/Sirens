@@ -35,9 +35,16 @@ from dotenv import load_dotenv
 from openai import OpenAIError
 
 from app.paths import DATA_DIR, ENV_FILE
+from app.agents.daily import _connect as connect_read_only
+from app.reports.agent_briefing import AGENT_FILE, archive_notes, build_agent_briefing, read_agent_file
+from app.reports.agent_generation import build_case_report
+from app.reports.agent_overview import build_overview
+from app.reports.agent_weather import build_weather_guide
+from app.collectors.kma.forecast import today_forecast
 from app.reports.analyses import add_impact_references, attach_analyses
 from app.reports.evidence import load_routing
 from app.reports.home_generation import fallback_issues, generate_home_summary, home_source
+from app.reports.home_insight import home_insight
 from app.reports.home_summary import HOME_SUMMARY_FILE
 from app.reports.pdf_storage import upload_report_pdfs
 from app.reports.render import SIREN_URL_ENV, check_siren_url_template, published_domains, write_report_files
@@ -207,8 +214,33 @@ def _stderr_error_tag(value) -> str:
     return ", ".join(parts)
 
 
+def home_insight_for(payload, source, database_url=None):
+    """홈 '오늘의 인사이트' 한 줄입니다. DB가 있으면 주 단위 비교·판결 흐름까지 보고, 없거나 실패하면 근거 파일만 봅니다."""
+
+    # 인사이트는 부가 한 줄이라 어떤 문제(입력 형식, DB)도 홈 요약 전체를 막지 않게 합니다.
+    try:
+        target, as_of = date.fromisoformat(source["target_date"]), date.fromisoformat(source["as_of"])
+        evidence = payload["evidence"]
+    except (KeyError, TypeError, ValueError):
+        return None
+
+    database_url = database_url or os.getenv("DATABASE_URL")
+
+    if database_url:
+        try:
+            with connect_read_only(database_url) as connection:
+                return home_insight(evidence, target, as_of, connection)
+        except Exception:  # noqa: BLE001
+            pass
+
+    try:
+        return home_insight(evidence, target, as_of)
+    except Exception:  # noqa: BLE001
+        return None
+
+
 def write_home_summary(folder, evidence, report, model):
-    """홈 AI 요약(건수·오늘의 이슈)을 만들어 실행 폴더에 둡니다. 입력이 같고 모델이 쓴 결과면 재사용합니다.
+    """홈 AI 요약(건수·오늘의 인사이트·오늘의 이슈)을 만들어 실행 폴더에 둡니다. 입력이 같고 모델이 쓴 결과면 재사용합니다.
 
     출력: (상태, run.json 상세). 모델이 실패하면 원문 제목·첫 문장으로 채운 대체 문장을 저장해 홈이 비지 않게 하고
     상태는 failed로 남깁니다. 입력 자체를 읽지 못하면 이전 결과가 다른 입력으로 만든 것일 수 있어 지웁니다.
@@ -218,14 +250,27 @@ def write_home_summary(folder, evidence, report, model):
 
     try:
         bundle = json.loads((report / "reports.json").read_text(encoding="utf-8"))
-        source = home_source(bundle, json.loads(evidence.read_text(encoding="utf-8")))
+        payload = json.loads(evidence.read_text(encoding="utf-8"))
+        source = home_source(bundle, payload)
+        source["insight"] = home_insight_for(payload, source)
         previous = json.loads(path.read_text(encoding="utf-8")) if path.exists() else None
     except (OSError, KeyError, ValueError) as error:
         path.unlink(missing_ok=True)
         return "failed", {"error": f"{type(error).__name__}: {error}"}
 
-    if previous and previous.get("source") == source and (previous.get("generated") or not source["issues"]):
-        return "reused", {"output": str(path)}
+    def without_insight(value):
+        return {key: item for key, item in (value or {}).items() if key != "insight"}
+
+    # 인사이트는 DB 상태(늦게 들어온 사이렌, 연결 실패)에 따라 달라질 수 있어 재사용 판단에서 빼고,
+    # 모델이 쓴 이슈 문장은 그대로 두면서 인사이트만 새 값으로 바꿉니다.
+    if previous and without_insight(previous.get("source")) == without_insight(source) \
+            and (previous.get("generated") or not source["issues"]):
+        if previous["source"].get("insight") != source.get("insight"):
+            previous["source"]["insight"] = source.get("insight")
+            temporary = path.with_suffix(".json.tmp")
+            temporary.write_text(json.dumps(previous, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+            temporary.replace(path)
+        return "reused", {"output": str(path), "insight": (source.get("insight") or {}).get("kind") or "none"}
 
     try:
         result, status, detail = generate_home_summary(source, model=model), "done", {}
@@ -238,7 +283,96 @@ def write_home_summary(folder, evidence, report, model):
     temporary = path.with_suffix(".json.tmp")
     temporary.write_text(json.dumps(result, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     temporary.replace(path)
-    return status, {"output": str(path), "issues": len(result["issues"]), **detail}
+    insight = (result["source"].get("insight") or {}).get("kind") or "none"
+    return status, {"output": str(path), "issues": len(result["issues"]), "insight": insight, **detail}
+
+
+def weather_log(weather, source="new"):
+    """배치 로그용 오늘 날씨 요약입니다. 값은 정해진 짧은 글자·건수만 씁니다(원문 오류는 run.json에만).
+
+    weather_today: ok(예보 받음) · failed(17개 시도 모두 실패) · skipped(키 없음·과거 날짜) ·
+                   previous(날씨 블록을 만들지 못해 직전 블록을 다시 실음) · none(날씨 블록 없음)
+    """
+
+    if not weather:
+        return {"weather_today": "none"}
+
+    # 직전 블록을 다시 실은 날은 그 안의 today가 다른 날짜 것이라 오늘 조회 결과로 세지 않습니다.
+    if source != "new":
+        return {"weather_today": "previous"}
+
+    today = weather.get("today")
+
+    if today:
+        return {"weather_today": "ok", "weather_checked": today.get("checked", 0),
+                "weather_flagged": len(today.get("provinces") or []), "weather_hazards":
+                    sorted({code for item in today.get("provinces") or [] for code in item.get("hazards", [])})}
+
+    if weather.get("today_error"):
+        return {"weather_today": "failed", "weather_error": weather["today_error"]}
+
+    return {"weather_today": "skipped"}
+
+
+def write_agent_briefing(folder, report_date, model, workers, database_url=None, *, case_writer=build_case_report,
+                         overview_writer=build_overview, forecast_fetcher=today_forecast):
+    """에이전트 브리핑(사고 분석 보고서 묶음, 재해 통계와 전망)을 실행 폴더에 둡니다.
+
+    사고마다 별도 읽기 전용 연결로 병렬 실행합니다. 일부만 실패하면 성공한 것만 저장하고 상태를 failed로 남겨,
+    다시 실행할 때 실패한 것만 다시 씁니다. 출력: (상태, run.json 상세)
+    """
+
+    path = folder / AGENT_FILE
+    database_url = database_url or os.getenv("DATABASE_URL")
+
+    if not database_url:
+        return "skipped", {"reason": "DATABASE_URL 없음"}
+
+    previous = read_agent_file(path)
+
+    def write_case(case, statistics):
+        with connect_read_only(database_url) as connection:
+            return case_writer(connection, case, statistics, model=model, as_of=report_date)
+
+    # 기상청 조회(17개 시도, 느리면 수 분)는 DB 연결을 열기 전에 끝내 연결을 오래 붙잡지 않게 합니다.
+    try:
+        forecast, forecast_error = forecast_fetcher(report_date), None
+    except Exception as error:  # noqa: BLE001 - 날씨 블록 안에서 today_error로 남깁니다.
+        forecast, forecast_error = None, error
+
+    def cached_forecast(as_of):
+        if forecast_error is not None:
+            raise forecast_error
+        return forecast
+
+    try:
+        with connect_read_only(database_url) as connection:
+            result = build_agent_briefing(
+                connection, as_of=report_date, write_case=write_case, previous_file=previous, workers=workers,
+                write_overview=lambda statistics: overview_writer(connection, statistics, report_date, model=model),
+                write_weather=lambda connection, as_of: build_weather_guide(connection, as_of, forecast=cached_forecast))
+    except Exception as error:  # noqa: BLE001 - 부가 단계라 어떤 오류도 PDF·DB 적재를 멈추지 않게 합니다.
+        return "failed", {"error": f"{type(error).__name__}: {error}"}
+
+    temporary = path.with_suffix(".json.tmp")
+    temporary.write_text(json.dumps(result, ensure_ascii=False, indent=2, default=str) + "\n", encoding="utf-8")
+    temporary.replace(path)
+    cases = result["blocks"]["cases"]
+    weather = result["blocks"].get("weather") or {}
+    detail = {"output": str(path), "new_cases": result["new_cases"], "sources": result["sources"],
+              "cases": sum(len(group["cases"]) for group in cases["groups"]) if cases else 0,
+              "archive_notes": len(archive_notes(result, result["target_date"])),
+              **weather_log(weather, result["sources"].get("weather", "new"))}
+
+    if result["errors"]:
+        # run.json에는 대상별 원문(error_details)을, 배치 로그에는 건수와 예외 유형만 남깁니다.
+        types = sorted({message.split(":", 1)[0] for message in result["errors"].values()})
+        return "failed", {**detail, "errors": len(result["errors"]), "error_types": types,
+                          "error_details": result["errors"]}
+
+    # 날씨 블록을 새로 만들었으면(기상청 조회 포함) 재사용이 아니라 실행한 것으로 기록합니다.
+    reused = all(result["sources"].get(name) != "new" for name in ("cases", "overview", "weather"))
+    return "reused" if reused else "done", detail
 
 
 def analysis_pending(result):
@@ -302,6 +436,7 @@ def main(argv=None):
     parser.add_argument("--model", default=generate_daily.DEFAULT_MODEL)
     parser.add_argument("--workers", type=int, default=3, help="심층 분석 동시 실행 수")
     parser.add_argument("--no-analysis", action="store_true", help="심층 분석 없이 리포트를 만듭니다")
+    parser.add_argument("--no-agent", action="store_true", help="에이전트 브리핑(사고 분석 보고서·통계 분석)을 만들지 않습니다")
     parser.add_argument("--pdf", action="store_true", help="크롬으로 분야별 PDF를 만듭니다")
     parser.add_argument("--store", action="store_true", help="리포트를 DB(report·report_content·content_domain)에 적재합니다")
     parser.add_argument("--publish-pdf", action=argparse.BooleanOptionalAction,
@@ -415,6 +550,24 @@ def run_day(args, folder):
     if status == "failed":
         reason = _stderr_error_tag(detail) if is_json_logging() else detail["error"]
         print(f"경고: 홈 AI 요약 문장을 만들지 못했습니다. 원문 문장으로 대체합니다. ({reason})", file=sys.stderr)
+
+    # 3-2) 에이전트 브리핑(사고 분석 보고서 묶음, 재해 통계와 전망). 실패해도 리포트 적재는 계속합니다.
+    if args.no_agent:
+        run.step("agent_briefing", "skipped", reason="--no-agent")
+    else:
+        started = time.monotonic()
+        status, detail = write_agent_briefing(folder, args.report_date, args.model, args.workers)
+        run.step("agent_briefing", status, None if status in ("reused", "skipped") else started, **detail)
+
+        if status == "failed":
+            reason = (", ".join(detail["error_types"]) if detail.get("error_types")
+                      else _stderr_error_tag(detail) if is_json_logging() else detail.get("error"))
+            print(f"경고: 에이전트 브리핑 일부를 만들지 못했습니다. ({reason})", file=sys.stderr)
+
+        if detail.get("weather_today") == "failed":
+            # 키 오입력·기상청 장애를 바로 알 수 있게 따로 경고합니다(오늘 날씨 칸은 비움).
+            reason = _stderr_error_tag(detail["weather_error"]) if is_json_logging() else detail["weather_error"]
+            print(f"경고: 오늘 기상청 예보를 받지 못했습니다. ({reason})", file=sys.stderr)
 
     # 4) PDF(선택). 분석이 미완료면 발행용 인쇄를 보류합니다.
     store_deferred = args.store and not args.no_analysis and analysis_pending(result)

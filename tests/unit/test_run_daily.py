@@ -69,11 +69,22 @@ class FakeSteps:
         path.write_text("{}", encoding="utf-8")
         return "done", {"output": str(path)}
 
+    def agent(self, folder, report_date, model, workers):
+        # 실제 DB·모델을 부르지 않고, 두 번째 실행에서는 만든 브리핑을 재사용한 것으로 기록합니다.
+        path = folder / run_daily.AGENT_FILE
+
+        if path.exists():
+            return "reused", {"output": str(path)}
+
+        path.write_text("{}", encoding="utf-8")
+        return "done", {"output": str(path)}
+
     def run(self, root, *extra):
         with patch.object(run_daily.collect_evidence, "main", self.collect), \
                 patch.object(run_daily.analyze_daily, "main", self.analyze), \
                 patch.object(run_daily.generate_daily, "main", self.generate), \
-                patch.object(run_daily, "write_home_summary", self.home), patch("builtins.print"):
+                patch.object(run_daily, "write_home_summary", self.home), \
+                patch.object(run_daily, "write_agent_briefing", self.agent), patch("builtins.print"):
             return run_daily.main(["--report-date", "2026-11-13", "--output-root", str(root), *extra])
 
 

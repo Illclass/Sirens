@@ -1,0 +1,274 @@
+# 에이전트 브리핑 백엔드 명세
+
+홈 '에이전트 모드'의 **사고 분석 보고서**와 **재해 통계와 전망**을 백엔드가 읽어 화면에 내려주는 방법입니다. 내용은 일일 배치가 미리 만들어 DB에 넣어 두고, 백엔드는 읽어서 전달만 합니다(모델 호출·계산 없음). 만드는 방법은 [에이전트 브리핑 설계서](08-agent-briefing.md)에 있습니다.
+
+- **작성 기준:** 2026-12-01 `feat/statistics-overview`, 블록 `version` 1
+- **예시 값:** 2026-11-18 발행분(보고 대상일 11/17) 실제 실행 결과
+
+## 1. 어디에 있나
+
+새 테이블은 없습니다. 홈 AI 요약(`HOME_SUMMARY`)과 같은 방식으로, 전사 리포트 행의 본문 배열에 블록으로 들어 있습니다.
+
+| 항목 | 값 |
+|---|---|
+| 테이블 | `public.report` |
+| 행 | `report_type = 'DAILY'`, `domain_code IS NULL`, `report_date = 발행일` |
+| 열 | `body_paragraphs`(jsonb 배열) |
+| 블록 | `kind = 'AGENT_CASES'`(사고 분석 보고서 묶음), `kind = 'AGENT_OVERVIEW'`(재해 통계와 전망), `kind = 'AGENT_WEATHER'`(날씨별 주의 사고·대비·관련 사고), 모두 `version = 1` |
+
+```sql
+SELECT p.value
+FROM public.report r CROSS JOIN LATERAL jsonb_array_elements(r.body_paragraphs) AS p(value)
+WHERE r.report_type = 'DAILY' AND r.domain_code IS NULL AND r.report_date = :date
+  AND p.value->>'kind' IN ('AGENT_CASES', 'AGENT_OVERVIEW', 'AGENT_WEATHER') AND p.value->>'version' = '1';
+```
+
+- 발행일은 KST 기준이고, 보고 대상일은 발행일 전날입니다(홈 요약과 같음).
+- 블록에는 `evidence_id` 키가 없어, 기존 소식 목록(`BRIEFING_ITEM` 등)을 읽는 조회에는 섞이지 않습니다. 블록을 읽을 때는 꼭 `kind`와 `version`으로 거르세요.
+- 블록이 없을 수 있습니다.
+  - 그날 DAILY 행이 아직 없으면 배치가 안 끝난 것입니다(홈 요약과 같은 `preparing`).
+  - 행은 있는데 블록이 없으면, 에이전트 단계가 실패했거나 처음 운영하는 날이라 이전 결과도 없는 경우입니다. 다른 날짜로 대신 채우지 말고 '준비 중'으로 두세요. 이전 결과로 채우는 일은 배치가 이미 합니다(아래 2.1).
+
+## 2. 사고 분석 보고서 묶음 (`AGENT_CASES`)
+
+```json
+{
+  "kind": "AGENT_CASES", "version": 1,
+  "target_date": "2026-11-17",
+  "source_date": "2026-11-17",
+  "groups": [
+    {"accident_type": "떨어짐", "official_type": "떨어짐", "cases": [{...}, {...}]},
+    {"accident_type": "맞음", "official_type": "물체에 맞음", "cases": [{...}]}
+  ]
+}
+```
+
+| 필드 | 뜻 |
+|---|---|
+| `target_date` | 이 블록을 실은 날의 보고 대상일 |
+| `source_date` | 보고서를 실제로 만든 날의 보고 대상일. `target_date`와 다르면 새 사고가 없어 이전 묶음을 다시 실은 것입니다. 화면에 "11월 13일 사고 기준"처럼 표시하세요. |
+| `groups` | 사고 유형별 묶음. 이미 화면 순서대로 정렬돼 있습니다(사고가 많은 유형 → 사망자가 많은 유형). |
+| `groups[].accident_type` | 사이렌 재해유형(화면 표시용) |
+| `groups[].official_type` | 공식 통계 유형. 대응 항목이 없으면 `null` |
+| `groups[].cases` | 그 유형의 사고. 사망자 → 부상자 → 최근 사고일 순 |
+
+**화면 이동**
+- 대표 보고서: `groups[0].cases[0]`
+- 다른 사고 보기: 같은 `groups[i]` 안에서 다음 `cases[j+1]`
+- 다른 유형 보기: 다음 `groups[i+1].cases[0]`
+
+### 2.1 언제 바뀌나
+- 보고 대상일에 새 사이렌 사고가 있으면 그 사고들로 새로 만듭니다(전부 만듦, 2026-11-17은 9건 중 8건 성공).
+- 새 사고가 없거나 모두 실패한 날은 직전 DAILY의 묶음을 그대로 다시 싣습니다(`source_date`가 그대로 남음).
+- 다만 `source_date`가 보고 대상일보다 **7일 넘게 지났으면 다시 싣지 않습니다.** 그날은 `AGENT_CASES` 블록이 없으니 화면은 "최근 새 사고 없음"으로 보여주세요. 주말·연휴는 넘기고, 수집이 멈추면 일주일 안에 옛 사고가 내려갑니다.
+- 일부만 실패하면 성공한 사고만 들어갑니다. 같은 날 배치를 다시 돌리면 실패한 사고만 다시 만들어 채웁니다.
+
+### 2.2 사고 한 건 (`cases[]`)
+
+| 필드 | 예 | 뜻 |
+|---|---|---|
+| `siren_id` | `"798c7715-…"` | 사이렌 ID. 사이렌 원문 링크·사고 상세 이동에 씁니다. |
+| `title` | `"(261117)중대재해 발생 알림(4)_기타001"` | 사이렌 원문 제목. **화면 제목은 `report.title`을 쓰세요.** |
+| `accident_type`, `official_type` | `"질식"`, `"산소결핍"` | 사이렌 유형, 공식 통계 유형(`null` 가능) |
+| `accident_date`, `accident_time` | `"2026-11-05"`, `"13:43:00"` | 사고일, 사고 시각(`null` 가능) |
+| `region`, `industry` | `"울산 울주군"`, `"기타업"` | 지역, 업종 |
+| `deaths`, `injuries` | `1`, `1` | 사망자·부상자 수(사고 설명에서 추출) |
+| `published_date` | `"2026-11-17"` | 사이렌 게시일 |
+| `headline_mode` | `"severe"` | 헤드라인 방식: `finding`(핵심 발견) · `risk`(위험 지점·조치) · `severe`(한 번 나면 큰 유형) |
+| `report` | | 보고서 본문(아래) |
+| `statistics` | | 통계 칸(아래). 공식 통계 유형이 없으면 `null` |
+| `evidence` | `{근거 ID: 근거}` | 본문이 인용한 근거만 담은 사전 |
+| `archive` | `"같은 작업 사고 — …\n관련 법령 — …"` | 아카이빙 '핵심 분석'용 세 줄 요약. 배치가 사이렌의 `content.analysis`(비어 있을 때만)에 넣으므로 에이전트 화면에서는 쓰지 않습니다. 근거가 없으면 `null` |
+
+### 2.3 보고서 본문 (`report`)
+
+`title`과 `gaps`를 빼면 모두 문장 배열이고, 문장마다 `{"text", "evidence_ids"}`입니다. `evidence_ids`는 같은 사고의 `evidence` 키입니다. 빈 배열이면 그 칸을 숨기세요.
+
+| 필드 | 화면 이름 | 내용 |
+|---|---|---|
+| `title` | 제목(문자열) | 지역·작업·사고 형태. 예: "울산 저장탱크 배출 중 질식" |
+| `headline` | 헤드라인 | 보통 1문장. 예: "질식 — 산소결핍 사고 1건당 1.41명 사망, 측정·환기와 구조자 보호" |
+| `summary` | 사고 개요 | 언제·어디서·어떤 작업 중·피해 |
+| `findings` | 핵심 발견 | 코드가 판정한 패턴 0~3개(반복, 드묾, 재해조사 반복 원인) |
+| `causes` | 비슷한 사고는 이렇게 일어났다 | 재해조사 사례의 작업 단계와 빠진 조치, 마지막 문장만 이번 사고에 대입 |
+| `prevention` | 예방 조치 | 재해조사·사이렌 대책에서 반복된 조치 |
+| `legal` | 적용 법령과 책임 | 조문 의무와 판결 처벌 수준 |
+| `checklist` | 담당자가 이번 주에 챙길 일 | 3개 안팎 |
+| `gaps` | (표시 안 함 권장) | 자료에서 확인하지 못한 점. 내부 검토용 문자열 배열 |
+
+### 2.4 통계 칸 (`statistics`)
+
+| 필드 | 뜻 |
+|---|---|
+| `name`, `scope`, `scope_label` | 공식 통계 유형, 사고 업종 범위(`construction`·`manufacturing`·`other`)와 이름. 사고 업종이 없거나 미상이면 `scope`·`scope_label`은 `null`이고 `chart.scope`는 빈 배열입니다(업종 증감 문장도 없음). |
+| `lines` | 코드가 만든 통계 문장(비중·순위, 업종 증감, 올해 남은 기간 전망, 드문 유형이면 사고 1건당 사망). 그대로 보여주세요. |
+| `severe`, `severity` | 한 번 나면 큰 유형 여부와 `{accidents, fatalities, per_accident, years}` |
+| `basis` | `{year, quarter, kind}` 통계 기준(예: 2026년 3분기 잠정) |
+| `source` | 출처 이름 |
+| `chart.all`, `chart.scope` | 전체 업종·사고 업종의 분기 값 `[{year, quarter, accidents, fatalities}]` |
+| `chart.seasonality` | 분기 비중 `{shares[4], peak_quarter, basis_years}` 또는 `null` |
+| `chart.forecast` | `{this_year: {low, mid, high, basis_years, year_to_date}, next_year: {low, mid, high, basis_years}}` |
+
+### 2.5 근거 (`evidence`)
+
+```json
+"law:983a1d69-…": {
+  "evidence_id": "law:983a1d69-…", "kind": "law_article",
+  "title": "산업안전보건기준에 관한 규칙 제619조의2(산소 및 유해가스 농도의 측정 및 기록 등)",
+  "text": "…원문 발췌…", "source_url": "https://www.law.go.kr/…", "metadata": {…}
+}
+```
+
+| `kind` | 근거 | 링크 |
+|---|---|---|
+| `siren`, `siren_prevention` | 이번 사고 사이렌 개요·공식 예방대책 | 사이렌 원문 |
+| `news` | 검증 기사·관련 보도 | 기사 |
+| `law_article` | 법령 조문 | 국가법령정보센터 |
+| `investigation_case` | 재해조사보고서 사례 | 고용노동부 |
+| `pattern` | 공개 사이렌 패턴 계산 결과 | 없음(`source_url` null) |
+| `statistics` | 공식 통계 계산 결과 | 없음 |
+
+근거는 문장 옆 출처 표시(회색 글자)와 링크에만 쓰고, `text`는 펼쳐 보기용입니다.
+
+## 3. 재해 통계와 전망 (`AGENT_OVERVIEW`)
+
+```json
+{
+  "kind": "AGENT_OVERVIEW", "version": 1,
+  "fingerprint": "5b36…", "quarter": "2026-Q4", "as_of": "2026-11-18",
+  "data": {...},
+  "analysis": {"flow": [...], "notable": [...], "prepare": [...], "outlook": [...]},
+  "targets": [{"label": "화재·폭발·파열", "kind": "type"}],
+  "evidence": {...}, "gaps": [], "dropped": []
+}
+```
+
+- `fingerprint`(통계 값 지문)와 `quarter`(발행 분기)가 같으면 배치가 전날 결과를 그대로 다시 싣습니다. 보통 분기에 한 번(통계가 들어올 때, 분기가 바뀔 때)만 내용이 바뀝니다.
+- `as_of`는 이 분석을 실제로 쓴 발행일입니다.
+
+### 3.1 AI 분석 (`analysis`)
+
+문장 배열이고 문장마다 `{"text", "evidence_ids"}`입니다(`notable`만 `category`가 더 있음). 근거는 같은 블록의 `evidence`입니다.
+
+| 필드 | 화면 이름 | 2026년 3분기 예 |
+|---|---|---|
+| `flow` | 올해 흐름 | 올해 사고사망 감소(-91명)의 대부분은 건설업 떨어짐(-54명)에서 나왔고, 사고 1건당 사망은 그대로여서 떨어짐 사고 자체가 줄었다. … |
+| `notable` | 눈에 띄는 변화(유형별 카드, `category`가 제목) | 화재·폭발·파열은 사고 수가 21건에서 17건으로 줄었는데 사망이 26명에서 38명으로 늘었다. … |
+| `prepare` | 다가오는 분기 대비 | 1~3월은 예년 무너짐 사망의 31%가 몰린 시기다. … |
+| `outlook` | 전망이 뜻하는 것 | 예년 비율이면 4분기에 96~121명이 더 발생한다. … |
+
+### 3.2 숫자 데이터 (`data`, 그래프용)
+
+| 필드 | 내용 |
+|---|---|
+| `basis` | 출처, 기준 연도·분기, 기간 `{start, end}`, `kind`(`provisional` 잠정), 확정 연도 목록, 수집 시각, 출처 URL |
+| `overall` | 전체 합계: `year_to_date`, `quarterly`, `seasonality`, `forecast`, `severity`, `quarter_change`(전 분기 대비) |
+| `accident_types` | `{all, construction, manufacturing, other}` 범위별 유형 목록(각 항목은 `name`, `year_to_date`, `quarterly`, `seasonality`, `forecast`, `severity`) |
+| `industries`, `regions` | 업종·시도 목록(같은 형태) |
+| `rankings` | `{accident_types, industries, regions}` 각각 `{rising, falling}` 상위 5개 `{name, current, previous, change, rate}` |
+| `upcoming_quarter` | `{quarter, months}` 예: `{1, "1~3월"}` |
+| `severity_average` | 전체 사고 1건당 사망 평균 |
+
+`year_to_date`는 `{current, previous, change, rate, accidents{current, previous, change}, decomposition}`입니다. `rate`는 전년이 10명 미만이면 `null`입니다. `decomposition.driver`는 증감이 사고 수(`건수`)·사고 1건당 사망(`규모`)·둘 다(`건수와 규모`) 중 무엇에서 왔는지입니다.
+
+**크기 주의:** `data`가 약 170KB입니다(업종·지역 전체 분기 값 포함). 프론트가 쓸 그래프가 정해지면 배치에서 그 범위로 줄일 예정이니, 지금은 백엔드에서 필요한 필드만 골라 내려도 됩니다.
+
+## 4. 날씨별 주의 사고·대비·관련 사고 (`AGENT_WEATHER`)
+
+**배치가 새벽에 기상청 단기예보로 오늘 도별 날씨를 받아, 도마다 띄울 항목까지 골라 둡니다(`today`). 백엔드는 이 블록을 읽어 내려주기만 하면 되고, 에이전트 모드 날씨를 위해 기상청을 따로 부르지 않습니다.** 날씨 종류마다 주의할 사고, 대비 문구, 관련 사고 소식도 같은 블록에 매일 새로 만듭니다(모델 없음, 숫자·판정 없음).
+
+- **예보만 씁니다.** 예보 기준을 특보 기준과 같게 두어(폭염 33℃, 한파 -12℃, 강풍 14m/s) 낮에 나올 특보 대부분을 새벽 예보로 미리 잡습니다. 예보에 없던 갑작스러운 호우·강풍이나 낮에 해제된 특보는 다음 날 반영됩니다.
+- **화면에는 꼭 `today.base`(예: "12월 1일 05시 예보 기준")를 붙여** 실시간 특보처럼 보이지 않게 합니다. AI가 쓴 문장이 아니므로 AI 표시도 붙이지 않습니다.
+- 홈 화면의 기존 날씨 특보 표시는 지금처럼 백엔드가 맡습니다. `hazards[].warnings`는 그 특보 이름과 항목을 맞출 때 쓸 수 있습니다.
+- `today`가 `null`이면(기상청 키 없음, 17개 시도 모두 조회 실패, 과거 날짜 재실행) 오늘 칸을 숨기고 `season`·`hazards`만 보여줍니다. 조회 실패면 `today_error`에 이유가 남습니다(예: 키를 인코딩 키로 넣어 기상청이 XML을 돌려준 경우). `today.date`가 오늘이 아니면 쓰지 않습니다(조회 실패한 날은 직전 블록이 그대로 실릴 수 있음).
+
+**`today` 형식**
+```json
+"today": {
+  "date": "2026-12-01", "base": "2026-12-01 05:00", "source": "기상청 단기예보", "checked": 17,
+  "provinces": [
+    {"province": "강원", "point": "춘천",
+     "values": {"precipitation_mm": 3.0, "precipitation_type": "눈", "max_temperature_c": 1.0,
+                "min_temperature_c": -13.0, "wind_speed_ms": 6.2},
+     "hazards": ["heavy_snow", "cold"]}
+  ],
+  "errors": {"서울": "Timeout"}
+}
+```
+- `provinces`: **대비 항목이 있는 시도만** 들어갑니다. `today`가 있는데 비어 있으면 "오늘 전국 특이 날씨 없음"으로 보여주세요. 한 시도 이상 예보를 받았을 때만 `today`가 있으므로, 조회 실패가 '특이 날씨 없음'으로 보이지 않습니다.
+- `checked`: 예보를 받은 시도 수(최대 17). 조회에 실패한 도는 `errors`에 남습니다. 대표 지점은 도청 소재지 한 곳이라, 강원 영동·영서처럼 날씨가 갈리는 곳은 거칠 수 있습니다.
+- `hazards`: 그 도에서 띄울 항목 `code`(아래 `hazards[].code`).
+
+```json
+{
+  "kind": "AGENT_WEATHER", "version": 1, "as_of": "2026-12-01",
+  "season": ["heavy_snow", "cold"],
+  "hazards": [
+    {
+      "code": "heavy_snow", "name": "대설", "warnings": ["대설주의보", "대설경보"],
+      "forecast": {"precipitation_type": {"in": ["눈", "비/눈"]}}, "months": [12, 1, 2],
+      "risks": ["쌓인 눈의 무게로 창고·가설건축물 지붕 무너짐", "지붕 위 제설 중 떨어짐", "눈길·빙판 미끄러짐"],
+      "advice": ["눈이 쌓이기 전에 창고·가설건축물·비닐하우스 지붕의 하중을 확인하고, …"],
+      "sirens": [{"siren_id": "…", "accident_date": "2024-11-28", "region": "경기 안성시", "accident_type": "무너짐",
+                  "deaths": 1, "injuries": 0, "weather_phrase": "적설", "excerpt": "…적설로 인해 자재창고 지붕 구축물이 무너지며…"}],
+      "news": [{"document_id": 1, "feed": "NAVER_NEWS", "published_date": "…", "title": "…", "source_url": "…"}],
+      "press": [{"document_id": 2, "feed": "MOEL_PRESS", "published_date": "…", "title": "…", "source_url": "…"}]
+    }
+  ]
+}
+```
+
+| 필드 | 뜻 |
+|---|---|
+| `season` | 이번 달이 계절 기간인 항목 `code`. 특보가 없어도 계절 대비로 보여줄 때 씁니다(12월: 대설·한파, 7월: 호우·폭염). |
+| `hazards[].code`, `name` | `heavy_rain` 호우·장마, `typhoon` 태풍, `wind` 강풍, `heat` 폭염, `heavy_snow` 대설, `cold` 한파, `thaw` 해빙기 |
+| `hazards[].warnings` | 기상청 특보 이름. 홈의 기존 특보 표시와 항목을 맞출 때 씁니다. 예: '호우주의보' → `heavy_rain`. 해빙기는 특보가 없어 빈 배열입니다. |
+| `hazards[].forecast` | 예보 값으로 이 항목을 띄울 기준. `{값 이름: {gte(이상)·lte(이하)·in(목록)}}`, 여러 값이면 모두 맞아야 함. 태풍·해빙기는 `null`(특보·계절로만) |
+| `hazards[].months` | 계절 기간(달) |
+| `risks` | 그 날씨에 주의할 사고(화면 목록) |
+| `advice` | 대비 문구 1~2문장(코드 고정, 법정 기준 숫자 포함) |
+| `sirens` | 공개 사이렌 사고 중 설명에 그 날씨가 원인으로 적힌 사고(최근 순, 최대 5건). `weather_phrase`는 원문에서 찾은 날씨 표현, `excerpt`는 그 표현이 보이는 발췌 |
+| `news` | 최근 1년 기사 중 제목에 날씨 단어와 사고 단어가 함께 있는 것(판결 기사 제외, 최대 3건) |
+| `press` | 최근 1년 고용노동부 보도자료 중 제목에 날씨 단어가 있는 것(최대 2건) |
+
+- 사이렌 사고는 원문에 날씨 원인이 적힌 것만 싣습니다. 2026-12 기준 호우 2건, 강풍 1건, 폭염 1건, 대설 2건이 있고, 태풍·한파·해빙기는 아직 없습니다. 사례가 없는 항목은 `risks`·`advice`만 보여주면 됩니다.
+- 기사는 2026년 7월부터 수집돼 있어 지금은 적습니다(과거 기사를 채우면 같은 로직으로 늘어남).
+
+**예보 기준(`forecast`)**
+
+| 항목 | 기준 | 값 이름(기상청 단기예보) |
+|---|---|---|
+| 호우·장마 | 일 강수량 30mm 이상 | `precipitation_mm`(강수량 PCP 합) |
+| 강풍 | 최대 풍속 14m/s 이상 | `wind_speed_ms`(풍속 WSD 최대) |
+| 폭염 | 최고기온 33℃ 이상 | `max_temperature_c`(TMX) |
+| 대설 | 강수형태 눈 또는 비/눈 | `precipitation_type`(PTY) |
+| 한파 | 최저기온 -12℃ 이하 | `min_temperature_c`(TMN) |
+
+배치는 이 기준으로 `today.provinces[].hazards`를 이미 골라 둡니다(`app/reports/agent_weather.py`의 `forecast_hazards`).
+- 화면 예: "경남 호우주의보 · 주의할 사고: 빗길 지게차 전도, 비탈면 무너짐 … · 대비: … · 관련 사고: 2026-10-24 전남 여수 빗길 지게차 깔림"
+
+## 5. 응답 제안
+
+백엔드 API 모양은 백엔드가 정하면 되고, 홈 요약과 맞춘 예시는 이렇습니다.
+
+```
+GET /api/home/agent?date=2026-11-18
+```
+
+```json
+{
+  "date": "2026-11-18",
+  "target_date": "2026-11-17",
+  "status": "ready",
+  "cases": {"source_date": "2026-11-17", "groups": [...]},
+  "overview": {"as_of": "2026-11-18", "analysis": {...}, "data": {...}, "evidence": {...}},
+  "weather": {"season": ["heavy_snow", "cold"], "hazards": [...]}
+}
+```
+
+- `status`: DAILY 행이 없으면 `preparing`, 있으면 `ready`. 블록이 없는 쪽은 `null`로 내려주세요.
+- 보고서 한 건이 근거 포함 10~15KB, 하루 묶음이 약 120KB입니다. 첫 화면을 가볍게 하려면 목록(유형·사고 요약)과 보고서 상세를 나눠도 됩니다. 이 경우 상세는 `siren_id`로 같은 블록 안에서 찾으면 됩니다.
+
+## 6. 바뀔 수 있는 것
+- 프론트 화면 구성이 정해지면 `data` 범위와 묶음 구조(유형별 묶음 ↔ 단순 목록)를 맞춥니다. 구조가 바뀌면 `version`을 올립니다.
+- 독립 사고 기사(사이렌에 없는 사고)는 다음 단계에서 추가합니다. 그때 사고 항목에 `document_id`와 출처 구분 필드가 생깁니다.

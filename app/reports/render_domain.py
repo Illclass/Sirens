@@ -377,8 +377,122 @@ def _analysis_rows(analysis, domain, ai_tag, detail="standard", record=None, sim
     return body, merged_laws, merged_similar and bool(body)
 
 
+# 입법·행정예고 '주요내용' 원문의 글머리(가. 나. …, 1. 2. …)와 주석(*, ※)입니다.
+# 글머리는 가나다 14자만 봅니다([가-하]는 그 사이 모든 음절이라 '예) …'·'주) …'의 첫 글자를 잘라 냄).
+ORIGINAL_ITEM = re.compile(r"^\s*(?:[가나다라마바사아자차카타파하]|\d{1,2})[.)]\s*")
+ORIGINAL_NOTE = re.compile(r"^\s*[*※]\s*")
+# 항목 첫머리의 범위 표시('(제1장 총칙)', '(제2장 감독 및 조사)')는 소제목으로 씁니다.
+ORIGINAL_HEADING = re.compile(r"^\(([^()]{2,30})\)\s*")
+# 곧은 큰따옴표(")는 여닫는 모양이 같아 따로 켜고 끕니다(괄호 안 '("A, B")'에서 괄호가 닫힌 것으로 보지 않게 함).
+OPEN_MARKS, CLOSE_MARKS = "(「『[｢《“‘", ")」』]｣》”’"
+
+
+# 변경 사항 하나가 끝나는 동작 말입니다. 이 말로 끝나지 않는 조각('신고사건 처리원칙, 접수·관할·조사, … 규정')은
+# 뒤 조각과 한 항목으로 합칩니다(앞 조각들이 뒤 동작의 대상이라 나누면 뜻이 끊김).
+ACTION_END = re.compile(
+    r"(?:신설|보완|전환|변경|규정|의무화|마련|구분|정비|개정|삭제|강화|완화|추가|폐지|수정|개편|반영|징수|도입|확대|축소|"
+    r"연장|상향|하향|명확화|조정|지정|통합|분리|이관|일원화|간소화)"
+    r"(?:\s*등)?(?:\s*(?:개편|정비))?\s*(?:\([^()]*\))?$"
+)
+
+
+def _split_points(text):
+    """쉼표로 이어 쓴 변경 사항을 나눕니다. 괄호·낫표·따옴표 안의 쉼표에서는 나누지 않고,
+    동작 말로 끝나지 않는 조각은 다음 조각과 합칩니다."""
+
+    pieces, depth, quoted, start = [], 0, False, 0
+
+    for index, char in enumerate(text):
+        if char == '"':
+            quoted = not quoted
+        elif char in OPEN_MARKS:
+            depth += 1
+        elif char in CLOSE_MARKS:
+            depth = max(0, depth - 1)
+        elif char == "," and depth == 0 and not quoted:
+            pieces.append(text[start:index])
+            start = index + 1
+
+    pieces.append(text[start:])
+    points, pending = [], []
+
+    for piece in (piece.strip() for piece in pieces if piece.strip()):
+        pending.append(piece)
+
+        if ACTION_END.search(piece):
+            points.append(", ".join(pending))
+            pending = []
+
+    if pending:
+        points.append(", ".join(pending))
+
+    return points
+
+
+def parse_major_changes(text):
+    """입법·행정예고 '주요내용' 원문을 화면용 묶음으로 나눕니다(문구는 바꾸지 않음).
+
+    출력: [{"heading": 소제목 또는 None, "points": [변경 사항...], "notes": [주석...]}]
+          글머리가 없는 원문은 줄마다 한 묶음(points에 그 줄)입니다.
+    """
+
+    groups = []
+
+    for line in (text or "").splitlines():
+        line = line.strip()
+
+        if not line:
+            continue
+
+        if ORIGINAL_NOTE.match(line) and groups:
+            groups[-1]["notes"].append(ORIGINAL_NOTE.sub("", line))
+            continue
+
+        if ORIGINAL_ITEM.match(line) or not groups:
+            body = ORIGINAL_ITEM.sub("", line)
+            heading = ORIGINAL_HEADING.match(body)
+            body = body[heading.end():] if heading else body
+            groups.append({"heading": heading.group(1).strip() if heading else None,
+                           "points": _split_points(body) if ORIGINAL_ITEM.match(line) else [body], "notes": []})
+        else:
+            groups[-1]["points"].append(line)
+
+    return groups
+
+
+def _original_changes(record):
+    """입법·행정예고의 '주요내용' 원문을 읽기 좋게 풀어 씁니다. 원문이 없으면 빈 문자열입니다.
+
+    모델이 다시 쓴 문장이 아니라 원문 그대로이므로 AI 표시를 붙이지 않습니다. 새로 생기거나 없어지는 사항은
+    '신설'·'삭제' 표시를 앞에 둡니다.
+    """
+
+    groups = parse_major_changes(record.get("major_changes"))
+
+    if not groups:
+        return ""
+
+    def point(text):
+        tag = "신설" if "신설" in text else "삭제" if "삭제" in text else None
+        mark = f'<span class="report-original-tag">{tag}</span>' if tag else ""
+        return f"<li>{mark}{escape(text)}</li>"
+
+    blocks = []
+
+    for group in groups:
+        heading = f'<strong class="report-original-heading">{escape(group["heading"])}</strong>' if group["heading"] else ""
+        notes = "".join(f'<li class="report-original-note">{escape(note)}</li>' for note in group["notes"])
+        blocks.append(f'<li>{heading}<ul>{"".join(point(text) for text in group["points"])}{notes}</ul></li>')
+
+    return (f'<div class="report-original"><span class="report-sub-label">원문 주요내용</span>'
+            f'<ul class="report-original-list">{"".join(blocks)}</ul></div>')
+
+
 def _law_changes(analysis, detail):
-    """법령 개정 영향의 조항별 변경을 '조항 — 개정 내용' 목록 항목으로 만듭니다. 분석이 없으면 빈 문자열입니다."""
+    """법령 개정 영향의 조항별 변경을 '조항 — 바뀐 내용' 목록 항목으로 만듭니다. 분석이 없으면 빈 문자열입니다.
+
+    원문에 '주요내용'이 없는 문서(훈령·고시 전문 등)에 씁니다. 현행·개정을 나란히 두지 않고 바뀐 내용만 둡니다.
+    """
 
     if not analysis or analysis["kind"] != "law" or detail is None:
         return ""
@@ -387,21 +501,9 @@ def _law_changes(analysis, detail):
     items = [item for item in analysis["result"].get("changes", []) if item.get("after")]
     items = items if limit is None else items[:limit]
 
-    def row(label, text):
-        return f'<span class="report-change-row"><span class="report-sub-label">{label}</span>{escape(text)}</span>'
-
-    # 근거에 현행 문구가 있으면 '현행 → 개정'으로, 없으면 개정 내용만 씁니다.
-    def body(item):
-        # 현행이 없으면 '개정' 표지 없이 개정 내용만 조항 이름 아래에 둡니다.
-        if not item.get("before"):
-            return f'<span class="report-change-row">{escape(item["after"])}</span>'
-        return row("현행", item["before"]) + row("개정", item["after"])
-
-    lines = "".join(f'<li><strong>{escape(item["what"])}</strong>{body(item)}</li>' for item in items)
-    # 전부개정 고시처럼 원문에 신구조문 대비가 없으면 그 사실을 한 줄로 밝힙니다.
-    note = ("" if any(item.get("before") for item in items)
-            else '<li class="report-change-note">원문에 신구조문 대비가 없어 현행 문구는 싣지 못했습니다.</li>')
-    return lines + note if lines else ""
+    lines = "".join(f'<li><strong>{escape(item["what"])}</strong>'
+                    f'<span class="report-change-row">{escape(item["after"])}</span></li>' for item in items)
+    return f'<ul class="report-changes">{lines}</ul>' if lines else ""
 
 
 def _ai_mark(label):
@@ -439,13 +541,13 @@ def _entry(item, record, domain, anchor, group, *, title_url=None, analysis=None
     if len(facts) > 1:
         fact_body = '<ul class="report-findings">' + "".join(f"<li>{escape(line)}</li>" for line in facts if line.strip()) + "</ul>"
 
-    # 법령 에이전트가 조항별 변경을 찾았으면 '바뀐 내용'에 요약 한 문단과 조항별 개정 내용을 함께 둡니다.
+    # '바뀐 내용'은 요약 한 문단 아래에 바뀐 내용을 붙입니다. 입법·행정예고는 원문 '주요내용'을 그대로 풀어 쓰고,
+    # 원문 요약이 없는 문서만 법령 에이전트가 찾은 조항별 바뀐 내용을 씁니다(현행·개정 대비는 두지 않음).
     # 개정 영향의 조항 행에는 실무 의미만 남겨 같은 문장이 두 번 나오지 않게 합니다.
-    changes = _law_changes(analysis, analysis_detail)
+    changes = _original_changes(record) or _law_changes(analysis, analysis_detail)
 
     if changes:
-        fact_body = f'<p>{fact_body}</p><ul class="report-changes">{changes}</ul>' if item["facts"].strip() \
-            else f'<ul class="report-changes">{changes}</ul>'
+        fact_body = f'<p>{fact_body}</p>{changes}' if item["facts"].strip() else changes
 
     # 모델이 분야별 관점으로 조치를 쓴 항목에는 공식 예방대책 목록을 다시 붙이지 않습니다(분야·모델마다 같은 목록이 반복됨).
     # 원문은 근거의 KOSHA 링크와 reports.json의 prevention_checks에 남고, 원문 발췌로 대체한 항목에서만 목록을 보여줍니다.

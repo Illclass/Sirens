@@ -1,0 +1,113 @@
+"""홈 '오늘의 인사이트' 한 줄(후보 계산·문턱·우선순위)과 이슈 설명의 당부 차단을 확인합니다."""
+import unittest
+from datetime import date
+from types import SimpleNamespace
+from unittest.mock import MagicMock
+
+from app.reports import home_insight as insight
+from app.reports.home_generation import GeneratedHome, HomeSummaryError, validate_home
+
+TARGET, AS_OF = date(2026, 11, 17), date(2026, 11, 18)
+
+
+def siren(key, kind, description, region="경기 김포시"):
+    return key, {"feed": "KOSHA_SIRENS", "published_date": "2026-11-17", "accident_type": kind, "title": "",
+                 "description": description, "region": region}
+
+
+def connection_returning(rows):
+    connection = MagicMock()
+    connection.execute.return_value.fetchall.return_value = rows
+    return connection
+
+
+class InsightTests(unittest.TestCase):
+    def test_weekly_rise_needs_three_and_one_and_a_half_times_the_weekly_average(self):
+        rows = [("떨어짐", 8, 14), ("끼임", 2, 0), ("맞음", 3, 12)]
+
+        found = insight.weekly_rise(connection_returning(rows), TARGET)
+
+        # 떨어짐: 주 평균 3.5 → 8(통과), 끼임: 3건 미만, 맞음: 주 평균 3 → 3(1.5배 미만)
+        self.assertEqual(found["text"], "떨어짐 공개 사이렌이 이번 주 8건으로, 직전 4주 주 평균 3.5건(총 14건)보다 늘었다.")
+        self.assertEqual(insight.weekly_rise(connection_returning([("끼임", 6, 8)]), TARGET)["text"],
+                         "끼임 공개 사이렌이 이번 주 6건으로, 직전 4주 주 평균 2건(총 8건)보다 늘었다.")
+        self.assertIsNone(insight.weekly_rise(connection_returning([("맞음", 3, 12)]), TARGET))
+
+    def test_cluster_reports_a_type_and_its_shared_work(self):
+        sirens = [dict([siren(str(i), "떨어짐", "비계 해체 중 떨어짐")])[str(i)] for i in range(2)]
+        sirens += [dict([siren("2", "떨어짐", "사다리에서 떨어짐")])["2"], dict([siren("3", "끼임", "롤러에 끼임")])["3"]]
+
+        self.assertEqual(insight.cluster(sirens)["text"], "오늘 사이렌 4건 중 3건이 떨어짐이고, 그중 2건이 비계 작업이었다.")
+        self.assertEqual(insight.cluster(sirens[2:] + sirens[2:3])["text"], "오늘 사이렌 3건 중 2건이 사다리 작업 중 사고였다.")
+        self.assertIsNone(insight.cluster(sirens[2:]))
+
+    def test_cluster_uses_the_right_copula(self):
+        sirens = [dict([siren(str(i), "끼임", "기계에 끼임")])[str(i)] for i in range(3)]
+
+        self.assertEqual(insight.cluster(sirens)["text"], "오늘 사이렌 3건 중 3건이 끼임이었다.")
+
+    def test_link_matches_a_press_release_with_todays_accident_type(self):
+        evidence = dict([siren("s1", "떨어짐", "지붕에서 떨어짐")])
+        evidence["d1"] = {"feed": "MOEL_PRESS", "published_date": "2026-11-17", "title": "겨울철 지붕 추락 사고 예방 집중 점검"}
+        evidence["d2"] = {"feed": "MOEL_PRESS", "published_date": "2026-11-17", "title": "AI 훈련 경진대회 개최"}
+
+        self.assertEqual(insight.link(evidence, TARGET)["text"],
+                         "고용노동부가 '겨울철 지붕 추락 사고 예방 집중 점검' 보도자료를 낸 날, 떨어짐 사고 소식도 1건 들어왔다.")
+        del evidence["d1"]
+        self.assertIsNone(insight.link(evidence, TARGET))
+
+    def test_link_ignores_press_titles_without_accident_context(self):
+        evidence = dict([siren("s1", "부딪힘", "후진 차량에 부딪힘")])
+        evidence["d1"] = {"feed": "MOEL_PRESS", "published_date": "2026-11-17", "title": "노사 충돌 최소화를 위한 대화 지원"}
+
+        self.assertIsNone(insight.link(evidence, TARGET))
+
+    def test_penalty_trend_needs_a_court_verdict_today_and_enough_history(self):
+        today = {"v1": {"feed": "NEWS_VERDICT", "published_date": "2026-11-17",
+                        "verdict_news": {"stage": "1심", "defendants": [{"outcome": "징역 1년"}]}}}
+        history = [({"stage": "1심", "defendants": [{"outcome": "징역 1년"}]},)] * 2
+        history += [({"stage": "1심", "defendants": [{"outcome": "징역 1년, 집행유예 2년"}]},)] * 4
+
+        found = insight.penalty_trend(connection_returning(history), today, TARGET)
+
+        self.assertEqual(found["text"], "오늘 1심 이상 판결이 1건 나왔다. 최근 90일 1심 이상 판결 6건 중 실형은 2건이다.")
+        self.assertIsNone(insight.penalty_trend(connection_returning(history[:4]), today, TARGET))
+        self.assertIsNone(insight.penalty_trend(connection_returning(history), {}, TARGET))
+
+    def test_season_finds_todays_items_for_this_months_hazards(self):
+        evidence = {"d1": {"feed": "MOEL_PRESS", "published_date": "2026-12-01", "title": "한파 대비 노동자 건강보호 대책"}}
+
+        found = insight.season(evidence, date(2026, 12, 1), date(2026, 12, 2))
+
+        self.assertEqual(found["text"], "한파 시기에 관련 소식이 1건 들어왔다(한파 대비 노동자 건강보호 대책).")
+        self.assertIsNone(insight.season(evidence, date(2026, 12, 1), date(2026, 5, 2)))
+
+    def test_only_the_first_candidate_in_priority_order_is_kept(self):
+        evidence = dict(siren(str(i), "떨어짐", "비계 해체 중 떨어짐") for i in range(3))
+        connection = connection_returning([("끼임", 4, 4)])
+
+        self.assertEqual(insight.home_insight(evidence, TARGET, AS_OF, connection)["kind"], "weekly_rise")
+        # DB가 없으면 DB 후보를 건너뛰고 다음 후보로 갑니다.
+        self.assertEqual(insight.home_insight(evidence, TARGET, AS_OF)["kind"], "cluster")
+        self.assertIsNone(insight.home_insight({}, TARGET, AS_OF))
+
+
+class IssueAdviceTests(unittest.TestCase):
+    def test_issue_summary_ending_with_advice_is_rejected(self):
+        source = {"target_date": "2026-11-26", "as_of": "2026-11-27",
+                  "issues": [{"evidence_id": "d:1", "title": "공장 화재로 1명 사망", "text": "공장 화재 1명 사망",
+                              "highlight": "사망 1명"}]}
+
+        def parsed(summary):
+            return GeneratedHome.model_validate({"issues": [{"evidence_id": "d:1", "title": "공장 화재 사망 사고",
+                                                             "summary": summary}]})
+
+        with self.assertRaisesRegex(HomeSummaryError, "당부"):
+            validate_home(parsed("공장 화재로 근로자가 숨져 화재 대응을 살펴야 한다."), source)
+
+        self.assertEqual(validate_home(parsed("공장 화재 현장에서 근로자가 숨진 채 발견됐다."), source)[0]["summary"],
+                         "공장 화재 현장에서 근로자가 숨진 채 발견됐다.")
+
+
+if __name__ == "__main__":
+    unittest.main()
