@@ -5,7 +5,8 @@ from types import SimpleNamespace
 from unittest.mock import MagicMock
 
 from app.reports.agent_cases import OFFICIAL_TYPES, official_type, order_cases
-from app.reports.agent_generation import AgentCaseReport, HeadlineOnly, _judgment_check, write_case_report
+from app.reports.agent_generation import (AgentCaseReport, HeadlineOnly, _judgment_check, statistics_evidence,
+                                          write_case_report)
 from tests.unit.test_agent_statistics import cumulative, dataset
 from app.reports.agent_patterns import pattern_evidence, weak_pattern
 from app.reports.agent_statistics import build_statistics, type_section
@@ -367,9 +368,52 @@ class CaseReportTests(unittest.TestCase):
         self.assertEqual(written["report"]["title"], "")
 
 
+class StatisticsInsightTests(unittest.TestCase):
+    def section(self, shares):
+        return {"name": "떨어짐", "scope_label": "제조업", "lines": ["떨어짐 사고사망은 2026년 1~9월 124명으로 전체 366명의 34%이며, 사고 유형 중 가장 많다."],
+                "chart": {"all": [{"year": year, "quarter": 4, "fatalities": value} for year, value in ((2022, 64), (2023, 71), (2024, 64), (2025, 50))],
+                          "seasonality": {"shares": shares}}}
+
+    def test_evidence_adds_same_quarter_years_and_a_season_judgment(self):
+        text = statistics_evidence(self.section([23.1, 25.0, 26.8, 25.1]), date(2026, 11, 18)).text
+
+        self.assertIn("4분기(10~12월) 떨어짐 사고사망(최근 3개 연도): 2023년 71명, 2024년 64명, 2025년 50명", text)
+        self.assertIn("판정: 특정 분기 몰림 없음", text)
+        self.assertIn("판정: 3분기에 몰림", statistics_evidence(self.section([20.0, 22.0, 33.0, 25.0]), date(2026, 11, 18)).text)
+        self.assertIsNone(statistics_evidence(None, date(2026, 11, 18)))
+
+    def test_insight_must_compare_and_must_not_advise(self):
+        trace = SimpleNamespace(evidence={})
+
+        def reason(text):
+            return _judgment_check("statistics_insight", SimpleNamespace(text=text, evidence_ids=[]), trace)
+
+        self.assertIn("숫자만 읽는", reason("4분기에 예년 사망의 25.1%가 발생했다."))
+        self.assertIn("당부", reason("떨어짐은 가장 많은 유형이다. 비계 점검을 강화해야 한다."))
+        self.assertIsNone(reason("떨어짐은 올해 사고사망의 34%로 가장 많지만 제조업에서는 전년보다 27.6% 줄었다. "
+                                 "이번 사고는 그 감소 흐름 속에 난 제조업 비계 추락이라, 비계 위험이 건설업에만 있지 않다는 점을 보여준다."))
+
+    def test_insight_must_say_what_the_link_means(self):
+        trace = SimpleNamespace(evidence={})
+
+        def reason(text):
+            return _judgment_check("statistics_insight", SimpleNamespace(text=text, evidence_ids=[]), trace)
+
+        for echo in ("제조업 떨어짐 사망은 전년보다 8명 줄었지만, 이번 사고도 제조업의 비계 작업 중 발생했다.",
+                     "건설업 부딪힘 사망은 전년보다 7명 늘었다. 이번 영암 사고는 이 증가 흐름과 같은 건설업 부딪힘 유형이다.",
+                     "이번 김해 사고는 11월에 발생한 건설업 지붕 추락 사례다."):
+            self.assertIn("다시 말하고", reason(echo))
+
+        self.assertIn("어느 사고에나", reason("제조업 떨어짐 사망은 전년보다 8명 줄었다. "
+                                         "이번 사고는 감소 흐름에서도 추락 위험이 남아 있음을 보여준다."))
+
+        self.assertIsNone(reason("무너짐 사망은 예년 4분기에 33.4%로 평균 25%보다 8.4%p 높다. "
+                                 "이번 사고는 건설업 무너짐이 늘어난 해에 사망이 몰리는 분기까지 겹쳐 난 사고라는 점을 보여준다."))
+
+
 def report(**sections):
     base = {"title": "김해 물류창고 지붕 추락", "headline": [], "summary": [], "findings": [], "causes": [],
-            "prevention": [], "legal": [], "checklist": [], "gaps": []}
+            "prevention": [], "legal": [], "statistics_insight": [], "checklist": [], "gaps": []}
     return AgentCaseReport.model_validate({**base, **sections})
 
 

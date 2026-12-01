@@ -93,6 +93,7 @@ WHERE r.report_type = 'DAILY' AND r.domain_code IS NULL AND r.report_date = :dat
 | `causes` | 비슷한 사고는 이렇게 일어났다 | 재해조사 사례의 작업 단계와 빠진 조치, 마지막 문장만 이번 사고에 대입 |
 | `prevention` | 예방 조치 | 재해조사·사이렌 대책에서 반복된 조치 |
 | `legal` | 적용 법령과 책임 | 조문 의무와 판결 처벌 수준 |
+| `statistics_insight` | 통계로 본 이번 사고 | AI가 공식 통계(비중·순위·업종 증감·같은 분기 3년 값·분기 몰림 판정·전망)를 이번 사고의 업종·시기·작업과 이어 쓴 해석 1~2문장. 근거 `stat:type`. 숫자만 되읽는 문장·당부는 검사로 막음. 통계가 없으면 빈 배열 |
 | `checklist` | 담당자가 이번 주에 챙길 일 | 3개 안팎 |
 | `gaps` | (표시 안 함 권장) | 자료에서 확인하지 못한 점. 내부 검토용 문자열 배열 |
 
@@ -269,6 +270,38 @@ GET /api/home/agent?date=2026-11-18
 - `status`: DAILY 행이 없으면 `preparing`, 있으면 `ready`. 블록이 없는 쪽은 `null`로 내려주세요.
 - 보고서 한 건이 근거 포함 10~15KB, 하루 묶음이 약 120KB입니다. 첫 화면을 가볍게 하려면 목록(유형·사고 요약)과 보고서 상세를 나눠도 됩니다. 이 경우 상세는 `siren_id`로 같은 블록 안에서 찾으면 됩니다.
 
-## 6. 바뀔 수 있는 것
+## 6. 에이전트 모드 화면 구성 (프론트 `#ax` 화면 기준)
+
+프론트의 에이전트 모드("Sirens Agent 실시간 브리핑", Step 1~3)를 지금 배치 데이터로 채우는 방법입니다. 모두 그날 DAILY 본문 블록에서 읽고, 즉석 생성은 없습니다(배치가 미리 만듦).
+
+**빼는 것:** 위험 점수(예: '고위험 · 84점'), 팀 업무 대입(예: '통신 설비 유지보수'), 영하일과 사고 짝짓기(Step 2 '집계 조건' 접힘 칸과 인사이트 문장), 즉석 생성 버튼('사망사고 상세 통계 생성'·'데일리 상세 분석 생성'은 이미 만든 화면으로 이동하는 링크로), 브리핑 PDF(에이전트 브리핑 PDF는 아직 없음).
+
+| 화면 | 데이터 | 비고 |
+|---|---|---|
+| 상단: 분석 기준일, 수집 소식 N건 분석 완료 | DAILY `report_date`, `HOME_SUMMARY.total` | 팀 이름은 표시하지 않음 |
+| **Step 1 사고 패턴 추출** | 대표 사고 `AGENT_CASES.groups[0].cases[0]` | 두 사고 비교 대신 '이번 사고 + 비슷한 재해조사 사례' |
+| 작은 표시 | `accident_type`, `region`, `accident_date` | 예: '떨어짐 · 경남 거제시 · 2026.11.13 사고'. `source_date`가 대상일과 다르면 '○월 ○일 사고 기준' |
+| 큰 제목 | `report.headline[0].text` | |
+| ✦ Agent 사고 개요 | `report.summary` | |
+| ✦ Agent 핵심 발견 | `report.findings` | 0~3개, 없으면 숨김 |
+| 현장 수칙 N가지(접힘) | `report.prevention` | 개수는 항목 수대로 |
+| 비슷한 재해조사 사례(접힘·표) | `report.causes` + `evidence`의 `case:*` | 이번 사고 행 + 재해조사 사례 행(기록 링크는 `evidence[case:*].source_url`). 마지막 대입 문장은 표 아래 |
+| 사례 리포트 자세히 보기 | 같은 사고의 `report.legal`·`report.checklist`·`statistics` | 상세 화면 |
+| 다른 사고·다른 유형 보기 | `groups[i].cases[j+1]`, `groups[i+1]` | 유형별 개수 칩(예: 떨어짐 3·맞음 2) |
+| **Step 2 같은 분기 통계 대조** | 대표 사고의 `statistics.chart.all` | 발행일이 속한 분기의 최근 3년 값(예: 4분기 2023·2024·2025). 올해 같은 분기는 집계 전 |
+| 큰 숫자·증감 | 위 3년 중 마지막 해와 전년 | 예: '50명 ▼22% · 최근 3년 중 최저' |
+| ✦ Agent 인사이트(통계로 본 이번 사고) | `report.statistics_insight` | AI 해석. 그래프 숫자를 되읽지 않고 이번 사고에 대한 의미를 씀. 비면 `statistics.lines`(코드 문장)로 대신 |
+| 연간 전망 | `statistics.forecast` | '올해 ○○ 사고사망 연간 전망 ○~○명(예년 분기 비율 기준)'처럼 유형과 기준을 함께 표시 |
+| 집계 기준(접힘) | `statistics.source`, `statistics.chart.seasonality` | 공식 통계 분기 값·잠정 여부, 이 분기의 예년 비중 |
+| 전체 재해 통계(Step 2.1) | `AGENT_OVERVIEW.analysis`(`flow`·`notable`·`prepare`·`outlook`)와 `data` | |
+| 눈에 띄는 변화 | `analysis.notable[].category`·`text` | `category`(예: 업종·유형 이름)를 문장 앞에 함께 표시 |
+| **Step 3 현장 점검** | 대표 사고의 `report.checklist` | 항목마다 `evidence_ids`의 근거 이름으로 링크(예: '사이렌 경남 거제시 떨어짐 ↗'). '근거 1·2' 같은 번호 대신 `evidence[id].title`, 주소는 `source_url` |
+| (선택) 오늘 꼭 볼 소식 | `HOME_SUMMARY.insight` + `HOME_SUMMARY.issues` | 홈 요약과 같은 내용. 모든 계정 동일 |
+| (선택) 오늘 날씨 주의 | `AGENT_WEATHER.today`·`season` | 특이 지역이나 계절 항목이 있을 때만 |
+| 사고가 없는 날 | `AGENT_CASES` 없음(새 사고가 7일 넘게 없어 `sources.cases = expired`) | Step 1·2·3은 '최근 7일 새 사고가 없습니다', 전체 통계·날씨만 |
+
+**주의:** 비슷한 재해조사 사례 표의 행 설명은 지금 `report.causes` 한 문단에 들어 있어, 화면에서 사례별로 나누려면 문장 순서(사례 1, 사례 2, 공통점, 이번 사고 대입)에 기대야 합니다. 표를 정식으로 쓰려면 배치에서 사례별 필드(`case_id`, 작업 단계, 빠진 조치)로 나눠 주는 작업이 필요합니다.
+
+## 7. 바뀔 수 있는 것
 - 프론트 화면 구성이 정해지면 `data` 범위와 묶음 구조(유형별 묶음 ↔ 단순 목록)를 맞춥니다. 구조가 바뀌면 `version`을 올립니다.
 - 독립 사고 기사(사이렌에 없는 사고)는 다음 단계에서 추가합니다. 그때 사고 항목에 `document_id`와 출처 구분 필드가 생깁니다.

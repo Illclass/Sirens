@@ -72,6 +72,18 @@ case:<번호>(대표 재해조사보고서 원문: 재해발생 과정·원인·
 - prevention: 예방 조치 2~3개. 재해조사보고서 예방대책에서 반복된 조치를 우선하고, 이번 작업에 맞게 한 문장씩 쓴다.
 - legal: 적용 법령과 책임 1~2개. 이 작업에 적용되는 법령 조문의 의무(누가, 어떤 작업에서, 무엇을)를 조문 번호와 함께 쓰고,
   비슷한 사고의 판결 근거가 있으면 처벌 수준(형량·벌금)을 근거에 적힌 그대로 덧붙인다.
+- statistics_insight: 통계로 본 이번 사고 1~2문장. stat:type 근거(공식 사고사망 통계의 이 유형 비중·순위, 사고 업종의 증감,
+  같은 분기 최근 3년 값, 분기별 비중과 그 판정, 올해 남은 기간 전망)를 이번 사고의 업종·발생 시기·작업과 연결해
+  담당자가 새로 알게 되는 의미를 쓴다. 예: "떨어짐은 올해 사고사망의 34%로 가장 많지만 제조업에서는 전년보다 27.6% 줄었다.
+  이번 거제 사고는 그 감소 흐름 속에 난 제조업 비계 추락이라, 비계 위험이 건설업에만 있지 않다는 점을 보여준다."
+  그래프에 보이는 숫자 하나를 그대로 읽어 주는 문장("4분기에 25.1%가 발생했다")은 쓰지 않는다. 숫자를 쓰면 무엇과 비교해
+  어떤지(평균·전년·다른 업종)를 함께 쓴다. 분기별 비중 판정이 '몰림 없음'이면 특정 계절이 위험하다고 쓰지 않는다.
+  통계와 이번 사고를 잇는 문장은 '이번 사고도 그 업종(유형)이다', '같은 흐름에서 발생했다', '~에 해당한다'처럼
+  사실을 다시 말하는 데서 끝내지 않는다. 그 비교가 무엇을 뜻하는지(줄어드는 업종에서도 남은 위험, 늘어나는 흐름의 한 건,
+  사망이 몰리는 분기에 든 사고, 드문 유형이라 놓치기 쉬운 위험 등)까지 쓴다. '줄었지만 위험이 남아 있다'는 어느 사고에나
+  붙는 말이라 쓰지 않는다. 뜻을 말할 거리가 없으면 같은 분기 최근 3년 값의 흐름(예: 71명→64명→50명으로 2년 연속 감소)이나
+  업종 증감처럼 비교가 담긴 사실 1문장만 쓴다.
+  '~해야 한다' 같은 당부는 쓰지 않는다(할 일은 checklist). stat:type 근거가 없으면 빈 배열로 둔다.
 - checklist: 안전 담당자가 이번 주에 챙길 일 3개. headline_mode가 severe이면 그중 1개는 비상조치·구조 절차
   (감시인 배치, 구조용 보호구 비치, 구조·대피 훈련 기록 등)를 대조하는 일로 쓴다. 드문 작업은 절차를 실제로 써 볼 일이 적기 때문이다. 무엇을 본다로 끝내지 말고, 어떤 기록·서류·현장 항목을 무엇과 대조하거나
   확인하는지까지 쓴다. 예: "탱크 작업허가서의 진입 시각을 산소·유해가스 측정 기록과 대조하고, 감시인 배치표를 확인한다",
@@ -93,6 +105,7 @@ class AgentCaseReport(BaseModel):
     causes: list[Finding]
     prevention: list[Finding]
     legal: list[Finding]
+    statistics_insight: list[Finding]
     checklist: list[Finding]
     gaps: list[str]
 
@@ -106,10 +119,21 @@ HEADLINE_ONLY = """
 이번에는 headline 한 줄만 쓴다(headline_mode는 risk). 앞선 헤드라인이 검사를 통과하지 못했으므로, 건수 없이
 이 사고의 위험 지점과 핵심 조치를 "위험 지점 — 핵심 조치" 명사구로 쓴다."""
 SEVERITY_EVIDENCE = "stat:severity"
-SECTIONS = ("headline", "summary", "findings", "causes", "prevention", "legal", "checklist")
+STATISTICS_EVIDENCE = "stat:type"
+SECTIONS = ("headline", "summary", "findings", "causes", "prevention", "legal", "statistics_insight", "checklist")
+QUARTER_LABELS = {1: "1분기(1~3월)", 2: "2분기(4~6월)", 3: "3분기(7~9월)", 4: "4분기(10~12월)"}
+# 분기별 비중이 네 분기 평균(25%)보다 이만큼 높아야 '몰림'으로 봅니다.
+SEASON_GAP = 5.0
 JUDGMENT_WORDS = ("판정", "드묾", "흔함")
 # 근거의 판정 줄을 본문에 옮긴 말투입니다('반복되는 유형으로 분류됐다').
 JUDGMENT_PHRASE = re.compile(r"(?:유형|사고|원인)으로\s*분류|반복\s*원인으로\s*볼\s*수|반복으로\s*보지")
+# 통계 해석 문장의 숫자에는 비교 대상(전년·평균·다른 업종·순위)이 함께 있어야 합니다.
+# 이번 사고를 통계에 잇기만 하고 뜻이 없는 끝맺음입니다('이번 사고도 제조업에서 발생했다', '~에 해당한다').
+STAT_ECHO_END = re.compile(r"(?:해당한다|사례(?:이)?다|유형이다|흐름이다|발생했다)\.?$")
+# '감소했지만 위험이 남아 있다'처럼 어느 사고에나 붙는 해석입니다.
+STAT_STOCK = re.compile(r"위험(?:이|은)\s*(?:여전히\s*)?(?:남아\s*있|존재|사라지지)|위험(?:이|은)\s*여전")
+STAT_MEANING = re.compile(r"보여준|뜻|의미|라서|이라|므로|때문|놓치|남아|여전|드러")
+STAT_COMPARE = re.compile(r"보다|전년|평균|비해|대비|가장|번째|중\s|줄었|늘었|감소|증가|높|낮|많|적|차지")
 # 재해조사 사례 원문의 시군구 이름('경기도 고양시' → '고양')입니다. 과거 사례라 헤드라인에 쓰면 최근 사고처럼 읽힙니다.
 # 시도 이름 바로 뒤의 시군구만 잡습니다('미실시', '개인보호구' 같은 낱말을 지역으로 보지 않음).
 CASE_PLACE = re.compile(r"(?:[가-힣]{1,4}(?:도|특별시|광역시|특별자치시|특별자치도)|서울|부산|대구|인천|광주|대전|울산|경기|강원|"
@@ -187,13 +211,32 @@ def _judgment_check(field, item, trace):
     if advice:
         return f"어느 사고에나 붙는 당부 문장('{advice.group(0)}')입니다. 새로 알게 되는 사실이나 할 일로 쓰세요."
 
-    if field == "findings":
+    if field in ("findings", "statistics_insight"):
         advice_end = next((sentence for sentence in SENTENCE_END.split(text.strip())
                            if FINDING_ADVICE.search(sentence.strip())), None)
 
         if advice_end:
-            return (f"핵심 발견에 당부('{advice_end.strip()[-20:]}')가 있습니다. 발견은 사실과 의미로만 쓰고, "
+            return (f"당부('{advice_end.strip()[-20:]}')가 있습니다. 발견과 통계 해석은 사실과 의미로만 쓰고, "
                     "할 일은 checklist에 쓰세요.")
+
+    if field == "statistics_insight":
+        # 그래프 숫자를 읽기만 하는 문장(비교 대상 없이 숫자만)은 해석이 아니라 다시 쓰게 합니다.
+        bare = next((sentence for sentence in SENTENCE_END.split(text.strip())
+                     if re.search(r"\d", sentence) and not STAT_COMPARE.search(sentence)), None)
+
+        if stock := STAT_STOCK.search(text):
+            return (f"'{stock.group(0)}'는 어느 사고에나 붙는 해석입니다. 이번 사고에만 해당하는 뜻을 쓰거나, "
+                    "같은 분기 3년 흐름·업종 증감 같은 비교 사실 1문장만 쓰세요.")
+
+        last = SENTENCE_END.split(text.strip())[-1].strip()
+
+        if "이번" in last and STAT_ECHO_END.search(last) and not STAT_MEANING.search(last):
+            return (f"통계 해석이 '{last[-25:]}'처럼 사실을 다시 말하고 끝납니다. 그 비교가 담당자에게 무엇을 뜻하는지 쓰거나, "
+                    "뜻이 없으면 그 문장을 빼세요.")
+
+        if bare:
+            return (f"통계 해석에 숫자만 읽는 문장('{bare.strip()[:30]}')이 있습니다. 무엇과 비교해 어떤지와 "
+                    "이번 사고에 갖는 의미를 함께 쓰세요.")
 
     cited = " ".join(f"{trace.evidence[key].title} {trace.evidence[key].text}" for key in item.evidence_ids
                      if key in trace.evidence)
@@ -230,6 +273,35 @@ def _judgment_check(field, item, trace):
     return None
 
 
+def statistics_evidence(section, as_of):
+    """'통계로 본 이번 사고'의 근거입니다. 코드가 계산한 통계 문장에 같은 분기 최근 3년 값과 분기별 비중 판정을 더합니다."""
+
+    if not section:
+        return None
+
+    name, quarter = section["name"], (as_of.month - 1) // 3 + 1
+    lines = list(section["lines"])
+    same = sorted((point for point in section["chart"]["all"] if point["quarter"] == quarter),
+                  key=lambda point: point["year"])[-3:]
+
+    if same:
+        lines.append(f"{QUARTER_LABELS[quarter]} {name} 사고사망(최근 3개 연도): "
+                     + ", ".join(f"{point['year']}년 {point['fatalities']}명" for point in same))
+
+    seasonality = section["chart"].get("seasonality")
+
+    if seasonality:
+        shares = seasonality["shares"]
+        peak = max(range(4), key=lambda index: shares[index])
+        crowded = shares[peak] - 25 >= SEASON_GAP
+        lines.append("분기별 사망 비중(예년 평균): " + ", ".join(f"{index + 1}분기 {share}%" for index, share in enumerate(shares)))
+        lines.append("판정: " + (f"{peak + 1}분기에 몰림(네 분기 평균 25%보다 {round(shares[peak] - 25, 1)}%p 높음)" if crowded
+                                 else "특정 분기 몰림 없음(네 분기 모두 평균 25% 안팎)"))
+
+    return Evidence(evidence_id=STATISTICS_EVIDENCE, kind="statistics",
+                    title=f"고용노동부 사고사망 통계 · {name}({section['scope_label'] or '전체 업종'})", text="\n".join(lines))
+
+
 def _title_check(report):
     """제목은 근거 검사를 받지 않는 칸이라 숫자를 막고 길이를 제한합니다. 어기면 빈 값으로 둡니다."""
 
@@ -260,6 +332,10 @@ def write_case_report(investigation, statistics=None, official_type=None, patter
                                             if found else item)
 
     section = type_section(statistics, official_type, industry, as_of)
+    statistics_item = statistics_evidence(section, as_of or date.today())
+
+    if statistics_item:
+        trace.evidence[STATISTICS_EVIDENCE] = statistics_item
 
     # 드물지만 한 번 나면 큰 유형은 사고당 사망자 수를 근거로 넣고 헤드라인 방식을 severe로 둡니다.
     if section and section["severe"]:
