@@ -2,12 +2,11 @@ import { useEffect, useLayoutEffect, useId, useRef, useState } from "react";
 import { Worksites } from "../briefing/Worksites";
 import { collectedFor, dateLabel, monthStatus, selectedDay } from "../briefing/monthData";
 import { orderedArticles } from "../features/catalog";
-import { isServerNews } from "../features/newsApi";
 import { AxIssueBody } from "./AxIssueBody";
 import { state } from "../features/session";
 import { perspectives } from "./briefingPerspectives";
-import { TypeTrend } from "./AxStatsSummary";
-import { officialQuarters } from "../data/statistics";
+import { quarterContrastSample, outlookReportSample } from "./statsReport";
+import { weeklyChecklistSample } from "./weeklyChecklist";
 import ScrollIndex from "@/components/kokonutui/scroll-index";
 import "./scroll-index.css";
 import "./stream.css";
@@ -16,9 +15,6 @@ const scenes = [
   { id: 53, city: "양주", title: "작업대에서 철골로", hazard: "지지점이 바뀌는 이동", detail: "고소작업대에서 철골 상부로 건너가던 중 추락했습니다." },
   { id: 9, city: "광주", title: "절단 직후의 지지점", hazard: "절단 부위에 몸을 기댐", detail: "몸을 기대던 측면 철판이 절단되면서 개구부로 추락했습니다." }
 ];
-// 동월 기상·재해 결합 API 연결 전 사용하는 화면 검증용 수치.
-const history = [[2023, 8, 4], [2024, 10, 5], [2025, 12, 7]];
-
 function Insight({ children, label = "Agent 인사이트" }) {
   return <span className="stream-insight"><b>✦ {label}</b>{children}</span>;
 }
@@ -109,51 +105,133 @@ function RiskSignal({ started, diagnosis }) {
   </section>;
 }
 
-function ContextStats({ voice, showTitle = true }) {
-  const latest = history.at(-1)[1];
-  const previous = history.at(-2)[1];
-  const increase = previous > 0 ? Math.round((latest - previous) / previous * 100) : null;
-  const peak = Math.max(...history.map(row => row[1]));
-  return <section className="season-report">{showTitle && <h2>11월의 추락 위험, 3년의 기록</h2>}
-    <p className="stream-meta">동월 비교 시연 데이터 · 2023–2025년 11월</p>
-    <div className="stream-stats"><div><small>2025년 11월 추락 사고</small><p className="stream-kpi">{history.at(-1)[1]}<small>건</small></p><span className="trend-alert">{increase !== null && (increase > 0 ? "▲ +" : increase < 0 ? "▼ " : "")}{increase !== null ? increase + "%" : "비교 기준 없음"}{latest === peak && " · 최근 3년 중 최고치"}</span></div>
-      <figure className="stream-bars"><figcaption><span>추락 사고 건수</span>{showTitle && <span className="cold-evidence" tabIndex={0}>영하 일수</span>}</figcaption>{history.map(([year, count, cold]) => <div key={year}><span>{year}</span><span className="stream-series" aria-hidden="true"><i style={{width: count / 12 * 100 + "%"}}/>{showTitle && <i style={{width: cold / 12 * 100 + "%"}}/>}</span><b>{count}건{showTitle && ` · ${cold}일`}</b></div>)}</figure></div>
-    <Insight>{voice.weather}</Insight>
-    <Evidence title="집계 조건과 유사 사례"><p>각 연도 11월 한 달의 추락 사고 건수와 일 최저기온이 영하인 날을 짝지은 예시입니다. 세 관측값만으로 한파와 사고의 상관성은 판단할 수 없습니다. 당일 현장 기상은 미연동입니다.</p>
-      <ul>{scenes.map(s => <li key={s.id}>{s.city} · {s.detail} <Origin article={orderedArticles.find(a => a.id === s.id)} /></li>)}</ul>
-      <button data-content-go="stats">전체 재해 통계 보기 ›</button></Evidence>
+// Step 3 · 이번 주 확인할 것. 문장과 근거 링크는 받은 그대로 보여 주고, 근거가 없는 항목은 근거 줄을 숨긴다.
+function WeeklyChecklist({ checklist = weeklyChecklistSample }) {
+  const items = checklist.items || [];
+  if (!items.length) return null;
+  return <section className="base-report report-spread"><header><StepLabel number={3}>이번 주 확인할 것</StepLabel><h2>현장 점검 {items.length}가지</h2>{checklist.basis && <p className="stream-meta">{checklist.basis} 기준 · Step 1에서 사고를 바꾸면 함께 바뀝니다</p>}</header><div>
+    <ol className="daily-lines" style={{ listStyle: "none", padding: 0, display: "grid", gap: 14, margin: "0 0 18px" }}>{items.map((item, i) => <li key={i}>
+      <strong>{i + 1}. {item.text}</strong>
+      {item.evidence?.length > 0 && <small className="stream-meta" style={{ gridColumn: "1 / -1" }}>근거 {item.evidence.map((e, j) => <span key={j}>{j > 0 && " · "}{/^https?:\/\//i.test(e.url || "") ? <a href={e.url} target="_blank" rel="noreferrer">{e.label} ↗</a> : e.label}</span>)}</small>}
+    </li>)}</ol>
+  </div></section>;
+}
+
+// 증감 표시(▲/▼ + 숫자)를 색 화살표로 바꿔 그린다. 늘면 빨강, 줄면 파랑이고 나머지 문장은 그대로 둔다.
+function ArrowText({ children }) {
+  return String(children).split(/([▲▼]\s?[\d.,]+\s?(?:%p|%|명|건))/g).map((part, i) => i % 2
+    ? <span key={i} style={{ color: part[0] === "▲" ? "#e5484d" : "#2f6fe4", fontWeight: 700, whiteSpace: "nowrap" }}>{part}</span>
+    : part);
+}
+
+// Step 2 · 같은 분기 통계 대조
+function QuarterContrast({ data = quarterContrastSample }) {
+  if (!data.years?.length) return null;
+  const latest = data.years.at(-1);
+  const peak = Math.max(...data.years.map(row => row.value), 1);
+  return <section className="season-report">
+    <p className="stream-meta">{data.source}</p>
+    <div className="stream-stats"><div><small>{data.latestLabel}</small><p className="stream-kpi">{latest.value}<small>{data.unit}</small></p>
+      {data.trend && <span className="trend-alert" style={/^\s*▼/.test(data.trend) ? { background: "#eaf1fd", color: "#2f6fe4" } : undefined}>{data.trend}</span>}</div>
+      <figure className="stream-bars"><figcaption><span>떨어짐 사고사망</span></figcaption>{data.years.map(row => <div key={row.year}><span>{row.year}</span><span className="stream-series" aria-hidden="true"><i style={{ width: row.value / peak * 100 + "%" }}/></span><b>{row.value}{data.unit}</b></div>)}</figure></div>
+    {data.insight && <Insight><ArrowText>{data.insight}</ArrowText></Insight>}
+    {(data.outlook || data.basis) && <Evidence title="집계 기준">
+      {data.outlook && <p>{data.outlook.label} <b>{data.outlook.range}</b> · {data.outlook.basis}</p>}
+      {data.basis && <p>{data.basis}</p>}
+    </Evidence>}
   </section>;
 }
 
-const quarter = officialQuarters["2026-3"];
-function StatisticsReport() {
-  const [view, setView] = useState("사고유형별");
-  const ranking = [...quarter.유형].sort((a,b) => b[1] - a[1]).slice(0,3);
-  const years = [2024, 2025, 2026];
-  const totals = years.map(year => officialQuarters[year + "-3"].total);
+const chartCard = { border: "1px solid var(--report-rule, #e6e3ef)", borderRadius: 12, padding: "18px 20px", margin: "16px 0" };
+
+// 분기별 꺾은선(작은 크기): 같은 분기끼리 전년과 겹쳐 보고, 아직 오지 않은 분기는 점선과 전망 범위 띠로 보여 준다.
+function QuarterlyTrendChart({ data }) {
+  const { labels, previous, current, forecast } = data;
+  if (!labels?.length || !previous?.values?.length || !current?.values?.length) return null;
+  const W = 520, H = 170, L = 34, R = 14, T = 22, B = 30, step = 20;
+  const all = [...previous.values, ...current.values, forecast?.low, forecast?.high].filter(Number.isFinite);
+  const min = Math.floor((Math.min(...all) - 5) / step) * step;
+  const max = Math.ceil((Math.max(...all) + 5) / step) * step;
+  const x = i => L + (i + 0.5) * (W - L - R) / labels.length;
+  const y = v => T + (max - v) / (max - min) * (H - T - B);
+  const ticks = [];
+  for (let v = max; v >= min; v -= step * 2) ticks.push(v);
+  const line = values => values.map((v, i) => `${x(i)},${y(v)}`).join(" ");
+  const last = current.values.length - 1;
+  const next = current.values.length;
+  const showForecast = forecast && next < labels.length;
+  const mid = showForecast ? (forecast.low + forecast.high) / 2 : 0;
+  const summary = `${current.label} ${current.values.map((v, i) => `${labels[i]} ${v}${data.unit}`).join(", ")}` +
+    (showForecast ? `, ${labels[next]} 전망 ${forecast.low}~${forecast.high}${data.unit}` : "") + `. ${previous.label} ${previous.values.map((v, i) => `${labels[i]} ${v}${data.unit}`).join(", ")}.`;
+  return <figure style={{ margin: 0 }}>
+    <h3 style={{ margin: "0 0 2px", fontSize: 15 }}>{data.title}</h3>
+    {data.subtitle && <p className="stream-meta" style={{ margin: "0 0 8px" }}>{data.subtitle}</p>}
+    <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label={summary} style={{ display: "block", width: "100%", maxWidth: W, height: "auto" }}>
+      {ticks.map(v => <g key={v}><line x1={L} x2={W - R} y1={y(v)} y2={y(v)} stroke="#eceaf3"/><text x={L - 6} y={y(v) + 4} fontSize="10" fill="#9a93ad" textAnchor="end">{v}</text></g>)}
+      {showForecast && <rect x={x(next) - 14} y={y(forecast.high)} width="28" height={y(forecast.low) - y(forecast.high)} rx="4" fill="#d9d1fb"/>}
+      <polyline fill="none" stroke="#c0b8d6" strokeWidth="2" points={line(previous.values)}/>
+      <polyline fill="none" stroke="#5e42f5" strokeWidth="2.5" points={line(current.values)}/>
+      {showForecast && <line x1={x(last)} y1={y(current.values[last])} x2={x(next)} y2={y(mid)} stroke="#5e42f5" strokeWidth="2.5" strokeDasharray="4 4"/>}
+      {previous.values.map((v, i) => <g key={i}><circle cx={x(i)} cy={y(v)} r="2.5" fill="#c0b8d6"/><text x={x(i)} y={y(v) - 7} fontSize="10" fill="#8a849c" textAnchor="middle">{v}</text></g>)}
+      {current.values.map((v, i) => <g key={i}><circle cx={x(i)} cy={y(v)} r="3.5" fill="#5e42f5"/><text x={x(i)} y={y(v) + 16} fontSize="11" fontWeight="700" fill="#3617ce" textAnchor="middle">{v}</text></g>)}
+      {showForecast && <text x={x(next)} y={y(forecast.low) + 14} fontSize="11" fontWeight="700" fill="#3617ce" textAnchor="middle">{forecast.low}~{forecast.high}</text>}
+      {labels.map((label, i) => <text key={label} x={x(i)} y={H - 8} fontSize="11" fill="#555" textAnchor="middle">{label}</text>)}
+    </svg>
+    <p className="stream-meta" style={{ margin: "6px 0 0" }}><b style={{ color: "#5e42f5" }}>━</b> {current.label} · <b style={{ color: "#c0b8d6" }}>━</b> {previous.label}{showForecast && ` · ${labels[next]} 띠는 전망 범위`}</p>
+  </figure>;
+}
+
+// 올해 흐름 그래프: 가운데 선을 기준으로 줄어든 쪽은 파랑 ▼, 늘어난 쪽은 빨강 ▲로 그린다.
+function DeltaBars({ data, bare = false }) {
+  if (!data.items?.length) return null;
+  const peak = Math.max(...data.items.map(item => Math.abs(item.value)), 1);
+  return <figure style={bare ? { margin: 0 } : { ...chartCard, marginInline: 0 }}>
+    {!bare && <h3 style={{ margin: "0 0 4px", fontSize: 16 }}>{data.title}</h3>}
+    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", flexWrap: "wrap", gap: "2px 12px", margin: "0 0 10px" }}>
+      {data.subtitle && <p className="stream-meta" style={{ margin: 0 }}>{data.subtitle}</p>}
+      <span className="stream-meta" style={{ margin: 0 }}><span style={{ color: "#2f6fe4", fontWeight: 700 }}>▼ 감소</span> · <span style={{ color: "#e5484d", fontWeight: 700 }}>▲ 증가</span></span>
+    </div>
+    {data.items.map(item => {
+      const up = item.value > 0;
+      const flat = !item.value;
+      const color = flat ? "#8a849c" : up ? "#e5484d" : "#2f6fe4";
+      const width = Math.abs(item.value) / peak * 28;
+      const side = up ? "left" : "right";
+      const text = flat ? "변화 없음" : `${up ? "▲" : "▼"}${Math.abs(item.value)}${data.unit}`;
+      return <div key={item.label} style={{ display: "grid", gridTemplateColumns: "minmax(96px, 150px) minmax(0, 1fr)", alignItems: "center", margin: "9px 0", fontSize: 14 }}>
+        <span className="delta-label">{item.label}</span>
+        <span style={{ position: "relative", height: 22 }} role="img" aria-label={flat ? `${item.label} 변화 없음` : `${item.label} ${up ? "증가" : "감소"} ${Math.abs(item.value)}${data.unit}`}>
+          <i style={{ position: "absolute", left: "50%", top: -4, bottom: -4, width: 1, background: "#bbb" }}/>
+          <b style={{ position: "absolute", top: 3, height: 16, borderRadius: 3, background: color, width: width + "%", [side]: "50%" }}/>
+          <span style={{ position: "absolute", top: 0, lineHeight: "22px", fontSize: 13, fontWeight: 700, color, whiteSpace: "nowrap", [side]: `calc(50% + ${width}% + 6px)` }}>{text}</span>
+        </span>
+      </div>;
+    })}
+  </figure>;
+}
+
+// Step 2.1 · 재해 통계와 전망. 분기별 꺾은선, 다가오는 분기 대비·전망, 올해 흐름 그래프를 보여 주고,
+// 올해 흐름 설명과 눈에 띄는 변화 문장은 접어 둔다(#stats AI 요약과 같은 문장이라서).
+function OutlookReport({ data = outlookReportSample }) {
   return <section className="fatal-report">
-    <header className="fatal-report-heading">
-      <h2>사망사고 현황</h2>
-      <button type="button" data-content-go="stats">전체 통계 보기 <span aria-hidden="true">→</span></button>
-    </header>
-    <p className="stream-meta">2024–2026년 · 각 연도 1–9월 누적</p>
-    <div className="fatal-comparisons">{[["사망사고",0,"건"],["사망자",2,"명"]].map(([label,column,unit]) => {
-      const peak = Math.max(...totals.map(row => row[column]));
-      const change = totals[2][column] - totals[1][column];
-      return <figure key={label}><figcaption><strong>{label}</strong><span>전년 대비 {Math.abs(change)}{unit} {change < 0 ? "감소" : change > 0 ? "증가" : "변동"}</span></figcaption>
-        {years.map((year,i) => <div className="fatal-bar-row" key={year}><span>{year}</span><i aria-hidden="true"><b style={{width:totals[i][column]/peak*100+"%"}}/></i><strong>{totals[i][column]}{unit}</strong></div>)}
-      </figure>;
-    })}</div>
-    <div className="report-chips" role="group" aria-label="통계 보기">{["사고유형별","11월 추락 추이","두 현장의 설비"].map(label => <button key={label} aria-pressed={view===label} onClick={() => setView(label)}>{label}</button>)}</div>
-    {view === "사고유형별" ? <div className="fatal-trends">
-      <h3>2026년 사망사고 상위 3개 유형</h3>
-      <p className="stream-meta">각 연도 1–9월 기준 · 실선은 집계, 점선은 2027년 같은 기간 예상</p>
-      <ol>{ranking.map(([kind,count,previous]) => <TypeTrend key={kind} kind={kind} count={count} previous={previous} year={2026} quarter={3}/>)}</ol>
-      <p className="stream-meta">예상치는 2024–2026년의 연평균 증감 건수를 2026년 값에 더해 반올림한 시나리오입니다.</p>
-    </div> : view === "11월 추락 추이" ? <ContextStats voice={{weather:"각 연도의 11월 한 달을 비교한 시연 자료입니다. 이 자료만으로 추위와 추락 사고의 인과관계를 판단하기 어렵습니다."}}/> :
-      <div className="fatal-breakdown"><h3>오늘 브리핑에서 비교한 추락 사고 2건</h3>
-        <dl className="fatal-cases">{scenes.map((scene,i) => <div key={scene.id}><dt>{scene.city} · {i === 0 ? "고소작업대" : "컨베이어 측면 철판"}</dt><dd>{scene.detail} <Origin article={orderedArticles.find(item => item.id === scene.id)}/></dd></div>)}</dl>
-      </div>}
+    <header className="fatal-report-heading"><h2>재해 통계와 전망</h2></header>
+    {data.source && <p className="stream-meta">{data.source}</p>}
+    {(data.trend || data.prepare || data.outlook) && <div style={{ ...chartCard, display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(300px, 1fr))", gap: "8px 32px", alignItems: "center" }}>
+      {data.trend && <QuarterlyTrendChart data={data.trend}/>}
+      <div>
+        {data.prepare && <Insight label="다가오는 분기 대비"><ArrowText>{data.prepare}</ArrowText></Insight>}
+        {data.outlook && <Insight label="전망이 뜻하는 것"><ArrowText>{data.outlook}</ArrowText></Insight>}
+      </div>
+    </div>}
+    {(data.flow || data.changes?.items?.length > 0) && <Evidence title="올해 흐름">
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(280px, 1fr))", gap: "16px 32px", alignItems: "center", paddingBottom: 20 }}>
+        {data.changes?.items?.length > 0 && <div style={{ border: "1px solid var(--report-rule, #d9d5e6)", borderRadius: 12, padding: "16px 20px" }}><DeltaBars data={data.changes} bare/></div>}
+        {data.flow && <p style={{ margin: 0, lineHeight: 1.75 }}><ArrowText>{data.flow}</ArrowText></p>}
+      </div>
+    </Evidence>}
+    {data.notable?.length > 0 && <Evidence title="눈에 띄는 변화">
+      <ul>{data.notable.map((item, i) => <li key={i}><b>{item.category}</b> <ArrowText>{item.text}</ArrowText></li>)}</ul>
+    </Evidence>}
   </section>;
 }
 
@@ -196,7 +274,6 @@ export default function AxHome() {
   const date = dateLabel(day);
   const team = state.demoUser?.team || "안전보건팀";
   const items = collectedFor(day);
-  const demo = !isServerNews();
   const status = monthStatus();
   const [opened, setOpened] = useState([]);
   const pendingReport = useRef(null);
@@ -220,12 +297,6 @@ export default function AxHome() {
     }, 450);
   }
   const phase = useAnalysisRun(0, status === "ok");
-  const selected = items.filter(a => demo ? [6, 2].includes(a.id) : /위험성평가|한파/.test(a.title))
-    .sort((a, b) => Number(/한파/.test(b.title)) - Number(/한파/.test(a.title)))
-    .slice(0, 2);
-  // 종합 브리핑에서 이미 소개한 소식은 마지막에 보여준다.
-  const queue = [...items.filter(item => !selected.includes(item)), ...selected];
-  const nextArticle = queue.find(item => !opened.includes("article-" + item.id));
   return <article className="agent-layout sirens-stream" data-entry-ready={phase > 0 || status !== "ok"}>
     <header className="stream-hub">
       <div className="stream-hub-intro">
@@ -247,32 +318,13 @@ export default function AxHome() {
     <div id="risk-report" tabIndex={-1}><StepLabel number={1}>사고 패턴 추출</StepLabel>
     <RiskSignal diagnosis={voice.diagnosis} started={phase >= 2 || status !== "ok"}/>
     </div>
-    <section className="base-report report-spread"><header><StepLabel number={2}>3년 계절 통계 대조</StepLabel><h2>11월의 추락 위험</h2></header><div>
-      <ContextStats showTitle={false} voice={{weather:"세 해 모두 같은 달을 비교했습니다. 사고 증가와 추위의 관계는 이 자료만으로 판단하기 어렵습니다."}}/>
-      <div className="analysis-actions"><button disabled={!!preparing} onClick={() => reveal("stats-report")}>{preparing === "stats-report" ? "상세 통계 구성 중…" : opened.includes("stats-report") ? "생성된 상세 통계 보기 ↓" : "사망사고 상세 통계 생성"}</button></div></div>
+    <section className="base-report report-spread"><header><StepLabel number={2}>같은 분기 통계 대조</StepLabel><h2>{quarterContrastSample.title}</h2></header><div>
+      <QuarterContrast/>
+      <div className="analysis-actions"><button disabled={!!preparing} onClick={() => reveal("stats-report")}>{preparing === "stats-report" ? "재해 통계 구성 중…" : opened.includes("stats-report") ? "전체 재해 통계 보기 ↓" : "재해 통계와 전망 보기"}</button></div></div>
     </section>
-    {opened.includes("stats-report") && <FollowUp id="stats-report"><StepLabel number="2.1">사망사고 상세 통계</StepLabel><StatisticsReport/></FollowUp>}
-    <section className="base-report report-spread"><header><StepLabel number={3}>관련 소식 선별</StepLabel><h2>우리 팀이 읽을 소식</h2>{status === "ok" && <p className="stream-meta">전체 {items.length}건 중 {selected.length}건 선별</p>}</header><div>
-      {status === "ok" ? <div className="daily-overview">
-        <ul className="daily-lines">{selected.map(item => <li key={item.id}>
-          {item.url ? <a href={item.url} target="_blank" rel="noreferrer">{item.title}</a> : <strong>{item.title}</strong>}
-          <time>{item.date}</time>
-        </li>)}</ul></div> : <p>{status === "loading" ? "소식을 불러오는 중입니다." : "수집 자료를 불러오지 못했습니다."}</p>}
-      <div className="analysis-actions"><button disabled={!!preparing || status !== "ok" || !items.length} onClick={() => reveal("daily-report")}>{preparing === "daily-report" ? "데일리 분석 구성 중…" : opened.includes("daily-report") ? "생성된 데일리 분석 보기 ↓" : "데일리 상세 분석 생성"}</button>
-      <button disabled={!!preparing || status !== "ok" || !nextArticle} onClick={() => reveal("article-" + nextArticle.id)}>{preparing?.startsWith("article-") ? "다음 소식 분석 중…" : !nextArticle && items.length ? "모든 소식 분석 완료" : "다른 소식으로 분석하기"}</button></div></div>
-    </section>
-    {opened.includes("daily-report") && <FollowUp id="daily-report"><StepLabel number="3.1">데일리 상세 분석</StepLabel><div className="agent-briefing restored-daily"><AxIssueBody mode="daily"/></div></FollowUp>}
-    {opened.filter(id => id.startsWith("article-")).map((id, index) => {
-      const number = `3.${index + (opened.includes("daily-report") ? 2 : 1)}`;
-      const item = items.find(entry => id === "article-" + entry.id);
-      if (!item) return null;
-      return <FollowUp key={id} id={id}><StepLabel number={number}>{item.title}</StepLabel>
-      <small className="stream-meta">{item.kind} · {item.date}</small>
-      <h2>{item.title}</h2><Insight>{(item.summary || item.body || "별도 요약이 없습니다.").split("\n")[0]}</Insight>
-      <Origin article={item}/>
-      <Evidence title="같은 분류의 다른 소식"><ul>{items.filter(other => other.kind === item.kind && other.id !== item.id).map(other => <li key={other.id}>{other.title} <Origin article={other}/></li>)}</ul></Evidence>
-    </FollowUp>;
-    })}
+    {opened.includes("stats-report") && <FollowUp id="stats-report"><StepLabel number="2.1">재해 통계와 전망</StepLabel><OutlookReport/></FollowUp>}
+    <WeeklyChecklist/>
+    {status === "ok" && <FollowUp id="daily-report"><StepLabel number="3.1">데일리 상세 분석</StepLabel><div className="agent-briefing restored-daily"><AxIssueBody mode="daily"/></div></FollowUp>}
     </div>
     <PdfDownload timeline={timeline} date={date} team={team} ready={status === "ok"}/>
     </ScrollIndex></div>
