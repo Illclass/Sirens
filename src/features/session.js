@@ -1,7 +1,8 @@
 import { apiClient } from "../api/client";
 import { suggestedShareReason } from "./mail.js";
 import { render } from "./workspace.js";
-import { followHash, pageFromHash } from "./router.js";
+import { followHash, pageFromHash, takePendingInbox } from "./router.js";
+import { setAgentMode } from "./mode.js";
 const mappings = [
   {
     id: "M1",
@@ -356,16 +357,29 @@ function toast(s) {
   el("toast").hidden = false;
   setTimeout(() => (el("toast").hidden = true), 4200);
 }
+const POLICY_TERMS = [
+  ["제1조 (목적과 서비스 내용)", "<p>SIRENS는 중대재해 사이렌, 법령·고시, 뉴스, 재해 통계를 모아 보여 주고, 일일 브리핑과 담당 분야 리포트를 이메일로 보내 드리는 안전보건 정보 서비스입니다. 이 약관은 서비스 이용에 관한 운영자와 이용자의 권리·의무를 정합니다.</p>"],
+  ["제2조 (계정과 이용자 의무)", "<ol><li>서비스는 운영자가 발급한 계정으로만 이용할 수 있으며, 계정은 타인에게 빌려주거나 공유할 수 없습니다.</li><li>이용자는 서비스의 정보를 업무 목적 외로 복제·배포하거나 정상 운영을 방해해서는 안 됩니다.</li></ol>"],
+  ["제3조 (정보의 성격과 원문 확인)", "<p>서비스가 보여 주는 법령·뉴스·통계와 AI 요약은 업무 참고용이며 법률 자문이 아닙니다. 실무에 적용하기 전에 반드시 원문과 최신 기준을 확인해야 합니다. 수집 소식의 저작권은 각 원저작자에게 있으며 서비스는 출처와 원문 링크를 함께 표시합니다.</p>"],
+  ["제4조 (서비스 변경·중단과 면책)", "<p>운영자는 점검, 장애, 외부 제공처의 사정 등으로 서비스를 변경·중단할 수 있으며 가능한 경우 미리 알립니다. 운영자의 고의·과실이 없는 한, 천재지변이나 외부 제공처의 오류, 원문 확인 없이 정보를 이용해 생긴 손해에 책임지지 않습니다.</p>"],
+  ["제5조 (약관의 개정)", "<p>약관을 바꾸면 적용일 7일 전부터 서비스 안에 알립니다. 이용자에게 불리한 변경은 30일 전부터 알립니다.</p>"],
+  ["제6조 (문의)", "<p>서비스 이용 문의: 안전보건 브리핑 운영팀 (시연용) · support@example.com</p>"],
+];
+const POLICY_PRIVACY = [
+  ["1. 수집하는 개인정보", "<table><thead><tr><th>구분</th><th>항목</th></tr></thead><tbody><tr><td>계정 정보</td><td>이름, 소속 팀, 역할, 로그인 아이디</td></tr><tr><td>메일 수신 정보</td><td>업무용 이메일, 수신·읽음 여부와 시각</td></tr><tr><td>이용 기록</td><td>접속 일시, 인증 쿠키</td></tr></tbody></table><p>주민등록번호 등 민감정보는 수집하지 않습니다.</p>"],
+  ["2. 이용 목적", "<p>이용자 확인과 로그인 유지, 관리자·일반 권한 구분, 일일 브리핑·담당 분야 리포트 메일 발송과 수신 확인, 장애 대응과 부정 이용 방지에 이용합니다.</p>"],
+  ["3. 보유 기간", "<p>계정이 유지되는 동안 보유하고, 계정 삭제 시 지체 없이 파기합니다. 접속 기록은 6개월 동안 보관합니다.</p>"],
+  ["4. 이용자의 권리", "<p>이용자는 언제든 자신의 개인정보에 대해 열람·정정·삭제·처리정지를 요구할 수 있으며, 아래 보호책임자에게 요청하면 지체 없이 조치합니다.</p>"],
+  ["5. 기타 안내", "<p>개인정보는 동의나 법령 근거 없이 제3자에게 제공하지 않으며, 메일 발송·서버 운영을 외부에 맡기는 경우 그 업체와 맡기는 업무를 이 방침에 미리 알립니다. 보유 기간이 끝난 정보는 복구할 수 없는 방법으로 파기합니다. 로그인 유지를 위한 쿠키만 사용하며 HTTPS와 역할별 접근 권한으로 보호합니다.</p>"],
+  ["6. 개인정보 보호책임자", "<p>성명·직위: 홍길동 · 안전보건 브리핑 운영팀장 (시연용)<br>연락처: privacy@example.com</p>"],
+];
 export function policyMarkup() {
   if (!["#terms", "#privacy"].includes(location.hash)) return;
   const privacy = location.hash === "#privacy";
-  return (
-    intro(
-      privacy ? "개인정보처리방침 · 시연 안내" : "이용약관 · 시연 안내",
-      "운영 서비스의 확정 정책이 아닌 프로토타입 안내입니다.",
-    ) +
-    `<section class="card"><h2>${privacy ? "브라우저 내 데이터 처리" : "이용 범위"}</h2><p class="article-body">${privacy ? "메일 초안, 수신자 입력, 점검 결과와 시연 상태를 이 브라우저의 localStorage에 저장합니다. 앱은 입력 내용을 서버로 전송하지 않습니다. 시연 데이터 초기화 또는 브라우저 사이트 데이터 삭제로 제거할 수 있습니다. 실제 개인정보나 민감정보 대신 가상 데이터를 입력하세요." : "업무 흐름 평가를 위한 시연 프로그램입니다. 실제 AI 판단, 메일 발송, 크롤링, Jira 연결을 제공하지 않습니다. 제공된 법령·소식은 실무 적용 전 원문과 최신 기준을 확인해야 합니다."}</p><h3>운영 전 입력·확인 필요</h3><p class="article-body">사업자명 · 연락처 · 운영 책임자: [입력 필요]\n${privacy ? "실제 수집 항목·처리 목적·보유 기간·수탁사·권리 행사 절차: [운영 방식 확정 후 검토 필요]" : "서비스 이용 조건·책임 범위·분쟁 처리 절차: [운영 방식 확정 후 검토 필요]"}</p><a href="#home" class="button">홈으로 돌아가기</a></section>`
-  );
+  const items = (privacy ? POLICY_PRIVACY : POLICY_TERMS)
+    .map(([title, body], i) => `<details class="policy-item"${i === 0 ? " open" : ""}><summary>${title}</summary><div class="policy-body">${body}</div></details>`)
+    .join("");
+  return `<article class="policy-page"><h1>${privacy ? "개인정보처리방침" : "이용약관"}</h1><p class="policy-date">시행일 2026년 12월 9일</p>${items}</article>`;
 }
 const partners = ["협력업체 A", "협력업체 B"];
 function prepareInformation(id) {
@@ -438,7 +452,15 @@ function loginDemo(id) {
       person: state.demoUser.person,
     });
   state.role = "planner";
-  state.page = "home";
+  state.loginStamp = Date.now(); // 로그아웃 뒤 재로그인하면 인사 연출을 다시 보여 주기 위한 구분값
+  state.pickerNotice = "";
+  state.page = "pick"; // 로그인하면 먼저 어떤 화면으로 볼지 고른다
+  // 로그인 전에 메일 주소(#inbox/번호)로 들어왔다면 로그인 뒤 그 메일을 연다
+  const pendingMail = takePendingInbox();
+  if (pendingMail) {
+    state.page = "inbox";
+    state.inboxSelected = pendingMail;
+  }
   render();
 }
 // 서버 응답을 기존 demoUser 모양으로 바꿔 로그인 처리한다. (필드명은 실제 응답으로 확인 필요)
@@ -448,7 +470,7 @@ function accountFromMe(me) {
     name: me.name ?? "",
     email: me.email ?? "",
     permission: me.role === "ADMIN" ? "sender" : "reader",
-    person: me.domainCode ?? me.domain?.code ?? "M1",
+    person: me.domainCode ?? me.domain?.code ?? null, // 분야가 없는 계정(기획담당자)은 null
     team: me.teamName ?? me.team?.name,
   };
 }
@@ -463,6 +485,7 @@ export function loginFromServer(me) {
 // 네트워크 오류처럼 판단할 수 없는 경우에는 로그인 상태를 그대로 둔다.
 function endSession() {
   localStorage.removeItem("accessToken");
+  setAgentMode(false); // 다음 로그인에 이전 계정의 에이전트 모드가 남지 않게 한다
   state.demoUser = null;
   state.page = "home";
   render();
@@ -477,6 +500,7 @@ export async function refreshSession() {
     accounts[account.id] = account;
     // 서버 값을 우선하고 아바타·수신 설정 같은 로컬 값은 유지한다.
     state.demoUser = { ...state.demoUser, ...account };
+    takePendingInbox(); // 세션이 유효하면 더 기억해 둘 필요가 없다
     render();
   } catch (error) {
     const status = error.response?.status;
@@ -486,6 +510,7 @@ export async function refreshSession() {
 
 // 토큰 재발급이 실패하면 로그인 화면으로 돌아간다.
 window.addEventListener("auth-expired", () => {
+  setAgentMode(false);
   state.demoUser = null;
   state.page = "home";
   render();
@@ -555,6 +580,10 @@ export function initSession() {
   // 주소에 화면 이름(#inbox 등)이 있으면 새로고침해도 그 화면을 연다
   const hashPage = pageFromHash();
   if (hashPage && state.demoUser) state.page = hashPage;
+  // 토큰이 있으면 서버에서 로그인 상태를 확인(refreshSession)하기 전까지 메일 주소를 기억해 둔다.
+  // 세션이 만료돼 로그인 화면으로 돌아와도, 다시 로그인하면 그 메일을 열 수 있다.
+  // (실서버에서는 refreshSession이 서버 확인을 마친 뒤에만 비운다. 만료로 로그아웃돼도 재로그인 때 그 메일을 열 수 있게)
+  if (state.demoUser && import.meta.env.VITE_DEMO_LOGIN === "true") takePendingInbox();
   state.savedNews ??= [];
   state.demoUser ??= null;
   state.loginError = "";
@@ -663,6 +692,8 @@ export function initSession() {
         saveUserWorkspace();
         await apiClient.post("/auth/logout").catch(() => {});
         localStorage.removeItem("accessToken");
+        takePendingInbox(); // 직접 로그아웃하면 남은 메일 주소는 버린다
+        setAgentMode(false);
         state.demoUser = null;
         state.page = "home";
         render();

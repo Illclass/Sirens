@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { mappings } from "../features/session.js";
 import { fetchReportMailRecipients, fetchReportMails } from "../api/adminMails";
+import { customSample } from "../data/inboxSamples.js";
+import ReportView from "./ReportView";
 
 // 데모 모드(VITE_DEMO_LOGIN=true)에서 보여 주는 샘플 화면입니다. 서버 호출은 없습니다.
 const total = {
@@ -11,16 +13,17 @@ const total = {
   failed: 13,
   reasons: ["수신 주소 오류 8건", "수신함 용량 초과 3건", "일시적 서버 응답 지연 2건"],
 };
-// M1~M7은 각각 담당자 한 명에게 가는 리포트입니다.
+// M1~M7은 각각 담당자 한 명에게 가는 리포트입니다. readAt은 담당자가 메일을 확인한 시각(열람), 비어 있으면 아직 읽지 않음
 const samples = [
-  { id: "M1", title: "경영계획·KPI 소식 리포트" },
-  { id: "M2", title: "정책·감독 동향 리포트", reasons: ["수신 주소 오류: 메일이 반송되었습니다."] },
-  { id: "M3", title: "협력업체·보호구 리포트" },
-  { id: "M4", title: "법정 선임·협의체 리포트", reasons: ["수신함 용량 초과: 받는 사람의 메일함이 가득 찼습니다."] },
-  { id: "M5", title: "위험성평가·중대재해 리포트" },
-  { id: "M6", title: "안전보건 AI·DX 리포트" },
-  { id: "M7", title: "그룹 SHE·벤치마킹 리포트", reasons: ["일시적 서버 응답 지연: 잠시 후 다시 발송이 필요합니다."] },
+  { id: "M1", title: "경영계획·KPI 소식 리포트", readAt: "11.26 09:12" },
+  { id: "M2", title: "정책·감독 동향 리포트", readAt: "11.26 08:47" },
+  { id: "M3", title: "협력업체·보호구 리포트", readAt: "" },
+  { id: "M4", title: "법정 선임·협의체 리포트", readAt: "11.26 10:30" },
+  { id: "M5", title: "위험성평가·중대재해 리포트", readAt: "11.26 08:55" },
+  { id: "M6", title: "안전보건 AI·DX 리포트", readAt: "" },
+  { id: "M7", title: "그룹 SHE·벤치마킹 리포트", readAt: "11.26 13:05" },
 ];
+const SAMPLE_PDF = "/documents/SIRENS-report-2026-11-26.pdf";
 const line = "1px solid var(--sir-line)";
 const failButton = {
   font: "inherit",
@@ -34,13 +37,139 @@ const failButton = {
   cursor: "pointer",
 };
 
+
+const iconButton = {
+  width: 32,
+  height: 32,
+  display: "inline-flex",
+  alignItems: "center",
+  justifyContent: "center",
+  padding: 0,
+  border: "1px solid var(--sir-line)",
+  borderRadius: 6,
+  background: "#fff",
+  color: "var(--sir-ink)",
+};
+function DownloadIcon() {
+  return (
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M12 3v12" />
+      <path d="m7 11 5 5 5-5" />
+      <path d="M4 20h16" />
+    </svg>
+  );
+}
+// 열람 여부(네이버 메일처럼): 열었으면 열린 편지 아이콘과 연 시각, 아직이면 "읽지않음".
+// readAt이 undefined면 서버에 정보가 없다는 뜻이라 "-"로 둔다.
+// label이 있으면 그 문구를 그대로 보여 준다(실패·발송 중·"1/2명 열람" 등)
+function ReadState({ readAt, label }) {
+  if (label)
+    return (
+      <span style={{ color: "var(--sir-ink)", fontSize: 14, whiteSpace: "nowrap", flexShrink: 0 }}>{label}</span>
+    );
+  if (readAt === undefined)
+    return (
+      <span style={{ color: "var(--sir-muted)", fontSize: 14, whiteSpace: "nowrap", flexShrink: 0 }} title="열람 정보는 서버에서 받아오면 표시됩니다">
+        -
+      </span>
+    );
+  return readAt ? (
+    <span style={{ display: "inline-flex", alignItems: "center", gap: 8, fontSize: 14, color: "var(--sir-muted)", whiteSpace: "nowrap", flexShrink: 0 }} title="열람">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#8a93c9" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" role="img" aria-label="열람">
+        <path d="M21 9 12 3 3 9v10a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2z" />
+        <path d="m3 9 9 6 9-6" />
+      </svg>
+      {readAt}
+    </span>
+  ) : (
+    <span style={{ color: "var(--sir-ink)", fontSize: 14, whiteSpace: "nowrap", flexShrink: 0 }}>읽지않음</span>
+  );
+}
+// 서버가 준 시각(+09:00)을 "11.26 09:12" 모양으로 바꾼다
+function shortTime(value) {
+  const match = /^\d{4}-(\d{2})-(\d{2})[T ](\d{2}:\d{2})/.exec(String(value || ""));
+  return match ? `${match[1]}.${match[2]} ${match[3]}` : String(value || "");
+}
+// 분야별 한 줄에 보일 열람 상태. 실패·발송 중이면 그 상태를 먼저 보여 주고, 열람 정보가 없으면 undefined("-")
+function readSummary(report) {
+  if (!report) return {};
+  if (report.failedCount > 0) return { label: `실패 ${report.failedCount}명` };
+  if (report.pendingCount > 0) return { label: `발송 중 ${report.pendingCount}명` };
+  if (!report.sentCount) return {}; // 발송 건이 0건이면 열람 여부를 따질 수 없어 "-"로 둔다
+  if (report.readCount === undefined) return {};
+  if (report.sentCount > 1) return report.readCount ? { label: `${report.readCount}/${report.sentCount}명 열람` } : { readAt: null };
+  return { readAt: report.lastReadAt ? shortTime(report.lastReadAt) : null };
+}
+// 담당 분야별 리포트 한 줄. 줄을 누르면 리포트가 팝업으로 열리고, PDF 다운로드는 팝업 안에서 한다.
+function ReportRow({ code, title, sub, readAt, readLabel, ready, onOpen }) {
+  const notReady = "리포트를 여는 연결이 준비되면 사용할 수 있어요";
+  return (
+    <li style={{ display: "flex", alignItems: "center", gap: 16, padding: "10px 0", borderTop: line }}>
+      <strong style={{ width: 36, color: "var(--sir-accent)" }}>{code}</strong>
+      <button
+        type="button"
+        disabled={!ready}
+        onClick={onOpen}
+        title={ready ? "리포트 보기" : notReady}
+        style={{ flex: 1, minWidth: 0, textAlign: "left", font: "inherit", color: "inherit", background: "none", border: 0, padding: "6px 0", cursor: ready ? "pointer" : "default" }}
+      >
+        <div style={{ fontSize: 15 }}>{title}</div>
+        <small style={{ color: "var(--sir-muted)" }}>{sub}</small>
+      </button>
+      <ReadState readAt={readAt} label={readLabel} />
+    </li>
+  );
+}
+// 리포트 본문 팝업 (사이렌 원본 이미지 크게 보기처럼 화면 위에 열린다)
+function ReportDialog({ dialogRef, report, onDownload }) {
+  return (
+    <dialog
+      ref={dialogRef}
+      className="dispatch-dialog"
+      aria-label="리포트 보기"
+      onClick={(e) => e.target === dialogRef.current && dialogRef.current.close()}
+      style={{ border: 0, borderRadius: 12, padding: 0, width: "min(980px, 94vw)", maxHeight: "92vh", color: "var(--sir-ink)", overflow: "auto" }}
+    >
+      <header style={{ position: "sticky", top: 0, zIndex: 2, display: "flex", alignItems: "center", gap: 12, padding: "14px 20px", background: "#fff", borderBottom: line }}>
+        <strong style={{ flex: 1, minWidth: 0, fontSize: 16 }}>{report ? `${report.code} ${report.title}` : ""}</strong>
+        <button type="button" onClick={onDownload} title="PDF 다운로드" aria-label="PDF 다운로드" style={{ ...iconButton, cursor: "pointer" }}>
+          <DownloadIcon />
+        </button>
+        <button
+          type="button"
+          onClick={() => dialogRef.current?.close()}
+          style={{ font: "inherit", fontWeight: 650, color: "#fff", background: "var(--sir-deep)", border: 0, borderRadius: 8, padding: "8px 18px", cursor: "pointer" }}
+        >
+          닫기
+        </button>
+      </header>
+      <div style={{ padding: 20 }}>{report?.view ? <ReportView view={report.view} /> : null}</div>
+    </dialog>
+  );
+}
+
 function SampleDispatch() {
   const dialog = useRef(null);
+  const reportDialog = useRef(null);
   const [popup, setPopup] = useState({ title: "", reasons: [] });
+  const [opened, setOpened] = useState(null);
   const rate = ((total.success / total.recipients) * 100).toFixed(1);
   function openReasons(title, reasons) {
     setPopup({ title, reasons });
-    dialog.current?.showModal();
+    if (!dialog.current?.open) dialog.current?.showModal();
+  }
+  function openReport(item, mapping) {
+    // 샘플에는 맞춤 리포트가 한 종류뿐이라, 분야 이름만 바꿔 같은 본문을 보여 준다
+    setOpened({ code: item.id, title: item.title, view: { ...customSample, domain: { code: item.id, name: mapping?.name || customSample.domain.name } } });
+    if (!reportDialog.current?.open) reportDialog.current?.showModal();
+  }
+  function downloadSample(item) {
+    const link = document.createElement("a");
+    link.href = SAMPLE_PDF;
+    link.download = `SIRENS-${item.id}-report-2026-11-26.pdf`;
+    document.body.append(link);
+    link.click();
+    link.remove();
   }
   return (
     <section aria-label="발송 현황" style={{ maxWidth: 960, margin: "0 auto", padding: "32px 0 64px" }}>
@@ -78,29 +207,24 @@ function SampleDispatch() {
         {samples.map((item) => {
           const mapping = mappings.find((m) => m.id === item.id);
           return (
-            <li
+            <ReportRow
               key={item.id}
-              style={{ display: "flex", alignItems: "center", gap: 16, padding: "16px 0", borderTop: line }}
-            >
-              <strong style={{ width: 36, color: "var(--sir-accent)" }}>{item.id}</strong>
-              <div style={{ flex: 1, minWidth: 0 }}>
-                <div style={{ fontSize: 15 }}>{item.title}</div>
-                <small style={{ color: "var(--sir-muted)" }}>{mapping?.name}</small>
-              </div>
-              {item.reasons ? (
-                <button type="button" style={failButton} onClick={() => openReasons(item.id + " " + item.title, item.reasons)}>
-                  실패
-                </button>
-              ) : (
-                <span style={{ color: "var(--sir-muted)", fontSize: 14 }}>발송 성공</span>
-              )}
-            </li>
+              code={item.id}
+              title={item.title}
+              sub={mapping?.name}
+              readAt={item.readAt}
+              ready
+              onOpen={() => openReport(item, mapping)}
+            />
           );
         })}
       </ul>
 
+      <ReportDialog dialogRef={reportDialog} report={opened} onDownload={() => opened && downloadSample({ id: opened.code })} />
+
       <dialog
         ref={dialog}
+        className="dispatch-dialog"
         aria-label="실패 사유"
         style={{ border: 0, borderRadius: 12, padding: 28, width: "min(440px, 90vw)", color: "var(--sir-ink)" }}
       >
@@ -275,27 +399,18 @@ function ServerDispatch() {
             {codes.map((code) => {
               const report = custom.get(code);
               const mapping = mappings.find((m) => m.id === code);
+              // 열람 정보는 서버가 보내 주면 표시하고, 리포트 열기·PDF는 연결이 준비되면 채운다
+              const read = readSummary(report);
               return (
-                <li key={code} style={{ display: "flex", alignItems: "center", gap: 16, padding: "16px 0", borderTop: line }}>
-                  <strong style={{ width: 36, color: "var(--sir-accent)" }}>{code}</strong>
-                  <div style={{ flex: 1, minWidth: 0 }}>
-                    <div style={{ fontSize: 15 }}>{report ? report.title : "리포트 없음"}</div>
-                    <small style={{ color: "var(--sir-muted)" }}>{report?.domainName || mapping?.name}</small>
-                  </div>
-                  {!report ? (
-                    <span style={{ color: "var(--sir-muted)", fontSize: 14 }}>-</span>
-                  ) : report.failedCount ? (
-                    <button type="button" style={failButton} onClick={() => openFailures(report)}>
-                      실패 {report.failedCount.toLocaleString()}명
-                    </button>
-                  ) : report.pendingCount ? (
-                    <span style={{ color: "var(--sir-muted)", fontSize: 14 }}>발송 중 {report.pendingCount}명</span>
-                  ) : report.sentCount ? (
-                    <span style={{ color: "var(--sir-muted)", fontSize: 14 }}>발송 성공</span>
-                  ) : (
-                    <span style={{ color: "var(--sir-muted)", fontSize: 14 }}>발송 전</span>
-                  )}
-                </li>
+                <ReportRow
+                  key={code}
+                  code={code}
+                  title={report ? report.title : "리포트 없음"}
+                  sub={report?.domainName || mapping?.name}
+                  readAt={read.readAt}
+                  readLabel={read.label}
+                  ready={false}
+                />
               );
             })}
           </ul>
@@ -304,6 +419,7 @@ function ServerDispatch() {
 
       <dialog
         ref={dialog}
+        className="dispatch-dialog"
         aria-label="실패 사유"
         style={{ border: 0, borderRadius: 12, padding: 28, width: "min(480px, 90vw)", color: "var(--sir-ink)" }}
       >

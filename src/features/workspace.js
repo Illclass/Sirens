@@ -129,7 +129,7 @@ let returningToDetail = false;
 let returnAlignment;
 function mountDetailReturn(view) {
   const app = el("app");
-  if (!app || !["news","report","stats","inbox","compose","manage"].includes(view) || ["#privacy","#terms"].includes(location.hash)) return;
+  if (!app || !["news","report","stats","inbox","dispatch"].includes(view) || ["#privacy","#terms"].includes(location.hash)) return;
   const button = document.createElement("button");
   button.type = "button";
   button.className = "detail-return";
@@ -174,7 +174,7 @@ function render() {
       : null;
   returnAlignment?.disconnect();
   el("app")?.querySelector(".detail-return")?.remove();
-  if (!state.demoUser || state.page === "home") detailTrail.length = 0;
+  if (!state.demoUser || ["home", "pick"].includes(state.page)) detailTrail.length = 0;
   // 브라우저 뒤로가기·앞으로가기로 화면이 바뀔 때는 화면 안 이동 기록을 쌓지 않는다
   else if (!returningToDetail && !isFollowingHash() && renderedView !== state.page && renderedView !== "login") {
     detailTrail.push({page:renderedView || "home", y:window.scrollY});

@@ -2,6 +2,7 @@ import { apiClient } from "../api/client";
 import { orderedArticles } from "../features/catalog";
 import { isServerNews } from "../features/newsApi";
 import { render } from "../features/workspace";
+import { briefingBusy } from "../features/briefingBusy";
 import { activeReportDay, setActiveReportDay } from "../features/report";
 import { state } from "../features/session";
 import { figmaContent } from "../data/reports";
@@ -18,38 +19,77 @@ export const monthlyHistory = {
 export const kindOrder = ["뉴스", "사이렌", "법령", "고용노동부"];
 export const kindLabel = { 뉴스: "중대재해 뉴스", 고용노동부: "고용노동부 소식" };
 
-export const dateLabel = (day) => `2026.11.${String(day).padStart(2, "0")}`;
-const dateKey = (day) => `2026-11-${String(day).padStart(2, "0")}`;
+const pad = (n) => String(n).padStart(2, "0");
+const KIND_BY_TYPE = { NEWS: "뉴스", LAW: "법령", MOEL: "고용노동부", SIREN: "사이렌" };
+const TYPE_BY_KIND = { 뉴스: "NEWS", 법령: "LAW", 고용노동부: "MOEL", 사이렌: "SIREN" };
+const RETRY_AFTER_MS = 3000;
+const MAX_FAILURES = 3; // 연속 실패 3번이면 자동 재시도를 멈춘다(새로고침하면 다시 시도)
 
-// 오늘이 2026년 11월이면 그 날짜(일), 아니면 0. 데모는 샘플 기준일(26일)을 오늘로 본다.
-const todayDay = () => {
+// ---------- 보고 있는 달 ----------
+// 서버 모드는 오늘이 속한 달로 시작하고 달력에서 다른 달을 고를 수 있다. 데모는 샘플이 있는 2026년 11월로 고정이다.
+// 달력 컴포넌트는 화면이 다시 그려질 때마다 새로 만들어지므로, 고른 달은 여기에 보관한다.
+let view = null; // { year, month }
+
+function today() {
   const now = new Date();
-  return now.getFullYear() === 2026 && now.getMonth() === 10 ? now.getDate() : 0;
+  return { year: now.getFullYear(), month: now.getMonth() + 1, day: now.getDate() };
+}
+const daysIn = (year, month) => new Date(year, month, 0).getDate();
+const isCurrentMonth = (v) => {
+  const t = today();
+  return v.year === t.year && v.month === t.month;
+};
+
+export function viewMonth() {
+  if (!view) {
+    if (isServerNews()) {
+      const t = today();
+      view = { year: t.year, month: t.month };
+      setActiveReportDay(t.day);
+    } else {
+      view = { year: 2026, month: 11 };
+    }
+  }
+  return view;
+}
+// 달력에서 다른 달을 고르면: 이번 달은 오늘, 지난 달은 그 달의 마지막 날(한 달 누적이 다 보인다), 앞으로 올 달은 1일
+export function setViewMonth(year, month) {
+  if (!isServerNews()) return; // 샘플 모드는 11월 샘플 데이터뿐이라 다른 달로 바꾸지 않는다
+  view = { year, month };
+  const t = today();
+  if (isCurrentMonth(view)) setActiveReportDay(t.day);
+  else if (year * 12 + month < t.year * 12 + t.month) setActiveReportDay(daysIn(year, month));
+  else setActiveReportDay(1);
+}
+export const monthLabel = () => `${viewMonth().month}월`;
+// 선택한 날(일). 처음 열 때 서버 모드는 오늘로 맞춰지므로, 읽기 전에 보고 있는 달부터 정한다.
+export const selectedDay = () => (viewMonth(), activeReportDay);
+
+const dateKey = (day) => {
+  const v = viewMonth();
+  return `${v.year}-${pad(v.month)}-${pad(day)}`;
+};
+export const dateLabel = (day) => dateKey(day).replaceAll("-", ".");
+
+// 보고 있는 달이 이번 달이면 오늘(일), 아니면 0. 데모는 샘플 기준일(26일)을 오늘로 본다.
+const todayDay = () => {
+  const v = viewMonth();
+  return isCurrentMonth(v) ? today().day : 0;
 };
 export const isToday = (day) => (isServerNews() ? day === todayDay() : day === 26);
 
 // ---------- 서버 집계 ----------
-// /contents를 최신순으로 100건씩 받아 11월 소식만 모은다. 서버에 날짜 조건이 없어서 프론트에서 센다.
-const MONTH_PREFIX = "2026-11";
-const PAGE_SIZE = 100;
-const MAX_PAGES = 12;
-const RETRY_AFTER_MS = 3000;
-const MAX_FAILURES = 3; // 연속 실패 3번이면 자동 재시도를 멈춘다(새로고침하면 다시 시도)
-const KIND_BY_TYPE = { NEWS: "뉴스", LAW: "법령", MOEL: "고용노동부", SIREN: "사이렌" };
-
-let cache = null; // { status: "loading" | "ok" | "error", items, at }
-let loading = false;
+// 달력: GET /contents/calendar?month=YYYY-MM (한 달치 일별·종류별 건수), 그날 소식 목록: GET /contents?date=YYYY-MM-DD
+const calendars = new Map(); // "2026-12" → { status, total, byType, days: Map(날짜 → { total, countByType }), failures, at }
+const dayLists = new Map(); // "2026-12-01" → { status, items, failures, at }
 let cacheToken;
 let gen = 0;
-let failures = 0;
-let picked = false; // 처음 불러온 뒤 기본 선택일을 한 번만 고른다
 
 function reset() {
-  cache = null;
-  loading = false;
+  calendars.clear();
+  dayLists.clear();
   gen += 1; // 진행 중인 요청과 대기 중인 재시도는 결과를 버린다
-  failures = 0;
-  picked = false;
+  view = null;
 }
 // 로그인이 풀리면 집계와 재시도를 모두 정리한다
 if (typeof window !== "undefined") window.addEventListener("auth-expired", reset);
@@ -67,76 +107,98 @@ function readToken() {
 function renderSoon(g, tries = 0) {
   if (g !== gen) return;
   if (!state.demoUser || state.page !== "home") return;
-  const stage = document.querySelector("dialog.arrival-stage");
-  if (stage?.open && tries < 40) {
+  if (briefingBusy() && tries < 120) {
     setTimeout(() => renderSoon(g, tries + 1), 500);
     return;
   }
   render();
 }
 
-async function loadMonth(g) {
-  const items = [];
-  try {
-    for (let page = 1; page <= MAX_PAGES; page += 1) {
-      const res = await apiClient.get("/contents", { params: { page, size: PAGE_SIZE } });
-      const data = res.data?.data || {};
-      const list = data.items || [];
-      for (const item of list) {
-        const date = String(item.contentDate || "").slice(0, 10);
-        if (!date.startsWith(MONTH_PREFIX)) continue;
-        items.push({
-          id: item.contentId,
-          type: item.contentType,
-          kind: KIND_BY_TYPE[item.contentType] || item.contentType,
-          title: item.title || "",
-          org: "",
-          body: item.preview || "",
-          date,
-          server: true,
-        });
-      }
-      const lastDate = String(list[list.length - 1]?.contentDate || "").slice(0, 10);
-      // 최신순이라 11월 1일보다 오래된 소식이 나오면 더 받을 필요가 없다
-      if (!list.length || page >= (data.totalPages || 1) || (lastDate && lastDate < MONTH_PREFIX + "-01")) break;
-    }
-    if (g !== gen) return;
-    failures = 0;
-    cache = { status: "ok", items, at: Date.now() };
-    // 처음에는 오늘을 고른다(오늘 소식이 아직 없으면 0건으로 보인다). 오늘이 11월이 아니면 소식이 있는 가장 최근 날을 고른다
-    if (!picked) {
-      picked = true;
-      const days = items.map((article) => Number(article.date.slice(8, 10)));
-      if (todayDay()) setActiveReportDay(todayDay());
-      else if (days.length && !days.includes(activeReportDay)) setActiveReportDay(Math.max(...days));
-    }
-  } catch {
-    if (g !== gen) return;
-    failures += 1;
-    cache = { status: "error", items: [], at: Date.now() };
-    if (failures < MAX_FAILURES) setTimeout(() => renderSoon(g), RETRY_AFTER_MS + 50);
-  }
-  loading = false;
-  renderSoon(g);
-}
-
-function month() {
-  const token = readToken();
+// 캐시에서 찾고, 없으면 불러온다. 실패하면 3초 뒤 다시 시도하고 연속 3번 실패하면 멈춘다.
+function entryFor(map, key, fetcher, empty) {
+  // 액세스 토큰은 자동 재발급으로 바뀌므로 키로 쓰지 않고, 로그인한 사용자 id로 구분한다(토큰이 없으면 로그아웃 상태)
+  const token = isServerNews() && !readToken() ? "" : String(state.demoUser?.id ?? "");
   if (cacheToken !== undefined && token !== cacheToken) reset(); // 로그아웃·재로그인
   cacheToken = token;
-  if (cache?.status === "ok") return cache;
-  if (loading) return cache || { status: "loading", items: [] };
-  if (cache?.status === "error" && (failures >= MAX_FAILURES || Date.now() - cache.at < RETRY_AFTER_MS)) return cache;
-  loading = true;
-  cache = { status: "loading", items: [] };
-  loadMonth(gen);
-  return cache;
+  const hit = map.get(key);
+  if (hit?.status === "ok" || hit?.status === "loading") return hit;
+  if (hit?.status === "error" && (hit.failures >= MAX_FAILURES || Date.now() - hit.at < RETRY_AFTER_MS)) return hit;
+  const failures = hit?.failures || 0;
+  const loading = { ...empty, status: "loading", failures, at: Date.now() };
+  map.set(key, loading);
+  const g = gen;
+  fetcher()
+    .then((data) => {
+      if (g === gen) map.set(key, { ...empty, ...data, status: "ok", failures: 0, at: Date.now() });
+    })
+    .catch(() => {
+      if (g !== gen) return;
+      map.set(key, { ...empty, status: "error", failures: failures + 1, at: Date.now() });
+      if (failures + 1 < MAX_FAILURES) setTimeout(() => renderSoon(g), RETRY_AFTER_MS + 50);
+    })
+    .finally(() => renderSoon(g));
+  return loading;
 }
 
-// 서버 모드에서 홈 데이터를 불러오는 상태: "loading" | "ok" | "error" (데모는 항상 "ok")
-export const monthStatus = () => (isServerNews() ? month().status : "ok");
+const monthKey = () => {
+  const v = viewMonth();
+  return `${v.year}-${pad(v.month)}`;
+};
+
+async function fetchCalendar(key) {
+  const res = await apiClient.get("/contents/calendar", { params: { month: key } });
+  const d = res.data?.data || {};
+  const days = new Map();
+  for (const item of d.days || []) {
+    days.set(String(item.date || "").slice(0, 10), { total: Number(item.total) || 0, countByType: item.countByType || {} });
+  }
+  return { total: Number(d.total) || 0, byType: d.totalByType || {}, days };
+}
+const calendar = () => entryFor(calendars, monthKey(), () => fetchCalendar(monthKey()), { total: 0, byType: {}, days: new Map() });
+
+async function fetchDay(key) {
+  // 하루 소식이 100건을 넘으면 뒤 페이지도 모두 가져온다(달력 건수와 목록이 어긋나지 않게)
+  let list = [];
+  let page = 1;
+  for (;;) {
+    const res = await apiClient.get("/contents", { params: { date: key, page, size: 100 } });
+    const data = res.data?.data || {};
+    list = list.concat(data.items || []);
+    if (!(data.items || []).length || page >= (data.totalPages || 1) || page >= 30) break;
+    page += 1;
+  }
+  const items = [];
+  for (const item of list) {
+    const date = String(item.contentDate || "").slice(0, 10);
+    if (date !== key) continue; // 서버가 날짜 조건을 무시하더라도 다른 날 소식이 섞이지 않게 한다
+    items.push({
+      id: item.contentId,
+      type: item.contentType,
+      kind: KIND_BY_TYPE[item.contentType] || item.contentType,
+      title: item.title || "",
+      org: "",
+      body: item.preview || "",
+      date,
+      server: true,
+    });
+  }
+  return { items };
+}
+const dayList = (day) => {
+  const key = dateKey(day);
+  return entryFor(dayLists, key, () => fetchDay(key), { items: [] });
+};
+
+// 서버 모드에서 선택한 날의 소식을 불러오는 상태: "loading" | "ok" | "error" (데모는 항상 "ok")
+export const monthStatus = () => {
+  if (!isServerNews()) return "ok";
+  // 달력(누적·날짜 활성)이나 그날 목록 중 하나라도 실패하면 안내한다
+  const a = calendar().status;
+  const b = dayList(activeReportDay).status;
+  return a === "error" || b === "error" ? "error" : a === "loading" || b === "loading" ? "loading" : "ok";
+};
 // 실패했지만 자동으로 다시 시도하는 중인지(3번 연속 실패하면 멈춘다)
-export const monthRetrying = () => failures < MAX_FAILURES;
+export const monthRetrying = () => Math.max(dayList(activeReportDay).failures || 0, calendar().failures || 0) < MAX_FAILURES;
 
 // ---------- 샘플(데모 로그인) ----------
 // 샘플 자료의 날짜가 11/18까지라서, 24·25일은 그보다 앞선 자료까지만 수집된 것으로 보여 준다.
@@ -147,29 +209,27 @@ export const sampleCollectedFor = (day) =>
 
 // ---------- 홈이 쓰는 값 ----------
 // 선택한 날(게시일이 그날인 소식)
-export const collectedFor = (day) =>
-  isServerNews() ? month().items.filter((article) => article.date === dateKey(day)) : sampleCollectedFor(day);
+export const collectedFor = (day) => (isServerNews() ? dayList(day).items : sampleCollectedFor(day));
 
-// 선택한 날까지의 11월 누적(종류별)
-export const monthTotal = (kind, todayCount, day) =>
-  isServerNews()
-    ? month().items.filter((article) => article.kind === kind && article.date <= dateKey(day)).length
-    : (monthlyHistory[kind] || []).slice(0, day - 1).reduce((sum, n) => sum + n, 0) + todayCount;
+// 선택한 날까지의 누적(종류별)
+export const monthTotal = (kind, todayCount, day) => {
+  if (!isServerNews()) return (monthlyHistory[kind] || []).slice(0, day - 1).reduce((sum, n) => sum + n, 0) + todayCount;
+  const until = dateKey(day);
+  let sum = 0;
+  for (const [date, info] of calendar().days) if (date <= until) sum += Number(info.countByType?.[TYPE_BY_KIND[kind]]) || 0;
+  return sum;
+};
 
-// 11월 일별 건수. 서버 모드는 오늘(또는 소식이 있는 마지막 날짜)까지, 데모는 11/26까지
+// 일별 건수. 서버 모드는 이번 달이면 오늘까지, 지난 달이면 그 달 끝까지(앞으로 올 달은 없음), 데모는 11/26까지
 export const monthDays = () => {
   if (isServerNews()) {
-    const loaded = month();
-    if (loaded.status !== "ok") return [];
-    // 11월 소식이 0건이어도 오늘까지는 0건으로 채워 선택할 수 있게 한다
-    const items = loaded.items;
-    const lastDay = Math.max(todayDay(), ...items.map((article) => Number(article.date.slice(8, 10))));
-    if (!lastDay) return [];
-    const days = Array.from({ length: lastDay }, () => 0);
-    items.forEach((article) => {
-      days[Number(article.date.slice(8, 10)) - 1] += 1;
-    });
-    return days;
+    const v = viewMonth();
+    const t = today();
+    const lastDay = isCurrentMonth(v) ? t.day : v.year * 12 + v.month < t.year * 12 + t.month ? daysIn(v.year, v.month) : 0;
+    const loaded = calendar();
+    if (!lastDay || loaded.status !== "ok") return [];
+    // 소식이 없는 날은 서버가 주지 않으므로 0건으로 채운다
+    return Array.from({ length: lastDay }, (_, i) => loaded.days.get(dateKey(i + 1))?.total || 0);
   }
   return Array.from({ length: 26 }, (_, i) => {
     const day = i + 1;
@@ -178,6 +238,9 @@ export const monthDays = () => {
       : Object.values(monthlyHistory).reduce((sum, h) => sum + (h[i] || 0), 0);
   });
 };
+
+// 달력 아래 "수집 현황"의 한 달 누적 건수. 서버 모드는 서버가 준 total을 그대로 쓴다.
+export const monthCollected = () => (isServerNews() ? calendar().total : monthDays().reduce((sum, n) => sum + n, 0));
 
 // 달력에서 누를 수 있는 날: 서버 모드는 오늘까지 모든 날(소식이 없으면 0건으로 보인다), 데모는 리포트가 있는 날
 export const isDayOpen = (day, counts) =>

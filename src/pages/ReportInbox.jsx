@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { canSend, state } from "../features/session.js";
+import { inboxIdFromHash } from "../features/router.js";
 import { ensureDetail, ensureList, freshPdfUrl, mailKind, useMailStore } from "../features/inboxReports.js";
 import ReportView from "./ReportView";
 
@@ -48,7 +49,8 @@ export default function ReportInbox() {
   const [filter, setFilter] = useState("all");
   const [pdfMsg, setPdfMsg] = useState("");
   // 홈·마이페이지에서 특정 메일을 눌러 들어오면 그 메일을 먼저 연다.
-  const [selectedId, setSelectedId] = useState(() => state.inboxSelected ?? null);
+  // 주소(#inbox/번호)로 들어와도 그 메일을 연다.
+  const [selectedId, setSelectedId] = useState(() => state.inboxSelected ?? inboxIdFromHash());
   useEffect(() => {
     state.inboxSelected = null;
     ensureList(true);
@@ -57,14 +59,23 @@ export default function ReportInbox() {
   // 기획담당자(admin)는 담당 분야가 없어서 daily만 받는다.
   const admin = canSend();
   const { list, counts } = store;
-  const rows = buildRows(list.items, !admin);
+  const rows = buildRows(list.items, !admin && Boolean(person));
   const visible = rows.filter((r) => filter === "all" || r.kind === filter || (filter === "mine" && r.kind === "wip"));
-  const selected = visible.find((r) => r.id === selectedId) || visible[0];
+  // 링크로 받은 메일 번호가 목록(최근 100건)에 없거나 목록이 아직 오기 전이어도, 엉뚱한 최신 메일을 열지 않고 그 번호를 직접 조회한다
+  const selected =
+    visible.find((r) => r.id === selectedId) ||
+    (selectedId != null && !rows.some((r) => r.id === selectedId) ? { id: selectedId, kind: "daily", isRead: true } : visible[0]);
   const detail = selected && selected.kind !== "wip" ? store.details[selected.id] : null;
   // 화면에 열려 있는 메일은 서버에서 읽음 처리된다(MAIL-02).
   useEffect(() => {
     setPdfMsg("");
     if (selected && selected.kind !== "wip") ensureDetail(selected.id);
+  }, [selected?.id]);
+  // 열려 있는 메일의 주소를 #inbox/번호로 맞춘다(새로고침·링크 복사에 쓰인다). 기록은 쌓지 않는다.
+  useEffect(() => {
+    if (!selected || selected.kind === "wip") return;
+    const want = "#inbox/" + selected.id;
+    if (location.hash !== want) history.replaceState(null, "", location.pathname + location.search + want);
   }, [selected?.id]);
   const unread = (r) => !r.isRead && r.id !== selected?.id;
   const total = { all: counts.DAILY + counts.CUSTOM, daily: counts.DAILY, mine: counts.CUSTOM };

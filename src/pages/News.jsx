@@ -5,7 +5,6 @@ import {
   newsDetail,
   articleUrl,
   newsCount,
-  newsTodayCount,
   kindLabel,
   currentNewsPage,
 } from "../features/news";
@@ -13,6 +12,8 @@ import { state, canSend, mobileNewsDetail } from "../features/session";
 import { figmaIcon } from "../features/catalog";
 import { widgetIcon } from "../features/subscriptions";
 import { featureNodes } from "../FeatureContent";
+import { periodLabel } from "../features/period";
+import PeriodFilter from "./PeriodFilter";
 const categories = ["전체", "고용노동부", "뉴스", "법령", "사이렌"];
 function ArticleDetail({ article }) {
   const { id, kind, title, date, poster } = article;
@@ -98,7 +99,7 @@ function pageWindow(current, total) {
   return out;
 }
 export default function News() {
-  const { rows, article, pages, total, status } = getNewsSelection();
+  const { rows, article, pages, total, status, truncated } = getNewsSelection();
   const filtered = state.filter !== "전체" || Boolean(state.search.trim());
   return (
     <section
@@ -125,31 +126,34 @@ export default function News() {
               {kind}{" "}
               <span
                 className="collection-filter-count"
-                title="오늘 새로 수집된 소식"
+                title={periodLabel().title + " 수집 누적"}
               >
-                {newsTodayCount(kind) == null ? "" : "+" + newsTodayCount(kind)}
+                {newsCount(kind)}
               </span>
             </button>
           ))}
         </div>
-        <div className="news-search">
-          <label htmlFor="newsSearch" className="visually-hidden">
-            소식 검색
-          </label>
-          {featureNodes(widgetIcon("search"))}
-          <input
-            id="newsSearch"
-            type="search"
-            placeholder="소식 검색"
-            defaultValue={state.search}
-          />
+        <div className="news-bar-tools">
+          <PeriodFilter />
+          <div className="news-search">
+            <label htmlFor="newsSearch" className="visually-hidden">
+              소식 검색
+            </label>
+            {featureNodes(widgetIcon("search"))}
+            <input
+              id="newsSearch"
+              type="search"
+              placeholder="소식 검색"
+              defaultValue={state.search}
+            />
+          </div>
         </div>
       </div>
       <div className="news-workspace-body">
         <section className="news-results" aria-label="소식 목록">
           <div className="news-results-head">
             <div className="collection-scope">
-              <strong>수집한 소식 {newsCount("전체")}건</strong>
+              <strong>수집한 소식 {newsCount("전체") === "" ? "…" : newsCount("전체") + "건"}</strong>
               {filtered && (
                 <span>
                   {state.filter}
@@ -183,6 +187,11 @@ export default function News() {
                   : status === "error"
                     ? "소식을 불러오지 못했어요."
                     : "해당하는 소식이 없어요."}
+              </li>
+            )}
+            {truncated && (
+              <li className="news-empty">
+                최근 3,000건까지만 집계했어요. 더 오래된 소식은 포함되지 않았을 수 있어요.
               </li>
             )}
           </ul>

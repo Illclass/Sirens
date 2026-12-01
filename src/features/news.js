@@ -1,15 +1,17 @@
 import { suggestedShareReason } from "./mail.js";
+import { isAgentMode } from "./mode.js";
 import { safe, state } from "./session.js";
 import { sourceTexts } from "../data/sources.js";
 import { widgetIcon } from "./subscriptions.js";
 import { referenceSirens } from "../data/posters.js";
 import { orderedArticles } from "./catalog.js";
+import { inRange, periodKey, periodRange } from "./period.js";
 import {
   getCounts,
   getDetail,
   getList,
+  getRange,
   getRelated,
-  getTodayCount,
   isServerNews,
   lastKnownPages,
 } from "./newsApi.js";
@@ -18,6 +20,8 @@ let currentNewsPage = 1;
 let newsQuery = "";
 let showArticleAnalysis = false;
 function articleAnalysis(n) {
+  // 분석 박스는 에이전트 모드에서만 보여 준다(기본 모드에서는 원문 중심)
+  if (!isAgentMode()) return "";
   const readings = {
     9: "광주 사례에서 작업자는 절단 중인 측면 철판에 기대고 있었습니다. 원문에서 주목할 대목은 절단이 끝난 직후 몸을 받치던 지지점이 달라졌다는 점입니다.",
     51: "한파에 노출되는 작업 조건과 예방 정보가 전달되는 언어를 함께 다룬 기사입니다. 외국인 근로자에게 17개 언어로 자료를 제공한다는 점에서, 보호 대상을 정하는 일과 그 대상에게 정보가 닿는 일의 차이를 볼 수 있습니다.",
@@ -30,9 +34,9 @@ function articleAnalysis(n) {
   if (!text) return "";
   const first = text.split(/(?<=[.!?])\s+|\n/)[0].trim();
   const rest = text.slice(first.length).trim();
-  return `<section class="collection-note" aria-label="에이전트 분석"><h3>분석한 핵심</h3><p>${safe(first)}</p>${
+  return `<section class="collection-note ai-note" aria-label="AI 분석"><h3><span aria-hidden="true">✦</span> AI가 먼저 읽은 핵심</h3><p>${safe(first)}</p>${
     rest
-      ? `<details class="article-analysis" ${showArticleAnalysis ? "open" : ""}><summary id="article-analysis-heading">분석 더 보기</summary>${rest
+      ? `<details class="article-analysis" ${showArticleAnalysis ? "open" : ""}><summary id="article-analysis-heading">AI 분석 더 보기</summary>${rest
           .split(/\n+/)
           .map((p) => `<p class="article-body">${safe(p)}</p>`)
           .join("")}</details>`
@@ -201,25 +205,19 @@ function serverDetail(n) {
 function articleUrl(n) {
   return n.server ? httpUrl(getDetail(n).data?.sourceUrl) : n.url;
 }
+// 선택한 기간(이번 달·지난 7일·전체·직접 선택)에 수집된 소식 수. 서버에서 아직 못 받았으면 ""
 function newsCount(kind) {
-  if (!isServerNews()) {
-    return kind === "전체"
-      ? orderedArticles.length
-      : orderedArticles.filter((a) => a.kind === kind).length;
+  const range = periodRange();
+  const countKind = (list) => (kind === "전체" ? list.length : list.filter((a) => a.kind === kind).length);
+  if (!isServerNews()) return countKind(orderedArticles.filter((a) => inRange(a.date, range)));
+  if (range) {
+    const entry = getRange(range);
+    return entry.status === "ok" ? countKind(entry.items) : "";
   }
   const c = getCounts();
   if (!c) return "";
   const type = { 뉴스: "NEWS", 법령: "LAW", 고용노동부: "MOEL", 사이렌: "SIREN" }[kind];
   return type ? (c[type] ?? 0) : Object.values(c).reduce((a, b) => a + b, 0);
-}
-// 오늘 새로 수집된 소식 수(데모는 샘플 중 가장 최근 날짜). 서버에서 아직 못 받았으면 null
-function newsTodayCount(kind = "전체") {
-  if (!isServerNews()) {
-    const latest = orderedArticles.map((a) => a.date).sort().pop();
-    return orderedArticles.filter((a) => a.date === latest && (kind === "전체" || a.kind === kind)).length;
-  }
-  const type = { 뉴스: "NEWS", 법령: "LAW", 고용노동부: "MOEL", 사이렌: "SIREN" }[kind];
-  return getTodayCount(type);
 }
 function newsDetail(n) {
   if (n.server) return serverDetail(n);
@@ -264,7 +262,22 @@ function pinnedFallback() {
   if (!a || a.id !== state.current || state.search.trim()) return null;
   return state.filter === "전체" || state.filter === a.kind ? a : null;
 }
+const matchesSearch = (n, terms) => terms.every((term) => [n.title, n.org, n.body].join(" ").toLowerCase().includes(term));
+// 기간을 고른 경우: 기간 안의 소식을 모두 받아 종류·검색어로 거르고 10건씩 나눈다
+function getRangeSelection(range) {
+  const entry = getRange(range);
+  const terms = state.search.trim().toLowerCase().split(/\s+/);
+  const matches = entry.items.filter((n) => (state.filter === "전체" || state.filter === n.kind) && matchesSearch(n, terms));
+  const pages = Math.max(1, Math.ceil(matches.length / newsPageSize));
+  currentNewsPage = Math.min(currentNewsPage, pages);
+  const rows = matches.slice((currentNewsPage - 1) * newsPageSize, currentNewsPage * newsPageSize);
+  const n = rows.find((item) => item.id === state.current) || pinnedFallback() || rows[0];
+  if (n) state.current = n.id;
+  return { rows, article: n, pages, total: matches.length, status: entry.status, truncated: entry.truncated };
+}
 function getServerSelection() {
+  const range = periodRange();
+  if (range) return getRangeSelection(range);
   let entry = getList(state.filter, state.search, currentNewsPage);
   if (entry.status === "ok" && currentNewsPage > entry.pages) {
     currentNewsPage = entry.pages;
@@ -282,19 +295,16 @@ function getServerSelection() {
   };
 }
 function getNewsSelection() {
-  const queryKey = state.filter + "\0" + state.search;
+  const queryKey = state.filter + "\0" + state.search + "\0" + periodKey();
   if (newsQuery !== queryKey) {
     currentNewsPage = 1;
     newsQuery = queryKey;
   }
   if (isServerNews()) return getServerSelection();
   const terms = state.search.trim().toLowerCase().split(/\s+/);
+  const range = periodRange();
   const matches = orderedArticles.filter(
-    (n) =>
-      (state.filter === "전체" || state.filter === n.kind) &&
-      terms.every((term) =>
-        [n.title, n.org, n.body].join(" ").toLowerCase().includes(term),
-      ),
+    (n) => (state.filter === "전체" || state.filter === n.kind) && inRange(n.date, range) && matchesSearch(n, terms),
   );
   const pages = Math.max(1, Math.ceil(matches.length / newsPageSize));
   currentNewsPage = Math.min(currentNewsPage, pages);
@@ -327,7 +337,6 @@ export {
   articleAnalysis,
   articleUrl,
   newsCount,
-  newsTodayCount,
   newsDetail,
   currentNewsPage,
   setCurrentNewsPage,
