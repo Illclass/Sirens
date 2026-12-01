@@ -308,8 +308,8 @@ GET /api/home/agent?date=2026-11-18
 | Agent 인사이트(통계로 본 이번 사고) | `report.statistics_insight` | AI 해석. 그래프 숫자를 되읽지 않고 이번 사고에 대한 의미를 씀. 비면 `statistics.lines`(코드 문장)로 대신 |
 | 연간 전망 | `statistics.forecast` | '올해 ○○ 사고사망 연간 전망 ○~○명(예년 분기 비율 기준)'처럼 유형과 기준을 함께 표시 |
 | 집계 기준(접힘) | `statistics.source`, `statistics.chart.seasonality` | 공식 통계 분기 값·잠정 여부, 이 분기의 예년 비중 |
-| **Step 2.1 재해 통계와 전망** | `AGENT_OVERVIEW.analysis`(`flow`·`notable`·`prepare`·`outlook`)와 `data` | |
-| 눈에 띄는 변화 | `analysis.notable[].category`·`text` | `category`(예: 업종·유형 이름)를 문장 앞에 함께 표시 |
+| **Step 2.1 재해 통계와 전망** | `AGENT_OVERVIEW.analysis`의 `prepare`·`outlook`과 `data` | 브리핑 화면이라 '무엇을 준비할지'(다가오는 분기 대비·전망)를 펼쳐 보여 줌. `flow`·`notable`은 접어 두거나 '재해 통계에서 보기'(#stats) 링크로 넘김(6.5) |
+| 눈에 띄는 변화(접힘) | `analysis.notable[].category`·`text` | `category`(예: 업종·유형 이름)를 문장 앞에 함께 표시 |
 | **Step 3 이번 주 확인할 것 · 현장 점검 N가지** | 대표 사고의 `report.checklist` | 항목마다 `evidence_ids`의 근거 이름으로 링크(예: '사이렌 경남 거제시 떨어짐 ↗'). '근거 1·2' 같은 번호 대신 `evidence[id].title`, 주소는 `source_url`. 부제 '○○ 사고 기준 · Step 1에서 사고를 바꾸면 함께 바뀝니다'. 날씨·버튼은 넣지 않음 |
 | **Step 3.1 오늘 소식 요약** | `HOME_SUMMARY` | 홈 요약과 같은 내용. 모든 계정 동일 |
 | 큰 문장 | `HOME_SUMMARY.digest.text` | 배치가 아래 순서로 처음 만들어지는 문장 하나를 넣어 둠(`digest.kind`). 화면은 그대로 표시. `digest`가 없는 이전 적재분은 `insight.text`, 그것도 없으면 숨김 |
@@ -341,6 +341,21 @@ GET /api/home/agent?date=2026-11-18
 
 - **예보 줄:** `today`가 있으면 칸 제목 아래에 '기상청 오늘 예보 · {checked}개 시도 확인 — 한파 4곳 · 대설 2곳'(`groups`의 `name`·`count`, 비면 '오늘 전국 특이 날씨 없음')를 씁니다. `today`가 `null`(키 없음, 전 시도 조회 실패, 과거 날짜 재실행)이거나 `today.date`가 오늘이 아니면 **예보 줄만 숨기고** ②·③·④로 계속 판단합니다.
 - 판단과 문구는 모두 배치가 정한 값입니다. 백엔드·프론트는 예보 값을 다시 비교하지 않습니다.
+
+### 6.5 재해 통계 화면(#stats)과 나눠 쓰기
+
+재해 통계 화면의 '✦ AI 요약'과 '날씨별 현장 위험'도 같은 블록을 읽습니다. 지금 두 칸은 프론트 고정 코드(숫자로 채운 문장, '11월' 고정 카드)라 AI 표시와 내용이 맞지 않습니다. 같은 블록에서 **화면마다 다른 필드**를 골라, 두 화면 문장이 어긋나지 않으면서 똑같이 반복되지도 않게 합니다.
+
+| 칸 | 에이전트 화면 | 재해 통계 화면(#stats) |
+|---|---|---|
+| 통계 분석 | Step 2.1: `prepare`·`outlook` 펼침, `flow`·`notable` 접힘 | ✦ AI 요약: `flow`(올해 흐름) + `notable`(눈에 띄는 변화, `category`와 함께) |
+| 날씨 | Step 3.1: 6.4 순서(`today.groups` → `season` → `upcoming`) | 날씨별 현장 위험: 이달 `season` 항목만, 카드마다 `name`과 `risks[0]` 한 줄 |
+
+- **통계 분석 기간:** `AGENT_OVERVIEW`는 최신 통계 분기 하나만 분석합니다. 기준은 `data.basis.year`·`data.basis.quarter`(예: 2026년 3분기, 1~9월 누적)이고, 블록의 `quarter`(발행 분기, 예: 2026-Q4)와는 다릅니다. #stats에서 고른 연도·분기가 `data.basis`와 같을 때만 AI 요약에 `flow`·`notable`을 쓰고, 지난 분기를 고르면 지금의 코드 문장을 쓰되 **✦·'AI 요약' 표시를 떼고** '요약'으로 보여 주세요.
+- **어느 날 블록을 읽나:** #stats는 날짜를 고르지 않으므로 가장 최근 DAILY 행(`report_date` 최댓값)의 `AGENT_OVERVIEW`·`AGENT_WEATHER`를 씁니다. 블록이 없으면 AI 요약은 코드 문장(표시 없이), 날씨 칸은 숨김.
+- **날씨 달 표시:** 카드 제목의 달은 고정값 대신 `AGENT_WEATHER.as_of`의 달로 씁니다. `season`이 비면 `upcoming`(다음 달 항목, '○월부터')을, 그것도 없으면 칸을 숨깁니다.
+- **AI 표시:** `analysis` 문장만 AI가 쓴 것입니다(✦ 표시). 날씨 카드는 코드 고정 문구라 AI 표시를 붙이지 않습니다.
+- 응답 모양은 백엔드가 정하면 됩니다. 예: `GET /stats/fatal-accidents` 응답에 `ai: {"year", "quarter", "flow", "notable"} | null`(연도·분기는 `data.basis` 값), `weather: {"month", "items": [{"code", "name", "risk"}]} | null`을 더하는 방식.
 
 **주의:** 비슷한 재해조사 사례 표의 행 설명은 지금 `report.causes` 한 문단에 들어 있어, 화면에서 사례별로 나누려면 문장 순서(사례 1, 사례 2, 공통점, 이번 사고 대입)에 기대야 합니다. 표를 정식으로 쓰려면 배치에서 사례별 필드(`case_id`, 작업 단계, 빠진 조치)로 나눠 주는 작업이 필요합니다.
 
