@@ -51,8 +51,14 @@ export default function ReportInbox() {
   // 홈·마이페이지에서 특정 메일을 눌러 들어오면 그 메일을 먼저 연다.
   // 주소(#inbox/번호)로 들어와도 그 메일을 연다.
   const [selectedId, setSelectedId] = useState(() => state.inboxSelected ?? inboxIdFromHash());
+  const requestedId = state.inboxSelected;
   useEffect(() => {
+    if (requestedId == null) return;
     state.inboxSelected = null;
+    setFilter("all");
+    setSelectedId(requestedId);
+  }, [requestedId]);
+  useEffect(() => {
     ensureList(true);
   }, []);
   const person = state.demoUser?.person || "";

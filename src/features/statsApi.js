@@ -50,7 +50,7 @@ if (typeof window !== "undefined") window.addEventListener("auth-expired", clear
 // 홈에서는 첫 인사 연출이 끝난 뒤에 그려 연출이 끊기지 않게 한다
 function renderSoon(g, tries = 0) {
   if (g !== gen) return;
-  if (!state.demoUser || !["home", "stats"].includes(state.page)) return;
+  if (!state.demoUser || !["home", "ax", "stats"].includes(state.page)) return;
   if (briefingBusy() && tries < 120) {
     setTimeout(() => renderSoon(g, tries + 1), 500);
     return;

@@ -472,12 +472,15 @@ function accountFromMe(me) {
     permission: me.role === "ADMIN" ? "sender" : "reader",
     person: me.domainCode ?? me.domain?.code ?? null, // 분야가 없는 계정(기획담당자)은 null
     team: me.teamName ?? me.team?.name,
+    avatar: me.profileImageUrl ?? null, // 없으면 기본 아바타(이름 첫 글자)
   };
 }
 export function loginFromServer(me) {
   const account = accountFromMe(me);
   accounts[account.id] = account;
   loginDemo(account.id);
+  // 로그인 응답에 사진 필드가 없으면 /users/me로 한 번 더 받아 사진을 채운다.
+  if (me.profileImageUrl === undefined) refreshSession({ onlyIfChanged: true });
 }
 
 // 앱을 열거나 새로고침할 때 저장된 로그인이 아직 유효한지 /users/me로 다시 확인한다.
@@ -490,18 +493,21 @@ function endSession() {
   state.page = "home";
   render();
 }
-export async function refreshSession() {
+export async function refreshSession({ onlyIfChanged = false } = {}) {
   if (!state.demoUser) return;
   if (!localStorage.getItem("accessToken")) return endSession();
   try {
     const { data } = await apiClient.get("/users/me");
+    if (!state.demoUser) return; // 응답을 기다리는 동안 로그아웃된 경우
     const account = accountFromMe(data.data);
     if (account.id !== state.demoUser.id) return loginFromServer(data.data);
     accounts[account.id] = account;
     // 서버 값을 우선하고 아바타·수신 설정 같은 로컬 값은 유지한다.
+    const before = JSON.stringify(state.demoUser);
     state.demoUser = { ...state.demoUser, ...account };
     takePendingInbox(); // 세션이 유효하면 더 기억해 둘 필요가 없다
-    render();
+    // 로그인 직후 보충 조회는 값이 바뀐 때만 다시 그린다(시작 화면 연출이 다시 재생되지 않게)
+    if (!onlyIfChanged || JSON.stringify(state.demoUser) !== before) render();
   } catch (error) {
     const status = error.response?.status;
     if (status === 401 || status === 403) endSession();

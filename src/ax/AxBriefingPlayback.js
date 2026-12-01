@@ -1,8 +1,3 @@
-import { state } from "../features/session";
-
-// Reset on reload. A return visit in this document opens the finished briefing.
-const playedBriefings = new Set();
-const briefingKey = () => String(state.demoUser?.id ?? "") + ":" + (state.loginStamp ?? "");
 export class BriefingPlayback {
   constructor(root) {
     this.root = root;
@@ -11,15 +6,16 @@ export class BriefingPlayback {
     this.status = this.root.querySelector(".delivery-status");
     this.paper = this.root.querySelector(".delivery-paper");
     this.restores = [];
-    const account = briefingKey();
-    if (playedBriefings.has(account)) {
-      this.entry.hidden = true;
-      this.paper.hidden = false;
-      return;
-    }
-    this.briefAccount = account;
+    this.startButton = this.root.querySelector(".ax-playback-start");
+    this.controls = new AbortController();
+    this.startButton.addEventListener("click", () => this.start(), {
+      signal: this.controls.signal,
+    });
+  }
+  start() {
+    this.startButton.hidden = true;
     if (matchMedia("(prefers-reduced-motion: reduce)").matches) {
-      this.finish();
+      this.finish(true);
       return;
     }
     this.visitEvents = new AbortController();
@@ -128,7 +124,7 @@ export class BriefingPlayback {
     }, 1050);
   }
   dispose() {
-    if (this.briefAccount) playedBriefings.add(this.briefAccount);
+    this.controls.abort();
     clearTimeout(this.timer);
     this.followEvents?.abort();
     this.visitEvents?.abort();
@@ -137,7 +133,6 @@ export class BriefingPlayback {
     this.timer = setTimeout(fn, ms);
   }
   finish(skipped = false) {
-    playedBriefings.add(this.briefAccount);
     this.followEvents?.abort();
     clearTimeout(this.timer);
     if (this.stage.open) this.stage.close();

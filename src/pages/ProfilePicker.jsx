@@ -104,7 +104,7 @@ function choose(choice) {
   }
   state.pickerNotice = "";
   setAgentMode(choice.id === "ax");
-  state.page = "home";
+  state.page = choice.id === "ax" ? "ax" : "home";
   render();
 }
 

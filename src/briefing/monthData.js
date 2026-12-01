@@ -26,7 +26,7 @@ const RETRY_AFTER_MS = 3000;
 const MAX_FAILURES = 3; // 연속 실패 3번이면 자동 재시도를 멈춘다(새로고침하면 다시 시도)
 
 // ---------- 보고 있는 달 ----------
-// 서버 모드는 오늘이 속한 달로 시작하고 달력에서 다른 달을 고를 수 있다. 데모는 샘플이 있는 2026년 11월로 고정이다.
+// 서버 모드는 오늘이 속한 달로 시작하고 달력에서 다른 달을 고를 수 있다. 데모는 샘플이 있는 2026년 11월부터 시작한다.
 // 달력 컴포넌트는 화면이 다시 그려질 때마다 새로 만들어지므로, 고른 달은 여기에 보관한다.
 let view = null; // { year, month }
 
@@ -52,10 +52,17 @@ export function viewMonth() {
   }
   return view;
 }
+function isSampleMonth() {
+  const { year, month } = viewMonth();
+  return year === 2026 && month === 11;
+}
 // 달력에서 다른 달을 고르면: 이번 달은 오늘, 지난 달은 그 달의 마지막 날(한 달 누적이 다 보인다), 앞으로 올 달은 1일
 export function setViewMonth(year, month) {
-  if (!isServerNews()) return; // 샘플 모드는 11월 샘플 데이터뿐이라 다른 달로 바꾸지 않는다
   view = { year, month };
+  if (!isServerNews()) {
+    setActiveReportDay(isSampleMonth() ? 26 : 1);
+    return;
+  }
   const t = today();
   if (isCurrentMonth(view)) setActiveReportDay(t.day);
   else if (year * 12 + month < t.year * 12 + t.month) setActiveReportDay(daysIn(year, month));
@@ -106,7 +113,7 @@ function readToken() {
 // 첫 인사 연출이 끝나기 전에는 기다렸다가 그린다(연출이 중간에 끊기지 않게).
 function renderSoon(g, tries = 0) {
   if (g !== gen) return;
-  if (!state.demoUser || state.page !== "home") return;
+  if (!state.demoUser || !["home", "ax"].includes(state.page)) return;
   if (briefingBusy() && tries < 120) {
     setTimeout(() => renderSoon(g, tries + 1), 500);
     return;
@@ -209,10 +216,11 @@ export const sampleCollectedFor = (day) =>
 
 // ---------- 홈이 쓰는 값 ----------
 // 선택한 날(게시일이 그날인 소식)
-export const collectedFor = (day) => (isServerNews() ? dayList(day).items : sampleCollectedFor(day));
+export const collectedFor = (day) => (isServerNews() ? dayList(day).items : isSampleMonth() ? sampleCollectedFor(day) : []);
 
 // 선택한 날까지의 누적(종류별)
 export const monthTotal = (kind, todayCount, day) => {
+  if (!isServerNews() && !isSampleMonth()) return 0;
   if (!isServerNews()) return (monthlyHistory[kind] || []).slice(0, day - 1).reduce((sum, n) => sum + n, 0) + todayCount;
   const until = dateKey(day);
   let sum = 0;
@@ -231,6 +239,7 @@ export const monthDays = () => {
     // 소식이 없는 날은 서버가 주지 않으므로 0건으로 채운다
     return Array.from({ length: lastDay }, (_, i) => loaded.days.get(dateKey(i + 1))?.total || 0);
   }
+  if (!isSampleMonth()) return [];
   return Array.from({ length: 26 }, (_, i) => {
     const day = i + 1;
     return day >= 24

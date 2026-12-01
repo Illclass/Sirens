@@ -9,6 +9,27 @@ function goStats() {
   render();
 }
 
+export function TypeTrend({ kind, count, previous, year, quarter }) {
+  const older = officialQuarters[(year - 2) + "-" + quarter]?.["유형"].find(row => row[0] === kind)?.[1];
+  const history = [older, previous, count];
+  if (!history.every(Number.isFinite)) return <li>{kind} · {count}건 (비교 자료 부족)</li>;
+  const forecast = Math.max(0, Math.round(count + (count - older) / 2));
+  const values = [...history, forecast];
+  const peak = Math.max(...values, 1);
+  const points = values.map((value, i) => [8 + i * 80, 50 - 42 * value / peak]);
+  return (
+    <li>
+      <strong>{kind}</strong>
+      <svg viewBox="0 0 256 58" aria-hidden="true">
+        <polyline points={points.slice(0, 3).join(" ")} fill="none" stroke="currentColor" strokeWidth="2" />
+        <line x1={points[2][0]} y1={points[2][1]} x2={points[3][0]} y2={points[3][1]} stroke="currentColor" strokeWidth="2" strokeDasharray="4 4" />
+        {points.map(([x, y]) => <circle key={x} cx={x} cy={y} r="3" fill="currentColor" />)}
+      </svg>
+      <div>{values.map((value, i) => <span key={i}>{year - 2 + i}{i === 3 && " 예측"}<br/><b>{value}건</b></span>)}</div>
+    </li>
+  );
+}
+
 export function AxStatsSummary() {
   // 서버 모드: 통계 화면에서 고른 기간과 상관없이 항상 가장 최근 기간을 불러온다
   const res = isServerStats()
@@ -70,16 +91,9 @@ export function AxStatsSummary() {
         사망자 <b>{deaths}명</b>
       </p>
       <h3>사고 유형 상위 3개</h3>
-      <ol className="mini-types">
-        {ranking.map(([kind, n]) => (
-          <li key={kind}>
-            <span>{kind}</span>
-            <i aria-hidden="true">
-              <em style={{ width: (n / (ranking[0][1] || 1)) * 100 + "%" }} />
-            </i>
-            <b>{n}건</b>
-          </li>
-        ))}
+      <p>연도별 1~{Number(quarter) * 3}월 누적 · 점선은 최근 3년의 연평균 증감을 적용한 예측 예시입니다.</p>
+      <ol className="type-trends">
+        {ranking.map(([kind, count, previous]) => <TypeTrend key={kind} kind={kind} count={count} previous={previous} year={Number(year)} quarter={quarter} />)}
       </ol>
       <button className="home-go" data-content-go="stats">
         재해 통계 보기 <span>↗</span>

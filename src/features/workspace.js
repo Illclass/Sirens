@@ -43,7 +43,8 @@ function connectArticleScroll() {
 function configureWorkspaceScroll() {
   cancelAnimationFrame(scrollFrame);
   workspaceScroll?.destroy();
-  workspaceScroll = motionPreference.matches
+  // 에이전트의 긴 리포트에서는 트랙패드와 휠의 기본 스크롤을 그대로 사용한다.
+  workspaceScroll = motionPreference.matches || state.page === "ax"
     ? null
     : new Lenis({
         ...scrollFeel,
@@ -54,18 +55,6 @@ function configureWorkspaceScroll() {
             "dialog, textarea, select, .synced-news .news-summary",
           ),
       });
-  const shell = document.querySelector(".shell");
-  const shiftBackground = ({ scroll, limit }) => {
-    const progress = limit > 0 ? Math.max(0, Math.min(1, scroll / limit)) : 0;
-    shell.style.setProperty(
-      "--workspace-drift",
-      (18 * progress).toFixed(2) + "px",
-    );
-  };
-  if (workspaceScroll) {
-    shiftBackground(workspaceScroll);
-    workspaceScroll.on("scroll", shiftBackground);
-  } else shell.style.removeProperty("--workspace-drift");
   connectArticleScroll();
   if (workspaceScroll) scrollFrame = requestAnimationFrame(advanceScroll);
 }
@@ -182,6 +171,7 @@ function render() {
   updateView();
   syncHash();
   const view = state.demoUser ? state.page : "login";
+  if ((renderedView === "ax") !== (view === "ax")) configureWorkspaceScroll();
   if (renderedView && renderedView !== view && !motionPreference.matches) {
     const isSessionChange = view === "login" || renderedView === "login";
     const surface = isSessionChange
