@@ -31,15 +31,18 @@ public class ContentController {
     private final ContentService contentService;
     private final ContentRelatedService contentRelatedService;
 
-    /** CONTENT-01 전체 최신소식 목록 (예: ?date=2026-11-18&size=100) */
+    /** CONTENT-01 전체 최신소식 목록 (홈: ?date=2026-11-18&size=100 / 아카이빙 기간: ?from=2026-11-01&to=2026-11-30) */
     @GetMapping
     public ResponseEntity<ApiResponse<ContentListResponse>> getContents(
             @RequestParam(required = false) ContentType type, // 없으면 전체, 잘못된 값이면 400
             @RequestParam(required = false) String keyword, // 없으면 검색 안 함
-            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date, // YYYY-MM-DD, 틀리면 400
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date, // 홈: 하루, 틀리면 400
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from, // 기간 시작일(포함), 틀리면 400
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to, // 기간 종료일(포함), 틀리면 400
             @RequestParam(defaultValue = "1") @Min(1) int page,
             @RequestParam(defaultValue = "10") @Min(1) @Max(100) int size) {
-        return ResponseEntity.ok(ApiResponse.of(contentService.getContents(type, keyword, date, page, size)));
+        return ResponseEntity.ok(ApiResponse.of(
+                contentService.getContents(type, keyword, date, from, to, page, size)));
     }
     
     /** CONTENT-08 홈 달력 월별 수집 건수 (예: ?month=2026-11) */

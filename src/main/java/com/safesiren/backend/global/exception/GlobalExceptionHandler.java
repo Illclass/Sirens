@@ -26,7 +26,7 @@ public class GlobalExceptionHandler {
     public ResponseEntity<ErrorResponse> handleBusiness(BusinessException e) {
         ErrorCode code = e.getErrorCode();
         log.warn("[{}] {}", code.name(), code.getMessage());
-        return ResponseEntity.status(code.getStatus()).body(ErrorResponse.of(code));
+        return ResponseEntity.status(code.getStatus()).body(ErrorResponse.of(code, e.getFieldErrors()));
     }
 
     /** 요청 본문(JSON) @Valid 검증 실패 → 400 (예: email 빈 값) */
