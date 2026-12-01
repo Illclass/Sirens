@@ -2,8 +2,6 @@ package com.safesiren.backend.siren.repository;
 
 import com.safesiren.backend.siren.entity.Siren;
 import java.util.Optional;
-import java.util.Collection;
-import java.util.List;
 import java.util.UUID;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
@@ -27,16 +25,5 @@ public interface SirenRepository extends JpaRepository<Siren, UUID> { // Siren �
               and c.contentType = com.safesiren.backend.content.entity.ContentType.SIREN
             """)
     Optional<Siren> findDetailByContentId(@Param("contentId") Long contentId);
-
-    /** 에이전트 브리핑: 사이렌 UUID → 소식 번호(content_id). 그날 사이렌을 쿼리 1번으로 한꺼번에 */
-    @Query("select s.id as sirenId, s.content.id as contentId from Siren s where s.id in :ids")
-    List<SirenContentIdRow> findContentIdsBySirenIds(@Param("ids") Collection<UUID> ids);
-
-    /** findContentIdsBySirenIds 결과 한 줄 */
-    interface SirenContentIdRow {
-        UUID getSirenId();
-
-        Long getContentId();
-    }
 
 }

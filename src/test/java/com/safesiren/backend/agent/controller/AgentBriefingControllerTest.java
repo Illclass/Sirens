@@ -63,7 +63,7 @@ class AgentBriefingControllerTest {
                 {"kind":"HOME_SUMMARY","version":2,"target_date":"2026-11-17","total":13}
                 """);
         given(agentBriefingService.getBriefing(date))
-                .willReturn(new AgentBriefingResponse(date, AgentBriefingResponse.READY, home, null, null));
+                .willReturn(new AgentBriefingResponse(date, AgentBriefingResponse.READY, home, null, null, null));
 
         mockMvc.perform(get(URL).param("date", "2026-11-18").with(user("1").roles("USER")))
                 .andExpect(status().isOk())
@@ -72,14 +72,15 @@ class AgentBriefingControllerTest {
                 .andExpect(jsonPath("$.data.home.target_date").value("2026-11-17")) // 블록 안은 snake_case 그대로
                 .andExpect(jsonPath("$.data.home.total").value(13))
                 .andExpect(jsonPath("$.data.cases").value(nullValue())) // 없는 블록은 null
-                .andExpect(jsonPath("$.data.overview").value(nullValue()));
+                .andExpect(jsonPath("$.data.overview").value(nullValue()))
+                .andExpect(jsonPath("$.data.weather").value(nullValue()));
     }
 
     @Test
     void date를_생략하면_null로_서비스_호출() throws Exception {
         LocalDate today = LocalDate.of(2026, 12, 1); // 오늘 계산은 서비스 몫이라 값은 아무거나
         given(agentBriefingService.getBriefing(null))
-                .willReturn(new AgentBriefingResponse(today, AgentBriefingResponse.PREPARING, null, null, null));
+                .willReturn(new AgentBriefingResponse(today, AgentBriefingResponse.PREPARING, null, null, null, null));
 
         mockMvc.perform(get(URL).with(user("1").roles("USER")))
                 .andExpect(status().isOk());
@@ -99,13 +100,14 @@ class AgentBriefingControllerTest {
     void 배치_전이면_preparing_과_블록_null() throws Exception {
         LocalDate date = LocalDate.of(2026, 11, 19);
         given(agentBriefingService.getBriefing(date))
-                .willReturn(new AgentBriefingResponse(date, AgentBriefingResponse.PREPARING, null, null, null));
+                .willReturn(new AgentBriefingResponse(date, AgentBriefingResponse.PREPARING, null, null, null, null));
 
         mockMvc.perform(get(URL).param("date", "2026-11-19").with(user("1").roles("USER")))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.status").value("preparing"))
                 .andExpect(jsonPath("$.data.home").value(nullValue()))
                 .andExpect(jsonPath("$.data.cases").value(nullValue()))
-                .andExpect(jsonPath("$.data.overview").value(nullValue()));
+                .andExpect(jsonPath("$.data.overview").value(nullValue()))
+                .andExpect(jsonPath("$.data.weather").value(nullValue()));
     }
 }
