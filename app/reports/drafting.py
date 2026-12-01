@@ -343,6 +343,55 @@ FALLBACK_FACT_CHARS = 420
 SENTENCE_BREAK = re.compile(r"(?<=[.!?。])\s+")
 
 
+# 집계 수치의 뜻을 바꾸는 바로 앞뒤 말입니다. 원문과 문장 양쪽에서 같아야 합니다('300만 원 미만' ≠ '300만 원 이하',
+# '등 총 39건' ≠ '39건').
+STATISTIC_QUALIFIERS = ("미만", "이하", "이상", "초과", "최대", "최소", "평균", "누적", "약", "당", "연간", "월", "총", "등")
+PARTICLE_END = re.compile(r"(?:으로|에서|은|는|이|가|의|을|를|도|만|과|와|로|에)$")
+
+
+def _statistic_context(text, start, end):
+    """수치 앞뒤의 집계 말 집합과, 수치 바로 앞의 대상어(조사를 뗀 말)입니다."""
+
+    # 앞은 글자 수가 아니라 두 어절로 봅니다(조사 '가'·'는' 때문에 같은 말이 잘리지 않게).
+    before, after = " ".join(text[:start].split()[-2:]), text[end:end + 5].lstrip()
+    qualifiers = {word for word in STATISTIC_QUALIFIERS if word in before or after.startswith(word)}
+    words = [word for word in re.findall(r"[가-힣A-Za-z]+", text[max(0, start - 20):start]) if word not in STATISTIC_QUALIFIERS]
+    subject = PARTICLE_END.sub("", words[-1]) if words else ""
+    return qualifiers, subject
+
+
+def _statistics_as_quoted(clause, citations):
+    """문장의 집계 수치가 인용 원문과 같은 뜻으로 쓰였는지 봅니다. 문장 전체가 원문과 같으면 통과이고, 자기 말로 바꿔 쓴
+    문장은 수치마다 원문에서 같은 '숫자+단위'를 찾아 ① 앞뒤 집계 말(총·최대·미만 등)이 서로 같고 ② 수치 바로 앞 대상어가
+    원문의 그 수치 앞에도 있을 때만 통과입니다. 숫자는 맞지만 집계 대상·범위가 바뀐 문장('총 39건 위반' → '불법파견 39건',
+    '점검 대상 3개소' → '위반 사업장 3개소')은 막습니다."""
+
+    quotes = [" ".join(cite["quote"].split()) for cite in citations]
+
+    if any(clause in quote for quote in quotes):
+        return True
+
+    for match in STATISTIC.finditer(clause):
+        qualifiers, subject = _statistic_context(clause, match.start(), match.end())
+        number = re.compile(r"\s*".join(map(re.escape, re.sub(r"\s+", "", match.group(0)))))
+
+        def same_meaning(quote):
+            for found in number.finditer(quote):
+                quote_qualifiers, _ = _statistic_context(quote, found.start(), found.end())
+                window = re.sub(r"\s+", "", quote[max(0, found.start() - 15):found.start()])
+                if quote_qualifiers == qualifiers and (not subject or subject[:2] in window):
+                    return True
+            return False
+
+        if not any(same_meaning(quote) for quote in quotes):
+            return False
+
+    return True
+
+
+PRESS_SUBTITLE = re.compile(r"^[-－–]\s+[^\n]{2,120}?\s+[-－–](?=\s)")
+
+
 def _whole_sentences(text, limit=FALLBACK_FACT_CHARS):
     """원문 발췌에서 완결된 문장만 앞에서부터 limit자 안으로 고릅니다. 문장 중간에서 자르거나 '…'를 붙이지 않습니다.
 
@@ -350,6 +399,9 @@ def _whole_sentences(text, limit=FALLBACK_FACT_CHARS):
     """
 
     text = text.strip().strip("…").strip()
+    # 보도자료 첫머리의 부제('- 2027년도 예산 39억 원 반영, 내년 3월부터 본격 시행 -')는 문장이 아니라 빼고 본문부터 씁니다.
+    while (subtitle := PRESS_SUBTITLE.match(text)) and len(text) > subtitle.end():
+        text = text[subtitle.end():].lstrip()
     sentences = [part for part in SENTENCE_BREAK.split(text) if part]
 
     if len(sentences) > 1 and not re.search(r"[.!?。]$", sentences[-1]):
@@ -546,7 +598,7 @@ def _validate_entry(entry, item):
             for clause in re.split(r"[\n;]+|(?<!\d)\.(?!\d)|\.(?=\s)", text):
                 clause = " ".join(clause.strip().split())
 
-                if STATISTIC.search(clause) and not any(clause in cite["quote"] for cite in citations):
+                if STATISTIC.search(clause) and not _statistics_as_quoted(clause, citations):
                     raise ReportDraftError(f"{item_id}번 {field}의 수치와 집계 항목이 인용 원문의 표현과 다릅니다.")
 
     for field, text, citations in fields:
