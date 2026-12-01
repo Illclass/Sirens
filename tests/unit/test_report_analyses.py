@@ -282,6 +282,22 @@ class RenderTests(unittest.TestCase):
             self.assertNotIn(hidden, markup)
         self.assertNotIn("교안 수정", markup)
 
+    def test_law_changes_show_only_what_changed_without_current_text(self):
+        bundle, _ = bundle_with({})
+        result = law_output()["analysis"]
+        result["changes"] = [{"what": "제27조", "before": "교육 면제 없음", "after": "교육시간 면제 신설",
+                              "evidence_ids": ["doc:1105"]}]
+        bundle["analyses"] = {INCIDENT: {"kind": "law", "result": result, "sources": {}, "comparison_basis": "신구조문대비표"}}
+
+        markup = render_daily_report(bundle, "M6")
+
+        self.assertIn("<strong>제27조</strong>", markup)
+        self.assertIn("교육시간 면제 신설", markup)
+        # 현행·개정을 나란히 두지 않습니다.
+        self.assertNotIn("교육 면제 없음", markup)
+        self.assertNotIn('<span class="report-sub-label">현행</span>', markup)
+        self.assertNotIn("현행 문구는 싣지 못했습니다", markup)
+
     def test_page_budget_reduces_detail_by_whole_items(self):
         bundle, _ = bundle_with({INCIDENT: incident_output()})
 

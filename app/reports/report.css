@@ -302,7 +302,20 @@ html, body { margin: 0; background: #fff; }
 .report-sheet .report-changes strong { display: block; font-weight: 600; }
 .report-sheet .report-changes .report-change-row { display: block; margin-top: 4px; }
 .report-sheet .report-changes .report-change-row .report-sub-label { display: inline-block; min-width: 2.6em; margin: 0 6px 0 0; }
-.report-sheet .report-changes li.report-change-note { list-style: none; margin-left: -1.2em; color: #555; font-size: 12.5px; }
+.report-sheet .report-changes .report-change-row { color: #333; }
+/* 입법·행정예고 '주요내용' 원문: 장(소제목)마다 바뀌는 사항을 한 줄씩. 신설·삭제는 작은 표시로 앞에 둡니다. */
+.report-sheet .report-original { margin-top: 12px; }
+.report-sheet .report-original > .report-sub-label { display: block; margin-bottom: 4px; }
+.report-sheet .report-original-list { margin: 0; padding: 0; list-style: none; }
+.report-sheet .report-original-list > li + li { margin-top: 10px; }
+.report-sheet .report-original-heading { display: block; font-weight: 600; margin-bottom: 2px; }
+.report-sheet .report-original-list ul { margin: 0; padding-inline-start: 1.2em; }
+.report-sheet .report-original-list ul li + li { margin-top: 3px; }
+.report-sheet .report-original-tag {
+  display: inline-block; margin-right: 6px; padding: 0 6px; border-radius: 4px; font-size: 11px; font-weight: 600;
+  line-height: 1.6; color: var(--t-blue); background: var(--t-soft-blue); vertical-align: 1px;
+}
+.report-sheet .report-original-list li.report-original-note { list-style: none; margin-left: -1.2em; color: #555; font-size: 12.5px; }
 /* 통계는 기간별 한 줄씩이라 줄 사이를 좁게 둡니다. */
 .report-sheet .report-entry-data .report-stats p + p { margin-top: 2px; }
 .report-sheet .report-entry-data .report-stats + .report-stats { margin-top: var(--paragraph-gap); }
