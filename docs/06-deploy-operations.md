@@ -69,6 +69,27 @@ GitHub(main 푸시) ─▶ GitHub Actions
 2. 사이렌 배치 실행 요약에서 `status`, `news`, `standalone_news`, `verdict_news` 상태를 확인합니다.
 3. 일일 리포트 실행 폴더의 `run.json`에서 단계별 상태와 `store` 결과(`stored`·`updated`)를 확인합니다.
 4. 백엔드 화면(또는 DB `report` 테이블)에서 그날 `DAILY` 1건과 리포트가 있는 분야의 `CUSTOM` 행을 확인합니다. 분야 행이 없는 날은 '오늘 리포트 없음'이 정상입니다.
+5. Loki의 일일 리포트 완료 로그(`job=daily-report`)에서 새 기능 필드를 확인합니다.
+
+### 일일 리포트 완료 로그의 새 기능 필드
+완료 메시지는 `일일 리포트 배치 완료 (date=…, status=…, store=…, agent=…, pdf=…, publish=…, …s)`이고, `steps`에 단계별 필드가 붙습니다. 원문 오류·사이렌 ID·기사 제목은 남기지 않고, 정해진 값과 건수만 남깁니다.
+
+| 단계 | 필드 | 값 |
+|---|---|---|
+| `agent_briefing` | `status` | `done`·`reused`·`failed`·`skipped`(DB 없음) |
+| | `new_cases`, `cases` | 그날 새 사이렌 수, 블록에 실린 사고 보고서 수 |
+| | `sources` | `cases`·`overview`·`weather`마다 `new`(새로 씀)·`same_day`·`previous`(직전 재사용)·`expired`(7일 지나 안 실음)·`none` |
+| | `errors`, `error_types` | 실패 건수와 예외 유형(예: `APITimeoutError`). 대상별 원문은 run.json `error_details`에만 |
+| | `archive_notes` | 아카이빙 핵심 분석용 세 줄 요약을 만든 사고 수 |
+| | `weather_today` | `ok`(기상청 예보 받음)·`failed`(17개 시도 모두 실패)·`skipped`(키 없음·과거 날짜)·`none` |
+| | `weather_checked`, `weather_flagged`, `weather_hazards` | 예보를 받은 시도 수, 대비 항목이 있는 시도 수, 걸린 항목 코드(`heavy_snow`·`cold` 등) |
+| | `weather_error_type` | 기상청 조회 실패 유형(예: `JSONDecodeError`는 대개 인코딩 키 입력) |
+| `home_summary` | `insight` | 오늘의 인사이트 종류: `weekly_rise`·`cluster`·`link`·`penalty`·`season`·`none` |
+| `store` | `archive_notes` | 실제로 채운 사이렌 `content.analysis` 수(이미 있으면 채우지 않음) |
+
+경고 로그: `경고: 에이전트 브리핑 일부를 만들지 못했습니다.`(+`error_type`), `경고: 오늘 기상청 예보를 받지 못했습니다.`(+`error_type`).
+
+보도자료 과거 수집(`scripts.moel.press.run --since 날짜`)은 MOEL 로그의 `press` 요약에 `since`가 붙습니다.
 
 ## 7. 장애 대응
 
@@ -79,3 +100,5 @@ GitHub(main 푸시) ─▶ GitHub Actions
 | 리포트가 화면에 없음 | 해당 날짜 `run_daily --store` 실행 여부와 `run.json`의 `store` 결과 |
 | 모델 호출이 429 `insufficient_quota` | OpenAI 조직의 선불 잔액. 사내 잔액 사이트와 다를 수 있어 조직·프로젝트·요청 ID로 관리자에게 확인 |
 | 배포 단계 실패 | 러너의 AWS 역할(OIDC)과 크론잡 이름 |
+| 에이전트 날씨 `weather_today=failed` | `KMA_SERVICE_KEY`가 디코딩 키인지(인코딩 키면 `JSONDecodeError`), 공공데이터포털 활용신청 승인 여부 |
+| 에이전트 `sources.cases=expired`가 며칠째 | 사이렌 수집 배치가 멈췄는지(새 사이렌이 7일 넘게 없음) |

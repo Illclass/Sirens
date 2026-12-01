@@ -362,8 +362,10 @@ def store_daily_report(connection, folder, *, pdf_keys=None):
 
         # 그날 새로 쓴 에이전트 사고 보고서의 세 줄 요약(같은 작업 사고·재해조사 반복 원인·관련 법령)으로
         # 사이렌 아카이빙 '핵심 분석'을 채웁니다. 사고는 담당자 리포트 심층 분석 대상이 아니라 이 경로로만 채워집니다.
+        archived = 0
+
         for siren_id, note in archive_notes(agent, bundle["period"]["end"]):
-            filled += connection.execute(
+            archived += connection.execute(
                 """
                 UPDATE public.content c SET analysis = %s
                 FROM public.sirens s
@@ -377,4 +379,5 @@ def store_daily_report(connection, folder, *, pdf_keys=None):
     status = "stored" if "stored" in statuses else "updated" if "updated" in statuses else "exists"
 
     return {"status": status, "report_id": report_id, "custom_reports": {code: id_ for code, (id_, _) in results.items()},
-            "paragraphs": len(paragraphs), "contents": content_count, "assignments": assigned, "analyses": filled}
+            "paragraphs": len(paragraphs), "contents": content_count, "assignments": assigned, "analyses": filled,
+            "archive_notes": archived}

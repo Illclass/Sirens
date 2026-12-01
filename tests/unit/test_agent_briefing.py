@@ -316,6 +316,19 @@ class AgentBriefingTests(unittest.TestCase):
         self.assertEqual(order, ["forecast", "db"])
         self.assertEqual(status, "done")
 
+    def test_weather_log_summarises_todays_forecast_without_raw_text(self):
+        from scripts.reports.run_daily import weather_log
+
+        ok = {"today": {"checked": 17, "provinces": [{"province": "강원", "hazards": ["heavy_snow", "cold"]},
+                                                       {"province": "경북", "hazards": ["cold"]}]}}
+
+        self.assertEqual(weather_log(ok), {"weather_today": "ok", "weather_checked": 17, "weather_flagged": 2,
+                                           "weather_hazards": ["cold", "heavy_snow"]})
+        self.assertEqual(weather_log({"today": None, "today_error": "기상청 예보를 한 시도도 받지 못했습니다(Timeout)."}),
+                         {"weather_today": "failed", "weather_error": "기상청 예보를 한 시도도 받지 못했습니다(Timeout)."})
+        self.assertEqual(weather_log({"today": None}), {"weather_today": "skipped"})
+        self.assertEqual(weather_log({}), {"weather_today": "none"})
+
     def test_store_puts_agent_blocks_in_the_daily_report_only(self):
         bundle = shared_bundle()
 
@@ -331,7 +344,8 @@ class AgentBriefingTests(unittest.TestCase):
             connection = MagicMock()
             connection.execute.side_effect = lambda sql, params=(): MagicMock(
                 fetchone=MagicMock(return_value=None if "FOR UPDATE" in sql else (1,)), rowcount=0)
-            store_daily_report(connection, folder)
+            stored = store_daily_report(connection, folder)
+            self.assertIn("archive_notes", stored)
             saved = {(call.args[1][0], call.args[1][2]): json.loads(call.args[1][6])
                      for call in connection.execute.call_args_list if "INSERT INTO public.report (" in call.args[0]}
             archive = [call.args[1] for call in connection.execute.call_args_list

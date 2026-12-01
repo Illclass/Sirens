@@ -36,7 +36,7 @@ from openai import OpenAIError
 
 from app.paths import DATA_DIR, ENV_FILE
 from app.agents.daily import _connect as connect_read_only
-from app.reports.agent_briefing import AGENT_FILE, build_agent_briefing, read_agent_file
+from app.reports.agent_briefing import AGENT_FILE, archive_notes, build_agent_briefing, read_agent_file
 from app.reports.agent_generation import build_case_report
 from app.reports.agent_overview import build_overview
 from app.reports.agent_weather import build_weather_guide
@@ -270,7 +270,7 @@ def write_home_summary(folder, evidence, report, model):
             temporary = path.with_suffix(".json.tmp")
             temporary.write_text(json.dumps(previous, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
             temporary.replace(path)
-        return "reused", {"output": str(path)}
+        return "reused", {"output": str(path), "insight": (source.get("insight") or {}).get("kind") or "none"}
 
     try:
         result, status, detail = generate_home_summary(source, model=model), "done", {}
@@ -283,7 +283,30 @@ def write_home_summary(folder, evidence, report, model):
     temporary = path.with_suffix(".json.tmp")
     temporary.write_text(json.dumps(result, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     temporary.replace(path)
-    return status, {"output": str(path), "issues": len(result["issues"]), **detail}
+    insight = (result["source"].get("insight") or {}).get("kind") or "none"
+    return status, {"output": str(path), "issues": len(result["issues"]), "insight": insight, **detail}
+
+
+def weather_log(weather):
+    """배치 로그용 오늘 날씨 요약입니다. 값은 정해진 짧은 글자·건수만 씁니다(원문 오류는 run.json에만).
+
+    weather_today: ok(예보 받음) · failed(17개 시도 모두 실패) · skipped(키 없음·과거 날짜) · none(날씨 블록 없음)
+    """
+
+    if not weather:
+        return {"weather_today": "none"}
+
+    today = weather.get("today")
+
+    if today:
+        return {"weather_today": "ok", "weather_checked": today.get("checked", 0),
+                "weather_flagged": len(today.get("provinces") or []), "weather_hazards":
+                    sorted({code for item in today.get("provinces") or [] for code in item.get("hazards", [])})}
+
+    if weather.get("today_error"):
+        return {"weather_today": "failed", "weather_error": weather["today_error"]}
+
+    return {"weather_today": "skipped"}
 
 
 def write_agent_briefing(folder, report_date, model, workers, database_url=None, *, case_writer=build_case_report,
@@ -330,8 +353,10 @@ def write_agent_briefing(folder, report_date, model, workers, database_url=None,
     temporary.write_text(json.dumps(result, ensure_ascii=False, indent=2, default=str) + "\n", encoding="utf-8")
     temporary.replace(path)
     cases = result["blocks"]["cases"]
+    weather = result["blocks"].get("weather") or {}
     detail = {"output": str(path), "new_cases": result["new_cases"], "sources": result["sources"],
-              "cases": sum(len(group["cases"]) for group in cases["groups"]) if cases else 0}
+              "cases": sum(len(group["cases"]) for group in cases["groups"]) if cases else 0,
+              "archive_notes": len(archive_notes(result, result["target_date"])), **weather_log(weather)}
 
     if result["errors"]:
         # run.json에는 대상별 원문(error_details)을, 배치 로그에는 건수와 예외 유형만 남깁니다.
@@ -532,6 +557,11 @@ def run_day(args, folder):
             reason = (", ".join(detail["error_types"]) if detail.get("error_types")
                       else _stderr_error_tag(detail) if is_json_logging() else detail.get("error"))
             print(f"경고: 에이전트 브리핑 일부를 만들지 못했습니다. ({reason})", file=sys.stderr)
+
+        if detail.get("weather_today") == "failed":
+            # 키 오입력·기상청 장애를 바로 알 수 있게 따로 경고합니다(오늘 날씨 칸은 비움).
+            reason = _stderr_error_tag(detail["weather_error"]) if is_json_logging() else detail["weather_error"]
+            print(f"경고: 오늘 기상청 예보를 받지 못했습니다. ({reason})", file=sys.stderr)
 
     # 4) PDF(선택). 분석이 미완료면 발행용 인쇄를 보류합니다.
     store_deferred = args.store and not args.no_analysis and analysis_pending(result)
