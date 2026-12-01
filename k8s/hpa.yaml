@@ -1,6 +1,6 @@
 # ==========================================================
 # 웹 · API 2종 HorizontalPodAutoscaler (Redis 단일 인스턴스는 제외)
-# - 현재: min 1 / max 2 (추후 4x8 쿼터 적용 후 min 2 / max 3 전환 가능)
+# - 4x8 쿼터 기준: max 3 고정 (min은 scale-schedule.yml이 평일 9-6=2, 야간·주말=1로 자동 전환)
 # ==========================================================
 apiVersion: autoscaling/v2
 kind: HorizontalPodAutoscaler
@@ -15,7 +15,7 @@ spec:
     kind: Deployment
     name: spring-deploy
   minReplicas: 1
-  maxReplicas: 2
+  maxReplicas: 3
   metrics:
     - type: Resource
       resource:
@@ -50,7 +50,7 @@ spec:
     kind: Deployment
     name: react-deploy
   minReplicas: 1
-  maxReplicas: 2
+  maxReplicas: 3
   metrics:
     - type: Resource
       resource:
