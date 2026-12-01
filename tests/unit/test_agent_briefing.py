@@ -115,8 +115,9 @@ class AgentBriefingTests(unittest.TestCase):
         self.assertEqual(cases[1]["illustration"]["matched_by"], "cause_object")
         self.assertIsNone(previous[CASES_KIND]["groups"][0]["cases"][0]["illustration"])
 
-    def test_previous_bundle_recovers_illustration_from_siren_title_after_address_is_restored(self):
-        original_case = {**siren("old"), "cause_object": "이동식비계", "title": "이동식비계에서 떨어짐"}
+    def test_previous_bundle_restores_the_first_chosen_illustration_after_address_is_restored(self):
+        # 실제 사이렌 제목은 카드 파일 이름이라 장비 단어가 없습니다. 처음 고른 그림은 illustration_code로 되살립니다.
+        original_case = {**siren("old"), "cause_object": "이동식비계", "title": "(261113)중대재해 발생 알림(1)_건설001"}
         written_report = {"title": "작업 중 떨어짐", "summary": [{"text": "작업자가 떨어졌습니다."}]}
         with patch.dict("os.environ", {"ILLUSTRATION_BASE_URL": "https://old.test"}):
             original = agent_briefing.case_entry(original_case, {**written(original_case, None), "report": written_report})
@@ -126,6 +127,7 @@ class AgentBriefingTests(unittest.TestCase):
         with patch.dict("os.environ", {"ILLUSTRATION_BASE_URL": ""}):
             hidden = Briefing([], previous).run()["blocks"]["cases"]
         self.assertIsNone(hidden["groups"][0]["cases"][0]["illustration"])
+        self.assertEqual(hidden["groups"][0]["cases"][0]["illustration_code"], "mobile_scaffold")
 
         with patch.dict("os.environ", {"ILLUSTRATION_BASE_URL": "https://new.test"}):
             briefing = Briefing([], {CASES_KIND: json.loads(json.dumps(hidden))})

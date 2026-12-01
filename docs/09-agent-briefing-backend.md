@@ -74,7 +74,8 @@ WHERE r.report_type = 'DAILY' AND r.domain_code IS NULL AND r.report_date = :dat
 | `region`, `industry` | `"울산 울주군"`, `"기타업"` | 지역, 업종 |
 | `deaths`, `injuries` | `1`, `1` | 사망자·부상자 수(사고 설명에서 추출) |
 | `published_date` | `"2026-11-17"` | 사이렌 게시일 |
-| `illustration` | `{"code": "scaffold", "name": "비계 발판 떨어짐", "url": "https://…/illustrations/scaffold-v1.webp", "matched_by": "cause_object"}` | 사고 그림. 미리 만든 44장 중 배치가 고른 것(기인물 → 사고 설명의 작업 단어 → 재해유형별 기본 → 일반 순). `url`을 그대로 `<img>`에 쓰세요. 그림 주소 설정(`ILLUSTRATION_BASE_URL`)이 없거나 이전에 만든 보고서면 `null`이고, 그때는 그림 자리를 숨깁니다. AI 표시는 붙이지 않습니다. |
+| `illustration` | `{"code": "scaffold", "name": "비계 발판 떨어짐", "url": "https://…/illustrations/scaffold-v1.webp", "matched_by": "cause_object"}` | 사고 그림. 미리 만든 44장 중 배치가 고른 것(기인물 → 사고 설명의 작업 단어 → 재해유형별 기본 → 일반 순). `url`을 그대로 `<img>`에 쓰세요. 그림 주소 설정(`ILLUSTRATION_BASE_URL`)이 없으면 `null`이고, 그때는 그림 자리를 숨깁니다. AI 표시는 붙이지 않습니다. |
+| `illustration_code` | `"scaffold"` | 배치가 고른 그림 이름. 주소가 없어도 늘 남겨, 나중에 주소가 생기면 같은 그림을 되살릴 때 씁니다. 화면에서는 쓰지 않습니다. |
 | `headline_mode` | `"severe"` | 헤드라인 방식: `finding`(핵심 발견) · `risk`(위험 지점·조치) · `severe`(한 번 나면 큰 유형) |
 | `report` | | 보고서 본문(아래) |
 | `statistics` | | 통계 칸(아래). 공식 통계 유형이 없으면 `null` |

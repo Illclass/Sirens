@@ -2,7 +2,8 @@
 import unittest
 from pathlib import Path
 
-from app.reports.agent_illustrations import ILLUSTRATIONS, TYPE_DEFAULTS, choose_illustration, illustration_for
+from app.reports.agent_illustrations import (ILLUSTRATIONS, TYPE_DEFAULTS, choose_illustration, illustration_fields,
+                                             illustration_for, refresh_illustration)
 
 BASE = "https://cdn.example.test/illustrations/"
 
@@ -34,6 +35,17 @@ class IllustrationTests(unittest.TestCase):
         value = illustration_for(case(cause_object="사다리", accident_type="떨어짐"), base_url=BASE)
         self.assertEqual(value, {"code": "ladder", "name": "사다리 떨어짐", "url": BASE + "ladder-v1.webp",
                                  "matched_by": "cause_object"})
+
+    def test_code_is_kept_without_address_and_restores_the_same_picture(self):
+        fields = illustration_fields(case(cause_object="지게차", accident_type="깔림·뒤집힘"), base_url="")
+        self.assertEqual(fields, {"illustration_code": "forklift_tipover", "illustration": None})
+        # 저장된 값만으로는 다른 그림이 골라질 항목이라도 코드가 있으면 처음 그림으로 되살립니다.
+        entry = {"accident_type": "깔림·뒤집힘", "report": {"title": "작업 중 사고"}, **fields}
+        restored = refresh_illustration(entry, base_url=BASE)
+        self.assertEqual(restored["illustration"]["url"], BASE + "forklift_tipover-v1.webp")
+        self.assertEqual(restored["illustration"]["matched_by"], "stored")
+        self.assertIsNone(refresh_illustration(restored, base_url="")["illustration"])
+        self.assertEqual(refresh_illustration(restored, base_url="")["illustration_code"], "forklift_tipover")
 
     def test_every_default_and_file_name_is_in_the_set(self):
         codes = {item["code"] for item in ILLUSTRATIONS}

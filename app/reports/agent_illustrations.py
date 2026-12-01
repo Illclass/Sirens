@@ -52,41 +52,54 @@ def choose_illustration(case):
     return (_BY_CODE[code], "accident_type") if code else (_BY_CODE[GENERAL], "general")
 
 
+def _base(base_url):
+    return (base_url if base_url is not None else os.getenv(BASE_URL_ENV, "")).strip().rstrip("/")
+
+
+def _value(item, matched_by, base):
+    return {"code": item["code"], "name": item["name"], "url": f"{base}/{item['file']}", "matched_by": matched_by}
+
+
 def illustration_for(case, base_url=None):
     """블록에 실을 그림 값 {"code", "name", "url", "matched_by"} 또는 None(기본 주소가 없을 때)입니다."""
 
-    base_url = (base_url if base_url is not None else os.getenv(BASE_URL_ENV, "")).strip()
+    base = _base(base_url)
 
-    if not base_url:
+    if not base:
         return None
 
     item, matched_by = choose_illustration(case)
-    return {"code": item["code"], "name": item["name"], "url": f"{base_url.rstrip('/')}/{item['file']}",
-            "matched_by": matched_by}
+    return _value(item, matched_by, base)
+
+
+def illustration_fields(case, base_url=None):
+    """사고 항목에 넣을 그림 필드입니다. illustration_code는 주소가 없어도 늘 남겨, 나중에 주소가 생기면
+    처음 고른 그림(기인물까지 보고 고른 것)을 그대로 되살립니다. illustration은 주소가 있을 때만 채웁니다."""
+
+    item, matched_by = choose_illustration(case)
+    base = _base(base_url)
+    return {"illustration_code": item["code"], "illustration": _value(item, matched_by, base) if base else None}
 
 
 def refresh_illustration(entry, base_url=None):
     """저장해 둔 사고 항목(블록의 cases[])의 그림을 지금 기본 주소로 다시 붙입니다.
 
-    이미 고른 그림이 있으면 그 그림을 그대로 쓰고 주소만 새로 만듭니다(처음엔 기인물까지 보고 골랐으므로).
-    그림이 없던 항목(주소가 없던 때 만든 보고서)은 저장된 값만으로 고릅니다. 기인물·사고 설명은 저장돼 있지 않아
-    원본 사이렌 제목과 보고서 제목·사고 개요를 함께 봅니다.
+    처음 고른 그림(illustration_code, 없으면 illustration.code)이 있으면 그 그림을 그대로 쓰고 주소만 새로 만듭니다.
+    둘 다 없는 옛 항목만 저장된 값(재해유형, 보고서 제목·사고 개요)으로 다시 고릅니다.
     """
 
-    base_url = (base_url if base_url is not None else os.getenv(BASE_URL_ENV, "")).strip()
-
-    if not base_url:
-        return {**entry, "illustration": None}
-
+    base = _base(base_url)
     current = entry.get("illustration") or {}
-    item = _BY_CODE.get(current.get("code"))
+    item = _BY_CODE.get(entry.get("illustration_code") or current.get("code"))
 
-    if item:
-        return {**entry, "illustration": {**current, "name": item["name"],
-                                          "url": f"{base_url.rstrip('/')}/{item['file']}"}}
+    if item is None:
+        report = entry.get("report") or {}
+        summary = " ".join(sentence.get("text", "") for sentence in report.get("summary") or [])
+        titles = " ".join(filter(None, (entry.get("title"), report.get("title"))))
+        item, matched_by = choose_illustration({"accident_type": entry.get("accident_type"), "title": titles,
+                                                "description": summary})
+    else:
+        matched_by = current.get("matched_by") if current.get("code") == item["code"] else "stored"
 
-    report = entry.get("report") or {}
-    summary = " ".join(sentence.get("text", "") for sentence in report.get("summary") or [])
-    titles = " ".join(filter(None, (entry.get("title"), report.get("title"))))
-    case = {"accident_type": entry.get("accident_type"), "title": titles, "description": summary}
-    return {**entry, "illustration": illustration_for(case, base_url=base_url)}
+    return {**entry, "illustration_code": item["code"],
+            "illustration": _value(item, matched_by or "stored", base) if base else None}
