@@ -126,6 +126,7 @@ function ArrowText({ children }) {
 
 // Step 2 · 같은 분기 통계 대조
 function QuarterContrast({ data = quarterContrastSample }) {
+  if (!data.years?.length) return null;
   const latest = data.years.at(-1);
   const peak = Math.max(...data.years.map(row => row.value), 1);
   return <section className="season-report">
@@ -146,6 +147,7 @@ const chartCard = { border: "1px solid var(--report-rule, #e6e3ef)", borderRadiu
 // 분기별 꺾은선(작은 크기): 같은 분기끼리 전년과 겹쳐 보고, 아직 오지 않은 분기는 점선과 전망 범위 띠로 보여 준다.
 function QuarterlyTrendChart({ data }) {
   const { labels, previous, current, forecast } = data;
+  if (!labels?.length || !previous?.values?.length || !current?.values?.length) return null;
   const W = 520, H = 170, L = 34, R = 14, T = 22, B = 30, step = 20;
   const all = [...previous.values, ...current.values, forecast?.low, forecast?.high].filter(Number.isFinite);
   const min = Math.floor((Math.min(...all) - 5) / step) * step;
@@ -181,6 +183,7 @@ function QuarterlyTrendChart({ data }) {
 
 // 올해 흐름 그래프: 가운데 선을 기준으로 줄어든 쪽은 파랑 ▼, 늘어난 쪽은 빨강 ▲로 그린다.
 function DeltaBars({ data, bare = false }) {
+  if (!data.items?.length) return null;
   const peak = Math.max(...data.items.map(item => Math.abs(item.value)), 1);
   return <figure style={bare ? { margin: 0 } : { ...chartCard, marginInline: 0 }}>
     {!bare && <h3 style={{ margin: "0 0 4px", fontSize: 16 }}>{data.title}</h3>}
@@ -190,13 +193,14 @@ function DeltaBars({ data, bare = false }) {
     </div>
     {data.items.map(item => {
       const up = item.value > 0;
-      const color = up ? "#e5484d" : "#2f6fe4";
+      const flat = !item.value;
+      const color = flat ? "#8a849c" : up ? "#e5484d" : "#2f6fe4";
       const width = Math.abs(item.value) / peak * 28;
       const side = up ? "left" : "right";
-      const text = `${up ? "▲" : "▼"}${Math.abs(item.value)}${data.unit}`;
+      const text = flat ? "변화 없음" : `${up ? "▲" : "▼"}${Math.abs(item.value)}${data.unit}`;
       return <div key={item.label} style={{ display: "grid", gridTemplateColumns: "minmax(96px, 150px) minmax(0, 1fr)", alignItems: "center", margin: "9px 0", fontSize: 14 }}>
-        <span>{item.label}</span>
-        <span style={{ position: "relative", height: 22 }} role="img" aria-label={`${item.label} ${up ? "증가" : "감소"} ${Math.abs(item.value)}${data.unit}`}>
+        <span className="delta-label">{item.label}</span>
+        <span style={{ position: "relative", height: 22 }} role="img" aria-label={flat ? `${item.label} 변화 없음` : `${item.label} ${up ? "증가" : "감소"} ${Math.abs(item.value)}${data.unit}`}>
           <i style={{ position: "absolute", left: "50%", top: -4, bottom: -4, width: 1, background: "#bbb" }}/>
           <b style={{ position: "absolute", top: 3, height: 16, borderRadius: 3, background: color, width: width + "%", [side]: "50%" }}/>
           <span style={{ position: "absolute", top: 0, lineHeight: "22px", fontSize: 13, fontWeight: 700, color, whiteSpace: "nowrap", [side]: `calc(50% + ${width}% + 6px)` }}>{text}</span>
