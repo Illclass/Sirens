@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 576">
+  <defs>
+    <radialGradient id="arc" gradientUnits="userSpaceOnUse" cx="450" cy="172" r="400">
+      <stop offset=".71" stop-color="white" stop-opacity="0"/>
+      <stop offset=".75" stop-color="white" stop-opacity=".16"/>
+      <stop offset=".79" stop-color="white" stop-opacity=".94"/>
+      <stop offset=".83" stop-color="white"/>
+      <stop offset=".91" stop-color="white" stop-opacity=".35"/>
+      <stop offset="1" stop-color="white" stop-opacity="0"/>
+    </radialGradient>
+    <mask id="arc-mask" maskUnits="userSpaceOnUse" x="0" y="0" width="900" height="576">
+      <rect width="900" height="576" fill="url(#arc)"/>
+    </mask>
+    <linearGradient id="ink" gradientUnits="userSpaceOnUse" x1="90" x2="810" y1="0" y2="0">
+      <stop stop-color="#f3bccb"/>
+      <stop offset=".28" stop-color="#dfc4df"/>
+      <stop offset=".56" stop-color="#e6e3f6"/>
+      <stop offset=".77" stop-color="#ccd9f5"/>
+      <stop offset="1" stop-color="#9ac9f5"/>
+    </linearGradient>
+    <pattern id="dots" width="6.8" height="6.8" patternUnits="userSpaceOnUse">
+      <circle cx="3.4" cy="3.4" r=".72" fill="white" opacity=".55"/>
+    </pattern>
+  </defs>
+  <g mask="url(#arc-mask)">
+    <rect width="900" height="576" fill="url(#ink)"/>
+    <rect width="900" height="576" fill="url(#dots)"/>
+  </g>
+</svg>

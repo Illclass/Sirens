@@ -20,9 +20,9 @@ export const collectionDigest = {
 };
 export const sourceColors = {
   뉴스: "#3617ce",
-  법령: "#4AA66F",
-  사이렌: "#4a9be0",
-  고용노동부: "#E9B24A",
+  법령: "#BC3279",
+  사이렌: "#7925A3",
+  고용노동부: "#FF404E",
 };
 export const cases = [
   { id: 53, city: "양주" },

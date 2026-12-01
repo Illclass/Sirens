@@ -545,10 +545,10 @@ body
 #app .detail-return:hover {background:transparent;text-decoration:underline;text-underline-offset:3px}
 #app .detail-return:focus-visible {outline:2px solid #444e88;outline-offset:2px}
 
-.workspace-footer {display:grid;grid-template-columns:1fr auto;align-items:start;gap:10px 24px;width:calc(100% - 40px);max-width:1540px;box-sizing:border-box;margin:36px auto 0;padding:22px 0 26px;border-top:1px solid #dce0e7;color:#505568;font-size:13px}
+.workspace-footer {display:grid;grid-template-columns:1fr auto;align-items:start;gap:10px 24px;width:100%;box-sizing:border-box;margin:36px 0 0;padding:22px max(20px, calc((100% - 1540px) / 2)) 26px;border-top:1px solid #dce0e7;color:#505568;font-size:13px}
 .workspace-footer .wf-info strong {color:#1b2340;font-size:15px;font-weight:800;letter-spacing:.02em}
 .workspace-footer .wf-info p {margin:6px 0 0;color:#6b7186;line-height:1.6}
-.workspace-footer .wf-copy {grid-column:1/-1;padding-top:12px;border-top:1px solid #eef0f4;color:#8a90a2;font-size:12px}
+.workspace-footer .wf-copy {grid-column:1/-1;padding-top:4px;color:#666b7a;font-size:12px}
 @media (max-width:640px) {.workspace-footer {grid-template-columns:1fr}}
 .workspace-footer nav {display:flex;flex-wrap:wrap;gap:18px}
 .workspace-footer a {display:inline-flex;align-items:center;min-height:44px;color:inherit;text-decoration:none}
@@ -1267,17 +1267,52 @@ body
 #root #app .mail-compact:hover > span:last-child { color: var(--sir-accent); }
 
 /* 달력: 연·월 선택 */
+.home-calendar { --calendar-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%235c6072' stroke-width='1.5'/%3E%3C/svg%3E"); }
 #root #app .home-calendar h2 {
-  display: flex;
-  justify-content: space-between;
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
   align-items: center;
 }
+#root #app .home-calendar .calendar-month-nav {
+  grid-column: 2;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+#root #app .home-calendar .calendar-step {
+  min-width: 32px;
+  min-height: 32px;
+  border: 0;
+  background: transparent;
+  color: #514561;
+  display: inline-grid;
+  place-items: center;
+  padding: 0;
+  cursor: pointer;
+}
+#root #app .home-calendar .calendar-step::before {
+  content: "";
+  width: 10px;
+  height: 6px;
+  background: var(--calendar-chevron) center / contain no-repeat;
+  transform: rotate(-90deg);
+}
+#root #app .home-calendar .calendar-step:first-child::before {
+  transform: rotate(90deg);
+}
+#root #app .calendar-step:focus-visible { outline: 2px solid var(--sir-accent); }
+#root #app .home-calendar .calendar-select:not(.calendar-year) {
+  background-image: none;
+  padding-inline: 2px;
+  text-align: center;
+}
+#root #app .home-calendar .calendar-year { justify-self: end; }
 #root #app .calendar-select {
   appearance: none;
   -webkit-appearance: none;
   border: 0;
   border-radius: 6px;
-  background: transparent url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%235c6072' stroke-width='1.5'/%3E%3C/svg%3E") no-repeat right 4px center;
+  background: transparent var(--calendar-chevron) no-repeat right 4px center;
   padding: 2px 18px 2px 4px;
   font: inherit;
   font-size: 18px;
@@ -1285,6 +1320,19 @@ body
   color: var(--sir-ink);
   cursor: pointer;
 }
+#root #app .calendar-options {
+  position: fixed; inset: auto; margin: 0; box-sizing: border-box; width: 84px;
+  max-height: 106px; overflow-y: auto; overscroll-behavior-y: contain; padding: 4px; border: 1px solid #e6e3ec;
+  border-radius: 8px; background: white; box-shadow: 0 4px 12px rgb(36 21 56 / 9%);
+}
+#root #app .calendar-options button {
+  display: block; position: relative; width: 100%; height: 32px; padding: 0 6px 0 17px;
+  border: 0; border-radius: 4px; background: transparent; color: #424242;
+  line-height: 1; font-family: inherit; font-size: 14px; font-weight: 400;
+}
+#root #app .calendar-options button[aria-pressed=true]::before { content: "✓"; position: absolute; left: 5px; }
+#root #app .calendar-options button:is(:hover,:focus-visible) { background: #f3f3f5; }
+#root #app .calendar-options button:focus-visible { outline: 1px solid #686874; outline-offset: -1px; }
 #root #app .calendar-select.calendar-year { font-size: 14px; font-weight: 400; color: var(--sir-muted); }
 #root #app .calendar-select:hover { background-color: rgb(37 42 61 / 6%); }
 #root #app .calendar-select:focus-visible { outline: 2px solid var(--sir-accent); outline-offset: 1px; }

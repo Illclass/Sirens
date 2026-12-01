@@ -1,3 +1,4 @@
+import { HeaderInbox } from "./briefing/HeaderInbox";
 import { apiClient } from "./api/client";
 import News from "./pages/News";
 import Report from "./pages/Report";
@@ -6,7 +7,6 @@ import ReportInbox from "./pages/ReportInbox";
 import { defaultTeam } from "./features/mail.js";
 import { statisticsPage, initStatistics } from "./features/statistics.js";
 import Profile, { Avatar } from "./pages/Profile";
-import ProfilePicker from "./pages/ProfilePicker";
 import {
   canSend,
   policyMarkup,
@@ -31,11 +31,11 @@ import { initSubscriptions } from "./features/subscriptions.js";
 import { initCatalog } from "./features/catalog.js";
 import { initActions } from "./features/actions.js";
 import "./styles.css";
-import Wordmark, { BrandDefinitions } from "./Wordmark";
+import Wordmark, { sparklePath, BrandDefinitions } from "./Wordmark";
+import { isAgentMode, setAgentMode } from "./features/mode";
 import Home from "./Home";
-import { skipBriefingGreeting } from "./briefing/BriefingPlayback";
 import AxHome from "./ax/AxHome";
-import { isAgentMode, setAgentMode } from "./features/mode.js";
+import ProfilePicker from "./pages/ProfilePicker";
 import PosterViewer from "./components/PosterViewer";
 import { Fragment, useState } from "react";
 import { createRoot } from "react-dom/client";
@@ -54,7 +54,7 @@ const navigation = [
 // 메뉴 선택과 접근 권한 검사에서 같은 화면 목록을 사용한다.
 const renderPage = {
   pick: () => <ProfilePicker />,
-  home: () => (isAgentMode() ? <AxHome /> : <Home />),
+  home: () => <Home />,
   ax: () => <AxHome />,
   news: () => <News />,
   report: () => <Report />,
@@ -157,80 +157,117 @@ function Login() {
     </section>
   );
 }
-function Sidebar({ user, active }) {
+// Trace the same right-to-left front for both halves of the transition.
+// The height-dependent delay bends the seam without reversing its travel.
+function workspaceWipeFrames(reveal, returning) {
+  const anchor = reveal === returning ? 100 : 0;
+  return Array.from({ length: 31 }, (_, frame) => {
+    const time = frame / 30;
+    const edge = Array.from({ length: 33 }, (_, point) => {
+      const y = point / 32;
+      const delay = .17 * (.5 + .5 * Math.cos(Math.PI * (y * 1.3 + .2)));
+      const t = Math.max(0, Math.min(1, (time - delay) / .83));
+      const eased = t * t * t * (t * (6 * t - 15) + 10);
+      return `${(100 * (returning ? eased : 1 - eased)).toFixed(3)}% ${y * 100}%`;
+    });
+    return { clipPath: `polygon(${anchor}% 0%, ${edge.join(",")}, ${anchor}% 100%)` };
+  });
+}
+function switchWorkspace(page) {
+  const navigate = () => {
+    state.page = page;
+    render();
+    window.scrollTo({ top: 0, behavior: "instant" });
+  };
+  document.querySelector(".agent-sequence")?.remove();
+  if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+    navigate();
+    return;
+  }
+  const returning = page === "home";
+  if (returning && state.page !== "ax") return navigate();
+
+  const intro = document.createElement("div");
+  intro.className = "agent-sequence";
+  if (returning) intro.dataset.returning = "true";
+  intro.setAttribute("aria-hidden", "true");
+  const lockup = document.createElement("div");
+  lockup.className = "agent-lockup";
+  const wordmark = document.querySelector(".brand-home .sirens-wordmark").cloneNode(true);
+  wordmark.removeAttribute("data-sparkle");
+  wordmark.querySelector(".brand-spark")?.remove();
+  // The original i dot is centered at (152, 16) in the wordmark viewBox.
+  const spark = document.createElementNS(wordmark.namespaceURI, "path");
+  spark.setAttribute("class", "agent-spark");
+  spark.setAttribute("d", sparklePath);
+  const dot = document.createElement("span");
+  dot.className = "agent-spark-anchor";
+  const star = document.createElementNS(wordmark.namespaceURI, "svg");
+  star.setAttribute("viewBox", "113 -40 78 104");
+  star.append(spark);
+  dot.append(star);
+  lockup.append(wordmark, dot);
+  const glow = document.createElement("div");
+  glow.className = "agent-edge-glow";
+  const tint = document.createElement("div");
+  glow.append(tint);
+  intro.append(glow, lockup);
+  document.body.append(intro);
+  // Keep the wordmark anchored while the new page changes the scrollbars.
+  const bounds = lockup.getBoundingClientRect();
+  intro.style.setProperty("--intro-center-x", `${bounds.left + bounds.width / 2}px`);
+  intro.style.setProperty("--intro-center-y", `${bounds.top + bounds.height / 2}px`);
+  const sweepTiming = { duration: 810, easing: "linear", fill: "both" };
+  const cover = intro.animate(workspaceWipeFrames(false, returning), sweepTiming);
+  tint.animate(workspaceWipeFrames(true, returning), sweepTiming);
+  cover.finished.then(() => {
+    if (!intro.isConnected) return;
+    navigate();
+    const uncover = intro.animate(workspaceWipeFrames(true, returning), {
+      duration: 840, delay: 640, easing: "linear", fill: "both",
+    });
+    uncover.finished.then(() => intro.remove());
+  });
+}
+
+function Sidebar({ user, active, policy }) {
+  const showModePicker = user && !["news", "inbox", "stats", "report"].includes(active);
   return (
     <aside className="side">
       <div className="brand-group">
-      <button
-        type="button"
-        className="logo brand-home"
-        aria-label="홈으로 이동"
-        onClick={() => {
-          // 정책 페이지에서 나올 때(로그아웃 상태 포함)는 주소를 지운 뒤 화면을 다시 그린다
-          const fromPolicy = takePolicyExit();
-          const away = user && state.page !== "home";
-          if (away) state.page = "home";
-          if (away || fromPolicy) render();
-          window.scrollTo({ top: 0, behavior: "instant" });
-        }}
-      >
-        <Wordmark />
-      </button>
-      {user && (
-        <div className="mode-switch">
-          <button
-            type="button"
-            className="mode-switch-button"
-            aria-label="모드 전환 (화면 선택으로 이동)"
-            onClick={() => {
-              state.pickerNotice = "";
-              state.page = "pick";
-              render();
-              window.scrollTo({ top: 0, behavior: "instant" });
-            }}
-          >
-            <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-              <path d="M2.5 5.5h10M10 3l2.5 2.5L10 8M13.5 10.5h-10M6 8l-2.5 2.5L6 13" />
-            </svg>
-            모드 전환
-          </button>
-          <ol className="mode-steps" aria-label="화면 모드">
-            {(() => {
-              const at = isAgentMode() ? 1 : 0;
-              return [
-                ["home", "기본 모드"],
-                ["ax", "에이전트 모드"],
-                ["all", "올인원 모드"],
-              ].map(([id, label], index) => (
-                <li key={id} className={index < at ? "is-done" : index === at ? "is-current" : index === 2 ? "is-soon" : ""}>
-                  <button
-                    type="button"
-                    disabled={index === 2}
-                    aria-current={index === at ? "step" : undefined}
-                    onClick={() => {
-                      // 약관·방침을 연 상태였다면 같은 모드여도 화면을 다시 그려 정책 화면을 닫는다
-                      const fromPolicy = takePolicyExit();
-                      if (index === at && state.page === "home" && !fromPolicy) return;
-                      if (id === "home") skipBriefingGreeting();
-                      setAgentMode(id === "ax");
-                      state.page = "home";
-                      render();
-                      window.scrollTo({ top: 0, behavior: "instant" });
-                    }}
-                  >
-                    <i />
-                    {label}
-                    {index === 2 && <small>준비 중</small>}
-                  </button>
-                </li>
-              ));
-            })()}
-          </ol>
-        </div>
-      )}
+        <button
+          type="button"
+          className="logo brand-home"
+          aria-label="홈으로 이동"
+          onClick={() => {
+            // 정책 페이지에서 나올 때(로그아웃 상태 포함)는 주소를 지운 뒤 화면을 다시 그린다
+            const fromPolicy = takePolicyExit();
+            const target = isAgentMode() ? "ax" : "home";
+            const away = user && state.page !== target;
+            if (away) state.page = target;
+            if (away || fromPolicy) render();
+            window.scrollTo({ top: 0, behavior: "instant" });
+          }}
+        >
+          <Wordmark sparkle={active === "ax"} />
+        </button>
+        {showModePicker && (
+          <div className="header-mode-picker" role="group" aria-label="화면 전환">
+            {[["home", "업무홈"], ["ax", "에이전트"]].map(([page, label]) => (
+              <button key={page} type="button" aria-pressed={active === page}
+                onClick={() => {
+                  if (active === page && !policy) return;
+                  switchWorkspace(page);
+                }}>
+                {label}
+              </button>
+            ))}
+          </div>
+        )}
       </div>
       {user && (
         <section className="side-profile">
+          <HeaderInbox />
           <button
             type="button"
             className="side-profile-link"
@@ -361,8 +398,10 @@ function App({ revision }) {
   const user = state.demoUser,
     view = state.page,
     mail = mailViews.some(([id]) => id === view);
+  // 메일함의 하위 탭은 헤더에서 모두 같은 메일함 화면으로 취급한다.
   const active = mail ? "inbox" : view;
   const policy = ["#terms", "#privacy"].includes(location.hash);
+  if (view === "home" || view === "ax") setAgentMode(view === "ax");
   let content;
   if (policy) content = featureNodes(policyMarkup());
   else if (!user) content = <Login />;
@@ -371,7 +410,7 @@ function App({ revision }) {
   return (
     <div className={"shell" + (user ? "" : " logged-out") + (user && view === "pick" && !policy ? " picking" : "")}>
       <BrandDefinitions />
-      <Sidebar user={user} active={active} />
+      <Sidebar user={user} active={active} policy={policy} />
       <main className="main">
         <header className="top">
           <div className="muted small" hidden id="crumb">
@@ -397,7 +436,7 @@ function App({ revision }) {
           </div>
         </header>
         <div className="container" id="app">
-          <Fragment key={revision}>
+          <Fragment key={view === "ax" ? "ax" : revision}>
             {user && mail && !policy ? (
               <MailWorkspace view={view} content={content} />
             ) : (
@@ -415,7 +454,7 @@ function App({ revision }) {
               <a href="#terms" onClick={toTop}>이용약관</a>
               <a href="#privacy" onClick={toTop}>개인정보처리방침</a>
             </nav>
-            <small className="wf-copy">© 2026 SIRENS · SK텔레콤 안전보건실 · 시연 프로토타입</small>
+            <small className="wf-copy">© 2026 SIRENS · SK텔레콤 안전보건실</small>
           </footer>
         )}
       </main>
@@ -436,11 +475,6 @@ function update() {
     state.role = "planner";
     ensureDomains(); // 서버 로그인이면 담당 분야 이름을 서버 값으로 맞춘다
     if (isServerStats()) getStats(""); // 통계를 미리 받아 둔다(에이전트 화면 연출 중에 늦게 도착해 화면이 멈춰 보이지 않게)
-    // 주소 #ax로 들어와도 에이전트 모드로 맞춘다(상단 모드 표시·AI 박스와 어긋나지 않게)
-    if (state.page === "ax") {
-      setAgentMode(true);
-      state.page = "home";
-    }
     if (
       !Object.hasOwn(renderPage, state.page) ||
       (!canSend() && state.page === "dispatch")

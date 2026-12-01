@@ -21,9 +21,7 @@ export function HomeMailBoard() {
       <header className="home-mail-head">
         <h2>받은 메일함</h2>
         <span className={unreadCount ? "has-unread" : ""}>안 읽음 {unreadCount}</span>
-        <button type="button" className="home-go" data-content-go="inbox">
-          메일함 전체 보기 →
-        </button>
+
       </header>
       {items.length ? (
         <ul>
@@ -45,6 +43,9 @@ export function HomeMailBoard() {
           {list.status === "loading" ? "받은 메일을 불러오는 중입니다…" : list.status === "error" ? "받은 메일을 불러오지 못했습니다." : "받은 메일이 없습니다."}
         </p>
       )}
+        <button type="button" className="home-go" data-content-go="inbox">
+          메일함 전체 보기 →
+        </button>
     </section>
   );
 }

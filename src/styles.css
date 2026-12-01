@@ -6786,7 +6786,7 @@ body :is(button, [role="button"], a.button) {
     transform: none !important;
     filter: none !important;
   }
-  body :is(button, [role="button"], a.button):hover :is(svg, span, path) {
+  body :is(button, [role="button"], a.button):hover :is(svg, span, path):not(.donut-caption) {
     transition: none !important;
   }
 }
