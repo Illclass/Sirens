@@ -165,25 +165,32 @@ def case_pattern(cases, keyword=None):
                   "prevention_measures","source_url","process"(재해발생 과정 원문, 선택)}]), keyword(작업·설비 단어)
     """
 
-    cause_counts, prevention_counts = Counter(), Counter()
     parsed = []
 
     for case in cases:
         causes, measures = points(case.get("causes")), points(str(case.get("prevention_measures") or ""))
-        cause_factors, measure_factors = factors(causes), factors(measures)
-        cause_counts.update(cause_factors)
-        prevention_counts.update(measure_factors)
         text = " ".join(str(case.get(key) or "") for key in ("accident_summary", "causes", "process"))
-        parsed.append({**case, "cause_points": causes, "measure_points": measures, "cause_factors": sorted(cause_factors),
-                       "same_work": bool(keyword and keyword in text)})
+        parsed.append({**case, "cause_points": causes, "measure_points": measures, "cause_factors": sorted(factors(causes)),
+                       "measure_factors": sorted(factors(measures)), "same_work": bool(keyword and keyword in text)})
+
+    # 반복 원인은 같은 작업 사례가 충분할 때 그 사례들로만 셉니다. 유형 전체로 세면 같은 유형 사고마다
+    # 똑같은 요인('개인보호구 28건')이 나와 이 사고에 대해 새로 알려 주는 것이 없습니다.
+    same = [case for case in parsed if case["same_work"]]
+    enough = len(same) >= MIN_CASES_FOR_FACTORS
+    counted = same if enough else parsed
+    cause_counts, prevention_counts = Counter(), Counter()
+
+    for case in counted:
+        cause_counts.update(case["cause_factors"])
+        prevention_counts.update(case["measure_factors"])
 
     # 같은 작업·설비 사례 → 원인 요인이 많이 겹치는 사례 → 최근 사례 순으로 대표 사례를 고릅니다.
     top = {name for name, _ in cause_counts.most_common(3)}
     representative = sorted(parsed, key=lambda case: (not case["same_work"], -len(top & set(case["cause_factors"])),
                                                        -(case["accident_date"].toordinal() if case.get("accident_date") else 0),
                                                        case["content_id"]))[:MAX_REPRESENTATIVE_CASES]
-    return {"total": len(cases), "work_keyword": keyword, "same_work": sum(case["same_work"] for case in parsed),
-            "enough_for_factors": len(cases) >= MIN_CASES_FOR_FACTORS,
+    return {"total": len(cases), "work_keyword": keyword, "same_work": len(same),
+            "factor_basis": "same_work" if enough else "type", "enough_for_factors": enough,
             "cause_factors": cause_counts.most_common(), "prevention_factors": prevention_counts.most_common(),
             "representative": representative}
 
@@ -319,12 +326,15 @@ def pattern_evidence(patterns):
                               text="\n".join(lines), metadata={"basis": sirens["basis"]}))
 
     if cases["total"]:
+        same_work = cases.get("factor_basis") == "same_work"
+        basis = (f"'{cases['work_keyword']}' 관련 사례 {cases['same_work']}건 기준" if same_work
+                 else f"같은 유형 사례 {cases['total']}건 기준")
         lines = [f"같은 유형 재해조사보고서 {cases['total']}건"
                  + (f", 그중 '{cases['work_keyword']}' 관련 {cases['same_work']}건" if cases["work_keyword"] else ""),
-                 "판정: " + ("사례가 충분해 반복 원인으로 볼 수 있음" if cases["enough_for_factors"]
-                            else "사례가 적어 반복 원인으로 보지 않음(대표 사례로만 다룸)"),
-                 "원인에 나온 요인(사례 수): " + ", ".join(f"{name} {count}건" for name, count in cases["cause_factors"]),
-                 "예방대책에 나온 요인(사례 수): " + ", ".join(f"{name} {count}건" for name, count in cases["prevention_factors"])]
+                 "판정: " + (f"'{cases['work_keyword']}' 관련 사례가 충분해 반복 원인으로 볼 수 있음" if cases["enough_for_factors"]
+                            else "같은 작업 사례가 적어 반복 원인으로 보지 않음(대표 사례로만 다룸)"),
+                 f"원인에 나온 요인({basis}): " + ", ".join(f"{name} {count}건" for name, count in cases["cause_factors"]),
+                 f"예방대책에 나온 요인({basis}): " + ", ".join(f"{name} {count}건" for name, count in cases["prevention_factors"])]
         found.append(Evidence(evidence_id="pattern:cases", kind="pattern",
                               title="고용노동부 재해조사보고서 반복 원인·대책", text="\n".join(lines)))
 
