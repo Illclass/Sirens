@@ -16,7 +16,7 @@ public record MailBatchProperties(
         int maxAttempts, // 최대 발송 시도 횟수
         List<Integer> retryDelaysMinutes, // n번째 실패 후 기다릴 시간(분)
         int sendingTimeoutMinutes, // SENDING 으로 멈춘 메일을 복구할 기준(분)
-        String reportLinkBaseUrl // 메일의 "정보 리포트에서 보기" 주소
+        String reportLinkBaseUrl // 프론트 첫 주소(경로 없이). 메일 버튼은 여기에 /#inbox/{notificationId}를 붙임
 ) {
 
     /** failedCount 번 실패한 뒤 기다릴 시간 (목록보다 많이 실패하면 마지막 값) */
