@@ -2,7 +2,7 @@
 import json
 import tempfile
 import unittest
-from datetime import date
+from datetime import date, timedelta
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
@@ -272,6 +272,19 @@ class AgentBriefingTests(unittest.TestCase):
 
         reused = {**result, "blocks": {**result["blocks"], "cases": {**result["blocks"]["cases"], "source_date": "2026-11-13"}}}
         self.assertEqual(archive_notes(reused, "2026-11-17"), [])
+
+    def test_previous_blocks_are_read_one_per_kind_from_the_recent_window(self):
+        from app.reports.agent_briefing import LOOKBACK_DAYS, load_previous_blocks
+
+        connection = MagicMock()
+        connection.execute.return_value.fetchall.return_value = [({"kind": CASES_KIND, "source_date": "2026-11-13"},)]
+
+        found = load_previous_blocks(connection, AS_OF)
+
+        sql, params = connection.execute.call_args.args
+        self.assertIn("DISTINCT ON (p.value->>'kind')", sql)
+        self.assertEqual(params[3], date(2026, 11, 18) - timedelta(days=LOOKBACK_DAYS))
+        self.assertEqual(found, {CASES_KIND: {"kind": CASES_KIND, "source_date": "2026-11-13"}})
 
     def test_store_puts_agent_blocks_in_the_daily_report_only(self):
         bundle = shared_bundle()

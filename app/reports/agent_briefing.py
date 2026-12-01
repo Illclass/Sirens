@@ -14,7 +14,7 @@
 """
 import json
 from concurrent.futures import ThreadPoolExecutor
-from datetime import date, time
+from datetime import date, time, timedelta
 
 from openai import APIConnectionError, InternalServerError, RateLimitError
 
@@ -28,6 +28,8 @@ OVERVIEW_KIND = "AGENT_OVERVIEW"
 AGENT_VERSION = 1
 # 직전 묶음을 다시 싣는 기한입니다. 주말·연휴처럼 사이렌이 며칠 안 올라오는 날은 넘기고, 수집이 멈추면 일주일 안에 비웁니다.
 MAX_REUSE_DAYS = 7
+# 직전 블록을 찾는 기간입니다(통계 분석이 같은 분기 안에서 재사용되는 최대 기간보다 조금 길게).
+LOOKBACK_DAYS = 100
 # 에이전트 브리핑은 부가 단계라 DB·모델·근거 검사 실패(psycopg.Error, OpenAIError, AgentModelError, CitationError,
 # ValueError)뿐 아니라 예상하지 못한 오류(TypeError 등)도 그 부분만 실패로 남기고, 나머지 블록과 리포트 PDF·적재는
 # 계속합니다. 실패는 오류 유형과 함께 errors에 남습니다.
@@ -53,18 +55,24 @@ def overview_key(statistics, as_of):
 
 
 def load_previous_blocks(connection, as_of, *, same_day=False):
-    """이전의 최신 DAILY 또는 같은 발행일의 DAILY에서 에이전트 블록을 읽습니다."""
+    """이전의 최신 DAILY 또는 같은 발행일의 DAILY에서 에이전트 블록을 종류별 최신 1건씩 읽습니다(최대 3행).
+
+    이전 DAILY는 최근 LOOKBACK_DAYS일 안에서만 찾습니다. 사고 묶음은 7일, 통계 분석은 같은 분기(최대 약 92일) 안에서만
+    다시 쓰므로 그보다 오래된 행은 읽을 필요가 없고, 날이 쌓여도 조회량이 늘지 않습니다.
+    """
 
     rows = connection.execute(
         """
-        SELECT p.value FROM public.report r CROSS JOIN LATERAL jsonb_array_elements(r.body_paragraphs) AS p(value)
+        SELECT DISTINCT ON (p.value->>'kind') p.value
+        FROM public.report r CROSS JOIN LATERAL jsonb_array_elements(r.body_paragraphs) AS p(value)
         WHERE r.report_type = 'DAILY' AND r.domain_code IS NULL
-          AND CASE WHEN %s THEN r.report_date = %s ELSE r.report_date < %s END
+          AND CASE WHEN %s THEN r.report_date = %s ELSE r.report_date < %s AND r.report_date >= %s END
           AND ((p.value->>'kind' IN (%s, %s) AND p.value->>'version' = %s)
                OR (p.value->>'kind' = %s AND p.value->>'version' = %s))
-        ORDER BY r.report_date DESC, r.report_id DESC
+        ORDER BY p.value->>'kind', r.report_date DESC, r.report_id DESC
         """,
-        (same_day, as_of, as_of, CASES_KIND, OVERVIEW_KIND, str(AGENT_VERSION), WEATHER_KIND, str(WEATHER_VERSION)),
+        (same_day, as_of, as_of, as_of - timedelta(days=LOOKBACK_DAYS), CASES_KIND, OVERVIEW_KIND, str(AGENT_VERSION),
+         WEATHER_KIND, str(WEATHER_VERSION)),
     ).fetchall()
     found = {}
 
