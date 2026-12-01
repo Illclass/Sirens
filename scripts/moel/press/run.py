@@ -52,7 +52,8 @@ def run_pipeline(*, article_id=None, skip_collection=False, max_embeddings=None,
         check_database(connection)
 
         state = load_state(STATE_PATH)
-        summary = {"status": "success", "collection": None, "completed": 0,
+        # since가 있으면 과거 수집 실행이라 배치 로그에 남깁니다.
+        summary = {"status": "success", **({"since": since} if since else {}), "collection": None, "completed": 0,
                    "skipped": 0, "pending": 0, "failed": 0, "embedding_calls": 0, "documents": []}
 
         if not skip_collection:
