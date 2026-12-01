@@ -42,6 +42,7 @@ GitHub(main 푸시) ─▶ GitHub Actions
 | `OPENAI_API_KEY` | OCR 구조화, 뉴스 판정, 리포트·분석, 임베딩 | 배치·리포트 |
 | `NAVER_CLIENT_ID`, `NAVER_CLIENT_SECRET` | 뉴스 검색 | 사이렌 배치 |
 | `LAW_API_OC` | 현행 법령 원문 수집 | 법령 수집 |
+| `KMA_SERVICE_KEY` | 기상청 단기예보(에이전트 브리핑 오늘 도별 날씨). 없으면 그 칸만 비움 | 일일 리포트 |
 | `S3_BUCKET`, `AWS_REGION`(+ AWS 인증) | 원본 S3 보관·서명 URL | 업로드 모드 |
 | `OCR_MODEL_DIR` | OCR 모델 경로(이미지에 설정됨) | 이미지 기본값 |
 | `REPORT_CHROME_PATH` | PDF 인쇄용 크롬 경로 | PDF 출력 시 |
@@ -53,7 +54,7 @@ GitHub(main 푸시) ─▶ GitHub Actions
 
 | 항목 | 내용 |
 |---|---|
-| 일일 리포트 CronJob | 매일 사이렌·MOEL 배치 이후, `run_daily --report-date <오늘> --store`, `DATABASE_URL`·`OPENAI_API_KEY` |
+| 일일 리포트 CronJob | 매일 사이렌·MOEL 배치 이후(05:15 이후 권장, 기상청 05시 예보 반영), `run_daily --report-date <오늘> --store`, `DATABASE_URL`·`OPENAI_API_KEY`·`KMA_SERVICE_KEY` |
 | PDF 출력(선택) | 이미지에 chromium 설치 또는 `REPORT_CHROME_PATH` 지정. 없으면 PDF 단계만 건너뜀 |
 | 비용·시간 | 사이렌 배치에 판결 뉴스 수집이 추가돼 네이버 검색 약 10회와 판결 기사당 모델 호출 1회가 늘어남 |
 

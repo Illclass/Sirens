@@ -175,15 +175,28 @@ WHERE r.report_type = 'DAILY' AND r.domain_code IS NULL AND r.report_date = :dat
 
 ## 4. 날씨별 주의 사고·대비·관련 사고 (`AGENT_WEATHER`)
 
-**현재 날씨는 백엔드가 기상청에서 받아 도별로 보여주고, 이 블록은 그 날씨에 붙일 내용입니다.** 배치는 날씨 종류마다 주의할 사고, 대비 문구, 관련 사고 소식을 매일 새로 만들어 둡니다(모델 없음, 숫자·판정 없음).
+**배치가 새벽에 기상청 단기예보로 오늘 도별 날씨를 받아, 도마다 띄울 항목까지 골라 둡니다(`today`). 백엔드는 이 블록을 읽어 내려주기만 하면 되고, 에이전트 모드 날씨를 위해 기상청을 따로 부르지 않습니다.** 날씨 종류마다 주의할 사고, 대비 문구, 관련 사고 소식도 같은 블록에 매일 새로 만듭니다(모델 없음, 숫자·판정 없음).
 
-| 날씨 정보 | 백엔드가 받는 때 | 항목 고르기 | 화면 |
-|---|---|---|---|
-| 오늘 예보(강수량·강수형태·최고/최저기온·풍속) | 새벽 한 번(05시 발표 단기예보) | 예보 값을 `forecast` 기준과 비교 | "오늘 경남 오후 비, 강원 최저 -13℃(05시 예보)" + 해당 항목 |
-| 특보(호우·대설·폭염·한파·강풍·태풍) | 30분~1시간마다 받아 캐시 | 특보 이름을 `warnings`와 맞춤, 해제되면 내림 | "경남 호우주의보(10:00 발표)" + 해당 항목 |
+- **예보만 씁니다.** 예보 기준을 특보 기준과 같게 두어(폭염 33℃, 한파 -12℃, 강풍 14m/s) 낮에 나올 특보 대부분을 새벽 예보로 미리 잡습니다. 예보에 없던 갑작스러운 호우·강풍이나 낮에 해제된 특보는 다음 날 반영됩니다.
+- **화면에는 꼭 `today.base`(예: "12월 1일 05시 예보 기준")를 붙여** 실시간 특보처럼 보이지 않게 합니다. AI가 쓴 문장이 아니므로 AI 표시도 붙이지 않습니다.
+- 홈 화면의 기존 날씨 특보 표시는 지금처럼 백엔드가 맡습니다. `hazards[].warnings`는 그 특보 이름과 항목을 맞출 때 쓸 수 있습니다.
+- `today`가 `null`이면(기상청 키 없음, 조회 실패, 과거 날짜 재실행) 오늘 칸을 숨기고 `season`·`hazards`만 보여줍니다. `today.date`가 오늘이 아니면 쓰지 않습니다(조회 실패한 날은 직전 블록이 그대로 실릴 수 있음).
 
-- 화면에는 꼭 "○시 기준"을 붙여 언제 정보인지 보이게 합니다.
-- 같은 도에서 예보와 특보가 같은 항목을 가리키면 한 번만 보여줍니다.
+**`today` 형식**
+```json
+"today": {
+  "date": "2026-12-01", "base": "2026-12-01 05:00", "source": "기상청 단기예보",
+  "provinces": [
+    {"province": "강원", "point": "춘천",
+     "values": {"precipitation_mm": 3.0, "precipitation_type": "눈", "max_temperature_c": 1.0,
+                "min_temperature_c": -13.0, "wind_speed_ms": 6.2},
+     "hazards": ["heavy_snow", "cold"]}
+  ],
+  "errors": {"서울": "Timeout"}
+}
+```
+- `provinces`: 17개 시도(조회 실패한 도는 빠지고 `errors`에 남음). 대표 지점은 도청 소재지 한 곳이라, 강원 영동·영서처럼 날씨가 갈리는 곳은 거칠 수 있습니다.
+- `hazards`: 그 도에서 띄울 항목 `code`(아래 `hazards[].code`). 빈 배열이면 그 도는 특이사항 없음입니다.
 
 ```json
 {
@@ -208,7 +221,7 @@ WHERE r.report_type = 'DAILY' AND r.domain_code IS NULL AND r.report_date = :dat
 |---|---|
 | `season` | 이번 달이 계절 기간인 항목 `code`. 특보가 없어도 계절 대비로 보여줄 때 씁니다(12월: 대설·한파, 7월: 호우·폭염). |
 | `hazards[].code`, `name` | `heavy_rain` 호우·장마, `typhoon` 태풍, `wind` 강풍, `heat` 폭염, `heavy_snow` 대설, `cold` 한파, `thaw` 해빙기 |
-| `hazards[].warnings` | 기상청 특보 이름. **백엔드가 받은 특보 이름을 여기에 맞춰 항목을 고릅니다.** 예: 경남 '호우주의보' → `heavy_rain`. 해빙기는 특보가 없어 빈 배열입니다. |
+| `hazards[].warnings` | 기상청 특보 이름. 홈의 기존 특보 표시와 항목을 맞출 때 씁니다. 예: '호우주의보' → `heavy_rain`. 해빙기는 특보가 없어 빈 배열입니다. |
 | `hazards[].forecast` | 예보 값으로 이 항목을 띄울 기준. `{값 이름: {gte(이상)·lte(이하)·in(목록)}}`, 여러 값이면 모두 맞아야 함. 태풍·해빙기는 `null`(특보·계절로만) |
 | `hazards[].months` | 계절 기간(달) |
 | `risks` | 그 날씨에 주의할 사고(화면 목록) |
@@ -230,7 +243,7 @@ WHERE r.report_type = 'DAILY' AND r.domain_code IS NULL AND r.report_date = :dat
 | 대설 | 강수형태 눈 또는 비/눈 | `precipitation_type`(PTY) |
 | 한파 | 최저기온 -12℃ 이하 | `min_temperature_c`(TMN) |
 
-비교 규칙의 참고 구현은 `app/reports/agent_weather.py`의 `forecast_hazards`입니다.
+배치는 이 기준으로 `today.provinces[].hazards`를 이미 골라 둡니다(`app/reports/agent_weather.py`의 `forecast_hazards`).
 - 화면 예: "경남 호우주의보 · 주의할 사고: 빗길 지게차 전도, 비탈면 무너짐 … · 대비: … · 관련 사고: 2026-10-24 전남 여수 빗길 지게차 깔림"
 
 ## 5. 응답 제안

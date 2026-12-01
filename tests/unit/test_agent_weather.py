@@ -80,5 +80,30 @@ class WeatherGuideTests(unittest.TestCase):
         self.assertEqual(guide["hazards"][0]["forecast"], {"precipitation_mm": {"gte": 30}})
 
 
+    def test_today_lists_each_provinces_hazards_from_the_forecast(self):
+        def forecast(as_of):
+            return {"date": as_of.isoformat(), "base": "2026-12-01 05:00", "source": "기상청 단기예보", "errors": {},
+                    "provinces": [{"province": "강원", "point": "춘천",
+                                   "values": {"min_temperature_c": -13.0, "precipitation_type": "눈"}},
+                                  {"province": "부산", "point": "부산", "values": {"min_temperature_c": 4.0}}]}
+
+        guide = build_weather_guide(connection_returning([]), AS_OF, forecast=forecast)
+
+        self.assertEqual([(item["province"], item["hazards"]) for item in guide["today"]["provinces"]],
+                         [("강원", ["heavy_snow", "cold"]), ("부산", [])])
+        self.assertNotIn("today_error", guide)
+
+    def test_forecast_failure_leaves_today_empty_but_keeps_the_guide(self):
+        def broken(as_of):
+            raise RuntimeError("기상청 점검")
+
+        guide = build_weather_guide(connection_returning([]), AS_OF, forecast=broken)
+
+        self.assertIsNone(guide["today"])
+        self.assertEqual(guide["today_error"], "RuntimeError: 기상청 점검")
+        self.assertEqual(len(guide["hazards"]), len(HAZARDS))
+        self.assertIsNone(build_weather_guide(connection_returning([]), AS_OF, forecast=lambda as_of: None)["today"])
+
+
 if __name__ == "__main__":
     unittest.main()

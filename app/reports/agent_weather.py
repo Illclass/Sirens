@@ -1,8 +1,9 @@
 """날씨별 주의 사고·대비·관련 사고 소식입니다(모델 없음).
 
-현재 날씨는 백엔드가 기상청에서 받아 도별로 보여주고, 배치는 날씨 종류마다 화면에 붙일 내용을 미리 만들어 둡니다.
-- 오늘 예보(새벽 한 번): 백엔드가 예보 값을 forecast 기준과 비교해 항목을 고릅니다(예: 최저기온 -12℃ 이하 → cold).
-- 특보(30분~1시간마다, 캐시): 받은 특보 이름을 warnings와 맞춰 항목을 고르고, 해제되면 내립니다(예: '호우주의보' → heavy_rain).
+배치가 새벽에 기상청 단기예보로 오늘 도별 날씨를 받아(app/collectors/kma/forecast.py), 예보 값을 forecast 기준과 비교해
+도마다 띄울 항목을 고릅니다(today). 예: 강원 최저기온 -13℃ → cold. 백엔드는 블록을 읽어 내려주기만 합니다.
+예보 기준은 특보 기준과 같게 두어 낮에 나올 특보 대부분을 새벽 예보로 미리 잡습니다. warnings(특보 이름)는 홈의 기존 특보
+표시와 맞출 때 쓸 수 있게 남겨 둡니다.
 
 - 주의할 사고·대비 문구: 날씨마다 코드에 고정한 문장입니다(숫자·판정이 없어 모델을 쓰지 않음).
 - 관련 사고: 공개 사이렌 사고 설명에 그 날씨가 원인으로 적힌 사고(예: '적설로 인해 지붕이 무너지며').
@@ -12,6 +13,7 @@
 import re
 from datetime import timedelta
 
+from app.collectors.kma.forecast import today_forecast
 from app.reports.home_issues import casualties
 
 WEATHER_KIND = "AGENT_WEATHER"
@@ -170,11 +172,28 @@ def forecast_hazards(values, hazards=HAZARDS):
             if hazard.get("forecast") and all(matches(name, rule) for name, rule in hazard["forecast"].items())]
 
 
-def build_weather_guide(connection, as_of):
+def today_section(as_of, forecast=today_forecast):
+    """오늘 도별 예보와 도마다 띄울 항목입니다. 예보를 받지 못하면 None(이유는 today_error)입니다."""
+
+    try:
+        today = forecast(as_of)
+    except Exception as error:  # noqa: BLE001 - 날씨 조회 실패가 나머지 날씨 블록을 막지 않게 합니다.
+        return None, f"{type(error).__name__}: {error}"
+
+    if today is None:
+        return None, None
+
+    provinces = [{**item, "hazards": forecast_hazards(item["values"])} for item in today["provinces"]]
+    return {**today, "provinces": provinces}, None
+
+
+def build_weather_guide(connection, as_of, *, forecast=today_forecast):
     """날씨별 주의 사고·대비·관련 사고 소식 블록입니다.
 
     출력: {"kind": "AGENT_WEATHER", "version", "as_of", "season": [이번 달 계절 항목 code],
-           "hazards": [{code, name, warnings, months, risks, advice, sirens, news, press}]}
+           "today": {"date", "base", "source", "provinces": [{province, point, values, hazards}], "errors"} 또는 None,
+           "hazards": [{code, name, warnings, forecast, months, risks, advice, sirens, news, press}]}
+    today는 발행일이 오늘이고 기상청 키가 있을 때만 채웁니다(과거 날짜는 단기예보로 받을 수 없음).
     """
 
     hazards = []
@@ -187,5 +206,7 @@ def build_weather_guide(connection, as_of):
             "press": load_weather_news(connection, hazard["news"], as_of, PRESS_FEEDS, accident=False, limit=MAX_PRESS),
         })
 
+    today, today_error = today_section(as_of, forecast)
     return {"kind": WEATHER_KIND, "version": WEATHER_VERSION, "as_of": as_of.isoformat(),
-            "season": [hazard["code"] for hazard in HAZARDS if as_of.month in hazard["months"]], "hazards": hazards}
+            "season": [hazard["code"] for hazard in HAZARDS if as_of.month in hazard["months"]],
+            "today": today, **({"today_error": today_error} if today_error else {}), "hazards": hazards}
