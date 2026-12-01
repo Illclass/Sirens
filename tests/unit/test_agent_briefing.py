@@ -54,8 +54,9 @@ class Briefing:
             raise ValueError("모델 실패")
         return {"data": {}, "analysis": {"flow": []}, "targets": [], "gaps": [], "dropped": [], "evidence": {}}
 
-    def run(self, previous_file=None):
-        with patch.object(agent_briefing, "load_previous_blocks", return_value=self.previous), \
+    def run(self, previous_file=None, *, stored=None):
+        with patch.object(agent_briefing, "load_previous_blocks",
+                          side_effect=lambda conn, as_of, same_day=False: (stored or {}) if same_day else self.previous), \
                 patch.object(agent_briefing, "load_rows", return_value=[]), \
                 patch.object(agent_briefing, "build_statistics", return_value=self.statistics), \
                 patch.object(agent_briefing, "load_new_sirens", return_value=self.sirens):
@@ -99,6 +100,17 @@ class AgentBriefingTests(unittest.TestCase):
         self.assertEqual(again.calls, ["b"])
         self.assertEqual([case["siren_id"] for case in rerun["blocks"]["cases"]["groups"][0]["cases"]], ["a", "b"])
         self.assertEqual(rerun["errors"], {})
+
+    def test_rerun_without_local_file_reuses_same_day_db_blocks(self):
+        first = Briefing([siren("a"), siren("b")], fail={"b"}).run()
+        stored = {block["kind"]: block for block in first["blocks"].values()}
+        again = Briefing([siren("a"), siren("b")])
+
+        result = again.run(stored=stored)
+
+        self.assertEqual(again.calls, ["b"])
+        self.assertEqual(result["sources"]["overview"], "same_day")
+        self.assertEqual([case["siren_id"] for case in result["blocks"]["cases"]["groups"][0]["cases"]], ["a", "b"])
 
     def test_timeout_is_retried_once_but_other_errors_are_not(self):
         briefing = Briefing([siren("a"), siren("b"), siren("c")], fail={"c"}, timeouts={"b": 1})
@@ -169,9 +181,17 @@ class AgentBriefingTests(unittest.TestCase):
             connection.execute.side_effect = lambda sql, params=(): MagicMock(
                 fetchone=MagicMock(return_value=None if "FOR UPDATE" in sql else (1,)), rowcount=0)
             store_daily_report(connection, folder)
+            saved = {(call.args[1][0], call.args[1][2]): json.loads(call.args[1][6])
+                     for call in connection.execute.call_args_list if "INSERT INTO public.report (" in call.args[0]}
 
-        saved = {(call.args[1][0], call.args[1][2]): json.loads(call.args[1][6])
-                 for call in connection.execute.call_args_list if "INSERT INTO public.report (" in call.args[0]}
+            for invalid in ("{", '{"blocks": []}'):
+                with self.subTest(invalid=invalid):
+                    (folder / AGENT_FILE).write_text(invalid, encoding="utf-8")
+                    connection.execute.reset_mock()
+                    store_daily_report(connection, folder)
+                    daily, = [json.loads(call.args[1][6]) for call in connection.execute.call_args_list
+                              if "INSERT INTO public.report (" in call.args[0] and call.args[1][0] == "DAILY"]
+                    self.assertNotIn(CASES_KIND, {item.get("kind") for item in daily})
 
         self.assertIn(block, saved["DAILY", None])
         self.assertTrue(all(item.get("kind") != CASES_KIND

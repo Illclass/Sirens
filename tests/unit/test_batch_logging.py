@@ -373,7 +373,8 @@ class BatchLoggingTests(unittest.TestCase):
                     patch.object(run_daily, "home_source",
                                  return_value={"issues": [{"evidence_id": "siren:1", "title": "t", "brief": "b"}]}), \
                     patch.object(run_daily, "generate_home_summary", side_effect=api_error):
-                code = run_daily.main(["--report-date", "2026-11-13", "--output-root", str(root), "--no-analysis"])
+                code = run_daily.main(["--report-date", "2026-11-13", "--output-root", str(root),
+                                       "--no-analysis", "--no-agent"])
 
         self.assertEqual(code, 0)
         raw = out.getvalue()

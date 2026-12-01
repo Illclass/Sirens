@@ -4,7 +4,7 @@
   새 사고가 없는 날은 직전 DAILY의 묶음을 그대로 다시 싣고, source_date로 언제 만든 묶음인지 남깁니다.
   일부 사고만 실패하면 성공한 것만 싣고, 새 사고가 모두 실패하면 직전 묶음을 다시 싣습니다.
 - 재해 통계와 전망: 통계 값 지문과 발행 분기가 같으면 직전 결과를 다시 쓰고, 둘 중 하나가 바뀐 날에만 새로 씁니다.
-- 같은 날 다시 실행하면 그날 파일에서 성공한 보고서·통계를 재사용하고 실패한 것만 다시 씁니다.
+- 같은 날 다시 실행하면 그날 파일이나 DAILY에 저장된 성공 결과를 재사용하고 실패한 것만 다시 씁니다.
 - 모델 시간 초과·연결·요청 한도·서버 오류로 실패한 사고는 첫 실행이 끝난 뒤 한 번 더 씁니다(조사부터 다시).
 - 블록에는 evidence_id가 없어 과거 리포트 조회(history)·브리핑 소식 집계(home_summary)에 섞이지 않습니다.
 """
@@ -45,17 +45,18 @@ def overview_key(statistics, as_of):
     return {"fingerprint": statistics["basis"]["fingerprint"], "quarter": f"{as_of.year}-Q{(as_of.month - 1) // 3 + 1}"}
 
 
-def load_previous_blocks(connection, as_of):
-    """발행일 이전 가장 최근 DAILY에 저장된 에이전트 블록입니다. 출력: {kind: block}(없는 종류는 빠짐)."""
+def load_previous_blocks(connection, as_of, *, same_day=False):
+    """이전의 최신 DAILY 또는 같은 발행일의 DAILY에서 에이전트 블록을 읽습니다."""
 
     rows = connection.execute(
         """
         SELECT p.value FROM public.report r CROSS JOIN LATERAL jsonb_array_elements(r.body_paragraphs) AS p(value)
-        WHERE r.report_type = 'DAILY' AND r.domain_code IS NULL AND r.report_date < %s
+        WHERE r.report_type = 'DAILY' AND r.domain_code IS NULL
+          AND CASE WHEN %s THEN r.report_date = %s ELSE r.report_date < %s END
           AND p.value->>'kind' IN (%s, %s) AND p.value->>'version' = %s
         ORDER BY r.report_date DESC, r.report_id DESC
         """,
-        (as_of, CASES_KIND, OVERVIEW_KIND, str(AGENT_VERSION)),
+        (same_day, as_of, as_of, CASES_KIND, OVERVIEW_KIND, str(AGENT_VERSION)),
     ).fetchall()
     found = {}
 
@@ -128,10 +129,8 @@ def overview_block(overview, key, as_of):
     return {"kind": OVERVIEW_KIND, "version": AGENT_VERSION, **key, "as_of": as_of.isoformat(), **overview}
 
 
-def _saved_entries(previous_file, target_date):
-    """같은 날 파일에서 이번 대상일로 새로 쓴 보고서만 꺼냅니다(직전 묶음을 다시 실은 경우는 제외)."""
-
-    block = (previous_file or {}).get("blocks", {}).get("cases")
+def _saved_entries(block, target_date):
+    """이번 대상일로 새로 쓴 보고서만 꺼냅니다."""
 
     if not block or block.get("source_date") != target_date.isoformat():
         return {}
@@ -146,11 +145,13 @@ def build_agent_briefing(connection, *, as_of, write_case, write_overview, previ
           write_overview(statistics → build_overview 결과), previous_file(같은 날 이전 실행 결과)
     출력: {"target_date", "as_of", "blocks": {"cases": 블록|None, "overview": 블록|None},
            "sources": {"cases", "overview"}, "new_cases", "errors": {사이렌 ID 또는 "overview"|"statistics": 사유}}
-          sources는 new(새로 씀)·same_day(같은 날 파일)·previous(직전 DAILY)·none입니다.
+          sources는 new(새로 씀)·same_day(같은 날 파일 또는 DAILY)·previous(직전 DAILY)·none입니다.
     """
 
     target_date = date.fromordinal(as_of.toordinal() - 1)
     same_day = previous_file if previous_file and previous_file.get("as_of") == as_of.isoformat() else None
+    local_blocks = (same_day or {}).get("blocks", {})
+    stored = load_previous_blocks(connection, as_of, same_day=True)
     previous = load_previous_blocks(connection, as_of)
     errors, sources = {}, {}
 
@@ -164,7 +165,8 @@ def build_agent_briefing(connection, *, as_of, write_case, write_overview, previ
 
     if statistics is not None:
         key = overview_key(statistics, as_of)
-        candidates = (("same_day", (same_day or {}).get("blocks", {}).get("overview")),
+        candidates = (("same_day", local_blocks.get("overview")),
+                      ("same_day", stored.get(OVERVIEW_KIND)),
                       ("previous", previous.get(OVERVIEW_KIND)))
         source, overview = next(((name, block) for name, block in candidates
                                  if block and all(block.get(field) == value for field, value in key.items())),
@@ -186,11 +188,14 @@ def build_agent_briefing(connection, *, as_of, write_case, write_overview, previ
 
     # 사고 분석 보고서
     groups = order_cases(load_new_sirens(connection, target_date))
+    saved = {**_saved_entries(stored.get(CASES_KIND), target_date),
+             **_saved_entries(local_blocks.get("cases"), target_date)}
     cases, case_errors = (build_case_block(groups, lambda case: write_case(case, statistics), target_date=target_date,
-                                           saved=_saved_entries(same_day, target_date), workers=workers)
+                                           saved=saved, workers=workers)
                           if groups else (None, {}))
     errors.update(case_errors)
-    sources["cases"] = "new" if cases else "none"
+    sources["cases"] = ("same_day" if all(case["siren_id"] in saved for group in groups for case in group["cases"])
+                        else "new") if cases else "none"
 
     if cases is None and previous.get(CASES_KIND):
         # 새 사고가 없거나 모두 실패한 날은 직전 묶음을 다시 싣습니다(source_date는 원래 만든 날 그대로).
@@ -212,4 +217,28 @@ def agent_blocks(result, target_date):
 
 
 def read_agent_file(path):
-    return json.loads(path.read_text(encoding="utf-8")) if path.exists() else None
+    try:
+        result = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+
+    if not isinstance(result, dict) or not isinstance(result.get("blocks"), dict):
+        return None
+
+    blocks = result["blocks"]
+    for name, kind in (("cases", CASES_KIND), ("overview", OVERVIEW_KIND)):
+        block = blocks.get(name)
+        if block is not None and (not isinstance(block, dict) or block.get("kind") != kind
+                                  or block.get("version") != AGENT_VERSION):
+            return None
+
+    cases = blocks.get("cases")
+    if cases is not None and (
+        not isinstance(cases.get("groups"), list)
+        or any(not isinstance(group, dict) or not isinstance(group.get("cases"), list)
+               or any(not isinstance(case, dict) or not isinstance(case.get("siren_id"), str)
+                      for case in group["cases"]) for group in cases["groups"])
+    ):
+        return None
+
+    return result

@@ -259,10 +259,7 @@ def write_agent_briefing(folder, report_date, model, workers, database_url=None,
     if not database_url:
         return "skipped", {"reason": "DATABASE_URL 없음"}
 
-    try:
-        previous = read_agent_file(path)
-    except (OSError, ValueError):
-        previous = None
+    previous = read_agent_file(path)
 
     def write_case(case, statistics):
         with connect_read_only(database_url) as connection:
