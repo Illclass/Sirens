@@ -13,11 +13,8 @@ import json
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date, time
 
-import psycopg
-from openai import APIConnectionError, InternalServerError, OpenAIError, RateLimitError
+from openai import APIConnectionError, InternalServerError, RateLimitError
 
-from app.agents.evidence import CitationError
-from app.agents.llm import AgentModelError
 from app.reports.agent_cases import load_new_sirens, order_cases
 from app.reports.agent_statistics import build_statistics, load_rows
 from app.reports.agent_weather import WEATHER_KIND, WEATHER_VERSION, build_weather_guide
@@ -26,7 +23,10 @@ AGENT_FILE = "agent_briefing.json"
 CASES_KIND = "AGENT_CASES"
 OVERVIEW_KIND = "AGENT_OVERVIEW"
 AGENT_VERSION = 1
-AGENT_ERRORS = (psycopg.Error, OpenAIError, AgentModelError, CitationError, ValueError, KeyError)
+# 에이전트 브리핑은 부가 단계라 DB·모델·근거 검사 실패(psycopg.Error, OpenAIError, AgentModelError, CitationError,
+# ValueError)뿐 아니라 예상하지 못한 오류(TypeError 등)도 그 부분만 실패로 남기고, 나머지 블록과 리포트 PDF·적재는
+# 계속합니다. 실패는 오류 유형과 함께 errors에 남습니다.
+AGENT_ERRORS = (Exception,)
 # 다시 부르면 풀릴 수 있는 모델 오류입니다(APITimeoutError는 APIConnectionError의 하위 유형).
 TRANSIENT_ERRORS = (APIConnectionError, RateLimitError, InternalServerError)
 CASE_FIELDS = ("siren_id", "title", "accident_type", "official_type", "accident_date", "accident_time", "region",

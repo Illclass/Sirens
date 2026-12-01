@@ -134,13 +134,20 @@ def _notable_draft(target):
     if not parts:
         return ""
 
+    before, now = parts["accidents_before"], parts["accidents_now"]
+    deaths = f"사망이 {change['previous']}명에서 {change['current']}명으로 {'늘었다' if change['change'] > 0 else '줄었다'}"
+
     if parts["driver"] == "규모":
-        text = (f"{target['label']}은 사고 수가 {parts['accidents_before']}건에서 {parts['accidents_now']}건으로 "
-                f"{'줄었는데' if parts['accidents_now'] <= parts['accidents_before'] else '비슷한데'} 사망이 "
-                f"{change['previous']}명에서 {change['current']}명으로 늘었다.")
+        accidents = (f"사고 수는 {now}건으로 같은데" if now == before
+                     else f"사고 수가 {before}건에서 {now}건으로 {'줄었는데' if now < before else '늘었는데'}")
+        text = f"{target['label']}은 {accidents} {deaths}."
+    elif parts["driver"] == "건수":
+        text = (f"{target['label']}은 사고 1건당 사망은 같고 사고 자체가 {before}건에서 "
+                f"{now}건으로 {'늘었다' if now > before else '줄었다'}.")
     else:
-        text = (f"{target['label']}은 사고 1건당 사망은 같고 사고 자체가 {parts['accidents_before']}건에서 "
-                f"{parts['accidents_now']}건으로 {'늘었다' if change['change'] > 0 else '줄었다'}.")
+        per = "늘어" if parts["per_now"] > parts["per_before"] else "줄어" if parts["per_now"] < parts["per_before"] else "그대로여서"
+        text = (f"{target['label']}은 사고가 {before}건에서 {now}건으로 {'늘고' if now > before else '줄고'}, "
+                f"사고 1건당 사망도 {parts['per_before']}명에서 {parts['per_now']}명으로 {per} {deaths}.")
 
     top = max((target.get("contributions") or {}).items(), key=lambda pair: pair[1], default=None)
 
@@ -346,6 +353,11 @@ def flow_evidence(statistics):
     """1) 올해 흐름: 전체 증감, 같은 방향 기여 1위(업종×유형)와 그 건수·규모 분해, 반대 방향 업종과 그 안에서 반대로 움직인 유형."""
 
     period, overall = _period(statistics), statistics["overall"]["year_to_date"]
+
+    if not overall:
+        # 올해 전체 누적이 없으면(통계 표가 비거나 합계 행 누락) 흐름을 쓸 수 없어, 배치가 직전 분석을 유지하게 합니다.
+        raise ValueError("올해 전체 사고사망 누적이 없어 통계 분석을 쓸 수 없습니다.")
+
     sign = 1 if overall["change"] >= 0 else -1
     lines = [_change_sentence(f"{period} 전체", overall)]
     same = [(scope, item) for scope in ("construction", "manufacturing", "other")
@@ -450,7 +462,7 @@ def prepare_evidence(connection, statistics, as_of):
                       text="\n".join(lines))]
     start = date(statistics["basis"]["year"], 1, 1)
     sirens = [siren for siren in load_type_sirens(connection, item["name"], start, as_of)
-              if scope == "other" or industry_scope(siren["industry"]) == scope]
+              if industry_scope(siren["industry"]) == scope]
     words = Counter(filter(None, (work_keyword(siren["description"]) for siren in sirens)))
 
     work = "·".join(word for word, _ in words.most_common(2))
@@ -491,7 +503,9 @@ def outlook_evidence(statistics):
                      f"(전체 평균 {average['per_accident']}명).")
 
         if this_year and basis["quarter"] < 4:
-            lines.append(f"초안: 예년 비율이면 {basis['quarter'] + 1}분기에 {this_year['low'] - this_year['year_to_date']}~"
+            rest = basis["quarter"] + 1
+            when = "4분기에" if rest == 4 else f"{rest}분기부터 연말까지"
+            lines.append(f"초안: 예년 비율이면 {when} {this_year['low'] - this_year['year_to_date']}~"
                          f"{this_year['high'] - this_year['year_to_date']}명이 더 발생한다. {top['name']}은 사고 1건당 "
                          f"{top['severity']['per_accident']}명이 사망하는 유형이라, 한 건이 전망 범위를 크게 흔들 수 있다.")
 

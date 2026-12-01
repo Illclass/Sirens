@@ -98,7 +98,7 @@ WHERE r.report_type = 'DAILY' AND r.domain_code IS NULL AND r.report_date = :dat
 
 | 필드 | 뜻 |
 |---|---|
-| `name`, `scope`, `scope_label` | 공식 통계 유형, 사고 업종 범위(`construction`·`manufacturing`·`other`)와 이름 |
+| `name`, `scope`, `scope_label` | 공식 통계 유형, 사고 업종 범위(`construction`·`manufacturing`·`other`)와 이름. 사고 업종이 없거나 미상이면 `scope`·`scope_label`은 `null`이고 `chart.scope`는 빈 배열입니다(업종 증감 문장도 없음). |
 | `lines` | 코드가 만든 통계 문장(비중·순위, 업종 증감, 올해 남은 기간 전망, 드문 유형이면 사고 1건당 사망). 그대로 보여주세요. |
 | `severe`, `severity` | 한 번 나면 큰 유형 여부와 `{accidents, fatalities, per_accident, years}` |
 | `basis` | `{year, quarter, kind}` 통계 기준(예: 2026년 3분기 잠정) |

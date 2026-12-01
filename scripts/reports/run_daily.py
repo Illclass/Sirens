@@ -270,7 +270,7 @@ def write_agent_briefing(folder, report_date, model, workers, database_url=None,
             result = build_agent_briefing(
                 connection, as_of=report_date, write_case=write_case, previous_file=previous, workers=workers,
                 write_overview=lambda statistics: overview_writer(connection, statistics, report_date, model=model))
-    except (OSError, ValueError, psycopg.Error) as error:
+    except Exception as error:  # noqa: BLE001 - 부가 단계라 어떤 오류도 PDF·DB 적재를 멈추지 않게 합니다.
         return "failed", {"error": f"{type(error).__name__}: {error}"}
 
     temporary = path.with_suffix(".json.tmp")
@@ -281,7 +281,10 @@ def write_agent_briefing(folder, report_date, model, workers, database_url=None,
               "cases": sum(len(group["cases"]) for group in cases["groups"]) if cases else 0}
 
     if result["errors"]:
-        return "failed", {**detail, "errors": result["errors"]}
+        # run.json에는 대상별 원문(error_details)을, 배치 로그에는 건수와 예외 유형만 남깁니다.
+        types = sorted({message.split(":", 1)[0] for message in result["errors"].values()})
+        return "failed", {**detail, "errors": len(result["errors"]), "error_types": types,
+                          "error_details": result["errors"]}
 
     reused = result["sources"]["cases"] != "new" and result["sources"]["overview"] != "new"
     return "reused" if reused else "done", detail
@@ -472,8 +475,9 @@ def run_day(args, folder):
         run.step("agent_briefing", status, None if status in ("reused", "skipped") else started, **detail)
 
         if status == "failed":
-            print(f"경고: 에이전트 브리핑 일부를 만들지 못했습니다. ({', '.join(detail.get('errors', {})) or detail.get('error')})",
-                  file=sys.stderr)
+            reason = (", ".join(detail["error_types"]) if detail.get("error_types")
+                      else _stderr_error_tag(detail) if is_json_logging() else detail.get("error"))
+            print(f"경고: 에이전트 브리핑 일부를 만들지 못했습니다. ({reason})", file=sys.stderr)
 
     # 4) PDF(선택). 분석이 미완료면 발행용 인쇄를 보류합니다.
     store_deferred = args.store and not args.no_analysis and analysis_pending(result)

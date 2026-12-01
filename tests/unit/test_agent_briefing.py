@@ -191,6 +191,32 @@ class AgentBriefingTests(unittest.TestCase):
         self.assertEqual(agent_blocks(result, "2026-11-16"), [])
         self.assertEqual(agent_blocks(None, "2026-11-17"), [])
 
+    def test_batch_step_reports_failures_without_stopping_the_run(self):
+        from contextlib import nullcontext
+        from scripts.reports import run_daily
+
+        with tempfile.TemporaryDirectory() as name, \
+                patch.object(run_daily, "connect_read_only", return_value=nullcontext(MagicMock())), \
+                patch.object(run_daily, "build_agent_briefing", side_effect=TypeError("버그")):
+            status, detail = run_daily.write_agent_briefing(Path(name), AS_OF, "m", 2, "postgresql://test")
+
+        # 예상하지 못한 오류도 실패로 남기고 PDF·적재 단계로 넘어갑니다.
+        self.assertEqual((status, detail), ("failed", {"error": "TypeError: 버그"}))
+
+        result = {"target_date": "2026-11-17", "as_of": "2026-11-18", "new_cases": 2,
+                  "blocks": {"cases": None, "overview": None, "weather": None},
+                  "sources": {"cases": "none", "overview": "previous", "weather": "new"},
+                  "errors": {"siren-uuid-1": "APITimeoutError: Request timed out.", "overview": "ValueError: 없음"}}
+
+        with tempfile.TemporaryDirectory() as name, \
+                patch.object(run_daily, "connect_read_only", return_value=nullcontext(MagicMock())), \
+                patch.object(run_daily, "build_agent_briefing", return_value=result):
+            status, detail = run_daily.write_agent_briefing(Path(name), AS_OF, "m", 2, "postgresql://test")
+
+        self.assertEqual(status, "failed")
+        self.assertEqual((detail["errors"], detail["error_types"]), (2, ["APITimeoutError", "ValueError"]))
+        self.assertEqual(detail["error_details"], result["errors"])
+
     def test_store_puts_agent_blocks_in_the_daily_report_only(self):
         bundle = shared_bundle()
 

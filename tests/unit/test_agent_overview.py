@@ -4,8 +4,11 @@ from datetime import date
 from types import SimpleNamespace
 from unittest.mock import MagicMock
 
-from app.reports.agent_overview import (OverviewAnalysis, _decomposition, build_overview, explain_targets, flow_evidence,
-                                        load_news, outlook_evidence, overview_data)
+from unittest.mock import patch
+
+from app.reports import agent_overview
+from app.reports.agent_overview import (OverviewAnalysis, _decomposition, _notable_draft, build_overview, explain_targets,
+                                        flow_evidence, load_news, outlook_evidence, overview_data, prepare_evidence)
 from app.reports.agent_statistics import build_statistics
 from tests.unit.test_agent_statistics import cumulative, dataset
 
@@ -46,6 +49,54 @@ class OverviewTests(unittest.TestCase):
         self.assertIn("초안: 예년 비율이면 4분기에", outlook)
         self.assertIn("4분기(10~12월)부터 연말까지", outlook)
         self.assertIn("사고 1건당 사망이 가장 큰 유형은", outlook)
+
+    def test_notable_draft_matches_the_decomposition(self):
+        same_count = {"label": "화재·폭발·파열", "change": {"previous": 9, "current": 15, "change": 6},
+                      "decomposition": {"accidents_before": 9, "accidents_now": 9, "per_before": 1.0, "per_now": 1.67,
+                                        "driver": "규모"}}
+        both = {"label": "끼임", "change": {"previous": 20, "current": 30, "change": 10},
+                "decomposition": {"accidents_before": 16, "accidents_now": 20, "per_before": 1.25, "per_now": 1.5,
+                                  "driver": "건수와 규모"}}
+
+        self.assertEqual(_notable_draft(same_count), "화재·폭발·파열은 사고 수는 9건으로 같은데 사망이 9명에서 15명으로 늘었다.")
+        self.assertEqual(_notable_draft(both), "끼임은 사고가 16건에서 20건으로 늘고, 사고 1건당 사망도 1.25명에서 1.5명으로 "
+                                               "늘어 사망이 20명에서 30명으로 늘었다.")
+        self.assertNotIn("사고 1건당 사망은 같고", _notable_draft(both))
+
+    def test_outlook_draft_covers_the_rest_of_the_year_for_early_quarters(self):
+        rows = [row for row in rows_with_big_fire()
+                if not (row["period_end"].year == 2026 and row["period_end"].month == 9)]
+
+        outlook = outlook_evidence(build_statistics(rows)).text
+
+        self.assertIn("초안: 예년 비율이면 3분기부터 연말까지", outlook)
+        self.assertNotIn("3분기에", outlook)
+
+    def test_flow_needs_this_years_total(self):
+        statistics = build_statistics(rows_with_big_fire())
+        statistics["overall"]["year_to_date"] = None
+
+        with self.assertRaises(ValueError):
+            flow_evidence(statistics)
+
+    def test_prepare_counts_only_sirens_of_the_chosen_industry_scope(self):
+        statistics = {
+            "basis": {"year": 2026, "quarter": 3},
+            "accident_types": {
+                "all": [{"name": "떨어짐", "seasonality": {"shares": [30.0, 25.0, 25.0, 20.0]}}],
+                "construction": [], "manufacturing": [],
+                "other": [{"name": "떨어짐", "year_to_date": {"current": 10, "previous": 5, "change": 5, "rate": None}}],
+            },
+        }
+        sirens = [{"industry": "건설업", "description": "비계에서 떨어져"}, {"industry": "제조업", "description": "사다리에서 떨어져"},
+                  {"industry": "도소매업", "description": "사다리에서 떨어져"}, {"industry": None, "description": "비계에서 떨어져"}]
+
+        with patch.object(agent_overview, "load_type_sirens", return_value=sirens):
+            found = {item.evidence_id: item.text for item in prepare_evidence(MagicMock(), statistics, date(2026, 12, 1))}
+
+        # 그 밖의 업종 사이렌만(도소매업 1건) 세고, 건설·제조·업종 미상은 섞지 않습니다.
+        self.assertIn("그 밖의 업종 떨어짐 사고 1건 · 작업별: 사다리 1건", found["prepare:sirens"])
+        self.assertIn("사다리 작업 점검이 우선이다", found["prepare"])
 
     def test_decomposition_tells_count_driven_from_size_driven(self):
         size = _decomposition({"current": 31, "previous": 13, "change": 18,

@@ -274,6 +274,28 @@ class BatchLoggingTests(unittest.TestCase):
         self.assertEqual(steps["store"]["error_type"], "UniqueViolation")
         self.assertEqual(steps["store"]["sqlstate"], "23505")
 
+    def test_compact_daily_report_steps_keeps_agent_briefing_counts_and_types_only(self):
+        steps = compact_daily_report_steps({
+            "steps": {
+                "agent_briefing": {
+                    "status": "failed", "seconds": 412.3, "output": "/data/agent_briefing.json",
+                    "new_cases": 9, "cases": 8, "errors": 2, "error_types": ["APITimeoutError", "민감한-문구"],
+                    "sources": {"cases": "new", "overview": "previous", "weather": "민감한-값"},
+                    "error_details": {"8a0b429f-uuid": "APITimeoutError: 민감한-원문"},
+                }
+            }
+        })
+
+        agent = steps["agent_briefing"]
+        self.assertEqual(agent, {"status": "failed", "seconds": 412.3, "new_cases": 9, "cases": 8, "errors": 2,
+                                 "error_types": ["APITimeoutError"], "sources": {"cases": "new", "overview": "previous"}})
+        self.assertNotIn("민감한", json.dumps(steps, ensure_ascii=False))
+
+    def test_agent_briefing_warning_keeps_its_fixed_summary_in_json_logs(self):
+        fields = safe_error("에이전트 브리핑 일부를 만들지 못했습니다. (APITimeoutError, ValueError)")
+
+        self.assertEqual(fields, {"error_type": "APITimeoutError", "error": "에이전트 브리핑 일부를 만들지 못했습니다."})
+
     def test_run_daily_report_batch_marks_missing_requested_pdf_as_partial(self):
         out = StringIO()
         with TemporaryDirectory() as temp:
