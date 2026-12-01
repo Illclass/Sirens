@@ -22,7 +22,14 @@ jobs:
   # 1단계: TypeScript 타입 검사 및 dist 정적 파일 생성 (CI - GitHub Runner)
   test:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
+      - name: Verify main branch for AWS OIDC
+        if: github.ref != 'refs/heads/main'
+        run: |
+          echo "::error::AWS OIDC Role(gha-u2-3)은 main 브랜치에서만 실행할 수 있습니다. (현재: ${GITHUB_REF})"
+          exit 1
+
       - name: Checkout code
         uses: actions/checkout@v5
 
@@ -49,7 +56,14 @@ jobs:
   build-and-deploy:
     needs: test
     runs-on: self-hosted
+    timeout-minutes: 15
     steps:
+      - name: Verify main branch for AWS OIDC
+        if: github.ref != 'refs/heads/main'
+        run: |
+          echo "::error::AWS OIDC Role(gha-u2-3)은 main 브랜치에서만 실행할 수 있습니다. (현재: ${GITHUB_REF})"
+          exit 1
+
       - name: Add Homebrew and Docker to PATH
         run: echo "/opt/homebrew/bin:/usr/local/bin" >> $GITHUB_PATH
 
