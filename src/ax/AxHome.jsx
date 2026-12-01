@@ -2,11 +2,11 @@ import { useEffect, useLayoutEffect, useId, useRef, useState } from "react";
 import { Worksites } from "../briefing/Worksites";
 import { collectedFor, dateLabel, monthStatus, selectedDay } from "../briefing/monthData";
 import { orderedArticles } from "../features/catalog";
-import { isServerNews } from "../features/newsApi";
 import { AxIssueBody } from "./AxIssueBody";
 import { state } from "../features/session";
 import { perspectives } from "./briefingPerspectives";
 import { quarterContrastSample, outlookReportSample } from "./statsReport";
+import { weeklyChecklistSample } from "./weeklyChecklist";
 import ScrollIndex from "@/components/kokonutui/scroll-index";
 import "./scroll-index.css";
 import "./stream.css";
@@ -103,6 +103,18 @@ function RiskSignal({ started, diagnosis }) {
     {spot !== null && <p role="status"><b>{scenes[spot].city}</b>　{scenes[spot].detail}　<Origin article={orderedArticles.find(a => a.id === scenes[spot].id)} /></p>}
     </div><Evidence title="두 사고의 근거 비교"><table><thead><tr><th>현장</th><th>추락 직전의 변화</th><th>사고 기록</th></tr></thead><tbody>{scenes.map(s => <tr key={s.id}><th>{s.city}</th><td>{s.detail}</td><td><Origin article={orderedArticles.find(a => a.id === s.id)} /></td></tr>)}</tbody></table></Evidence></div>
   </section>;
+}
+
+// Step 3 · 이번 주 확인할 것. 문장과 근거 링크는 받은 그대로 보여 주고, 근거가 없는 항목은 근거 줄을 숨긴다.
+function WeeklyChecklist({ checklist = weeklyChecklistSample }) {
+  const items = checklist.items || [];
+  if (!items.length) return null;
+  return <section className="base-report report-spread"><header><StepLabel number={3}>이번 주 확인할 것</StepLabel><h2>현장 점검 {items.length}가지</h2>{checklist.basis && <p className="stream-meta">{checklist.basis} 기준 · Step 1에서 사고를 바꾸면 함께 바뀝니다</p>}</header><div>
+    <ol className="daily-lines" style={{ listStyle: "none", padding: 0, display: "grid", gap: 14, margin: "0 0 18px" }}>{items.map((item, i) => <li key={i}>
+      <strong>{i + 1}. {item.text}</strong>
+      {item.evidence?.length > 0 && <small className="stream-meta" style={{ gridColumn: "1 / -1" }}>근거 {item.evidence.map((e, j) => <span key={j}>{j > 0 && " · "}{/^https?:\/\//i.test(e.url || "") ? <a href={e.url} target="_blank" rel="noreferrer">{e.label} ↗</a> : e.label}</span>)}</small>}
+    </li>)}</ol>
+  </div></section>;
 }
 
 // 증감 표시(▲/▼ + 숫자)를 색 화살표로 바꿔 그린다. 늘면 빨강, 줄면 파랑이고 나머지 문장은 그대로 둔다.
@@ -258,7 +270,6 @@ export default function AxHome() {
   const date = dateLabel(day);
   const team = state.demoUser?.team || "안전보건팀";
   const items = collectedFor(day);
-  const demo = !isServerNews();
   const status = monthStatus();
   const [opened, setOpened] = useState([]);
   const pendingReport = useRef(null);
@@ -282,12 +293,6 @@ export default function AxHome() {
     }, 450);
   }
   const phase = useAnalysisRun(0, status === "ok");
-  const selected = items.filter(a => demo ? [6, 2].includes(a.id) : /위험성평가|한파/.test(a.title))
-    .sort((a, b) => Number(/한파/.test(b.title)) - Number(/한파/.test(a.title)))
-    .slice(0, 2);
-  // 종합 브리핑에서 이미 소개한 소식은 마지막에 보여준다.
-  const queue = [...items.filter(item => !selected.includes(item)), ...selected];
-  const nextArticle = queue.find(item => !opened.includes("article-" + item.id));
   return <article className="agent-layout sirens-stream" data-entry-ready={phase > 0 || status !== "ok"}>
     <header className="stream-hub">
       <div className="stream-hub-intro">
@@ -314,27 +319,8 @@ export default function AxHome() {
       <div className="analysis-actions"><button disabled={!!preparing} onClick={() => reveal("stats-report")}>{preparing === "stats-report" ? "재해 통계 구성 중…" : opened.includes("stats-report") ? "전체 재해 통계 보기 ↓" : "재해 통계와 전망 보기"}</button></div></div>
     </section>
     {opened.includes("stats-report") && <FollowUp id="stats-report"><StepLabel number="2.1">재해 통계와 전망</StepLabel><OutlookReport/></FollowUp>}
-    <section className="base-report report-spread"><header><StepLabel number={3}>관련 소식 선별</StepLabel><h2>우리 팀이 읽을 소식</h2>{status === "ok" && <p className="stream-meta">전체 {items.length}건 중 {selected.length}건 선별</p>}</header><div>
-      {status === "ok" ? <div className="daily-overview">
-        <ul className="daily-lines">{selected.map(item => <li key={item.id}>
-          {item.url ? <a href={item.url} target="_blank" rel="noreferrer">{item.title}</a> : <strong>{item.title}</strong>}
-          <time>{item.date}</time>
-        </li>)}</ul></div> : <p>{status === "loading" ? "소식을 불러오는 중입니다." : "수집 자료를 불러오지 못했습니다."}</p>}
-      <div className="analysis-actions"><button disabled={!!preparing || status !== "ok" || !items.length} onClick={() => reveal("daily-report")}>{preparing === "daily-report" ? "데일리 분석 구성 중…" : opened.includes("daily-report") ? "생성된 데일리 분석 보기 ↓" : "데일리 상세 분석 생성"}</button>
-      <button disabled={!!preparing || status !== "ok" || !nextArticle} onClick={() => reveal("article-" + nextArticle.id)}>{preparing?.startsWith("article-") ? "다음 소식 분석 중…" : !nextArticle && items.length ? "모든 소식 분석 완료" : "다른 소식으로 분석하기"}</button></div></div>
-    </section>
-    {opened.includes("daily-report") && <FollowUp id="daily-report"><StepLabel number="3.1">데일리 상세 분석</StepLabel><div className="agent-briefing restored-daily"><AxIssueBody mode="daily"/></div></FollowUp>}
-    {opened.filter(id => id.startsWith("article-")).map((id, index) => {
-      const number = `3.${index + (opened.includes("daily-report") ? 2 : 1)}`;
-      const item = items.find(entry => id === "article-" + entry.id);
-      if (!item) return null;
-      return <FollowUp key={id} id={id}><StepLabel number={number}>{item.title}</StepLabel>
-      <small className="stream-meta">{item.kind} · {item.date}</small>
-      <h2>{item.title}</h2><Insight>{(item.summary || item.body || "별도 요약이 없습니다.").split("\n")[0]}</Insight>
-      <Origin article={item}/>
-      <Evidence title="같은 분류의 다른 소식"><ul>{items.filter(other => other.kind === item.kind && other.id !== item.id).map(other => <li key={other.id}>{other.title} <Origin article={other}/></li>)}</ul></Evidence>
-    </FollowUp>;
-    })}
+    <WeeklyChecklist/>
+    {status === "ok" && <FollowUp id="daily-report"><StepLabel number="3.1">데일리 상세 분석</StepLabel><div className="agent-briefing restored-daily"><AxIssueBody mode="daily"/></div></FollowUp>}
     </div>
     <PdfDownload timeline={timeline} date={date} team={team} ready={status === "ok"}/>
     </ScrollIndex></div>
