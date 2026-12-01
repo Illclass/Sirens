@@ -2,7 +2,6 @@ import { useEffect, useLayoutEffect, useId, useRef, useState } from "react";
 import { Worksites } from "../briefing/Worksites";
 import { collectedFor, dateLabel, monthStatus, selectedDay } from "../briefing/monthData";
 import { orderedArticles } from "../features/catalog";
-import { isServerNews } from "../features/newsApi";
 import { AxIssueBody } from "./AxIssueBody";
 import { state } from "../features/session";
 import { perspectives } from "./briefingPerspectives";
@@ -117,7 +116,7 @@ function WeeklyChecklist({ checklist = weeklyChecklistSample }) {
   return <section className="base-report report-spread"><header><StepLabel number={3}>이번 주 확인할 것</StepLabel><h2>현장 점검 {items.length}가지</h2>{checklist.basis && <p className="stream-meta">{checklist.basis} 기준 · Step 1에서 사고를 바꾸면 함께 바뀝니다</p>}</header><div>
     <ol className="daily-lines" style={{ listStyle: "none", padding: 0, display: "grid", gap: 14, margin: "0 0 18px" }}>{items.map((item, i) => <li key={i}>
       <strong>{i + 1}. {item.text}</strong>
-      {item.evidence?.length > 0 && <small className="stream-meta" style={{ gridColumn: "1 / -1" }}>근거 {item.evidence.map((e, j) => <span key={j}>{j > 0 && " · "}<a href={e.url} target="_blank" rel="noreferrer">{e.label} ↗</a></span>)}</small>}
+      {item.evidence?.length > 0 && <small className="stream-meta" style={{ gridColumn: "1 / -1" }}>근거 {item.evidence.map((e, j) => <span key={j}>{j > 0 && " · "}{/^https?:\/\//i.test(e.url || "") ? <a href={e.url} target="_blank" rel="noreferrer">{e.label} ↗</a> : e.label}</span>)}</small>}
     </li>)}</ol>
   </div></section>;
 }
@@ -209,7 +208,6 @@ export default function AxHome() {
   const date = dateLabel(day);
   const team = state.demoUser?.team || "안전보건팀";
   const items = collectedFor(day);
-  const demo = !isServerNews();
   const status = monthStatus();
   const [opened, setOpened] = useState([]);
   const pendingReport = useRef(null);
