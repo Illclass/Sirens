@@ -7,6 +7,9 @@ import com.safesiren.backend.content.repository.ContentRepository;
 import com.safesiren.backend.global.common.PageResponse;
 import com.safesiren.backend.content.dto.ContentCalendarResponse;
 import com.safesiren.backend.content.repository.ContentRepository.CalendarCountRow;
+import com.safesiren.backend.global.exception.BusinessException;
+import com.safesiren.backend.global.exception.ErrorCode;
+import com.safesiren.backend.global.exception.ErrorResponse;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.time.YearMonth;
@@ -30,17 +33,29 @@ public class ContentService {
 
     private final ContentRepository contentRepository;
 
-    /** CONTENT-01 전체 최신소식 목록 (type·keyword·date 가 null 이면 그 조건 없음) */
-    public ContentListResponse getContents(ContentType type, String keyword, LocalDate date, int page, int size) {
+    /** CONTENT-01 전체 최신소식 목록 (type·keyword·date·from·to 가 null 이면 그 조건 없음) */
+    public ContentListResponse getContents(ContentType type, String keyword, LocalDate date,
+            LocalDate from, LocalDate to, int page, int size) {
         // 1. 탭 → 'NEWS' 같은 글자 (native 쿼리라 enum 대신 글자)
         String typeName = (type == null) ? null : type.name();
 
         // 2. 검색어 → LIKE 패턴
         String pattern = toLikePattern(keyword);
 
-        // 3. 날짜 → 그날 0시 ~ 다음날 0시 (한국 시간). 없으면 null = 전체 기간
-        String start = (date == null) ? null : startOfDay(date);
-        String end = (date == null) ? null : startOfDay(date.plusDays(1));
+        // 3. 기간: 홈은 date(하루), 아카이빙은 from·to(그날 포함). 둘을 섞으면 400
+        if (date != null && (from != null || to != null)) {
+            throw invalid("date", "date와 from·to는 함께 쓸 수 없습니다.");
+        }
+        if (from != null && to != null && from.isAfter(to)) {
+            throw invalid("from", "시작일이 종료일보다 늦습니다.");
+        }
+        if (date != null) { // 하루 = 시작일과 종료일이 같은 기간
+            from = date;
+            to = date;
+        }
+        // 시작일 0시 ~ 종료일 다음날 0시 (한국 시간). 없는 쪽은 null = 그쪽 제한 없음
+        String start = (from == null) ? null : startOfDay(from);
+        String end = (to == null) ? null : startOfDay(to.plusDays(1));
 
         // 4. 페이지: 명세는 1부터, Spring 은 0부터
         Pageable pageable = PageRequest.of(page - 1, size);
@@ -99,6 +114,12 @@ public class ContentService {
     /** 2026-10-07 → "2026-10-07T00:00+09:00" */
     private static String startOfDay(LocalDate date) {
         return date.atStartOfDay(SEOUL).toOffsetDateTime().toString();
+    }
+
+    /** 400 COMMON_VALIDATION + 틀린 칸 */
+    private static BusinessException invalid(String field, String reason) {
+        return new BusinessException(ErrorCode.COMMON_VALIDATION,
+                List.of(new ErrorResponse.FieldError(field, reason)));
     }
 
     /** 검색어 → "%검색어%" (없으면 "%"). 사용자가 입력한 %, _ 는 '!'로 이스케이프 */

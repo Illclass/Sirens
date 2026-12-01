@@ -130,4 +130,4 @@ mail-batch:
   max-attempts: 4 # 최대 발송 시도 횟수
   retry-delays-minutes: [5, 15, 60] # 1번 실패 → 5분 뒤, 2번 → 15분 뒤, 3번 이상 → 60분 뒤
   sending-timeout-minutes: 15 # SENDING 으로 이만큼 멈춰 있으면 "중단됨" 으로 보고 복구
-  report-link-base-url: ${MAIL_BATCH_REPORT_LINK:http://localhost:5173/reports} # "정보 리포트에서 보기" 주소 (임시)
+  report-link-base-url: ${MAIL_BATCH_REPORT_LINK:http://localhost:5173} # 프론트 첫 주소(경로 없이). 메일 버튼은 여기에 /#inbox/{notificationId}를 붙임

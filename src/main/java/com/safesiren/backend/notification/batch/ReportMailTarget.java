@@ -8,11 +8,11 @@ import java.time.LocalDate;
  * 생성자 인자 순서 = 쿼리 select 순서
  */
 public record ReportMailTarget(
-        Long notificationId, // 결과를 기록할 notification 번호
+        Long notificationId, // 결과를 기록할 notification 번호, 메일 버튼 링크(#inbox/{번호})
         String email, // 받는 사람 이메일
         Long reportId,
         ReportType reportType, // DAILY / CUSTOM → 메일 제목
-        LocalDate reportDate, // 메일 제목 날짜, 리포트 링크
+        LocalDate reportDate, // 메일 제목 날짜, PDF 파일 이름
         String domainCode, // CUSTOM 분야 코드 (PDF 파일 이름). DAILY 면 null
         String domainName, // CUSTOM 분야 이름 (메일 제목). DAILY 면 null
         String title, // 리포트 제목 (메일 본문)

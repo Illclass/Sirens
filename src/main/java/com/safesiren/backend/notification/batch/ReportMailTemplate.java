@@ -25,9 +25,9 @@ public class ReportMailTemplate {
         return "[SIRENS] " + date + " " + domain + " 분야 리포트";
     }
 
-    /** HTML 본문: 리포트 제목 + 요약 + "정보 리포트에서 보기" 버튼 */
+    /** HTML 본문: 리포트 제목 + 요약 + "받은 소식에서 보기" 버튼 */
     public String body(ReportMailTarget target, boolean pdfAttached) {
-        String link = properties.reportLinkBaseUrl() + "?date=" + target.reportDate(); // 예: .../reports?date=2026-11-26
+        String link = inboxLink(target.notificationId()); // 예: http://localhost:5173/#inbox/123
         String summary = target.summary() == null
                 ? ""
                 : "<p style=\"line-height:1.6;color:#333\">"
@@ -35,17 +35,26 @@ public class ReportMailTemplate {
                         + "</p>";
         String pdfNote = pdfAttached
                 ? "PDF 리포트를 첨부했어요."
-                : "PDF는 정보 리포트 화면에서 확인할 수 있어요.";
+                : "PDF는 받은 소식 화면에서 확인할 수 있어요.";
 
         // 주의: 아래 HTML 에 % 기호를 쓰면 formatted() 가 오류를 냄 (width:100% 같은 값은 피할 것)
         return """
                 <div style="font-family:sans-serif;max-width:600px">
                   <h2 style="color:#111">%s</h2>
                   %s
-                  <p><a href="%s" style="display:inline-block;padding:10px 16px;background:#111;color:#fff;text-decoration:none;border-radius:6px">정보 리포트에서 보기</a></p>
+                  <p><a href="%s" style="display:inline-block;padding:10px 16px;background:#111;color:#fff;text-decoration:none;border-radius:6px">받은 소식에서 보기</a></p>
                   <p style="color:#888;font-size:12px">%s</p>
                 </div>
                 """.formatted(HtmlUtils.htmlEscape(target.title()), summary, HtmlUtils.htmlEscape(link), pdfNote);
+    }
+
+    /**
+     * 받은 소식에서 이 메일 한 건을 여는 주소: {프론트 주소}/#inbox/{notificationId}
+     * 프론트가 이 번호로 MAIL-02 를 불러 그 메일을 연다 (로그인 전이면 로그인 직후 연다)
+     */
+    String inboxLink(Long notificationId) {
+        String base = properties.reportLinkBaseUrl().replaceAll("/+$", ""); // 끝의 / 제거 → //#inbox 방지
+        return base + "/#inbox/" + notificationId;
     }
 
     /** 첨부 파일 이름 (메일 프로그램에서 깨지지 않게 영문). 예: SIRENS_report_2026-11-26_M5.pdf */
