@@ -57,7 +57,7 @@ spec:
             - name: MAIL_BATCH_ENABLED
               value: "true"
             - name: MAIL_BATCH_REPORT_LINK
-              value: "https://u2-3.skala-us.com/reports"
+              value: "https://u2-3.skala-us.com"
             # app-secret 중 Spring 백엔드에 필요한 키만 선택 주입 (최소 권한 — 외부 AI·검색 API 키 차단)
             - name: REDIS_HOST
               valueFrom:

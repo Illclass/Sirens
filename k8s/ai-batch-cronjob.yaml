@@ -207,8 +207,8 @@ metadata:
   labels:
     app: ai-batch
 spec:
-  # 수집 배치(01:00, 01:40) 완료 후 전날(D-1) 게시분 기준으로 일일 리포트 생성·PDF 발행·DB 적재
-  schedule: "20 2 * * *"
+  # 수집 배치(01:00, 01:40) 완료 및 기상청 05시 단기예보 제공 후 전날(D-1) 게시분 기준으로 일일 리포트 생성·PDF 발행·DB 적재
+  schedule: "15 5 * * *"
   timeZone: "Asia/Seoul"
   concurrencyPolicy: Forbid
   successfulJobsHistoryLimit: 2
@@ -261,11 +261,12 @@ spec:
                     secretKeyRef:
                       name: app-secret
                       key: OPENAI_API_KEY
-                - name: REPORT_SIREN_URL_TEMPLATE
+                # 264~269행 REPORT_SIREN_URL_TEMPLATE 바로 아래에 추가
+                - name: KMA_SERVICE_KEY
                   valueFrom:
                     secretKeyRef:
                       name: app-secret
-                      key: REPORT_SIREN_URL_TEMPLATE
+                      key: KMA_SERVICE_KEY
                       optional: true
               envFrom:
                 - secretRef:
