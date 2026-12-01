@@ -158,7 +158,7 @@ class CaseReportTests(unittest.TestCase):
 
     def test_report_keeps_only_sentences_backed_by_cited_evidence(self):
         good = report(
-            headline=[finding("비계 추락이 반복됩니다.", "case:1")],
+            headline=[finding("비계 추락 반복", "case:1")],
             summary=[finding("11월 13일 비계에서 떨어져 1명이 사망했습니다.", "siren:s1")],
             causes=[finding("부산 사례는 비계 단부에서 안전난간이 없어 떨어졌습니다.", "case:1")],
             # 근거에 없는 숫자(3명)는 검사에서 빠져야 합니다.
@@ -260,7 +260,7 @@ class CaseReportTests(unittest.TestCase):
                                            model="gpt-test")["headline_mode"], "risk")
 
     def test_time_band_headline_is_allowed_but_clock_time_is_not(self):
-        band = report(headline=[finding("비계 추락은 오전에 몰렸고 이번은 11~13시입니다.", "siren:s1")])
+        band = report(headline=[finding("비계 추락은 오전에 몰림, 이번은 11~13시", "siren:s1")])
         clock = report(headline=[finding("11시 13분 비계 추락", "siren:s1")])
 
         written = write_case_report(investigation(), client=client_returning(band), model="gpt-test")
@@ -412,6 +412,21 @@ class StatisticsInsightTests(unittest.TestCase):
                                evidence_ids=["stat:type"])
         # 코드 통계 문장과 같은 사실만 있으면 다시 쓰게 하고, 끝내 뜻이 없으면 빠져 화면은 코드 문장을 보여 줍니다.
         self.assertIn("이번 사고와 잇는 문장이 없습니다", _judgment_check("statistics_insight", fact, trace))
+
+    def test_reworded_decrease_cliches_and_sentence_headlines_are_rewritten(self):
+        trace = SimpleNamespace(evidence={"stat:type": SimpleNamespace(title="", text="")})
+
+        def insight(text):
+            return _judgment_check("statistics_insight", SimpleNamespace(text=text, evidence_ids=["stat:type"]), trace)
+
+        def headline(text):
+            return _judgment_check("headline", SimpleNamespace(text=text, evidence_ids=[]), SimpleNamespace(evidence={}))
+
+        self.assertIn("어느 사고에나", insight("이번 사고는 업종 전체의 감소가 개별 작업의 전도 위험 감소를 뜻하지 않음을 보여줍니다."))
+        self.assertIn("어느 사고에나", insight("이번 사고는 감소한 건설업 떨어짐 통계 뒤에도 비계 해체에서 추락이 발생했음을 보여줍니다."))
+        self.assertIn("명사형", headline("사다리 추락이 반복됐고, 이번엔 마트 진열 적재 중 발생했습니다"))
+        self.assertIn("뜻이 흐린", headline("최근 1년 비계 관련 떨어짐 18건, 이번 사고도 같은 위험군"))
+        self.assertIsNone(headline("비계 추락 17건은 모두 건설업, 이번 사고는 제조업"))
 
     def test_insight_must_say_what_the_link_means(self):
         trace = SimpleNamespace(evidence={"stat:type": SimpleNamespace(title="", text="")})
