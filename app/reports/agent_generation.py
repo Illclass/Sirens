@@ -280,6 +280,13 @@ def write_case_report(investigation, statistics=None, official_type=None, patter
 
     report = _title_check(report)
 
+    if not report.summary:
+        siren = trace.evidence.get(f"siren:{investigation['subject'].get('siren_id')}")
+        if siren and siren.kind == "siren" and siren.text.strip():
+            report = report.model_copy(update={
+                "summary": [Finding(text=siren.text.strip(), evidence_ids=[siren.evidence_id])],
+            })
+
     # 헤드라인이 검사에서 모두 빠지면 위험 지점·핵심 조치 방식으로 한 번 더 씁니다(빈 헤드라인으로 내보내지 않음).
     if not report.headline:
         state["assessments"][0] = {"headline_mode": "risk"}

@@ -72,6 +72,21 @@ class CaseSelectionTests(unittest.TestCase):
 
 
 class CaseReportTests(unittest.TestCase):
+    def test_rejected_summary_uses_current_siren_text_and_keeps_its_evidence(self):
+        source = investigation()
+        source["trace"]["evidence"].append(
+            {"evidence_id": "news:1", "kind": "news", "title": "보도", "text": "비계에서 떨어졌다."}
+        )
+        rejected = report(summary=[finding("11월 13일 비계에서 떨어졌다.", "news:1")])
+        client = client_returning(rejected, rejected, fallback_headline=[finding("비계 작업 — 난간 점검", "case:1")])
+
+        result = write_case_report(source, client=client, model="gpt-test")
+
+        self.assertEqual(result["report"]["summary"],
+                         [finding(source["trace"]["evidence"][0]["text"], "siren:s1")])
+        self.assertIn("siren:s1", result["evidence"])
+        self.assertTrue(any(item["field"] == "summary" for item in result["dropped"]))
+
     def test_type_section_writes_weight_industry_and_remaining_year(self):
         stats = build_statistics(dataset())
 
