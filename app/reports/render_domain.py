@@ -378,11 +378,13 @@ def _analysis_rows(analysis, domain, ai_tag, detail="standard", record=None, sim
 
 
 # 입법·행정예고 '주요내용' 원문의 글머리(가. 나. …, 1. 2. …)와 주석(*, ※)입니다.
-ORIGINAL_ITEM = re.compile(r"^\s*(?:[가-하]|\d{1,2})[.)]\s*")
+# 글머리는 가나다 14자만 봅니다([가-하]는 그 사이 모든 음절이라 '예) …'·'주) …'의 첫 글자를 잘라 냄).
+ORIGINAL_ITEM = re.compile(r"^\s*(?:[가나다라마바사아자차카타파하]|\d{1,2})[.)]\s*")
 ORIGINAL_NOTE = re.compile(r"^\s*[*※]\s*")
 # 항목 첫머리의 범위 표시('(제1장 총칙)', '(제2장 감독 및 조사)')는 소제목으로 씁니다.
 ORIGINAL_HEADING = re.compile(r"^\(([^()]{2,30})\)\s*")
-OPEN_MARKS, CLOSE_MARKS = "(「『[｢《“‘\"", ")」』]｣》”’\""
+# 곧은 큰따옴표(")는 여닫는 모양이 같아 따로 켜고 끕니다(괄호 안 '("A, B")'에서 괄호가 닫힌 것으로 보지 않게 함).
+OPEN_MARKS, CLOSE_MARKS = "(「『[｢《“‘", ")」』]｣》”’"
 
 
 # 변경 사항 하나가 끝나는 동작 말입니다. 이 말로 끝나지 않는 조각('신고사건 처리원칙, 접수·관할·조사, … 규정')은
@@ -398,14 +400,16 @@ def _split_points(text):
     """쉼표로 이어 쓴 변경 사항을 나눕니다. 괄호·낫표·따옴표 안의 쉼표에서는 나누지 않고,
     동작 말로 끝나지 않는 조각은 다음 조각과 합칩니다."""
 
-    pieces, depth, start = [], 0, 0
+    pieces, depth, quoted, start = [], 0, False, 0
 
     for index, char in enumerate(text):
-        if char in OPEN_MARKS and not (char == '"' and depth):
+        if char == '"':
+            quoted = not quoted
+        elif char in OPEN_MARKS:
             depth += 1
         elif char in CLOSE_MARKS:
             depth = max(0, depth - 1)
-        elif char == "," and depth == 0:
+        elif char == "," and depth == 0 and not quoted:
             pieces.append(text[start:index])
             start = index + 1
 

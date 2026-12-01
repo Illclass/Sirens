@@ -30,6 +30,20 @@ class OriginalChangesTests(unittest.TestCase):
                          ["근로감독관을 노동감독관으로 변경하는 한편,", "직급을 상향 조정하려는 것임."])
         self.assertEqual(parse_major_changes(None), [])
 
+    def test_only_ganada_letters_are_bullets(self):
+        # '예) …'·'주) …'는 글머리가 아니라 원문 그대로 둡니다.
+        self.assertEqual(parse_major_changes("예) 산업안전보건법 시행령 일부 개정")[0]["points"], ["예) 산업안전보건법 시행령 일부 개정"])
+        groups = parse_major_changes("가. 명칭을 수정\n주) 시행일은 공포 후 6개월")
+        self.assertEqual(groups[0]["points"], ["명칭을 수정", "주) 시행일은 공포 후 6개월"])
+
+    def test_commas_inside_quotes_within_brackets_do_not_split(self):
+        # 따옴표 안 조각이 동작 말('신설')로 끝나도 괄호가 닫히기 전에는 나누지 않습니다.
+        groups = parse_major_changes('가. 조문("정의 신설, 서식 삭제")을 정비, 신고 기한을 연장')
+
+        self.assertEqual(groups[0]["points"], ['조문("정의 신설, 서식 삭제")을 정비', "신고 기한을 연장"])
+        self.assertEqual(parse_major_changes('가. "보고, 신고" 절차를 통합, 기한을 연장')[0]["points"],
+                         ['"보고, 신고" 절차를 통합', "기한을 연장"])
+
     def test_markup_marks_new_and_removed_items_and_has_no_ai_tag(self):
         markup = _original_changes({"major_changes": NOTICE})
 
