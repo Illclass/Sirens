@@ -53,7 +53,10 @@ jobs:
         run: |
           set -euo pipefail
 
-          # 1) 목표 minReplicas 결정 (명시적 분기 — cron·입력 불일치 시 즉시 실패)
+          # 1) 목표 minReplicas 결정
+          #    - 수동 실행(workflow_dispatch): 입력값(daytime/night) 그대로 적용
+          #    - 예약 실행(schedule): 러너 오프라인 대기로 잡이 뒤늦게 실행돼도 안전하도록
+          #      cron 문자열이 아니라 실제 실행 시점의 KST 시각 기준으로 결정
           if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
             case "$INPUT_MODE" in
               daytime) TARGET_MIN=2 ;;
@@ -61,11 +64,15 @@ jobs:
               *)       echo "::error::알 수 없는 mode: ${INPUT_MODE}"; exit 1 ;;
             esac
           else
-            case "$SCHEDULE" in
-              "45 23 * * 0-4") TARGET_MIN=2 ;;
-              "0 9 * * 1-5")   TARGET_MIN=1 ;;
-              *)               echo "::error::알 수 없는 schedule: ${SCHEDULE}"; exit 1 ;;
-            esac
+            KST_DOW=$(TZ=Asia/Seoul date +%u)    # 1(월)~5(금), 6(토), 7(일)
+            KST_HM=$(TZ=Asia/Seoul date +%H%M)   # 0000~2359
+            # 10# 접두사: 0845, 0900 등이 bash 산술식에서 8진수로 해석되는 오류 방지
+            if (( KST_DOW >= 1 && KST_DOW <= 5 && 10#$KST_HM >= 830 && 10#$KST_HM < 1800 )); then
+              TARGET_MIN=2
+            else
+              TARGET_MIN=1
+            fi
+            echo "[INFO] schedule='${SCHEDULE}', 실행 시점 KST 요일=${KST_DOW}, 시각=${KST_HM} → TARGET_MIN=${TARGET_MIN}"
           fi
 
           # 2) 임시 kubeconfig 격리 및 EKS 연결
