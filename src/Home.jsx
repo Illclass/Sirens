@@ -1,6 +1,5 @@
 import { useLayoutEffect, useRef } from "react";
 import { state } from "./features/session";
-import { MailSummary } from "./briefing/MailSummary";
 import { HomeCalendar } from "./briefing/HomeCalendar";
 import { StatsSummary } from "./briefing/StatsSummary";
 import { MonthOverview } from "./briefing/MonthOverview";
@@ -21,9 +20,6 @@ export default function Home() {
   return (
     <div className="workspace-home">
       <div className="home-left-rail">
-        <aside className="personal-rail mail-rail" aria-label="받은메일함">
-          <MailSummary />
-        </aside>
         <StatsSummary />
       </div>
       <div className="brief-center">

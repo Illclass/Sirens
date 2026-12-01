@@ -3,7 +3,7 @@ import { state } from "./session.js";
 import { figmaContent } from "../data/reports";
 let activeReportDay = 26;
 const areaName = () =>
-  shortRoleNames[state.demoUser.person] || state.demoUser.person;
+  shortRoleNames[state.demoUser.person] || state.demoUser.person || "";
 
 function setActiveReportDay(value) {
   activeReportDay = value;

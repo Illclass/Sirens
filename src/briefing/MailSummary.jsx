@@ -44,7 +44,7 @@ export function MailSummary({ profile = false }) {
               <button className="mail-preview" onClick={() => openMessage(item.notificationId)}>
                 <span className="mail-line">
                   <i className="mail-dot" aria-hidden="true" />
-                  <span>{String(item.reportDate).slice(0, 10).replaceAll("-", ".")}</span>
+                  <span>{String(item.reportDate || "").slice(0, 10).replaceAll("-", ".")}</span>
                   <b className={"mail-kind" + (mailKind(item) === "mine" ? " is-mine" : "")}>
                     {mailKind(item) === "daily" ? "daily" : "내 담당"}
                   </b>

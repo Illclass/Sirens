@@ -14,7 +14,8 @@ export default function Profile() {
   const user = state.demoUser;
   const fields = [
     ["메일 주소", user.email],
-    ["담당 분야", areaName()],
+    // 담당 분야가 없는 계정(기획담당자)은 분야 줄을 숨긴다
+    ...(areaName() ? [["담당 분야", areaName()]] : []),
   ];
   return (
     <article className="my-workspace">

@@ -6,6 +6,7 @@ import ReportInbox from "./pages/ReportInbox";
 import { defaultTeam } from "./features/mail.js";
 import { statisticsPage, initStatistics } from "./features/statistics.js";
 import Profile, { Avatar } from "./pages/Profile";
+import ProfilePicker from "./pages/ProfilePicker";
 import {
   canSend,
   policyMarkup,
@@ -32,12 +33,17 @@ import { initActions } from "./features/actions.js";
 import "./styles.css";
 import Wordmark, { BrandDefinitions } from "./Wordmark";
 import Home from "./Home";
+import { skipBriefingGreeting } from "./briefing/BriefingPlayback";
+import AxHome from "./ax/AxHome";
+import { isAgentMode, setAgentMode } from "./features/mode.js";
 import PosterViewer from "./components/PosterViewer";
 import { Fragment, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { flushSync } from "react-dom";
 import { featureNodes } from "./FeatureContent";
-import { syncHash } from "./features/router.js";
+import { syncHash, takePolicyExit } from "./features/router.js";
+import { ensureDomains } from "./features/domains.js";
+import { getStats, isServerStats } from "./features/statsApi.js";
 const navigation = [
   ["home", "홈"],
   ["news", "수집 소식"],
@@ -47,7 +53,9 @@ const navigation = [
 ];
 // 메뉴 선택과 접근 권한 검사에서 같은 화면 목록을 사용한다.
 const renderPage = {
-  home: () => <Home />,
+  pick: () => <ProfilePicker />,
+  home: () => (isAgentMode() ? <AxHome /> : <Home />),
+  ax: () => <AxHome />,
   news: () => <News />,
   report: () => <Report />,
   profile: () => <Profile />,
@@ -152,21 +160,75 @@ function Login() {
 function Sidebar({ user, active }) {
   return (
     <aside className="side">
+      <div className="brand-group">
       <button
         type="button"
         className="logo brand-home"
         aria-label="홈으로 이동"
-        disabled={!user}
         onClick={() => {
-          if (state.page !== "home") {
-            state.page = "home";
-            render();
-          }
+          // 정책 페이지에서 나올 때(로그아웃 상태 포함)는 주소를 지운 뒤 화면을 다시 그린다
+          const fromPolicy = takePolicyExit();
+          const away = user && state.page !== "home";
+          if (away) state.page = "home";
+          if (away || fromPolicy) render();
           window.scrollTo({ top: 0, behavior: "instant" });
         }}
       >
         <Wordmark />
       </button>
+      {user && (
+        <div className="mode-switch">
+          <button
+            type="button"
+            className="mode-switch-button"
+            aria-label="모드 전환 (화면 선택으로 이동)"
+            onClick={() => {
+              state.pickerNotice = "";
+              state.page = "pick";
+              render();
+              window.scrollTo({ top: 0, behavior: "instant" });
+            }}
+          >
+            <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M2.5 5.5h10M10 3l2.5 2.5L10 8M13.5 10.5h-10M6 8l-2.5 2.5L6 13" />
+            </svg>
+            모드 전환
+          </button>
+          <ol className="mode-steps" aria-label="화면 모드">
+            {(() => {
+              const at = isAgentMode() ? 1 : 0;
+              return [
+                ["home", "기본 모드"],
+                ["ax", "에이전트 모드"],
+                ["all", "올인원 모드"],
+              ].map(([id, label], index) => (
+                <li key={id} className={index < at ? "is-done" : index === at ? "is-current" : index === 2 ? "is-soon" : ""}>
+                  <button
+                    type="button"
+                    disabled={index === 2}
+                    aria-current={index === at ? "step" : undefined}
+                    onClick={() => {
+                      // 약관·방침을 연 상태였다면 같은 모드여도 화면을 다시 그려 정책 화면을 닫는다
+                      const fromPolicy = takePolicyExit();
+                      if (index === at && state.page === "home" && !fromPolicy) return;
+                      if (id === "home") skipBriefingGreeting();
+                      setAgentMode(id === "ax");
+                      state.page = "home";
+                      render();
+                      window.scrollTo({ top: 0, behavior: "instant" });
+                    }}
+                  >
+                    <i />
+                    {label}
+                    {index === 2 && <small>준비 중</small>}
+                  </button>
+                </li>
+              ));
+            })()}
+          </ol>
+        </div>
+      )}
+      </div>
       {user && (
         <section className="side-profile">
           <button
@@ -294,6 +356,7 @@ function MailWorkspace({ view, content }) {
     </>
   );
 }
+const toTop = () => window.scrollTo({ top: 0, behavior: "instant" });
 function App({ revision }) {
   const user = state.demoUser,
     view = state.page,
@@ -306,7 +369,7 @@ function App({ revision }) {
   else content = renderPage[view]();
 
   return (
-    <div className={"shell" + (user ? "" : " logged-out")}>
+    <div className={"shell" + (user ? "" : " logged-out") + (user && view === "pick" && !policy ? " picking" : "")}>
       <BrandDefinitions />
       <Sidebar user={user} active={active} />
       <main className="main">
@@ -342,7 +405,19 @@ function App({ revision }) {
             )}
           </Fragment>
         </div>
-        {user && <footer className="workspace-footer"><strong>SIRENS</strong><nav aria-label="서비스 정책"><a href="#terms">이용약관</a><a href="#privacy">개인정보처리방침</a></nav></footer>}
+        {user && (
+          <footer className="workspace-footer">
+            <div className="wf-info">
+              <strong>SIRENS</strong>
+              <p>중대재해 사이렌과 법령·뉴스를 모아 매일 보내 드리는 안전보건 브리핑</p>
+            </div>
+            <nav aria-label="서비스 정책">
+              <a href="#terms" onClick={toTop}>이용약관</a>
+              <a href="#privacy" onClick={toTop}>개인정보처리방침</a>
+            </nav>
+            <small className="wf-copy">© 2026 SIRENS · SK텔레콤 안전보건실 · 시연 프로토타입</small>
+          </footer>
+        )}
       </main>
       {user && <PosterViewer />}
     </div>
@@ -359,6 +434,13 @@ let revision = 0;
 function update() {
   if (state.demoUser) {
     state.role = "planner";
+    ensureDomains(); // 서버 로그인이면 담당 분야 이름을 서버 값으로 맞춘다
+    if (isServerStats()) getStats(""); // 통계를 미리 받아 둔다(에이전트 화면 연출 중에 늦게 도착해 화면이 멈춰 보이지 않게)
+    // 주소 #ax로 들어와도 에이전트 모드로 맞춘다(상단 모드 표시·AI 박스와 어긋나지 않게)
+    if (state.page === "ax") {
+      setAgentMode(true);
+      state.page = "home";
+    }
     if (
       !Object.hasOwn(renderPage, state.page) ||
       (!canSend() && state.page === "dispatch")

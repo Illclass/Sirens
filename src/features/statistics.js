@@ -1,12 +1,26 @@
 import { officialQuarters } from "../data/statistics.js";
+import { safe } from "./session.js";
 import { motionPreference, render } from "./workspace.js";
-let periodKey = "2026-3";
+import {
+  getStats,
+  isServerStats,
+  retryStats,
+  statsPeriods,
+} from "./statsApi.js";
+// 서버 모드는 서버가 고른 가장 최근 기간으로 시작한다(""). 샘플 모드는 내장 데이터의 2026년 3분기
+let periodKey = isServerStats() ? "" : "2026-3";
 let breakdown = "업종";
 let scaleGroup = "규모";
 const quarterNumbers = (year) =>
-  Object.keys(officialQuarters)
-    .filter((k) => k.startsWith(year + "-"))
-    .map((k) => Number(k.split("-")[1]));
+  isServerStats()
+    ? statsPeriods().find((p) => p.year === String(year))?.quarters || []
+    : Object.keys(officialQuarters)
+        .filter((k) => k.startsWith(year + "-"))
+        .map((k) => Number(k.split("-")[1]));
+const yearChoices = () =>
+  isServerStats()
+    ? statsPeriods().map((p) => p.year)
+    : ["2026", "2025", "2024"];
 const scaleLabels = {
   규모: "제조업 · 근로자수",
   "건설업(공사금액)": "건설업 · 공사금액",
@@ -43,7 +57,7 @@ function distributionCharts(rows) {
   const line = (row, i) => {
     const [name, current, previous] = row;
     const diff = current - previous;
-    return `<li class="${growth ? "is-growth" : ""}" title="전년 동기 ${previous}건 → 조회 기간 ${current}건"><span class="sx-no">${i + 1}</span><strong>${name}</strong><div class="sx-track" aria-hidden="true"><i style="width:${(100 * amount(row)) / peak}%"></i></div><b class="sx-val">${growth ? "+" : ""}${amount(row)}건</b>${growth ? "" : `<span class="sx-chip ${diff > 0 ? "is-up" : "is-down"}">${signed(diff)}</span>`}</li>`;
+    return `<li class="${growth ? "is-growth" : ""}" title="전년 동기 ${safe(previous)}건 → 조회 기간 ${safe(current)}건"><span class="sx-no">${i + 1}</span><strong>${safe(name)}</strong><div class="sx-track" aria-hidden="true"><i style="width:${(100 * amount(row)) / peak}%"></i></div><b class="sx-val">${growth ? "+" : ""}${amount(row)}건</b>${growth ? "" : `<span class="sx-chip ${diff > 0 ? "is-up" : "is-down"}">${signed(diff)}</span>`}</li>`;
   };
   const body = items.length
     ? `<ol class="sx-rows">${items
@@ -53,7 +67,7 @@ function distributionCharts(rows) {
             .slice(6)
             .map((row, i) => line(row, i + 6))
             .join("")}</ol></details>` : ""}`
-    : "<p>전년 동기보다 발생 건수가 증가한 항목이 없습니다.</p>";
+    : `<p>${rows.length ? "전년 동기보다 발생 건수가 증가한 항목이 없습니다." : "집계된 항목이 없습니다."}</p>`;
   return `<div class="sx-sort" role="group" aria-label="순위 기준">${[
     ["count", "발생 건수"],
     ["growth", "전년 대비 증가"],
@@ -272,23 +286,62 @@ function selectMapRegion(map, name) {
     );
   }
 }
+// 통계 출처: 고용노동부 중대재해 알림e 잠정통계. 사이트는 분기 누적 기준(3·6·9·12월)으로 조회한다
+function statsSource(year, quarter, label) {
+  const month = String(quarter * 3).padStart(2, "0");
+  const url = `https://labor.moel.go.kr/sasttc/sasttc/prv_sttc_detail.do?gubun=chk02&amp;secondGubun=&amp;thirdGubun=&amp;year=${year}&amp;month=${month}`;
+  return `<p class="sx-source">출처 · <a href="${url}" target="_blank" rel="noopener noreferrer">고용노동부 중대재해 알림e 중대재해 잠정통계</a> (${label} 누적)</p>`;
+}
+function periodBar(year, q) {
+  return `<div class="stats-period-bar"><form id="official-period">${periodPicker("year", "연도", yearChoices(), year)}${periodPicker("quarter", "누적 분기", quarterNumbers(year), q)}</form></div>`;
+}
+// 서버 통계를 불러오는 중이거나 실패했을 때 보여 주는 화면
+function statusPage(res) {
+  const [year, q] = (res.key || periodKey || "").split("-");
+  const picker = statsPeriods().length && year ? periodBar(year, q) : "";
+  const message =
+    res.status === "loading"
+      ? "재해 통계를 불러오는 중이에요."
+      : res.status === "notfound"
+        ? "아직 발표되지 않았거나 통계 데이터가 없는 기간이에요. 다른 기간을 골라 주세요."
+        : "재해 통계를 불러오지 못했어요. 잠시 후 다시 시도해 주세요.";
+  const retry =
+    res.status === "loading"
+      ? ""
+      : `<button type="button" class="sx-retry" data-stats-retry>다시 불러오기</button>`;
+  // 기간을 아직 모르면 출처 링크도 만들지 않는다
+  const source = year ? statsSource(year, q, `${year}년 1~${q * 3}월`) : "";
+  return `<section class="official-stats sx-stats"><h1 class="visually-hidden">재해 통계</h1>
+  ${weatherSection()}${picker}
+  <p class="sx-status" role="status">${message} ${retry}</p>
+  ${source}
+  </section>`;
+}
 function statisticsPage() {
-  const [year, q] = periodKey.split("-"),
-    data = officialQuarters[periodKey];
+  let data;
+  if (isServerStats()) {
+    const res = getStats(periodKey);
+    if (res.status !== "ready") return statusPage(res);
+    if (!periodKey) periodKey = res.key;
+    data = res.data;
+  } else data = officialQuarters[periodKey];
+  const [year, q] = periodKey.split("-");
   const [count, prev, deaths, prevDeaths] = data.total;
   const sorted = (rows) => [...rows].sort((a, b) => b[1] - a[1]);
-  const type = sorted(data["유형"])[0];
-  const rise = [...data["유형"]].sort((a, b) => b[1] - b[2] - (a[1] - a[2]))[0];
+  const none = ["-", 0, 0];
+  const type = sorted(data["유형"])[0] || none;
+  const rise =
+    [...data["유형"]].sort((a, b) => b[1] - b[2] - (a[1] - a[2]))[0] || none;
   const values = sorted(data[breakdown === "규모" ? scaleGroup : breakdown]);
   const label = `${year}년 1~${q * 3}월`;
   return `<section class="official-stats sx-stats"><h1 class="visually-hidden">재해 통계</h1>
   ${weatherSection()}
-  <div class="stats-period-bar"><form id="official-period">${periodPicker("year", "연도", ["2026", "2025", "2024"], year)}${periodPicker("quarter", "누적 분기", quarterNumbers(year), q)}</form></div>
+  ${periodBar(year, q)}
   <div class="sx-main">
   <div class="sx-left">
   <section class="sx-ai"><h2 class="sx-gtitle"><span aria-hidden="true">✦</span> AI 요약</h2>
-  <h3 class="sx-ai-lead">${rise[1] > rise[2] ? `사망사고는 ${count < prev ? "줄었지만" : count > prev ? "늘었고" : "전년과 같았고"},<br> ${rise[0]} 사고는 늘었습니다.` : `발생 건수가 가장 많은 사고 유형은 ${type[0]}입니다.`}</h3>
-  <p>${label} 사망사고는 ${count === prev ? "전년 동기와 같았습니다" : `전년 동기보다 ${((Math.abs(count - prev) * 100) / prev).toFixed(1)}% ${count > prev ? "증가" : "감소"}했습니다`}. 가장 많이 발생한 유형은 <strong>${type[0]}(${type[1]}건)</strong>${rise[1] > rise[2] ? `이고, 증가 폭이 가장 큰 유형은 <strong>${rise[0]}(전년 ${rise[2]}건 → 조회 기간 ${rise[1]}건)</strong>입니다.` : "입니다. 전년 동기보다 건수가 증가한 유형은 없습니다."}</p></section>
+  <h3 class="sx-ai-lead">${rise[1] > rise[2] ? `사망사고는 ${count < prev ? "줄었지만" : count > prev ? "늘었고" : "전년과 같았고"},<br> ${safe(rise[0])} 사고는 늘었습니다.` : `발생 건수가 가장 많은 사고 유형은 ${safe(type[0])}입니다.`}</h3>
+  <p>${label} 사망사고는 ${count === prev ? "전년 동기와 같았습니다" : prev === 0 ? `전년 동기(0건) 대비 ${count}건 증가했습니다` : `전년 동기보다 ${((Math.abs(count - prev) * 100) / prev).toFixed(1)}% ${count > prev ? "증가" : "감소"}했습니다`}. 가장 많이 발생한 유형은 <strong>${safe(type[0])}(${safe(type[1])}건)</strong>${rise[1] > rise[2] ? `이고, 증가 폭이 가장 큰 유형은 <strong>${safe(rise[0])}(전년 ${safe(rise[2])}건 → 조회 기간 ${safe(rise[1])}건)</strong>입니다.` : "입니다. 전년 동기보다 건수가 증가한 유형은 없습니다."}</p></section>
   <section class="sx-card sx-kpis" aria-label="사망사고 발생 현황">${kpi("사망사고", count, prev, "건")}${kpi("사망자", deaths, prevDeaths, "명")}</section>
   </div>
   <section class="sx-card sx-rank"><h2>${breakdown}별 순위 <small>${label} · 발생건수 기준</small></h2>
@@ -296,6 +349,7 @@ function statisticsPage() {
   ${breakdown === "규모" ? periodPicker("scale", "집계 기준", Object.keys(scaleLabels), scaleGroup) : ""}
   ${breakdown === "지역" ? `<div class="sx-region">${regionalMap(values, label)}<div class="sx-region-list">${distributionCharts(values)}</div></div>` : distributionCharts(values)}</section>
   </div>
+  ${statsSource(year, q, label)}
   </section>`;
 }
 function closePeriodMenus(except) {
@@ -314,6 +368,10 @@ export function initStatistics() {
       );
   });
   document.addEventListener("click", (e) => {
+    if (e.target.closest("[data-stats-retry]")) {
+      retryStats(periodKey);
+      return;
+    }
     const menu = e.target.closest(".official-stats .period-field details");
     closePeriodMenus(menu);
     if (!e.target.matches(".official-stats .period-field input[type=radio]"))
@@ -330,10 +388,14 @@ export function initStatistics() {
       input.nextElementSibling.textContent;
     if (input.name === "year") {
       const quarters = quarterNumbers(input.value);
-      const selected = Math.min(
-        Number(form.elements.quarter.value),
-        Math.max(...quarters),
-      );
+      if (!quarters.length) return;
+      const wanted = Number(form.elements.quarter.value);
+      const lower = quarters.filter((n) => n <= wanted);
+      const selected = quarters.includes(wanted)
+        ? wanted
+        : lower.length
+          ? Math.max(...lower)
+          : Math.min(...quarters);
       const quarterMenu = form
         .querySelector("#value-quarter")
         .closest("details");

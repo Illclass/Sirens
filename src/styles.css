@@ -2641,6 +2641,11 @@ body:has(.shell:not(.logged-out)) dialog.mail-preview-dialog::backdrop {
   background: rgb(20 33 62 / 27%);
   backdrop-filter: blur(3px);
 }
+/* 발송 현황 팝업(리포트 보기·실패 사유): 뒤 화면을 흐리게 */
+dialog.dispatch-dialog::backdrop {
+  background: rgb(20 33 62 / 27%);
+  backdrop-filter: blur(6px);
+}
 .home-subscriptions.content-home {
   --subscription-motion: 320ms cubic-bezier(0.35, 0.08, 0.22, 1);
   margin-top: clamp(32px, 4vw, 48px);
@@ -7585,4 +7590,134 @@ body .button.navigation-button:hover .navigation-button__label {
   #root .login-intro { border-right: 0; border-bottom: 1px solid #dfe1e8; padding: 32px 24px; }
   #root .login-values { display: none; }
   #root .login-panel { padding: 32px 24px 48px; }
+}
+
+/* 전체 아카이빙 기간 설정 */
+.news-bar-tools {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+.news-period {
+  position: relative;
+  flex: none;
+}
+.news-period-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 0 14px;
+  border: 1px solid rgb(58 75 110 / 20%);
+  border-radius: 999px;
+  background: rgb(255 255 255 / 48%);
+  color: #252a32;
+  font: inherit;
+  font-size: 13px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.news-period-button:hover,
+.news-period-button[aria-expanded="true"] {
+  background: rgb(255 255 255 / 80%);
+}
+.news-period-name {
+  font-weight: 700;
+}
+.news-period-text {
+  color: #5b6677;
+  font-variant-numeric: tabular-nums;
+}
+.news-period-caret {
+  color: #5b6677;
+  font-size: 11px;
+}
+.news-period-panel {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  z-index: 40;
+  display: grid;
+  gap: 12px;
+  width: 300px;
+  padding: 14px;
+  border: 1px solid rgb(58 75 110 / 20%);
+  border-radius: 12px;
+  background: #fff;
+  box-shadow: 0 12px 32px rgb(23 38 61 / 16%);
+}
+.news-period-presets {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+.news-period-presets button {
+  min-height: 38px;
+  border: 1px solid rgb(58 75 110 / 22%);
+  border-radius: 8px;
+  background: #fff;
+  color: #252a32;
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+.news-period-presets button[aria-pressed="true"] {
+  border-color: #252a32;
+  background: #252a32;
+  color: #fff;
+  font-weight: 700;
+}
+.news-period-custom {
+  display: grid;
+  gap: 10px;
+}
+.news-period-custom label {
+  display: grid;
+  gap: 4px;
+  color: #5b6677;
+  font-size: 12px;
+}
+.news-period-custom input {
+  min-height: 38px;
+  padding: 0 10px;
+  border: 1px solid rgb(58 75 110 / 28%);
+  border-radius: 8px;
+  font: inherit;
+  font-size: 14px;
+  color: #252a32;
+}
+.news-period-error {
+  margin: 0;
+  color: #b90032;
+  font-size: 12px;
+}
+.news-period-apply {
+  min-height: 40px;
+  border: 0;
+  border-radius: 8px;
+  background: #252a32;
+  color: #fff;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 700;
+  cursor: pointer;
+}
+@media (max-width: 1100px) {
+  .news-bar-tools {
+    flex-basis: 100%;
+  }
+  .news-bar-tools .news-search {
+    flex: 1 1 auto;
+  }
+}
+@media (max-width: 520px) {
+  .news-bar-tools {
+    flex-wrap: wrap;
+  }
+  .news-period-panel {
+    left: 0;
+    right: auto;
+    width: min(300px, calc(100vw - 28px));
+  }
 }

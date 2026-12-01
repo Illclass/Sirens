@@ -1,8 +1,11 @@
 import { apiClient } from "../api/client";
+import { state } from "./session.js";
 import { render as renderNow } from "./workspace.js";
 
 // 검색창에 입력하는 중에 서버 응답으로 화면이 다시 그려져도 커서가 사라지지 않게 한다
 function render() {
+  // 소식 화면을 보고 있을 때만 다시 그린다. 로그아웃했거나 다른 화면의 입력값·팝업을 날리지 않기 위해서다.
+  if (!state.demoUser || state.page !== "news") return;
   const input = document.getElementById("newsSearch");
   const focused = Boolean(input) && document.activeElement === input;
   const start = focused ? input.selectionStart : 0;
@@ -31,9 +34,8 @@ export const isServerNews = () => !demoMode;
 const lists = new Map();
 const details = new Map();
 const related = new Map(); // 사이렌 연관 뉴스·법령 (소식 번호별)
+const ranges = new Map(); // 기간별 소식 전체 ("시작~끝" 키)
 let counts = null;
-let todayCounts = null;
-let todayCountsDate = ""; // 집계한 날짜. 자정이 지나면 다시 센다
 let latestKey = null;
 let timer = null;
 let lastPages = 1;
@@ -41,11 +43,6 @@ let gen = 0;
 let cacheToken;
 let countsLoading = false;
 let countsTriedAt = 0;
-
-function localToday() {
-  const d = new Date();
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-}
 
 function readToken() {
   try {
@@ -63,16 +60,16 @@ export function clearNewsCache() {
   lists.clear();
   details.clear();
   related.clear();
+  ranges.clear();
   counts = null;
-  todayCounts = null;
-  todayCountsDate = "";
   countsTriedAt = 0;
   latestKey = null;
   lastPages = 1;
 }
 
 function syncToken() {
-  const token = readToken();
+  // 액세스 토큰은 자동 재발급으로 바뀌므로 키로 쓰지 않고, 로그인한 사용자 id로 구분한다(토큰이 없으면 로그아웃 상태)
+  const token = !readToken() ? "" : String(state.demoUser?.id ?? "");
   if (cacheToken === undefined) {
     cacheToken = token;
     return;
@@ -82,6 +79,8 @@ function syncToken() {
     clearNewsCache();
   }
 }
+// 로그인이 풀리면 캐시와 재시도를 정리한다
+if (typeof window !== "undefined") window.addEventListener("auth-expired", clearNewsCache);
 
 function normalize(item) {
   return {
@@ -146,36 +145,9 @@ export function getList(filter, search, page) {
   return entry;
 }
 
-const MAX_TODAY_PAGES = 5;
-async function countToday(first, g) {
-  const today = localToday();
-  const found = { NEWS: 0, LAW: 0, MOEL: 0, SIREN: 0 };
-  let data = first;
-  for (let page = 1; page <= MAX_TODAY_PAGES; page++) {
-    const items = data.items || [];
-    for (const item of items) {
-      if (String(item.contentDate || "").slice(0, 10) === today && item.contentType in found)
-        found[item.contentType]++;
-    }
-    const last = items[items.length - 1];
-    // 최신순이라 마지막 항목이 오늘보다 이전 날짜가 되면 더 볼 필요가 없다(오늘보다 미래 날짜 항목은 계속 본다)
-    const lastDate = String(last?.contentDate || "").slice(0, 10);
-    const reachedOlder = !last || (lastDate && lastDate < today);
-    if (reachedOlder || page >= (data.totalPages || 1)) break;
-    const res = await apiClient.get("/contents", { params: { page: page + 1, size: 100 } });
-    if (g !== gen) return;
-    data = res.data?.data || {};
-  }
-  if (g === gen) {
-    todayCounts = found;
-    todayCountsDate = today;
-  }
-}
-
 export function getCounts() {
   syncToken();
-  // 탭 숫자(counts)가 목록 응답으로 먼저 채워져도 오늘 신규 집계(todayCounts)가 없으면 다시 시도한다
-  if ((!counts || !todayCounts || todayCountsDate !== localToday()) && !countsLoading && Date.now() - countsTriedAt > RETRY_AFTER_MS) {
+  if (!counts && !countsLoading && Date.now() - countsTriedAt > RETRY_AFTER_MS) {
     countsLoading = true;
     countsTriedAt = Date.now();
     const g = gen;
@@ -185,8 +157,6 @@ export function getCounts() {
         if (g !== gen) return;
         const data = res.data?.data || {};
         counts = data.countByType || null;
-        // 서버에 날짜 조건이 없어서, 최신순으로 오늘 날짜 소식만 종류별로 센다
-        return countToday(data, g);
       })
       .catch(() => {})
       .finally(() => {
@@ -197,11 +167,63 @@ export function getCounts() {
   return counts;
 }
 
-// 오늘 새로 수집된 소식 수(type: NEWS/LAW/MOEL/SIREN, 없으면 전체). 아직 모르면 null
-export function getTodayCount(type) {
-  getCounts();
-  if (!todayCounts || todayCountsDate !== localToday()) return null;
-  return type ? todayCounts[type] ?? 0 : Object.values(todayCounts).reduce((a, b) => a + b, 0);
+// ---------- 기간별 소식 ----------
+// 서버 /contents에는 날짜 조건이 없어서, 최신순으로 100건씩 받다가 시작일보다 오래된 소식이 나오면 멈춘다.
+const RANGE_PAGE_SIZE = 100;
+const MAX_RANGE_PAGES = 30;
+const MAX_RANGES = 20;
+const RANGE_TTL_MS = 60 * 1000;
+const rangeKey = (range) => range.from + "~" + range.to;
+
+async function loadRange(key, range, g) {
+  const items = [];
+  let ok = true;
+  let done = false; // 시작일까지(또는 마지막 페이지까지) 다 받았는지
+  try {
+    for (let page = 1; page <= MAX_RANGE_PAGES; page++) {
+      const res = await apiClient.get("/contents", { params: { page, size: RANGE_PAGE_SIZE } });
+      // 로그아웃·캐시 초기화가 되었으면 남은 페이지는 요청하지 않는다
+      syncToken();
+      if (g !== gen) return;
+      const data = res.data?.data || {};
+      const list = data.items || [];
+      for (const item of list) {
+        const n = normalize(item);
+        if (n.date >= range.from && n.date <= range.to) items.push(n);
+      }
+      const lastDate = String(list[list.length - 1]?.contentDate || "").slice(0, 10);
+      if (!list.length || page >= (data.totalPages || 1) || (lastDate && lastDate < range.from)) {
+        done = true;
+        break;
+      }
+    }
+  } catch {
+    ok = false;
+  }
+  if (g !== gen) return;
+  const prev = ranges.get(key);
+  if (ok) ranges.set(key, { status: "ok", items, truncated: !done, at: Date.now() });
+  // 갱신에 실패해도 이전 내용이 있으면 계속 보여 줍니다
+  else if (prev?.status === "ok") ranges.set(key, { ...prev, fetching: false, at: Date.now() });
+  else ranges.set(key, { status: "error", items: [], at: Date.now() });
+  render();
+}
+
+export function getRange(range) {
+  syncToken();
+  const key = rangeKey(range);
+  const hit = ranges.get(key);
+  const age = hit ? Date.now() - hit.at : 0;
+  const stale =
+    hit &&
+    !hit.fetching &&
+    ((hit.status === "error" && age > RETRY_AFTER_MS) || (hit.status === "ok" && age > RANGE_TTL_MS));
+  if (hit && !stale) return hit;
+  const entry = hit ? { ...hit, fetching: true } : { status: "loading", items: [], at: Date.now(), fetching: true };
+  ranges.set(key, entry);
+  while (ranges.size > MAX_RANGES) ranges.delete(ranges.keys().next().value);
+  loadRange(key, range, gen);
+  return entry;
 }
 
 export function lastKnownPages() {

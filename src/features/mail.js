@@ -212,7 +212,7 @@ function shareStory(message, index, sent) {
 }
 export function inboxSnapshot() {
   const u = state.demoUser;
-  const identity = [u.person, u.email, u.name].map((v) => v.toLowerCase());
+  const identity = [u.person, u.email, u.name].map((v) => (v || "").toLowerCase());
   const received = state.sent.filter(
     (m) =>
       m.informationOnly &&

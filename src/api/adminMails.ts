@@ -14,6 +14,9 @@ export type ReportMailSummary = {
   failedCount: number;
   pendingCount: number;
   lastSentAt: string | null;
+  // 열람 정보(서버가 보내 줄 때만 있음). lastReadAt은 가장 늦게 읽은 시각, 아무도 안 읽었으면 null
+  readCount?: number;
+  lastReadAt?: string | null;
 };
 
 export type ReportMailList = { date: string; reports: ReportMailSummary[] };
@@ -30,6 +33,7 @@ export type ReportMailRecipient = {
   emailLastError: string | null;
   emailAttemptCount: number;
   emailedAt: string | null;
+  readAt?: string | null; // 그 수신자가 읽은 시각, 안 읽었으면 null
 };
 
 export type ReportMailRecipientPage = {

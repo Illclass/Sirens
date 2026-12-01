@@ -1,7 +1,12 @@
 import { state } from "../features/session";
 
+const briefingKey = () => String(state.demoUser?.id ?? "") + ":" + (state.loginStamp ?? "");
 // Reset on reload. A return visit in this document opens the finished briefing.
 const playedBriefings = new Set();
+// 다른 모드에서 돌아올 때 인사 연출 없이 바로 완성된 화면을 연다.
+export function skipBriefingGreeting() {
+  if (state.demoUser) playedBriefings.add(briefingKey());
+}
 export class BriefingPlayback {
   // greetingOnly: 인사 연출만 보여주고, 끝나면 완성된 화면을 바로 보여준다(소식이 하나씩 나타나는 연출 생략)
   constructor(root, { greetingOnly = false } = {}) {
@@ -12,7 +17,7 @@ export class BriefingPlayback {
     this.status = this.root.querySelector(".delivery-status");
     this.paper = this.root.querySelector(".delivery-paper");
     this.restores = [];
-    const account = state.demoUser.email;
+    const account = briefingKey();
     if (playedBriefings.has(account)) {
       this.entry.hidden = true;
       this.paper.hidden = false;
