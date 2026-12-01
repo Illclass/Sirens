@@ -68,7 +68,7 @@ python -B -m scripts.reports.run_daily --report-date 2026-11-27
 
 ## 에이전트 브리핑
 
-홈의 에이전트 모드에서 보여 줄 사고 분석 보고서와 재해 통계 분석입니다. 배치가 미리 만들고 화면은 작성되는 것처럼 재생합니다. 숫자와 판정은 코드가 계산하고, 모델은 근거로만 문장을 쓰며 문장마다 근거·수치 검사를 받습니다. 생성 모듈까지 완료했고 배치 연결·적재·화면은 다음 단계입니다. [에이전트 브리핑 설계서](docs/08-agent-briefing.md)
+홈의 에이전트 모드에서 보여 줄 사고 분석 보고서와 재해 통계 분석입니다. 배치가 미리 만들고 화면은 작성되는 것처럼 재생합니다. 숫자와 판정은 코드가 계산하고, 모델은 근거로만 문장을 쓰며 문장마다 근거·수치 검사를 받습니다. 일일 배치(`run_daily` 3-2단계)가 그날 신규 사이렌 사고마다 보고서를 만들어 DAILY 본문의 `AGENT_CASES`·`AGENT_OVERVIEW` 블록으로 저장합니다. 새 사고가 없는 날은 직전 묶음을, 통계 값과 분기가 그대로면 직전 통계 분석을 다시 싣습니다. [에이전트 브리핑 설계서](docs/08-agent-briefing.md) · [백엔드 명세](docs/09-agent-briefing-backend.md)
 
 | 내용 | 모듈 |
 | --- | --- |
@@ -77,6 +77,7 @@ python -B -m scripts.reports.run_daily --report-date 2026-11-27
 | 공개 사이렌·재해조사보고서 패턴과 코드 판정 | `app/reports/agent_patterns.py` |
 | 사고 분석 보고서(핵심 발견, 비슷한 사고의 경위, 예방, 적용 법령, 챙길 일, 통계) | `app/reports/agent_generation.py` |
 | 재해 통계와 전망(그래프용 숫자 + 올해 흐름·눈에 띄는 변화·다가오는 분기·전망 분석) | `app/reports/agent_overview.py` |
+| 일일 배치용 묶음 만들기·재사용, DAILY 본문 블록 | `app/reports/agent_briefing.py` |
 
 ## 배포
 
