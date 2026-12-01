@@ -131,7 +131,7 @@ function QuarterContrast({ data = quarterContrastSample }) {
   return <section className="season-report">
     <p className="stream-meta">{data.source}</p>
     <div className="stream-stats"><div><small>{data.latestLabel}</small><p className="stream-kpi">{latest.value}<small>{data.unit}</small></p>
-      {data.trend && <span className="trend-alert">{data.trend}</span>}</div>
+      {data.trend && <span className="trend-alert" style={/^\s*▼/.test(data.trend) ? { background: "#eaf1fd", color: "#2f6fe4" } : undefined}>{data.trend}</span>}</div>
       <figure className="stream-bars"><figcaption><span>떨어짐 사고사망</span></figcaption>{data.years.map(row => <div key={row.year}><span>{row.year}</span><span className="stream-series" aria-hidden="true"><i style={{ width: row.value / peak * 100 + "%" }}/></span><b>{row.value}{data.unit}</b></div>)}</figure></div>
     {data.insight && <Insight><ArrowText>{data.insight}</ArrowText></Insight>}
     {(data.outlook || data.basis) && <Evidence title="집계 기준">
@@ -191,7 +191,7 @@ function DeltaBars({ data, bare = false }) {
     {data.items.map(item => {
       const up = item.value > 0;
       const color = up ? "#e5484d" : "#2f6fe4";
-      const width = Math.abs(item.value) / peak * 40;
+      const width = Math.abs(item.value) / peak * 28;
       const side = up ? "left" : "right";
       const text = `${up ? "▲" : "▼"}${Math.abs(item.value)}${data.unit}`;
       return <div key={item.label} style={{ display: "grid", gridTemplateColumns: "minmax(96px, 150px) minmax(0, 1fr)", alignItems: "center", margin: "9px 0", fontSize: 14 }}>
