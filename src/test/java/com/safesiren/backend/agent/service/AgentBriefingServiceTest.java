@@ -89,6 +89,32 @@ class AgentBriefingServiceTest {
     }
 
     @Test
+    void 사고_그림_illustration_도_그대로_null_도_그대로() {
+        givenDaily("""
+                [{"kind":"AGENT_CASES","version":1,"target_date":"2026-11-17","source_date":"2026-11-17",
+                  "groups":[{"accident_type":"떨어짐","cases":[
+                    {"siren_id":"a","illustration_code":"scaffold",
+                     "illustration":{"code":"scaffold","name":"비계 발판 떨어짐",
+                                     "url":"https://example.com/illustrations/scaffold-v1.webp","matched_by":"cause_object"}},
+                    {"siren_id":"b","illustration_code":"ladder","illustration":null}]}]}]
+                """);
+
+        AgentBriefingResponse res = service.getBriefing(DATE);
+
+        JsonNode cases = res.cases().path("groups").get(0).path("cases");
+        JsonNode withPicture = cases.get(0).path("illustration");
+        assertThat(withPicture.path("code").asText()).isEqualTo("scaffold");
+        assertThat(withPicture.path("name").asText()).isEqualTo("비계 발판 떨어짐");
+        assertThat(withPicture.path("url").asText()).isEqualTo("https://example.com/illustrations/scaffold-v1.webp");
+        assertThat(withPicture.path("matched_by").asText()).isEqualTo("cause_object");
+        assertThat(cases.get(0).path("illustration_code").asText()).isEqualTo("scaffold"); // 배치용 필드도 그대로
+
+        // 그림 주소가 아직 없으면 null 그대로 (키가 빠지지 않음 → 프론트가 그림 자리 숨김)
+        assertThat(cases.get(1).has("illustration")).isTrue();
+        assertThat(cases.get(1).path("illustration").isNull()).isTrue();
+    }
+    
+    @Test
     void 버전이_다르거나_없는_블록은_null() {
         givenDaily("""
                 [
