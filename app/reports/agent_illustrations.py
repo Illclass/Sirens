@@ -70,7 +70,7 @@ def refresh_illustration(entry, base_url=None):
 
     이미 고른 그림이 있으면 그 그림을 그대로 쓰고 주소만 새로 만듭니다(처음엔 기인물까지 보고 골랐으므로).
     그림이 없던 항목(주소가 없던 때 만든 보고서)은 저장된 값만으로 고릅니다. 기인물·사고 설명은 저장돼 있지 않아
-    보고서 제목·사고 개요를 사고 설명 대신 봅니다.
+    원본 사이렌 제목과 보고서 제목·사고 개요를 함께 봅니다.
     """
 
     base_url = (base_url if base_url is not None else os.getenv(BASE_URL_ENV, "")).strip()
@@ -87,5 +87,6 @@ def refresh_illustration(entry, base_url=None):
 
     report = entry.get("report") or {}
     summary = " ".join(sentence.get("text", "") for sentence in report.get("summary") or [])
-    case = {"accident_type": entry.get("accident_type"), "title": report.get("title"), "description": summary}
+    titles = " ".join(filter(None, (entry.get("title"), report.get("title"))))
+    case = {"accident_type": entry.get("accident_type"), "title": titles, "description": summary}
     return {**entry, "illustration": illustration_for(case, base_url=base_url)}

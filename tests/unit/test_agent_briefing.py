@@ -115,6 +115,28 @@ class AgentBriefingTests(unittest.TestCase):
         self.assertEqual(cases[1]["illustration"]["matched_by"], "cause_object")
         self.assertIsNone(previous[CASES_KIND]["groups"][0]["cases"][0]["illustration"])
 
+    def test_previous_bundle_recovers_illustration_from_siren_title_after_address_is_restored(self):
+        original_case = {**siren("old"), "cause_object": "이동식비계", "title": "이동식비계에서 떨어짐"}
+        written_report = {"title": "작업 중 떨어짐", "summary": [{"text": "작업자가 떨어졌습니다."}]}
+        with patch.dict("os.environ", {"ILLUSTRATION_BASE_URL": "https://old.test"}):
+            original = agent_briefing.case_entry(original_case, {**written(original_case, None), "report": written_report})
+        previous = {CASES_KIND: {"kind": CASES_KIND, "version": 1, "target_date": "2026-11-13",
+                                 "source_date": "2026-11-13", "groups": [{"cases": [original]}]}}
+
+        with patch.dict("os.environ", {"ILLUSTRATION_BASE_URL": ""}):
+            hidden = Briefing([], previous).run()["blocks"]["cases"]
+        self.assertIsNone(hidden["groups"][0]["cases"][0]["illustration"])
+
+        with patch.dict("os.environ", {"ILLUSTRATION_BASE_URL": "https://new.test"}):
+            briefing = Briefing([], {CASES_KIND: json.loads(json.dumps(hidden))})
+            result = briefing.run()
+        restored = result["blocks"]["cases"]["groups"][0]["cases"][0]
+        self.assertEqual(original["illustration"]["code"], "mobile_scaffold")
+        self.assertEqual(restored["illustration"]["code"], original["illustration"]["code"])
+        self.assertEqual(restored["illustration"]["url"], "https://new.test/mobile_scaffold-v1.webp")
+        self.assertEqual(restored["report"], written_report)
+        self.assertEqual(briefing.calls, ["overview"])
+
     def test_previous_bundle_is_reused_for_seven_days_then_dropped(self):
         def previous(source_date):
             return {CASES_KIND: {"kind": CASES_KIND, "version": 1, "target_date": source_date,
