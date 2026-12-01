@@ -22,6 +22,7 @@
 #root #app .picker-logout {padding:8px 14px;border:1px solid rgb(255 255 255 / 45%);border-radius:8px;background:transparent;color:#fff;font:inherit;font-size:13px;font-weight:600;cursor:pointer;transition:background .15s}
 #root #app .picker-logout:hover {background:rgb(255 255 255 / 14%)}
 #root #app .picker-chip {display:flex;align-items:center;gap:10px;padding:7px 14px 7px 8px;border:1px solid rgb(255 255 255 / 16%);border-radius:10px;background:rgb(15 17 23 / 55%);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px)}
+#root #app .picker-chip > img {width:32px;height:32px;border-radius:50%;object-fit:cover;flex:none}
 #root #app .picker-chip > span:last-child {display:grid;line-height:1.35}
 #root #app .picker-chip strong {font-size:14px;color:#fff}
 #root #app .picker-chip small {color:#aeb2bf;font-size:12px}

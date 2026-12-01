@@ -1,11 +1,35 @@
-import { state, canSend } from "../features/session";
+import { useState } from "react";
+import { state, canSend, refreshSession } from "../features/session";
 import { defaultTeam } from "../features/mail";
 import { areaName } from "../features/report";
 import { MailSummary } from "../briefing/MailSummary";
 
+const imageSrc = /^(?:data:image\/(?:png|jpeg|webp);base64,|https:\/\/)/;
+let lastRetry = 0;
+// 사진 주소는 10분 뒤 만료된다. 불러오지 못하면 /users/me를 다시 불러 새 주소를 받는다. (1분에 한 번만)
+function retryAvatar(src) {
+  if (!src.startsWith("https://")) return; // 데모 사진(base64)은 서버에 다시 묻지 않는다
+  if (Date.now() - lastRetry < 60000) return;
+  lastRetry = Date.now();
+  refreshSession();
+}
+function AvatarImage({ src, name }) {
+  const [failed, setFailed] = useState(false);
+  if (failed) return <span aria-label="기본 프로필 사진">{name.slice(0, 1)}</span>;
+  return (
+    <img
+      src={src}
+      alt="프로필 사진"
+      onError={() => {
+        setFailed(true);
+        retryAvatar(src);
+      }}
+    />
+  );
+}
 export function Avatar({ user }) {
-  return /^data:image\/(?:png|jpeg|webp);base64,/.test(user.avatar || "") ? (
-    <img src={user.avatar} alt="프로필 사진" />
+  return imageSrc.test(user.avatar || "") ? (
+    <AvatarImage key={user.avatar} src={user.avatar} name={user.name} />
   ) : (
     <span aria-label="기본 프로필 사진">{user.name.slice(0, 1)}</span>
   );
