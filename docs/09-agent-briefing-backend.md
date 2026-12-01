@@ -74,6 +74,7 @@ WHERE r.report_type = 'DAILY' AND r.domain_code IS NULL AND r.report_date = :dat
 | `region`, `industry` | `"울산 울주군"`, `"기타업"` | 지역, 업종 |
 | `deaths`, `injuries` | `1`, `1` | 사망자·부상자 수(사고 설명에서 추출) |
 | `published_date` | `"2026-11-17"` | 사이렌 게시일 |
+| `illustration` | `{"code": "scaffold", "name": "비계 발판 떨어짐", "url": "https://…/illustrations/scaffold-v1.webp", "matched_by": "cause_object"}` | 사고 그림. 미리 만든 44장 중 배치가 고른 것(기인물 → 사고 설명의 작업 단어 → 재해유형별 기본 → 일반 순). `url`을 그대로 `<img>`에 쓰세요. 그림 주소 설정(`ILLUSTRATION_BASE_URL`)이 없거나 이전에 만든 보고서면 `null`이고, 그때는 그림 자리를 숨깁니다. AI 표시는 붙이지 않습니다. |
 | `headline_mode` | `"severe"` | 헤드라인 방식: `finding`(핵심 발견) · `risk`(위험 지점·조치) · `severe`(한 번 나면 큰 유형) |
 | `report` | | 보고서 본문(아래) |
 | `statistics` | | 통계 칸(아래). 공식 통계 유형이 없으면 `null` |
@@ -300,6 +301,7 @@ GET /api/home/agent?date=2026-11-18
 | Agent 사고 개요 | `report.summary` | |
 | Agent 핵심 발견 | `report.findings` | 0~3개, 없으면 숨김 |
 | 현장 수칙 N가지(접힘) | `report.prevention` | 개수는 항목 수대로 |
+| 사고 그림 | `illustration.url` | 큰 제목 옆 그림 자리. `illustration`이 `null`이면 숨김. 그림 아래 설명은 `report.title` |
 | 비슷한 재해조사 사례(접힘·표) | `report.causes` + `evidence`의 `case:*` | 이번 사고 행 + 재해조사 사례 행(기록 링크는 `evidence[case:*].source_url`). 마지막 대입 문장은 표 아래 |
 | 사례 리포트 자세히 보기 | 같은 사고의 `report.legal`·`report.checklist`·`statistics` | 상세 화면 |
 | 다른 사고·다른 유형 보기 | `groups[i].cases[j+1]`, `groups[i+1]` | 유형별 개수 칩(예: 떨어짐 3·맞음 2) |

@@ -19,6 +19,7 @@ from datetime import date, time, timedelta
 from openai import APIConnectionError, InternalServerError, RateLimitError
 
 from app.reports.agent_cases import load_new_sirens, order_cases
+from app.reports.agent_illustrations import illustration_for
 from app.reports.agent_statistics import build_statistics, load_rows
 from app.reports.agent_weather import WEATHER_KIND, WEATHER_VERSION, build_weather_guide
 
@@ -120,9 +121,10 @@ def archive_note(case, written):
 
 def case_entry(case, written):
     """사고 한 건의 화면값입니다. 패턴 계산 원본과 조사 기록은 빼고 보고서·통계 칸·인용 근거만 남깁니다.
-    archive는 아카이빙 '핵심 분석'용 요약이라 화면에는 쓰지 않습니다."""
+    archive는 아카이빙 '핵심 분석'용 요약이라 화면에는 쓰지 않습니다. illustration은 사고 그림(기본 주소가 없으면 None)입니다."""
 
     return {**{field: _plain(case.get(field)) for field in CASE_FIELDS},
+            "illustration": illustration_for(case),
             "headline_mode": written["headline_mode"], "report": written["report"],
             "statistics": written["statistics"], "evidence": written["evidence"], "archive": archive_note(case, written)}
 
