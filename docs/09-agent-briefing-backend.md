@@ -185,7 +185,7 @@ WHERE r.report_type = 'DAILY' AND r.domain_code IS NULL AND r.report_date = :dat
 **`today` 형식**
 ```json
 "today": {
-  "date": "2026-12-01", "base": "2026-12-01 05:00", "source": "기상청 단기예보",
+  "date": "2026-12-01", "base": "2026-12-01 05:00", "source": "기상청 단기예보", "checked": 17,
   "provinces": [
     {"province": "강원", "point": "춘천",
      "values": {"precipitation_mm": 3.0, "precipitation_type": "눈", "max_temperature_c": 1.0,
@@ -195,8 +195,9 @@ WHERE r.report_type = 'DAILY' AND r.domain_code IS NULL AND r.report_date = :dat
   "errors": {"서울": "Timeout"}
 }
 ```
-- `provinces`: 17개 시도(조회 실패한 도는 빠지고 `errors`에 남음). 대표 지점은 도청 소재지 한 곳이라, 강원 영동·영서처럼 날씨가 갈리는 곳은 거칠 수 있습니다.
-- `hazards`: 그 도에서 띄울 항목 `code`(아래 `hazards[].code`). 빈 배열이면 그 도는 특이사항 없음입니다.
+- `provinces`: **대비 항목이 있는 시도만** 들어갑니다. 비어 있으면 "오늘 전국 특이 날씨 없음"으로 보여주세요.
+- `checked`: 예보를 받은 시도 수(최대 17). 조회에 실패한 도는 `errors`에 남습니다. 대표 지점은 도청 소재지 한 곳이라, 강원 영동·영서처럼 날씨가 갈리는 곳은 거칠 수 있습니다.
+- `hazards`: 그 도에서 띄울 항목 `code`(아래 `hazards[].code`).
 
 ```json
 {

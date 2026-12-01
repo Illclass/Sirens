@@ -173,7 +173,10 @@ def forecast_hazards(values, hazards=HAZARDS):
 
 
 def today_section(as_of, forecast=today_forecast):
-    """오늘 도별 예보와 도마다 띄울 항목입니다. 예보를 받지 못하면 None(이유는 today_error)입니다."""
+    """오늘 대비 항목이 있는 도만 남긴 예보입니다. 예보를 받지 못하면 None(이유는 today_error)입니다.
+
+    checked는 예보를 받은 도 수입니다. provinces가 비어 있으면 '오늘 특이 날씨 없음'입니다(조회 실패와 구분).
+    """
 
     try:
         today = forecast(as_of)
@@ -183,15 +186,17 @@ def today_section(as_of, forecast=today_forecast):
     if today is None:
         return None, None
 
-    provinces = [{**item, "hazards": forecast_hazards(item["values"])} for item in today["provinces"]]
-    return {**today, "provinces": provinces}, None
+    provinces = [{**item, "hazards": hazards} for item in today["provinces"]
+                 if (hazards := forecast_hazards(item["values"]))]
+    return {**today, "checked": len(today["provinces"]), "provinces": provinces}, None
 
 
 def build_weather_guide(connection, as_of, *, forecast=today_forecast):
     """날씨별 주의 사고·대비·관련 사고 소식 블록입니다.
 
     출력: {"kind": "AGENT_WEATHER", "version", "as_of", "season": [이번 달 계절 항목 code],
-           "today": {"date", "base", "source", "provinces": [{province, point, values, hazards}], "errors"} 또는 None,
+           "today": {"date", "base", "source", "checked", "provinces": [대비 항목이 있는 도만 {province, point, values, hazards}],
+                     "errors"} 또는 None,
            "hazards": [{code, name, warnings, forecast, months, risks, advice, sirens, news, press}]}
     today는 발행일이 오늘이고 기상청 키가 있을 때만 채웁니다(과거 날짜는 단기예보로 받을 수 없음).
     """

@@ -89,8 +89,10 @@ class WeatherGuideTests(unittest.TestCase):
 
         guide = build_weather_guide(connection_returning([]), AS_OF, forecast=forecast)
 
+        # 대비 항목이 있는 도만 남기고, 받은 도 수는 checked로 남깁니다.
         self.assertEqual([(item["province"], item["hazards"]) for item in guide["today"]["provinces"]],
-                         [("강원", ["heavy_snow", "cold"]), ("부산", [])])
+                         [("강원", ["heavy_snow", "cold"])])
+        self.assertEqual(guide["today"]["checked"], 2)
         self.assertNotIn("today_error", guide)
 
     def test_forecast_failure_leaves_today_empty_but_keeps_the_guide(self):
