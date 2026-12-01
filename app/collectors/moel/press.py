@@ -1,3 +1,4 @@
+import re
 from urllib.parse import urljoin, urlparse, parse_qs
 
 from bs4 import BeautifulSoup
@@ -114,12 +115,27 @@ def collect_press_detail(detail_url: str, title=None, date=None):
     }
 
 
-def iter_press_pages(known_ids=None, max_pages=None):
+def list_date(row):
+    """목록 행의 등록일(YYYY-MM-DD)입니다. 읽을 수 없으면 None입니다."""
+
+    columns = row.find_all("td")
+    text = columns[3].get_text(strip=True).replace(".", "-") if len(columns) >= 4 else ""
+    return text if re.fullmatch(r"\d{4}-\d{2}-\d{2}", text) else None
+
+
+def iter_press_pages(known_ids=None, max_pages=None, *, since=None, skip_ids=()):
+    """보도자료 목록을 페이지마다 (수집한 글, 실패) 묶음으로 돌려줍니다.
+
+    since(YYYY-MM-DD)를 주면 과거 수집입니다. 이미 받은 글(skip_ids)은 상세 페이지를 받지 않고 건너뛰며,
+    등록일이 since보다 오래된 행만 남은 페이지에서 멈춥니다. 증분 수집의 '이전 수집 지점에서 멈춤'은 쓰지 않습니다.
+    """
+
     known_ids = set(known_ids or [])
+    skip_ids = set(skip_ids)
 
     # 첫 수집은 최근 열 페이지부터 시작
     # 이후에는 최소 두 페이지를 확인하고 이전 수집 지점까지 내려갑니다
-    if max_pages is None and not known_ids:
+    if max_pages is None and not known_ids and since is None:
         max_pages = INITIAL_PAGES
 
     page = 1
@@ -137,6 +153,8 @@ def iter_press_pages(known_ids=None, max_pages=None):
         articles = []
         failures = []
         page_ids = set()
+        skipped = 0
+        older = 0
 
         for index, row in enumerate(rows, start=1):
             link = row.find("a", href=True)
@@ -151,6 +169,18 @@ def iter_press_pages(known_ids=None, max_pages=None):
 
                 seen_ids.add(news_seq)
 
+            if since is not None:
+                day = list_date(row)
+
+                # 과거 수집은 기간 밖 행과 이미 받은 글의 상세 페이지를 받지 않습니다.
+                if day is not None and day < since:
+                    older += 1
+                    continue
+
+                if news_seq in skip_ids:
+                    skipped += 1
+                    continue
+
             try:
                 articles.append(parse_article(row))
 
@@ -163,12 +193,16 @@ def iter_press_pages(known_ids=None, max_pages=None):
                     "error": str(error),
                 })
 
-        if page_ids and not articles and not failures:
+        if page_ids and not articles and not failures and not skipped and not older:
             raise ValueError("같은 목록이 반복되어 페이지 이동을 중단했습니다.")
 
         yield articles, failures
 
-        if page >= MIN_PAGES and page_ids and page_ids.issubset(known_ids):
+        if since is not None:
+            # 이 페이지가 모두 기간 밖이면(목록은 최신순) 더 내려가지 않습니다.
+            if rows and older == len(rows):
+                return
+        elif page >= MIN_PAGES and page_ids and page_ids.issubset(known_ids):
             return
 
         next_pages = []

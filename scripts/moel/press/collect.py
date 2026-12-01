@@ -1,11 +1,15 @@
-"""고용노동부 보도자료 수집 실행."""
+"""고용노동부 보도자료 수집 실행.
+
+평소에는 새 글만 받습니다(이전 수집 지점까지). --since YYYY-MM-DD를 주면 그 날짜 글까지 목록을 내려가며
+아직 받지 않은 과거 글을 받습니다(이미 완료한 글은 다시 받지 않음).
+"""
 import argparse
 import hashlib
 import json
 import os
 import re
 import tempfile
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from pathlib import Path
 
 
@@ -277,8 +281,11 @@ def retry_failures(state: dict):
             print(f"[재시도 실패] {document_id}: {error}")
 
 
-def run_collection():
+def run_collection(since=None):
     state = load_state(STATE_PATH)
+
+    if since is not None:
+        return run_backfill(state, since)
 
     # 목록을 끝까지 확인하기 전에 실패하면 이전 기준점을 그대로 유지
     # 앞 페이지를 저장했다는 이유로 다음 실행에서 뒷부분을 건너뛰지 않음
@@ -346,11 +353,43 @@ def run_collection():
     return 1 if failed else 0
 
 
+def run_backfill(state, since):
+    """since(YYYY-MM-DD)까지 과거 글을 받습니다. 증분 수집 기준점(_scan)은 건드리지 않습니다."""
+
+    done = {key for key, record in state.items() if not key.startswith("_") and record.get("status") == "completed"}
+    targets = set()
+
+    try:
+        for articles, failures in iter_press_pages(since=since, skip_ids=done):
+            for failure in failures:
+                key = failure["external_id"] or f"row_{failure['page']}_{failure['row_index']}"
+                state[key] = {**state.get(key, {}), "status": "failed", "source_url": failure["source_url"],
+                              "errors": [failure["error"]], "updated_at": now()}
+                targets.add(key)
+                save_state(STATE_PATH, state)
+                print(f"[실패] {key}: {failure['error']}")
+
+            for article in articles:
+                targets.add(article["external_id"])
+                save_result(state, article)
+
+    except Exception as error:
+        print("과거 목록 수집 실패:", error)
+        return 1
+
+    failed = sum(1 for key in targets if state.get(key, {}).get("status") == "failed")
+    print(f"\n과거 수집({since}부터): 새로 받은 글 {len(targets) - failed}건, 실패 {failed}건")
+    return 1 if failed else 0
+
+
 def main(argv=None):
-    argparse.ArgumentParser(description=__doc__).parse_args(argv)
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--since", type=lambda value: date.fromisoformat(value).isoformat(),
+                        help="이 날짜(YYYY-MM-DD) 글까지 과거 목록을 내려가며 받지 않은 글을 받습니다")
+    args = parser.parse_args(argv)
     try:
         with collection_lock(STATE_PATH.with_suffix(".lock")):
-            return run_collection()
+            return run_collection(args.since)
 
     except Exception as error:
         print("수집 중단:", error)

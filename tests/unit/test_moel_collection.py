@@ -432,6 +432,50 @@ class MoelCollectionTests(unittest.TestCase):
         self.assertEqual(failures, [])
         self.assertEqual(fetch.call_count, 4)
 
+    def test_backfill_goes_back_to_the_since_date_without_refetching_known_posts(self):
+        def dated(rows, next_page=None):
+            body = "".join(f'<tr><td>1</td><td><a href="enewsView.do?news_seq={value}">안전 안내</a></td>'
+                           f'<td></td><td>{day}</td></tr>' for value, day in rows)
+            link = f'<a href="?pageIndex={next_page}">다음</a>' if next_page else ""
+            return f"<table><tbody>{body}</tbody></table>{link}"
+
+        pages = [
+            dated([("105", "2026.11.17"), ("104", "2026.11.16")], 2),
+            dated([("103", "2026.11.12"), ("102", "2026.11.09")], 3),
+            dated([("101", "2026.11.08"), ("100", "2026.11.07")], 4),
+            dated([("99", "2026.11.06")]),
+        ]
+        fetched = []
+
+        def detail(url, title, date):
+            fetched.append(press.get_id(url, "news_seq"))
+            return article(press.get_id(url, "news_seq"))
+
+        with patch.object(press, "fetch_html", side_effect=pages) as fetch:
+            with patch.object(press, "collect_press_detail", side_effect=detail):
+                articles, failures = [], []
+                for page_articles, page_failures in press.iter_press_pages(since="2026-11-10", skip_ids={"104"}):
+                    articles += page_articles
+                    failures += page_failures
+
+        # 이미 받은 104와 기간 밖(11/09 이전) 글은 상세를 받지 않고, 모두 기간 밖인 3페이지에서 멈춥니다.
+        self.assertEqual(fetched, ["105", "103"])
+        self.assertEqual(fetch.call_count, 3)
+        self.assertEqual(failures, [])
+
+    def test_backfill_cli_keeps_the_incremental_checkpoint(self):
+        state.save_state(self.state_path, {"_scan": {"known_ids": ["104"]}, "104": {"status": "completed"}})
+        pages = [listing(["106", "104"])]
+
+        with patch.object(press, "fetch_html", side_effect=pages):
+            with patch.object(press, "collect_press_detail", side_effect=lambda url, title, date:
+                              article(press.get_id(url, "news_seq"))):
+                with patch.object(collect, "save_result") as saved:
+                    self.assertEqual(collect.main(["--since", "2026-11-01"]), 0)
+
+        self.assertEqual([call.args[1]["external_id"] for call in saved.call_args_list], ["106"])
+        self.assertEqual(state.load_state(self.state_path)["_scan"], {"known_ids": ["104"]})
+
     def test_bootstrap_stops_at_ten_pages(self):
         pages = [listing([str(110 - page)], page + 1) for page in range(1, 11)]
         with patch.object(press, "fetch_html", side_effect=pages) as fetch:
