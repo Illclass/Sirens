@@ -255,6 +255,8 @@ spec:
                   value: "1"
                 - name: REPORT_CHROME_NO_SANDBOX
                   value: "1"
+                - name: ILLUSTRATION_BASE_URL
+                  value: "https://u2-3.skala-us.com/illustrations/"
                 # app-secret 중 일일 리포트 배치에 필요한 키만 선택 주입 (최소 권한)
                 - name: OPENAI_API_KEY
                   valueFrom:
