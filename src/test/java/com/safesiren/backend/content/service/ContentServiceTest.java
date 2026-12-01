@@ -1,26 +1,31 @@
 package com.safesiren.backend.content.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 
+import com.safesiren.backend.content.dto.ContentCalendarResponse;
 import com.safesiren.backend.content.dto.ContentListItem;
 import com.safesiren.backend.content.dto.ContentListResponse;
 import com.safesiren.backend.content.dto.ContentListRow;
 import com.safesiren.backend.content.entity.ContentType;
 import com.safesiren.backend.content.repository.ContentRepository;
-import com.safesiren.backend.content.repository.ContentRepository.TypeCountRow;
-import com.safesiren.backend.content.dto.ContentCalendarResponse;
 import com.safesiren.backend.content.repository.ContentRepository.CalendarCountRow;
+import com.safesiren.backend.content.repository.ContentRepository.TypeCountRow;
+import com.safesiren.backend.global.exception.BusinessException;
+import com.safesiren.backend.global.exception.ErrorCode;
+import com.safesiren.backend.global.exception.ErrorResponse;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.time.YearMonth;
-import java.util.Map;
 import java.util.List;
+import java.util.Map;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
@@ -49,7 +54,7 @@ class ContentServiceTest {
     void date_가_있으면_그날_한국시간_0시부터_다음날_0시까지로_목록과_건수를_조회() {
         givenEmptyResult();
 
-        contentService.getContents(null, null, LocalDate.of(2026, 10, 7), 1, 10);
+        contentService.getContents(null, null, LocalDate.of(2026, 10, 7), null, null, 1, 10);
 
         // 목록 쿼리와 건수 쿼리에 "같은" 범위가 넘어갔는지
         verify(contentRepository).search(isNull(), eq("%"),
@@ -62,7 +67,7 @@ class ContentServiceTest {
     void 월말이면_끝은_다음달_1일_0시() {
         givenEmptyResult();
 
-        contentService.getContents(null, null, LocalDate.of(2026, 11, 30), 1, 10);
+        contentService.getContents(null, null, LocalDate.of(2026, 11, 30), null, null, 1, 10);
 
         verify(contentRepository).countByType(eq("%"),
                 eq("2026-11-30T00:00+09:00"), eq("2026-12-01T00:00+09:00"));
@@ -72,7 +77,7 @@ class ContentServiceTest {
     void 연말이면_끝은_다음해_1월_1일_0시() {
         givenEmptyResult();
 
-        contentService.getContents(null, null, LocalDate.of(2026, 12, 31), 1, 10);
+        contentService.getContents(null, null, LocalDate.of(2026, 12, 31), null, null, 1, 10);
 
         verify(contentRepository).countByType(eq("%"),
                 eq("2026-12-31T00:00+09:00"), eq("2027-01-01T00:00+09:00"));
@@ -82,7 +87,7 @@ class ContentServiceTest {
     void date_가_없으면_범위를_null_로_넘겨_전체_기간_조회() {
         givenEmptyResult();
 
-        contentService.getContents(null, null, null, 1, 10);
+        contentService.getContents(null, null, null, null, null, 1, 10);
 
         verify(contentRepository).search(isNull(), eq("%"), isNull(), isNull(), any());
         verify(contentRepository).countByType(eq("%"), isNull(), isNull());
@@ -92,9 +97,77 @@ class ContentServiceTest {
     void 페이지는_1부터_받아서_Spring_의_0부터로_바꿔_넘김() {
         givenEmptyResult();
 
-        contentService.getContents(null, null, null, 2, 100);
+        contentService.getContents(null, null, null, null, null, 2, 100);
 
         verify(contentRepository).search(any(), any(), any(), any(), eq(PageRequest.of(1, 100)));
+    }
+
+    // ===== 기간 from·to (아카이빙) =====
+
+    @Test
+    void from_to_가_있으면_시작일_0시부터_종료일_다음날_0시까지로_목록과_건수를_조회() {
+        givenEmptyResult();
+
+        contentService.getContents(null, null, null, LocalDate.of(2026, 11, 1), LocalDate.of(2026, 11, 30), 1, 10);
+
+        verify(contentRepository).search(isNull(), eq("%"),
+                eq("2026-11-01T00:00+09:00"), eq("2026-12-01T00:00+09:00"), eq(PageRequest.of(0, 10)));
+        verify(contentRepository).countByType(eq("%"),
+                eq("2026-11-01T00:00+09:00"), eq("2026-12-01T00:00+09:00"));
+    }
+
+    @Test
+    void from_만_있으면_끝은_제한_없음() {
+        givenEmptyResult();
+
+        contentService.getContents(null, null, null, LocalDate.of(2026, 11, 1), null, 1, 10);
+
+        verify(contentRepository).countByType(eq("%"), eq("2026-11-01T00:00+09:00"), isNull());
+    }
+
+    @Test
+    void to_만_있으면_시작은_제한_없음() {
+        givenEmptyResult();
+
+        contentService.getContents(null, null, null, null, LocalDate.of(2026, 10, 31), 1, 10);
+
+        verify(contentRepository).countByType(eq("%"), isNull(), eq("2026-11-01T00:00+09:00"));
+    }
+
+    @Test
+    void from_과_to_가_같은_날이면_그날_하루() {
+        givenEmptyResult();
+
+        contentService.getContents(null, null, null, LocalDate.of(2026, 10, 7), LocalDate.of(2026, 10, 7), 1, 10);
+
+        verify(contentRepository).countByType(eq("%"),
+                eq("2026-10-07T00:00+09:00"), eq("2026-10-08T00:00+09:00"));
+    }
+
+    @Test
+    void from_이_to_보다_늦으면_400_fieldErrors_from() {
+        assertThatThrownBy(() -> contentService.getContents(null, null, null,
+                LocalDate.of(2026, 11, 30), LocalDate.of(2026, 11, 1), 1, 10))
+                .isInstanceOf(BusinessException.class)
+                .satisfies(e -> {
+                    BusinessException be = (BusinessException) e;
+                    assertThat(be.getErrorCode()).isEqualTo(ErrorCode.COMMON_VALIDATION);
+                    assertThat(be.getFieldErrors())
+                            .extracting(ErrorResponse.FieldError::field)
+                            .containsExactly("from");
+                });
+        verifyNoInteractions(contentRepository); // 400 이면 DB 까지 안 감
+    }
+
+    @Test
+    void date_와_from_to_를_함께_보내면_400_fieldErrors_date() {
+        assertThatThrownBy(() -> contentService.getContents(null, null, LocalDate.of(2026, 11, 18),
+                LocalDate.of(2026, 11, 1), null, 1, 10))
+                .isInstanceOf(BusinessException.class)
+                .satisfies(e -> assertThat(((BusinessException) e).getFieldErrors())
+                        .extracting(ErrorResponse.FieldError::field)
+                        .containsExactly("date"));
+        verifyNoInteractions(contentRepository);
     }
 
     // ===== 결과 변환 =====
@@ -108,7 +181,7 @@ class ContentServiceTest {
                 .willReturn(new PageImpl<>(List.of(news, siren), PageRequest.of(0, 10), 2));
         given(contentRepository.countByType(any(), any(), any())).willReturn(List.of());
 
-        ContentListResponse res = contentService.getContents(null, null, null, 1, 10);
+        ContentListResponse res = contentService.getContents(null, null, null, null, null, 1, 10);
 
         ContentListItem first = res.page().items().get(0);
         assertThat(first.contentId()).isEqualTo(601L);
@@ -125,7 +198,7 @@ class ContentServiceTest {
         given(contentRepository.countByType(any(), any(), any()))
                 .willReturn(List.of(count("NEWS", 5L), count("SIREN", 3L))); // DB 는 있는 종류만 줌
 
-        ContentListResponse res = contentService.getContents(null, null, LocalDate.of(2026, 10, 7), 1, 10);
+        ContentListResponse res = contentService.getContents(null, null, LocalDate.of(2026, 10, 7), null, null, 1, 10);
 
         assertThat(res.countByType())
                 .containsEntry(ContentType.NEWS, 5L)

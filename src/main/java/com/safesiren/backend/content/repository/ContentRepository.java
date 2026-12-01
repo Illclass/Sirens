@@ -26,13 +26,12 @@ public interface ContentRepository extends JpaRepository<Content, Long> {
             """;
 
     /**
-     * 날짜 필터: 그날 한국 시간 0시 이상 ~ 다음날 0시 미만. start 가 null 이면 조건 무시(전체 기간)
-     * null 을 날짜 타입으로 넘기면 PostgreSQL 오류가 날 수 있어 글자로 받고 쿼리에서 변환
+     * 기간 필터: start(한국 시간 0시) 이상 ~ end(한국 시간 0시) 미만. 둘 다 각각 null 이면 그쪽 제한 없음
+     * (홈 date = 그날 0시 ~ 다음날 0시, 아카이빙 from·to = 시작일 0시 ~ 종료일 다음날 0시, 한쪽만 올 수 있음)
      */
     String DATE_RANGE = """
-              and (cast(:start as text) is null
-                   or (c.content_date >= cast(:start as timestamptz)
-                       and c.content_date < cast(:end as timestamptz)))
+              and (cast(:start as text) is null or c.content_date >= cast(:start as timestamptz))
+              and (cast(:end as text) is null or c.content_date < cast(:end as timestamptz))
             """;
 
     /**
@@ -62,8 +61,8 @@ public interface ContentRepository extends JpaRepository<Content, Long> {
     Page<ContentListRow> search(
         @Param("type") String type,       // 쿼리의 :type 자리에 들어감. 탭 ('NEWS' 등), 전체 탭이면 null
         @Param("pattern") String pattern, // 쿼리의 :pattern 자리. 검색 패턴 ("%" = 검색 안 함, "%추락%" = '추락' 포함)
-        @Param("start") String start,     // 쿼리의 :start 자리. 그날 한국 시간 0시 ("2026-10-07T00:00+09:00"), 날짜 없으면 null
-        @Param("end") String end,         // 쿼리의 :end 자리. 다음날 한국 시간 0시 ("2026-10-08T00:00+09:00"), 날짜 없으면 null
+        @Param("start") String start,     // 쿼리의 :start 자리. 시작일(또는 date) 한국 시간 0시 ("2026-11-01T00:00+09:00"), 없으면 null
+        @Param("end") String end,         // 쿼리의 :end 자리. 종료일(또는 date) 다음날 한국 시간 0시 ("2026-12-01T00:00+09:00"), 없으면 null
         Pageable pageable);               // 몇 번째 페이지·몇 개씩 (쿼리 끝에 limit/offset 으로 자동으로 붙음)
 
     /** CONTENT-01 탭별 건수: 종류 조건 없이 검색어·날짜만 적용 (0건 종류는 Service 에서 0으로 채움) */

@@ -25,8 +25,12 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(BusinessException.class)
     public ResponseEntity<ErrorResponse> handleBusiness(BusinessException e) {
         ErrorCode code = e.getErrorCode();
-        log.warn("[{}] {}", code.name(), code.getMessage());
-        return ResponseEntity.status(code.getStatus()).body(ErrorResponse.of(code));
+        if (e.getFieldErrors().isEmpty()) {
+            log.warn("[{}] {}", code.name(), code.getMessage());
+        } else { // 검증 실패면 어떤 칸이 왜 틀렸는지도 남김 (다른 검증 처리기와 같게)
+            log.warn("[{}] {} {}", code.name(), code.getMessage(), e.getFieldErrors());
+        }
+        return ResponseEntity.status(code.getStatus()).body(ErrorResponse.of(code, e.getFieldErrors()));
     }
 
     /** 요청 본문(JSON) @Valid 검증 실패 → 400 (예: email 빈 값) */

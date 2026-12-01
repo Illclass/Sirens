@@ -12,16 +12,19 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.safesiren.backend.content.dto.ContentCalendarResponse;
 import com.safesiren.backend.content.dto.ContentListResponse;
 import com.safesiren.backend.content.entity.ContentType;
 import com.safesiren.backend.content.service.ContentRelatedService;
 import com.safesiren.backend.content.service.ContentService;
 import com.safesiren.backend.global.common.PageResponse;
 import com.safesiren.backend.global.config.SecurityConfig;
+import com.safesiren.backend.global.exception.BusinessException;
+import com.safesiren.backend.global.exception.ErrorCode;
+import com.safesiren.backend.global.exception.ErrorResponse;
 import com.safesiren.backend.global.security.JwtProvider;
-import com.safesiren.backend.content.dto.ContentCalendarResponse;
-import java.time.YearMonth;
 import java.time.LocalDate;
+import java.time.YearMonth;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
@@ -37,8 +40,9 @@ import org.springframework.test.web.servlet.MockMvc;
 /**
  * CONTENT-01 컨트롤러 테스트 (DB 없이 웹 계층만)
  * - 로그인 필요: 토큰 없으면 401
- * - date 형식이 틀리면 400 COMMON_VALIDATION
- * - 맞는 date 는 LocalDate 로 바뀌어 Service 에 전달
+ * - date·from·to 형식이 틀리면 400 COMMON_VALIDATION
+ * - 맞는 date·from·to 는 LocalDate 로 바뀌어 Service 에 전달
+ * - Service 가 던진 검증 실패는 fieldErrors 와 함께 400
  */
 @WebMvcTest(ContentController.class) // 이 컨트롤러만 띄움 (Service·DB 는 안 띄움)
 @Import(SecurityConfig.class) // 실제 보안 규칙으로 검사
@@ -80,24 +84,60 @@ class ContentControllerTest {
 
     @Test
     void date_가_맞으면_200_이고_LocalDate_로_Service_에_전달() throws Exception {
-        given(contentService.getContents(any(), any(), any(), anyInt(), anyInt())).willReturn(emptyResponse());
+        given(contentService.getContents(any(), any(), any(), any(), any(), anyInt(), anyInt())).willReturn(emptyResponse());
 
         mockMvc.perform(get(URL).param("date", "2026-10-07").param("size", "100").with(user("1").roles("USER")))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.items").isArray())
                 .andExpect(jsonPath("$.data.countByType.NEWS").value(0));
 
-        verify(contentService).getContents(isNull(), isNull(), eq(LocalDate.of(2026, 10, 7)), eq(1), eq(100));
+        verify(contentService).getContents(isNull(), isNull(), eq(LocalDate.of(2026, 10, 7)), isNull(), isNull(), eq(1), eq(100));
     }
 
     @Test
     void date_가_없으면_null_로_전달_기존과_같음() throws Exception {
-        given(contentService.getContents(any(), any(), any(), anyInt(), anyInt())).willReturn(emptyResponse());
+        given(contentService.getContents(any(), any(), any(), any(), any(), anyInt(), anyInt())).willReturn(emptyResponse());
 
         mockMvc.perform(get(URL).with(user("1").roles("USER")))
                 .andExpect(status().isOk());
 
-        verify(contentService).getContents(isNull(), isNull(), isNull(), eq(1), eq(10)); // 기본 page 1, size 10
+        verify(contentService).getContents(isNull(), isNull(), isNull(), isNull(), isNull(), eq(1), eq(10)); // 기본 page 1, size 10
+    }
+
+    // ===== 기간 from·to (아카이빙) =====
+
+    @Test
+    void from_to_는_LocalDate_로_바뀌어_Service_에_전달() throws Exception {
+        given(contentService.getContents(any(), any(), any(), any(), any(), anyInt(), anyInt())).willReturn(emptyResponse());
+
+        mockMvc.perform(get(URL).param("from", "2026-11-01").param("to", "2026-11-30").with(user("1").roles("USER")))
+                .andExpect(status().isOk());
+
+        verify(contentService).getContents(isNull(), isNull(), isNull(),
+                eq(LocalDate.of(2026, 11, 1)), eq(LocalDate.of(2026, 11, 30)), eq(1), eq(10));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = { "2026-13-01", "20261101", "abc" })
+    void from_형식이_틀리면_400(String bad) throws Exception {
+        mockMvc.perform(get(URL).param("from", bad).with(user("1").roles("USER")))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error.code").value("COMMON_VALIDATION"))
+                .andExpect(jsonPath("$.error.fieldErrors[0].field").value("from"));
+        verifyNoInteractions(contentService);
+    }
+
+    @Test
+    void 서비스가_검증_실패를_던지면_400과_fieldErrors_가_그대로_나감() throws Exception {
+        given(contentService.getContents(any(), any(), any(), any(), any(), anyInt(), anyInt()))
+                .willThrow(new BusinessException(ErrorCode.COMMON_VALIDATION,
+                        List.of(new ErrorResponse.FieldError("from", "시작일이 종료일보다 늦습니다."))));
+
+        mockMvc.perform(get(URL).param("from", "2026-11-30").param("to", "2026-11-01").with(user("1").roles("USER")))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error.code").value("COMMON_VALIDATION"))
+                .andExpect(jsonPath("$.error.fieldErrors[0].field").value("from"))
+                .andExpect(jsonPath("$.error.fieldErrors[0].reason").value("시작일이 종료일보다 늦습니다."));
     }
 
     // ===== CONTENT-08 홈 달력 =====
