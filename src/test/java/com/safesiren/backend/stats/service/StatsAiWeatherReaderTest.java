@@ -127,6 +127,18 @@ class StatsAiWeatherReaderTest {
     }
 
     @Test
+    void risks_첫_값이_JSON_null_이면_risk_도_null() {
+        givenLatest("""
+                [{"kind":"AGENT_WEATHER","version":1,"as_of":"2026-12-01","season":["cold"],"upcoming":null,
+                  "hazards":[{"code":"cold","name":"한파","risks":[null]}]}]
+                """);
+
+        StatsAiWeatherReader.Result result = reader.read(2026, 3);
+
+        assertThat(result.weather().items()).containsExactly(new WeatherItem("cold", "한파", null)); // "null" 글자가 아님
+    }
+
+    @Test
     void 블록이_없으면_둘_다_null() {
         givenLatest("[]");
 

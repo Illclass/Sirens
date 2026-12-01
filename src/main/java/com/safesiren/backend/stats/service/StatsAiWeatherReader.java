@@ -124,7 +124,7 @@ public class StatsAiWeatherReader {
                 continue; // 설명이 없는 항목은 건너뜀
             }
             JsonNode risks = hazard.path("risks");
-            String risk = (risks.isArray() && !risks.isEmpty()) ? risks.get(0).asText() : null;
+            String risk = (risks.isArray() && !risks.isEmpty()) ? risks.get(0).asText(null) : null; // JSON null 이면 "null" 글자 대신 null
             items.add(new WeatherItem(code, hazard.path("name").asText(code), risk));
         }
         return items.isEmpty() ? null : new Weather(month, items);
