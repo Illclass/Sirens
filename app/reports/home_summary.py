@@ -3,7 +3,8 @@
 - 홈에서 고른 날짜 = 전사 브리핑 발행일(report.report_date, period.as_of)입니다.
   실린 소식은 그 전날(보고 대상일, period.end)에 게시된 것입니다.
 - 건수와 소식 문장은 전사 브리핑(render_index)과 같은 규칙으로 만듭니다. 분야별(CUSTOM) 리포트는 쓰지 않습니다.
-- 화면 구성(미팅 결정): ① 4종 소식 건수 ② 오늘의 이슈 1~2건(app/reports/home_issues.py) ③ 날씨 특보(백엔드).
+- 화면 구성(미팅 결정): ① 4종 소식 건수 ② 오늘의 인사이트 한 줄(app/reports/home_insight.py)
+  ③ 오늘의 이슈 1~2건(app/reports/home_issues.py) ④ 날씨 특보(백엔드).
   ①②는 일일 리포트 배치가 DAILY 본문의 HOME_SUMMARY 블록(version 2)으로 저장하고, 백엔드는 그 블록을 그대로 씁니다.
 - 해당 날짜의 DAILY 행이 아직 없으면 '요약 준비 중'(preparing)입니다.
 """
@@ -54,7 +55,7 @@ def home_summary_block(result):
         })
 
     return {"kind": HOME_SUMMARY_KIND, "version": HOME_SUMMARY_VERSION, "target_date": source["target_date"],
-            "total": source["total"], "counts": source["counts"], "issues": issues,
+            "total": source["total"], "counts": source["counts"], "insight": source.get("insight"), "issues": issues,
             "generated": result["generated"], "model": result["model"]}
 
 
@@ -129,6 +130,7 @@ def home_summary(selected_date, report):
 
       total     도넛 가운데 건수
       counts    도넛·범례 4칸
+      insight   오늘의 인사이트 한 줄 {kind, text, facts} 또는 None(코드가 계산, app/reports/home_insight.py)
       issues    오늘의 이슈 0~2건(제목·설명·핵심 수치·원문 이동용 ID)
       generated 이슈 문장을 모델이 썼는지(false면 원문 제목·첫 문장으로 채운 대체 문장)
     배치 블록이 없는 이전 적재분은 건수만 브리핑 소식으로 세고 이슈는 비웁니다.
@@ -148,6 +150,7 @@ def home_summary(selected_date, report):
         "report_id": None if report is None else report["report_id"],
         "total": saved["total"] if saved else len(items),
         "counts": saved["counts"] if saved else section_counts(items),
+        "insight": saved.get("insight") if saved else None,
         "issues": saved["issues"] if saved else [],
         "generated": bool(saved and saved["generated"]),
     }

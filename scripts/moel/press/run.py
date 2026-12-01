@@ -1,6 +1,7 @@
 """보도자료 수집 → 구조화 → 청킹 → 임베딩 → DB 적재를 실행"""
 import argparse
 import json
+from datetime import date
 from pathlib import Path
 
 from app.collectors.moel.state import collection_lock, load_state, save_state
@@ -38,14 +39,14 @@ def reusable_embeddings(path, chunks):
         return False
 
 
-def run_pipeline(*, article_id=None, skip_collection=False, max_embeddings=None, force=False, connection=None):
+def run_pipeline(*, article_id=None, skip_collection=False, max_embeddings=None, force=False, connection=None, since=None):
     if max_embeddings is not None and max_embeddings < 0:
         raise ValueError("임베딩 호출 한도는 0 이상이어야 합니다.")
 
     if connection is None:
         with get_connection() as connection:
             return run_pipeline(article_id=article_id, skip_collection=skip_collection,
-                                max_embeddings=max_embeddings, force=force, connection=connection)
+                                max_embeddings=max_embeddings, force=force, connection=connection, since=since)
 
     with collection_lock(LOCK_PATH):
         check_database(connection)
@@ -55,7 +56,7 @@ def run_pipeline(*, article_id=None, skip_collection=False, max_embeddings=None,
                    "skipped": 0, "pending": 0, "failed": 0, "embedding_calls": 0, "documents": []}
 
         if not skip_collection:
-            summary["collection"] = collect.main()
+            summary["collection"] = collect.main(["--since", since] if since else [])
 
         collection_state = load_state(load.DATA_DIR / "collection/state.json")
 
@@ -148,13 +149,15 @@ def main(argv=None):
     parser.add_argument("--skip-collection", action="store_true", help="수집 없이 저장된 자료부터 처리")
     parser.add_argument("--max-embeddings", type=int, help="임베딩 API 호출 한도, 0이면 캐시만 사용")
     parser.add_argument("--force", action="store_true", help="완료 건도 명시적으로 재검증·재적재")
+    parser.add_argument("--since", type=lambda value: date.fromisoformat(value).isoformat(),
+                        help="과거 수집: 이 날짜(YYYY-MM-DD) 글까지 목록을 내려가며 받지 않은 글을 받습니다")
 
     args = parser.parse_args(argv)
 
     return run_moel_source(
         "press",
         lambda: run_pipeline(article_id=args.article_id, skip_collection=args.skip_collection,
-                             max_embeddings=args.max_embeddings, force=args.force),
+                             max_embeddings=args.max_embeddings, force=args.force, since=args.since),
         logger_name=__name__,
         detail_types=(),
         print_local_error=lambda detail: print("파이프라인 중단:", detail),

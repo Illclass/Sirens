@@ -50,6 +50,7 @@ _LOG_SUMMARIES = (
     "복구한 분석을 리포트에 붙이지 못했습니다.",
     "홈 AI 요약 문장을 만들지 못했습니다. 원문 문장으로 대체합니다.",
     "홈 AI 요약 실패",
+    "에이전트 브리핑 일부를 만들지 못했습니다.",
     "크롬을 찾지 못해 PDF를 만들지 않았습니다.",
     "크롬을 찾지 못했습니다(REPORT_CHROME_PATH)",
     "--no-analysis",
@@ -61,7 +62,7 @@ _LOG_SUMMARIES = (
 )
 _TEXT_ERROR_TYPES = frozenset({
     "AgentModelError", "APIConnectionError", "APIError", "APIStatusError", "APITimeoutError",
-    "AuthenticationError", "BadRequestError", "BotoCoreError", "CalledProcessError", "CheckViolation",
+    "AuthenticationError", "BadRequestError", "CitationError", "BotoCoreError", "CalledProcessError", "CheckViolation",
     "ClientError", "CollectionError", "DataError", "DraftError", "Error", "FileDataError",
     "FileNotFoundError", "ForeignKeyViolation", "HomeSummaryError", "IntegrityError",
     "InternalServerError", "JSONDecodeError", "KeyError", "NotNullViolation", "OpenAIError",
@@ -428,6 +429,10 @@ SAFE_DAILY_STEP_KEYS = frozenset({
     "contents",
     "assignments",
     "analyses",
+    "new_cases",
+    "cases",
+    "sources",
+    "error_types",
 })
 
 
@@ -453,6 +458,17 @@ def compact_daily_report_steps(record: dict) -> dict:
             elif key == "sqlstate":
                 if isinstance(value, str) and _SQLSTATE_VALUE.fullmatch(value):
                     entry["sqlstate"] = value
+            elif key in ("new_cases", "cases"):
+                if isinstance(value, int) and not isinstance(value, bool):
+                    entry[key] = value
+            elif key == "sources":
+                # 에이전트 브리핑 출처는 코드가 정한 짧은 값(new·same_day·previous·expired·none)만 남깁니다.
+                if isinstance(value, dict):
+                    entry["sources"] = {name: source for name, source in value.items()
+                                        if isinstance(name, str) and source in ("new", "same_day", "previous", "expired", "none")}
+            elif key == "error_types":
+                if isinstance(value, list):
+                    entry["error_types"] = [name for name in value if name in _TEXT_ERROR_TYPES][:MAX_LOG_ITEMS]
             elif key == "reason":
                 if isinstance(value, str) and (reason := _safe_summary(value)):
                     entry["reason"] = reason

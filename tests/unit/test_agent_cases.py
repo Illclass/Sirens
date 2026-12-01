@@ -5,7 +5,7 @@ from types import SimpleNamespace
 from unittest.mock import MagicMock
 
 from app.reports.agent_cases import OFFICIAL_TYPES, official_type, order_cases
-from app.reports.agent_generation import AgentCaseReport, HeadlineOnly, write_case_report
+from app.reports.agent_generation import AgentCaseReport, HeadlineOnly, _judgment_check, write_case_report
 from tests.unit.test_agent_statistics import cumulative, dataset
 from app.reports.agent_patterns import pattern_evidence, weak_pattern
 from app.reports.agent_statistics import build_statistics, type_section
@@ -72,6 +72,21 @@ class CaseSelectionTests(unittest.TestCase):
 
 
 class CaseReportTests(unittest.TestCase):
+    def test_rejected_summary_uses_current_siren_text_and_keeps_its_evidence(self):
+        source = investigation()
+        source["trace"]["evidence"].append(
+            {"evidence_id": "news:1", "kind": "news", "title": "보도", "text": "비계에서 떨어졌다."}
+        )
+        rejected = report(summary=[finding("11월 13일 비계에서 떨어졌다.", "news:1")])
+        client = client_returning(rejected, rejected, fallback_headline=[finding("비계 작업 — 난간 점검", "case:1")])
+
+        result = write_case_report(source, client=client, model="gpt-test")
+
+        self.assertEqual(result["report"]["summary"],
+                         [finding(source["trace"]["evidence"][0]["text"], "siren:s1")])
+        self.assertIn("siren:s1", result["evidence"])
+        self.assertTrue(any(item["field"] == "summary" for item in result["dropped"]))
+
     def test_type_section_writes_weight_industry_and_remaining_year(self):
         stats = build_statistics(dataset())
 
@@ -102,6 +117,44 @@ class CaseReportTests(unittest.TestCase):
 
         self.assertIn("건설업의 떨어짐 사고사망은 10명으로 전년 같은 기간 15명보다 5명(-33.3%) 줄었다.", section["lines"])
 
+    def test_type_section_skips_the_industry_line_when_industry_is_unknown(self):
+        rows = dataset() + cumulative("떨어짐", {2025: [5, 5, 5, 5], 2026: [3, 3, 4]}, scope="other")
+        stats = build_statistics(rows)
+
+        for industry in (None, "", "업종 미상", "분류불능"):
+            section = type_section(stats, "떨어짐", industry, date(2026, 11, 18))
+            self.assertEqual((section["scope"], section["scope_label"], section["chart"]["scope"]), (None, None, []))
+            self.assertFalse(any("업종의" in line for line in section["lines"]))
+
+        self.assertEqual(type_section(stats, "떨어짐", "도소매업", date(2026, 11, 18))["scope"], "other")
+
+    def test_judgment_check_blocks_past_case_places_advice_findings_and_judgment_phrases(self):
+        evidence = {
+            "case:1": SimpleNamespace(kind="investigation_case", title="재해조사보고서(2022. 3. 2. 건설업)",
+                                      text="경기도 고양시 소재 근생시설 신축공사 현장에서 비계 해체 중 추락"),
+            "case:2": SimpleNamespace(kind="investigation_case", title="재해조사보고서(2021. 5. 1. 건설업)",
+                                      text="서울특별시 소재 현장에서 비계 해체 중 추락"),
+            "siren:s1": SimpleNamespace(kind="siren", title="KOSHA 중대재해 사이렌 · 사고 개요",
+                                        text="서울 마포구 아파트 현장에서 비계 해체 중 추락"),
+            "siren:s2": SimpleNamespace(kind="siren", title="공개 사이렌", text="경남 김해시 공장 지붕 채광창 추락"),
+        }
+        trace = SimpleNamespace(evidence=evidence)
+
+        def reason(field, text):
+            return _judgment_check(field, SimpleNamespace(text=text, evidence_ids=[]), trace)
+
+        # 재해조사 사례(과거) 지역만 막고, 최근 사고를 이어 말하는 헤드라인은 허용합니다.
+        self.assertIn("고양", reason("headline", "고양 비계 해체 추락에 이어 마포서도 같은 작업 중 추락"))
+        for headline in ("지붕 채광창을 밟고 떨어진 사고가 김해에서도 발생", "비계 해체 중 추락이 마포에서도 발생",
+                         "서울 비계 해체 중 추락"):
+            self.assertIsNone(reason("headline", headline))
+        self.assertIn("당부", reason("findings", "사다리 사고는 11건이다. 작업발판 확보를 점검해야 한다."))
+        self.assertIn("당부", reason("findings", "보호구 요인은 28건이다. 안전대 체결 상태가 핵심 항목이다."))
+        self.assertIsNone(reason("findings", "사다리 사고는 11건이다. 모두 1~2m 높이의 이동식 사다리였다."))
+        # 다른 칸의 할 일 문장은 막지 않습니다.
+        self.assertIsNone(reason("checklist", "작업 전 점검표의 안전대 항목을 현장과 대조해 확인한다."))
+        self.assertIn("판정 줄", reason("findings", "비계 사고는 18건으로 반복되는 유형으로 분류됐다."))
+
     def test_report_keeps_only_sentences_backed_by_cited_evidence(self):
         good = report(
             headline=[finding("비계 추락이 반복된다.", "case:1")],
@@ -126,7 +179,7 @@ class CaseReportTests(unittest.TestCase):
                        "this_case": {"industry": "제조업", "industry_count": 0, "time_band": "18~24시",
                                      "time_band_count": 0, "month": "2026-11", "month_count": 1},
                        "judgments": {"repeated": True, "rare_industry": True, "rare_time_band": True}},
-            "cases": {"total": 45, "work_keyword": "비계", "same_work": 18, "enough_for_factors": True,
+            "cases": {"total": 45, "work_keyword": "비계", "same_work": 18, "factor_basis": "same_work", "enough_for_factors": True,
                       "cause_factors": [("작업발판·안전난간", 20)], "prevention_factors": [("작업발판·안전난간", 20)],
                       "representative": [{"content_id": 1, "accident_date": date(2023, 9, 1), "industry_name": "건설업",
                                           "accident_summary": "이동식비계 위에서 보수 중 추락", "process": "재해발생 과정 14:00 이동",
@@ -145,7 +198,8 @@ class CaseReportTests(unittest.TestCase):
         self.assertIn("판정: '비계' 관련 사고가 반복됨, 이번 업종(제조업)은 이 패턴에서 드묾, 이번 시간대(18~24시)는 드묾",
                       written["evidence"]["pattern:sirens"]["text"])
         cases_evidence = next(item for item in pattern_evidence(patterns) if item.evidence_id == "pattern:cases")
-        self.assertIn("판정: 사례가 충분해 반복 원인으로 볼 수 있음", cases_evidence.text)
+        self.assertIn("판정: '비계' 관련 사례가 충분해 반복 원인으로 볼 수 있음", cases_evidence.text)
+        self.assertIn("원인에 나온 요인('비계' 관련 사례 18건 기준)", cases_evidence.text)
 
     def test_statistics_section_is_attached_by_code(self):
         stats = build_statistics(dataset())

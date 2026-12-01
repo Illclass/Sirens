@@ -354,10 +354,17 @@ def build_statistics(rows):
 QUARTER_MONTHS = {1: "1~3월", 2: "4~6월", 3: "7~9월", 4: "10~12월"}
 
 
-def industry_scope(industry):
-    """사이렌 업종 글자를 통계 업종 범위로 바꿉니다(건설업·제조업·그 밖)."""
+UNKNOWN_INDUSTRIES = ("미상", "분류불능", "불명", "확인")
 
-    industry = industry or ""
+
+def industry_scope(industry):
+    """사이렌 업종 글자를 통계 업종 범위로 바꿉니다(건설업·제조업·그 밖). 업종이 없거나 미상이면 None입니다."""
+
+    industry = (industry or "").strip()
+
+    if not industry or any(word in industry for word in UNKNOWN_INDUSTRIES):
+        return None
+
     return "construction" if "건설" in industry else "manufacturing" if "제조" in industry else "other"
 
 
@@ -371,7 +378,7 @@ def type_section(statistics, official_type, industry=None, as_of=None):
 
     1) 무게: 이 유형이 올해 사고사망에서 차지하는 비중과 순위(무엇부터 챙길지). 사고 1건당 사망자가 전체 평균의
        1.2배 이상인 유형(화재·폭발, 산소결핍 등)은 '한 번 나면 큰 유형'으로 표시하고 그 배수를 문장으로 씁니다(severe).
-    2) 내 업종: 이번 사고 업종(건설·제조·그 밖)에서 이 유형의 올해 증감
+    2) 내 업종: 이번 사고 업종(건설·제조·그 밖)에서 이 유형의 올해 증감. 업종을 모르면 쓰지 않습니다.
     3) 남은 기간: 예년 분기 비율로 본 올해 남은 기간 추가 사망 범위와, 지금 분기가 예년에 차지한 비중
 
     입력: build_statistics 결과, official_type(공식 유형), industry(사고 업종 글자), as_of(발행일)
@@ -412,8 +419,9 @@ def type_section(statistics, official_type, industry=None, as_of=None):
                      f"전체 평균({average['per_accident']}명)의 {ratio}배다. 한 번 발생하면 여러 명이 함께 사망하는 경우가 많다.")
 
     scope = industry_scope(industry)
-    scope_label = SCOPES[scope] if scope != "other" else "건설·제조 외 업종"
-    scoped = next((entry for entry in statistics["accident_types"][scope] if entry["name"] == official_type), None)
+    scope_label = None if scope is None else SCOPES[scope] if scope != "other" else "건설·제조 외 업종"
+    scoped = None if scope is None else next(
+        (entry for entry in statistics["accident_types"][scope] if entry["name"] == official_type), None)
 
     if scoped and scoped["year_to_date"]:
         change = scoped["year_to_date"]
