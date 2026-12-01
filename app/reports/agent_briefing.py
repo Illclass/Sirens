@@ -8,6 +8,8 @@
 - 같은 날 다시 실행하면 그날 파일이나 DAILY에 저장된 성공 결과를 재사용하고 실패한 것만 다시 씁니다.
 - 모델 시간 초과·연결·요청 한도·서버 오류로 실패한 사고는 첫 실행이 끝난 뒤 한 번 더 씁니다(조사부터 다시).
 - 날씨별 주의 사고·대비·관련 사고(AGENT_WEATHER)는 모델 없이 매일 새로 만들고, 실패하면 직전 블록을 다시 싣습니다.
+- 새로 쓴 사고 보고서마다 아카이빙 '핵심 분석'용 세 줄 요약(archive)을 코드로 만들어 둡니다(같은 작업 사고 수,
+  재해조사 반복 원인, 관련 법령). 홈 보고서 문장을 옮기지 않고 숫자와 조문 이름만 씁니다.
 - 블록에는 evidence_id가 없어 과거 리포트 조회(history)·브리핑 소식 집계(home_summary)에 섞이지 않습니다.
 """
 import json
@@ -72,12 +74,49 @@ def load_previous_blocks(connection, as_of, *, same_day=False):
     return found
 
 
+def archive_note(case, written):
+    """아카이빙 '핵심 분석' 칸에 넣을 세 줄 요약입니다(모델 없음). 근거가 없는 줄은 빼고, 세 줄 다 없으면 None입니다.
+
+    - 같은 작업 사고: 최근 1년 공개 사이렌에서 같은 작업 단어로 센 같은 유형 사고 수
+    - 재해조사 반복 원인: 같은 작업 사례가 충분할 때(반복 원인 판정) 상위 요인 2개
+    - 관련 법령: 보고서 '적용 법령과 책임' 칸이 인용한 조문 제목(같은 법령은 한 번만 적음)
+    """
+
+    patterns = written.get("patterns") or {}
+    sirens, cases = patterns.get("sirens") or {}, patterns.get("cases") or {}
+    lines = []
+
+    if sirens.get("work_keyword") and sirens.get("same_work"):
+        lines.append(f"같은 작업 사고 — 최근 1년 공개 사이렌 {sirens['work_keyword']} 관련 "
+                     f"{case.get('accident_type') or ''} 사고 {sirens['same_work']}건".replace("  ", " "))
+
+    if (cases.get("enough_for_factors") and cases.get("factor_basis") == "same_work" and cases.get("work_keyword")
+            and cases.get("cause_factors")):
+        top = ", ".join(f"{name} {count}건" for name, count in cases["cause_factors"][:2])
+        lines.append(f"재해조사 반복 원인 — {cases['work_keyword']} 사례 {cases['same_work']}건 중 {top}")
+
+    cited = [written["evidence"][key]["title"] for item in written["report"].get("legal", [])
+             for key in item.get("evidence_ids", []) if written["evidence"].get(key, {}).get("kind") == "law_article"]
+    articles, last_law = [], None
+
+    for title in dict.fromkeys(cited):
+        law, _, article = title.partition(" 제")
+        articles.append(f"제{article}" if article and law == last_law else title)
+        last_law = law if article else None
+
+    if articles:
+        lines.append("관련 법령 — " + ", ".join(articles))
+
+    return "\n".join(lines) or None
+
+
 def case_entry(case, written):
-    """사고 한 건의 화면값입니다. 패턴 계산 원본과 조사 기록은 빼고 보고서·통계 칸·인용 근거만 남깁니다."""
+    """사고 한 건의 화면값입니다. 패턴 계산 원본과 조사 기록은 빼고 보고서·통계 칸·인용 근거만 남깁니다.
+    archive는 아카이빙 '핵심 분석'용 요약이라 화면에는 쓰지 않습니다."""
 
     return {**{field: _plain(case.get(field)) for field in CASE_FIELDS},
             "headline_mode": written["headline_mode"], "report": written["report"],
-            "statistics": written["statistics"], "evidence": written["evidence"]}
+            "statistics": written["statistics"], "evidence": written["evidence"], "archive": archive_note(case, written)}
 
 
 def build_case_block(groups, write_case, *, target_date, saved=None, workers=3, retries=1):
@@ -244,6 +283,17 @@ def agent_blocks(result, target_date):
         return []
 
     return [block for block in (result["blocks"].get(name) for name in ("cases", "overview", "weather")) if block]
+
+
+def archive_notes(result, target_date):
+    """그날 새로 쓴 사고 보고서의 아카이빙 요약 [(siren_id, 문장)]입니다. 이전 묶음을 다시 실은 날은 빈 목록입니다."""
+
+    cases = (result or {}).get("blocks", {}).get("cases")
+
+    if not cases or result.get("target_date") != target_date or cases.get("source_date") != target_date:
+        return []
+
+    return [(case["siren_id"], case["archive"]) for group in cases["groups"] for case in group["cases"] if case.get("archive")]
 
 
 def read_agent_file(path):

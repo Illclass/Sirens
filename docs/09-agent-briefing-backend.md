@@ -78,6 +78,7 @@ WHERE r.report_type = 'DAILY' AND r.domain_code IS NULL AND r.report_date = :dat
 | `report` | | 보고서 본문(아래) |
 | `statistics` | | 통계 칸(아래). 공식 통계 유형이 없으면 `null` |
 | `evidence` | `{근거 ID: 근거}` | 본문이 인용한 근거만 담은 사전 |
+| `archive` | `"같은 작업 사고 — …\n관련 법령 — …"` | 아카이빙 '핵심 분석'용 세 줄 요약. 배치가 사이렌의 `content.analysis`(비어 있을 때만)에 넣으므로 에이전트 화면에서는 쓰지 않습니다. 근거가 없으면 `null` |
 
 ### 2.3 보고서 본문 (`report`)
 

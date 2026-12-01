@@ -10,8 +10,8 @@ import httpx
 from openai import APITimeoutError
 
 from app.reports import agent_briefing
-from app.reports.agent_briefing import (AGENT_FILE, CASES_KIND, OVERVIEW_KIND, agent_blocks, build_agent_briefing,
-                                        overview_key)
+from app.reports.agent_briefing import (AGENT_FILE, CASES_KIND, OVERVIEW_KIND, agent_blocks, archive_note, archive_notes,
+                                        build_agent_briefing, overview_key)
 from app.reports.agent_weather import WEATHER_KIND
 from app.reports.store import store_daily_report
 from tests.unit.test_report_sections import shared_bundle
@@ -231,6 +231,48 @@ class AgentBriefingTests(unittest.TestCase):
         self.assertEqual((detail["errors"], detail["error_types"]), (2, ["APITimeoutError", "ValueError"]))
         self.assertEqual(detail["error_details"], result["errors"])
 
+    def test_archive_note_lists_counts_causes_and_laws_without_report_sentences(self):
+        law = "산업안전보건기준에 관한 규칙"
+        written = {
+            "report": {"legal": [{"text": "제57조에 따라 …", "evidence_ids": ["law:57"]},
+                                 {"text": "제42조·제44조에 따라 …", "evidence_ids": ["law:42", "law:44", "case:1"]}]},
+            "evidence": {"law:57": {"kind": "law_article", "title": f"{law} 제57조(비계 등의 조립ㆍ해체 및 변경)"},
+                         "law:42": {"kind": "law_article", "title": f"{law} 제42조(추락의 방지)"},
+                         "law:44": {"kind": "law_article", "title": f"{law} 제44조(안전대의 부착설비 등)"},
+                         "case:1": {"kind": "investigation_case", "title": "재해조사보고서"}},
+            "patterns": {"sirens": {"work_keyword": "비계", "same_work": 18},
+                         "cases": {"work_keyword": "비계", "same_work": 18, "factor_basis": "same_work",
+                                   "enough_for_factors": True,
+                                   "cause_factors": [["개인보호구", 14], ["작업발판·안전난간", 12], ["추락방호망", 11]]}},
+        }
+
+        note = archive_note({"accident_type": "떨어짐"}, written)
+
+        self.assertEqual(note.splitlines(), [
+            "같은 작업 사고 — 최근 1년 공개 사이렌 비계 관련 떨어짐 사고 18건",
+            "재해조사 반복 원인 — 비계 사례 18건 중 개인보호구 14건, 작업발판·안전난간 12건",
+            f"관련 법령 — {law} 제57조(비계 등의 조립ㆍ해체 및 변경), 제42조(추락의 방지), 제44조(안전대의 부착설비 등)",
+        ])
+        self.assertNotIn("제57조에 따라", note)
+
+    def test_archive_note_drops_lines_without_grounds(self):
+        written = {"report": {"legal": []}, "evidence": {},
+                   "patterns": {"sirens": {"work_keyword": None, "same_work": 0},
+                                "cases": {"factor_basis": "type", "enough_for_factors": False,
+                                          "cause_factors": [["개인보호구", 28]]}}}
+
+        self.assertIsNone(archive_note({"accident_type": "떨어짐"}, written))
+
+    def test_archive_notes_come_only_from_reports_written_that_day(self):
+        result = Briefing([siren("a")]).run()
+        result["blocks"]["cases"]["groups"][0]["cases"][0]["archive"] = "관련 법령 — 제42조"
+
+        self.assertEqual(archive_notes(result, "2026-11-17"), [("a", "관련 법령 — 제42조")])
+        self.assertEqual(archive_notes(result, "2026-11-16"), [])
+
+        reused = {**result, "blocks": {**result["blocks"], "cases": {**result["blocks"]["cases"], "source_date": "2026-11-13"}}}
+        self.assertEqual(archive_notes(reused, "2026-11-17"), [])
+
     def test_store_puts_agent_blocks_in_the_daily_report_only(self):
         bundle = shared_bundle()
 
@@ -239,7 +281,8 @@ class AgentBriefingTests(unittest.TestCase):
             (folder / "report").mkdir()
             (folder / "report" / "reports.json").write_text(json.dumps(bundle), encoding="utf-8")
             (folder / "evidence.json").write_text(json.dumps(bundle), encoding="utf-8")
-            block = {"kind": CASES_KIND, "version": 1, "groups": []}
+            block = {"kind": CASES_KIND, "version": 1, "source_date": bundle["period"]["end"],
+                     "groups": [{"cases": [{"siren_id": "11111111-1111-1111-1111-111111111111", "archive": "관련 법령 — 제42조"}]}]}
             agent = {"target_date": bundle["period"]["end"], "blocks": {"cases": block, "overview": None}}
             (folder / AGENT_FILE).write_text(json.dumps(agent), encoding="utf-8")
             connection = MagicMock()
@@ -248,6 +291,9 @@ class AgentBriefingTests(unittest.TestCase):
             store_daily_report(connection, folder)
             saved = {(call.args[1][0], call.args[1][2]): json.loads(call.args[1][6])
                      for call in connection.execute.call_args_list if "INSERT INTO public.report (" in call.args[0]}
+            archive = [call.args[1] for call in connection.execute.call_args_list
+                       if "FROM public.sirens s" in call.args[0] and "SET analysis" in call.args[0]]
+            self.assertEqual(archive, [("관련 법령 — 제42조", "11111111-1111-1111-1111-111111111111")])
 
             for invalid in ("{", '{"blocks": []}'):
                 with self.subTest(invalid=invalid):
