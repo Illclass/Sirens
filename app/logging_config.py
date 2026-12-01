@@ -462,10 +462,10 @@ def compact_daily_report_steps(record: dict) -> dict:
                 if isinstance(value, int) and not isinstance(value, bool):
                     entry[key] = value
             elif key == "sources":
-                # 에이전트 브리핑 출처는 코드가 정한 짧은 값(new·same_day·previous·none)만 남깁니다.
+                # 에이전트 브리핑 출처는 코드가 정한 짧은 값(new·same_day·previous·expired·none)만 남깁니다.
                 if isinstance(value, dict):
                     entry["sources"] = {name: source for name, source in value.items()
-                                        if isinstance(name, str) and source in ("new", "same_day", "previous", "none")}
+                                        if isinstance(name, str) and source in ("new", "same_day", "previous", "expired", "none")}
             elif key == "error_types":
                 if isinstance(value, list):
                     entry["error_types"] = [name for name in value if name in _TEXT_ERROR_TYPES][:MAX_LOG_ITEMS]

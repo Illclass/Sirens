@@ -96,6 +96,20 @@ class AgentBriefingTests(unittest.TestCase):
         self.assertEqual(result["blocks"]["cases"]["target_date"], "2026-11-17")
         self.assertEqual(result["sources"]["cases"], "previous")
 
+    def test_previous_bundle_is_reused_for_seven_days_then_dropped(self):
+        def previous(source_date):
+            return {CASES_KIND: {"kind": CASES_KIND, "version": 1, "target_date": source_date,
+                                 "source_date": source_date, "groups": [{"cases": [{"siren_id": "old"}]}]}}
+
+        # 보고 대상일 11/17 기준: 11/10은 7일 전이라 싣고, 11/09는 8일 전이라 싣지 않습니다.
+        kept = Briefing([], previous("2026-11-10")).run()
+        dropped = Briefing([], previous("2026-11-09")).run()
+        broken = Briefing([], previous("날짜 아님")).run()
+
+        self.assertEqual((kept["blocks"]["cases"]["source_date"], kept["sources"]["cases"]), ("2026-11-10", "previous"))
+        self.assertEqual((dropped["blocks"]["cases"], dropped["sources"]["cases"]), (None, "expired"))
+        self.assertIsNone(broken["blocks"]["cases"])
+
     def test_partial_failure_keeps_the_successes_and_rerun_retries_only_failures(self):
         first = Briefing([siren("a"), siren("b")], fail={"b"})
         result = first.run()

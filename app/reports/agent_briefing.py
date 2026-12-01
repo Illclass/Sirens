@@ -2,6 +2,7 @@
 
 - 사고 보고서: 보고 대상일에 새로 게시된 사이렌 사고를 모두 씁니다(유형별 묶음 순서는 agent_cases.order_cases).
   새 사고가 없는 날은 직전 DAILY의 묶음을 그대로 다시 싣고, source_date로 언제 만든 묶음인지 남깁니다.
+  다만 source_date가 보고 대상일보다 7일 넘게 지난 묶음은 싣지 않습니다(수집이 멈춰도 옛 사고가 계속 나가지 않게).
   일부 사고만 실패하면 성공한 것만 싣고, 새 사고가 모두 실패하면 직전 묶음을 다시 싣습니다.
 - 재해 통계와 전망: 통계 값 지문과 발행 분기가 같으면 직전 결과를 다시 쓰고, 둘 중 하나가 바뀐 날에만 새로 씁니다.
 - 같은 날 다시 실행하면 그날 파일이나 DAILY에 저장된 성공 결과를 재사용하고 실패한 것만 다시 씁니다.
@@ -23,6 +24,8 @@ AGENT_FILE = "agent_briefing.json"
 CASES_KIND = "AGENT_CASES"
 OVERVIEW_KIND = "AGENT_OVERVIEW"
 AGENT_VERSION = 1
+# 직전 묶음을 다시 싣는 기한입니다. 주말·연휴처럼 사이렌이 며칠 안 올라오는 날은 넘기고, 수집이 멈추면 일주일 안에 비웁니다.
+MAX_REUSE_DAYS = 7
 # 에이전트 브리핑은 부가 단계라 DB·모델·근거 검사 실패(psycopg.Error, OpenAIError, AgentModelError, CitationError,
 # ValueError)뿐 아니라 예상하지 못한 오류(TypeError 등)도 그 부분만 실패로 남기고, 나머지 블록과 리포트 PDF·적재는
 # 계속합니다. 실패는 오류 유형과 함께 errors에 남습니다.
@@ -128,6 +131,17 @@ def build_case_block(groups, write_case, *, target_date, saved=None, workers=3, 
             "source_date": target_date.isoformat(), "groups": ordered}, errors
 
 
+def _within_reuse(block, target_date):
+    """직전 묶음의 source_date가 보고 대상일에서 MAX_REUSE_DAYS일 안인지 봅니다. 날짜를 읽을 수 없으면 싣지 않습니다."""
+
+    try:
+        made = date.fromisoformat(str(block.get("source_date")))
+    except ValueError:
+        return False
+
+    return 0 <= (target_date - made).days <= MAX_REUSE_DAYS
+
+
 def overview_block(overview, key, as_of):
     return {"kind": OVERVIEW_KIND, "version": AGENT_VERSION, **key, "as_of": as_of.isoformat(), **overview}
 
@@ -211,8 +225,12 @@ def build_agent_briefing(connection, *, as_of, write_case, write_overview, previ
 
     if cases is None and previous.get(CASES_KIND):
         # 새 사고가 없거나 모두 실패한 날은 직전 묶음을 다시 싣습니다(source_date는 원래 만든 날 그대로).
-        cases = {**previous[CASES_KIND], "target_date": target_date.isoformat()}
-        sources["cases"] = "previous"
+        # 기한이 지났으면 싣지 않고 expired로 남겨, 화면은 '최근 새 사고 없음'으로 보여줍니다.
+        if _within_reuse(previous[CASES_KIND], target_date):
+            cases = {**previous[CASES_KIND], "target_date": target_date.isoformat()}
+            sources["cases"] = "previous"
+        else:
+            sources["cases"] = "expired"
 
     return {"target_date": target_date.isoformat(), "as_of": as_of.isoformat(),
             "blocks": {"cases": cases, "overview": overview, "weather": weather}, "sources": sources,
