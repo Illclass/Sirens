@@ -240,7 +240,7 @@ def _subject(word):
 def weekly_focus(connection, target):
     """이번 주(보고 대상일까지 7일) 공개 사이렌에서 가장 많은 유형과 그 유형에서 확인할 것입니다(문턱 없는 주간 요약).
 
-    이번 주 사이렌이 3건 이상이고, 1위 유형이 2건 이상이면서 단독 1위일 때만 씁니다. 없으면 None.
+    전체 사이렌에는 미분류 건을 포함하고 유형 순위에서는 제외합니다. 전체 3건 이상, 단독 1위 2건 이상일 때만 씁니다.
     예: "이번 주 공개 사이렌 7건 중 떨어짐이 3건으로 가장 많고, 그중 2건이 지붕 작업이었습니다. 높이 2m 이상 작업 전 …를 확인하세요."
     """
 
@@ -250,7 +250,7 @@ def weekly_focus(connection, target):
         SELECT t.name, s.title, s.description
         FROM public.sirens s
         LEFT JOIN public.content c ON c.content_id = s.content_id
-        JOIN public.accident_types t ON t.id = s.accident_type_id
+        LEFT JOIN public.accident_types t ON t.id = s.accident_type_id
         CROSS JOIN LATERAL (
             SELECT COALESCE((c.content_date AT TIME ZONE 'Asia/Seoul')::date, s.published_date) AS day
         ) board
@@ -262,7 +262,11 @@ def weekly_focus(connection, target):
     if len(rows) < MIN_WEEK:
         return None
 
-    ranked = Counter(name for name, _, _ in rows).most_common()
+    ranked = Counter(name for name, _, _ in rows if name).most_common()
+
+    if not ranked:
+        return None
+
     name, count = ranked[0]
 
     if count < MIN_TOP or (len(ranked) > 1 and ranked[1][1] == count):

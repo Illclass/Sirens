@@ -138,15 +138,18 @@ def build_case_block(groups, write_case, *, target_date, saved=None, workers=3, 
     """
 
     saved = saved or {}
-    pending = [case for group in groups for case in group["cases"] if case["siren_id"] not in saved]
+    pending = [case for group in groups for case in group["cases"]]
 
     def run(case):
         try:
+            cached = saved.get(case["siren_id"])
+            if cached is not None:
+                return case, {**cached, "illustration": illustration_for(case)}, None
             return case, case_entry(case, write_case(case)), None
         except AGENT_ERRORS as error:
             return case, None, error
 
-    entries, errors = dict(saved), {}
+    entries, errors = {}, {}
 
     for attempt in range(retries + 1):
         failed = []

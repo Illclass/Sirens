@@ -109,6 +109,16 @@ class DigestTests(unittest.TestCase):
         self.assertTrue(insight.weekly_focus(connection_returning(rows[1:] + [("떨어짐", "", "")]), TARGET)["text"]
                         .startswith("이번 주 공개 사이렌 5건 중 떨어짐이 3건으로 가장 많습니다. 높이 2m"))
 
+    def test_weekly_focus_counts_unclassified_sirens_only_in_total(self):
+        unknown = (None, "", "")
+        fall = ("떨어짐", "", "")
+        for rows, total in (([fall, fall, unknown], 3), ([fall, fall, unknown, unknown, unknown], 5)):
+            with self.subTest(total=total):
+                found = insight.weekly_focus(connection_returning(rows), TARGET)
+                self.assertEqual((found["facts"]["sirens"], found["facts"]["count"]), (total, 2))
+                self.assertEqual(found["facts"]["accident_type"], "떨어짐")
+        self.assertIsNone(insight.weekly_focus(connection_returning([unknown] * 3), TARGET))
+
     def test_weekly_focus_needs_enough_sirens_and_a_single_top_type(self):
         self.assertIsNone(insight.weekly_focus(connection_returning([("떨어짐", "", ""), ("떨어짐", "", "")]), TARGET))
         # 1위가 1건뿐이거나 공동 1위면 '가장 많다'고 쓰지 않습니다.

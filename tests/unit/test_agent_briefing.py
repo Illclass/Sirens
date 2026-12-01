@@ -135,6 +135,26 @@ class AgentBriefingTests(unittest.TestCase):
         self.assertEqual(result["sources"]["overview"], "same_day")
         self.assertEqual([case["siren_id"] for case in result["blocks"]["cases"]["groups"][0]["cases"]], ["a", "b"])
 
+    def test_same_day_reuse_refreshes_illustration_without_rewriting_report(self):
+        case = siren("a")
+        with patch.dict("os.environ", {"ILLUSTRATION_BASE_URL": ""}):
+            first = Briefing([case]).run()
+        cached = first["blocks"]["cases"]["groups"][0]["cases"][0]
+        cached.pop("illustration")
+        stored = {block["kind"]: block for block in first["blocks"].values()}
+
+        for source in ("file", "db"):
+            with self.subTest(source=source), patch.dict(
+                    "os.environ", {"ILLUSTRATION_BASE_URL": "https://cdn.example.test"}):
+                again = Briefing([case])
+                result = again.run(first) if source == "file" else again.run(stored=stored)
+                entry = result["blocks"]["cases"]["groups"][0]["cases"][0]
+                self.assertEqual(entry["illustration"]["url"], "https://cdn.example.test/fall-v1.webp")
+                self.assertEqual(entry["report"], cached["report"])
+                self.assertNotIn("illustration", cached)
+                self.assertEqual(result["sources"]["cases"], "same_day")
+                self.assertEqual(again.calls, [])
+
     def test_timeout_is_retried_once_but_other_errors_are_not(self):
         briefing = Briefing([siren("a"), siren("b"), siren("c")], fail={"c"}, timeouts={"b": 1})
         result = briefing.run()
