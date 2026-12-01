@@ -6,6 +6,9 @@ from datetime import date
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
+import httpx
+from openai import APITimeoutError
+
 from app.reports import agent_briefing
 from app.reports.agent_briefing import (AGENT_FILE, CASES_KIND, OVERVIEW_KIND, agent_blocks, build_agent_briefing,
                                         overview_key)
@@ -30,14 +33,19 @@ def written(case, statistics):
 class Briefing:
     """DB 읽기를 바꿔 끼운 실행입니다. calls에 모델을 부른 대상을 남깁니다."""
 
-    def __init__(self, sirens=(), previous=None, statistics=STATISTICS, fail=()):
+    def __init__(self, sirens=(), previous=None, statistics=STATISTICS, fail=(), timeouts=None):
         self.sirens, self.previous, self.statistics, self.fail = list(sirens), previous or {}, statistics, set(fail)
+        # timeouts: {사이렌 ID: 시간 초과로 실패할 횟수}
+        self.timeouts = dict(timeouts or {})
         self.calls = []
 
     def write_case(self, case, statistics):
         self.calls.append(case["siren_id"])
         if case["siren_id"] in self.fail:
             raise ValueError("모델 실패")
+        if self.timeouts.get(case["siren_id"], 0) > 0:
+            self.timeouts[case["siren_id"]] -= 1
+            raise APITimeoutError(request=httpx.Request("POST", "https://api.openai.com"))
         return written(case, statistics)
 
     def write_overview(self, statistics):
@@ -91,6 +99,21 @@ class AgentBriefingTests(unittest.TestCase):
         self.assertEqual(again.calls, ["b"])
         self.assertEqual([case["siren_id"] for case in rerun["blocks"]["cases"]["groups"][0]["cases"]], ["a", "b"])
         self.assertEqual(rerun["errors"], {})
+
+    def test_timeout_is_retried_once_but_other_errors_are_not(self):
+        briefing = Briefing([siren("a"), siren("b"), siren("c")], fail={"c"}, timeouts={"b": 1})
+        result = briefing.run()
+
+        self.assertEqual(sorted(call for call in briefing.calls if call != "overview"), ["a", "b", "b", "c"])
+        self.assertEqual([case["siren_id"] for case in result["blocks"]["cases"]["groups"][0]["cases"]], ["a", "b"])
+        self.assertEqual(list(result["errors"]), ["c"])
+
+    def test_timeout_that_repeats_stays_an_error(self):
+        briefing = Briefing([siren("a")], timeouts={"a": 2})
+        result = briefing.run()
+
+        self.assertEqual([call for call in briefing.calls if call != "overview"], ["a", "a"])
+        self.assertTrue(result["errors"]["a"].startswith("APITimeoutError"))
 
     def test_all_new_cases_failing_falls_back_to_the_previous_bundle(self):
         previous = {CASES_KIND: {"kind": CASES_KIND, "version": 1, "target_date": "2026-11-13",

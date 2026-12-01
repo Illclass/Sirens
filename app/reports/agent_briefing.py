@@ -5,6 +5,7 @@
   일부 사고만 실패하면 성공한 것만 싣고, 새 사고가 모두 실패하면 직전 묶음을 다시 싣습니다.
 - 재해 통계와 전망: 통계 값 지문과 발행 분기가 같으면 직전 결과를 다시 쓰고, 둘 중 하나가 바뀐 날에만 새로 씁니다.
 - 같은 날 다시 실행하면 그날 파일에서 성공한 보고서·통계를 재사용하고 실패한 것만 다시 씁니다.
+- 모델 시간 초과·연결·요청 한도·서버 오류로 실패한 사고는 첫 실행이 끝난 뒤 한 번 더 씁니다(조사부터 다시).
 - 블록에는 evidence_id가 없어 과거 리포트 조회(history)·브리핑 소식 집계(home_summary)에 섞이지 않습니다.
 """
 import json
@@ -12,7 +13,7 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import date, time
 
 import psycopg
-from openai import OpenAIError
+from openai import APIConnectionError, InternalServerError, OpenAIError, RateLimitError
 
 from app.agents.evidence import CitationError
 from app.agents.llm import AgentModelError
@@ -24,6 +25,8 @@ CASES_KIND = "AGENT_CASES"
 OVERVIEW_KIND = "AGENT_OVERVIEW"
 AGENT_VERSION = 1
 AGENT_ERRORS = (psycopg.Error, OpenAIError, AgentModelError, CitationError, ValueError, KeyError)
+# 다시 부르면 풀릴 수 있는 모델 오류입니다(APITimeoutError는 APIConnectionError의 하위 유형).
+TRANSIENT_ERRORS = (APIConnectionError, RateLimitError, InternalServerError)
 CASE_FIELDS = ("siren_id", "title", "accident_type", "official_type", "accident_date", "accident_time", "region",
                "industry", "deaths", "injuries", "published_date")
 
@@ -70,10 +73,11 @@ def case_entry(case, written):
             "statistics": written["statistics"], "evidence": written["evidence"]}
 
 
-def build_case_block(groups, write_case, *, target_date, saved=None, workers=3):
+def build_case_block(groups, write_case, *, target_date, saved=None, workers=3, retries=1):
     """새 사고 보고서 묶음을 만듭니다.
 
-    입력: groups(order_cases 결과), write_case(사고 dict → build_case_report 결과), saved(같은 날 성공한 {siren_id: entry})
+    입력: groups(order_cases 결과), write_case(사고 dict → build_case_report 결과), saved(같은 날 성공한 {siren_id: entry}),
+          retries(일시 오류로 실패한 사고를 다시 쓰는 횟수)
     출력: (블록 또는 None, {siren_id: 오류}). 성공한 보고서가 하나도 없으면 블록은 None입니다.
     """
 
@@ -82,18 +86,31 @@ def build_case_block(groups, write_case, *, target_date, saved=None, workers=3):
 
     def run(case):
         try:
-            return case["siren_id"], case_entry(case, write_case(case)), None
+            return case, case_entry(case, write_case(case)), None
         except AGENT_ERRORS as error:
-            return case["siren_id"], None, _error(error)
+            return case, None, error
 
     entries, errors = dict(saved), {}
 
-    with ThreadPoolExecutor(max_workers=max(1, workers)) as pool:
-        for siren_id, entry, error in pool.map(run, pending):
-            if error:
-                errors[siren_id] = error
-            else:
-                entries[siren_id] = entry
+    for attempt in range(retries + 1):
+        failed = []
+
+        with ThreadPoolExecutor(max_workers=max(1, workers)) as pool:
+            for case, entry, error in pool.map(run, pending):
+                if error is None:
+                    entries[case["siren_id"]] = entry
+                    errors.pop(case["siren_id"], None)
+                    continue
+
+                errors[case["siren_id"]] = _error(error)
+
+                if isinstance(error, TRANSIENT_ERRORS):
+                    failed.append(case)
+
+        if not failed:
+            break
+
+        pending = failed
 
     ordered = [{"accident_type": group["accident_type"], "official_type": group["official_type"],
                 "cases": [entries[case["siren_id"]] for case in group["cases"] if case["siren_id"] in entries]}
