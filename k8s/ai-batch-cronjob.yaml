@@ -116,8 +116,8 @@ spec:
                   cpu: "200m"
                   memory: "512Mi"
                 limits:
-                  cpu: "700m"
-                  memory: "1536Mi"
+                  cpu: "1000m"
+                  memory: "2048Mi"
 ---
 # ==========================================================
 # 2. MOEL(보도자료 · 제·개정 법령 · 입법·행정예고 · 훈령·예규·고시 · 재해조사보고서) 일일 배치 CronJob (매일 새벽 01:40 KST)
@@ -130,7 +130,7 @@ metadata:
   labels:
     app: ai-batch
 spec:
-  # sirens-batch-cron(01:00)과 동시 실행 시 쿼터(2 vCPU) 초과를 막기 위해 40분 간격 분리
+  # sirens-batch-cron(01:00)과 동시 실행 시 리소스 경합을 막기 위해 40분 간격 분리
   schedule: "40 1 * * *"
   timeZone: "Asia/Seoul"
   concurrencyPolicy: Forbid
@@ -277,5 +277,5 @@ spec:
                   cpu: "100m"
                   memory: "192Mi"
                 limits:
-                  cpu: "400m"
+                  cpu: "800m"
                   memory: "1536Mi"
