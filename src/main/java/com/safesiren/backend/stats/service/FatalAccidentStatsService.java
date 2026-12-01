@@ -28,6 +28,7 @@ import org.springframework.transaction.annotation.Transactional;
 public class FatalAccidentStatsService {
 
     private final FatalAccidentStatsRepository statsRepository;
+    private final StatsAiWeatherReader statsAiWeatherReader; // ✦ AI 요약·날씨 (배치 블록)
 
     /**
      * @param year    연도 (없으면 가장 최근 기간, 이때 quarter 는 무시)
@@ -67,8 +68,12 @@ public class FatalAccidentStatsService {
                 items(current, previous, "size/construction_contract_amount"),
                 items(current, previous, "size/other_employee_count"));
 
+        // 6. ✦ AI 요약·날씨별 현장 위험 (가장 최근 DAILY 블록, 없으면 null)
+        StatsAiWeatherReader.Result aiWeather = statsAiWeatherReader.read(target.year(), target.quarter());
+
         return new FatalAccidentStatsResponse(
-                target.year(), target.quarter(), toPeriods(available), summary, breakdowns);
+                target.year(), target.quarter(), toPeriods(available), summary, breakdowns,
+                aiWeather.ai(), aiWeather.weather());
     }
 
     /** 요청한 연도·분기 → 실제 조회 기간 */
