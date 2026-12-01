@@ -6,6 +6,7 @@
   원문 제목·첫 문장으로 채운 대체 문장(generated=false)을 저장해 홈 화면이 비지 않게 합니다.
 """
 import json
+import re
 from datetime import date
 
 from openai import ContentFilterFinishReasonError, LengthFinishReasonError, OpenAI
@@ -17,13 +18,16 @@ from app.reports.home_summary import _shortened, briefing_items, section_counts
 from app.reports.store import build_paragraphs, unassigned_paragraphs
 
 TITLE_CHARS = 30
+# 이슈 설명 끝의 당부입니다. 홈 요약은 사실만 씁니다.
+ADVICE_END = re.compile(r"(?:[가-힣]야\s*한다|필요하다|바란다)\.?$")
 SUMMARY_CHARS = 80
 
 PROMPT = f"""너는 회사 안전보건 담당자를 위한 홈 화면 'AI 전체 요약'의 '오늘의 이슈' 문장을 쓴다.
 입력 issues는 코드가 고른 이슈 1~2건이다. 고르거나 빼지 말고 같은 evidence_id마다 하나씩, 같은 순서로 쓴다.
 - type: accident는 인명 피해가 큰 사고, penalty는 형량이 높은 판결, deadline은 의견 제출 마감이 임박한 입법·행정예고다.
 - title: {TITLE_CHARS}자 이내 명사형. 사고는 무슨 작업 중 어떤 사고인지, 판결은 어떤 사고의 누구에게 어떤 처벌인지 쓴다.
-- summary: {SUMMARY_CHARS}자 이내 한 문장(~했다/~한다 체). 담당자가 왜 봐야 하는지 드러나게 쓴다.
+- summary: {SUMMARY_CHARS}자 이내 한 문장(~했다/~한다 체). 무슨 일이 있었는지 사실만 쓴다.
+  '~해야 한다', '살펴야 한다', '점검이 필요하다' 같은 당부로 끝내지 않는다.
   highlight(핵심 수치)는 화면에 따로 표시되므로 summary에서 되풀이하지 않아도 된다.
 - 입력에 있는 사실만 쓴다. 입력에 없는 숫자, 기관명, 원인, 평가를 만들지 않는다. 지명·업체명은 꼭 필요할 때만 쓴다.
 - 법령·규정·고시·지침의 이름은 입력 title에 적힌 현재 이름을 한 글자도 바꾸지 않고 쓴다.
@@ -96,6 +100,9 @@ def validate_home(parsed, source):
 
             if "http" in text:
                 problems.append(f"{label}에 링크를 쓰지 마세요.")
+
+            if ADVICE_END.search(text):
+                problems.append(f"{label}이 당부로 끝납니다. 무슨 일이 있었는지 사실만 쓰세요.")
 
             return text
 

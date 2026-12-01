@@ -42,6 +42,7 @@ from app.reports.agent_overview import build_overview
 from app.reports.analyses import add_impact_references, attach_analyses
 from app.reports.evidence import load_routing
 from app.reports.home_generation import fallback_issues, generate_home_summary, home_source
+from app.reports.home_insight import home_insight
 from app.reports.home_summary import HOME_SUMMARY_FILE
 from app.reports.pdf_storage import upload_report_pdfs
 from app.reports.render import SIREN_URL_ENV, check_siren_url_template, published_domains, write_report_files
@@ -211,8 +212,33 @@ def _stderr_error_tag(value) -> str:
     return ", ".join(parts)
 
 
+def home_insight_for(payload, source, database_url=None):
+    """홈 '오늘의 인사이트' 한 줄입니다. DB가 있으면 주 단위 비교·판결 흐름까지 보고, 없거나 실패하면 근거 파일만 봅니다."""
+
+    # 인사이트는 부가 한 줄이라 어떤 문제(입력 형식, DB)도 홈 요약 전체를 막지 않게 합니다.
+    try:
+        target, as_of = date.fromisoformat(source["target_date"]), date.fromisoformat(source["as_of"])
+        evidence = payload["evidence"]
+    except (KeyError, TypeError, ValueError):
+        return None
+
+    database_url = database_url or os.getenv("DATABASE_URL")
+
+    if database_url:
+        try:
+            with connect_read_only(database_url) as connection:
+                return home_insight(evidence, target, as_of, connection)
+        except Exception:  # noqa: BLE001
+            pass
+
+    try:
+        return home_insight(evidence, target, as_of)
+    except Exception:  # noqa: BLE001
+        return None
+
+
 def write_home_summary(folder, evidence, report, model):
-    """홈 AI 요약(건수·오늘의 이슈)을 만들어 실행 폴더에 둡니다. 입력이 같고 모델이 쓴 결과면 재사용합니다.
+    """홈 AI 요약(건수·오늘의 인사이트·오늘의 이슈)을 만들어 실행 폴더에 둡니다. 입력이 같고 모델이 쓴 결과면 재사용합니다.
 
     출력: (상태, run.json 상세). 모델이 실패하면 원문 제목·첫 문장으로 채운 대체 문장을 저장해 홈이 비지 않게 하고
     상태는 failed로 남깁니다. 입력 자체를 읽지 못하면 이전 결과가 다른 입력으로 만든 것일 수 있어 지웁니다.
@@ -222,7 +248,9 @@ def write_home_summary(folder, evidence, report, model):
 
     try:
         bundle = json.loads((report / "reports.json").read_text(encoding="utf-8"))
-        source = home_source(bundle, json.loads(evidence.read_text(encoding="utf-8")))
+        payload = json.loads(evidence.read_text(encoding="utf-8"))
+        source = home_source(bundle, payload)
+        source["insight"] = home_insight_for(payload, source)
         previous = json.loads(path.read_text(encoding="utf-8")) if path.exists() else None
     except (OSError, KeyError, ValueError) as error:
         path.unlink(missing_ok=True)
