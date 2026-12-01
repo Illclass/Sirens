@@ -96,6 +96,49 @@ class AgentBriefingTests(unittest.TestCase):
         self.assertEqual(result["blocks"]["cases"]["target_date"], "2026-11-17")
         self.assertEqual(result["sources"]["cases"], "previous")
 
+    def test_reused_previous_bundle_gets_illustrations_under_the_current_address(self):
+        made_before = {"siren_id": "old", "accident_type": "떨어짐", "illustration": None,
+                       "report": {"title": "거제 선박 제조 비계 자재 유도 중 추락",
+                                  "summary": [{"text": "비계 발판 위에서 자재를 유도하던 중 떨어졌습니다."}]}}
+        picked = {"siren_id": "kept", "accident_type": "부딪힘", "report": {"title": "지게차"},
+                  "illustration": {"code": "forklift_tipover", "name": "지게차 넘어짐", "url": "https://old.test/forklift_tipover-v1.webp",
+                                   "matched_by": "cause_object"}}
+        previous = {CASES_KIND: {"kind": CASES_KIND, "version": 1, "target_date": "2026-11-13", "source_date": "2026-11-13",
+                                 "groups": [{"cases": [made_before, picked]}]}}
+
+        with patch.dict("os.environ", {"ILLUSTRATION_BASE_URL": "https://cdn.example.test/"}):
+            cases = Briefing([], previous).run()["blocks"]["cases"]["groups"][0]["cases"]
+
+        # 주소 설정 전에 만든 항목은 보고서 제목·개요로 고르고, 이미 고른 그림은 그대로 두고 주소만 바꿉니다.
+        self.assertEqual(cases[0]["illustration"]["url"], "https://cdn.example.test/scaffold-v1.webp")
+        self.assertEqual(cases[1]["illustration"]["url"], "https://cdn.example.test/forklift_tipover-v1.webp")
+        self.assertEqual(cases[1]["illustration"]["matched_by"], "cause_object")
+        self.assertIsNone(previous[CASES_KIND]["groups"][0]["cases"][0]["illustration"])
+
+    def test_previous_bundle_restores_the_first_chosen_illustration_after_address_is_restored(self):
+        # 실제 사이렌 제목은 카드 파일 이름이라 장비 단어가 없습니다. 처음 고른 그림은 illustration_code로 되살립니다.
+        original_case = {**siren("old"), "cause_object": "이동식비계", "title": "(261113)중대재해 발생 알림(1)_건설001"}
+        written_report = {"title": "작업 중 떨어짐", "summary": [{"text": "작업자가 떨어졌습니다."}]}
+        with patch.dict("os.environ", {"ILLUSTRATION_BASE_URL": "https://old.test"}):
+            original = agent_briefing.case_entry(original_case, {**written(original_case, None), "report": written_report})
+        previous = {CASES_KIND: {"kind": CASES_KIND, "version": 1, "target_date": "2026-11-13",
+                                 "source_date": "2026-11-13", "groups": [{"cases": [original]}]}}
+
+        with patch.dict("os.environ", {"ILLUSTRATION_BASE_URL": ""}):
+            hidden = Briefing([], previous).run()["blocks"]["cases"]
+        self.assertIsNone(hidden["groups"][0]["cases"][0]["illustration"])
+        self.assertEqual(hidden["groups"][0]["cases"][0]["illustration_code"], "mobile_scaffold")
+
+        with patch.dict("os.environ", {"ILLUSTRATION_BASE_URL": "https://new.test"}):
+            briefing = Briefing([], {CASES_KIND: json.loads(json.dumps(hidden))})
+            result = briefing.run()
+        restored = result["blocks"]["cases"]["groups"][0]["cases"][0]
+        self.assertEqual(original["illustration"]["code"], "mobile_scaffold")
+        self.assertEqual(restored["illustration"]["code"], original["illustration"]["code"])
+        self.assertEqual(restored["illustration"]["url"], "https://new.test/mobile_scaffold-v1.webp")
+        self.assertEqual(restored["report"], written_report)
+        self.assertEqual(briefing.calls, ["overview"])
+
     def test_previous_bundle_is_reused_for_seven_days_then_dropped(self):
         def previous(source_date):
             return {CASES_KIND: {"kind": CASES_KIND, "version": 1, "target_date": source_date,
@@ -134,6 +177,26 @@ class AgentBriefingTests(unittest.TestCase):
         self.assertEqual(again.calls, ["b"])
         self.assertEqual(result["sources"]["overview"], "same_day")
         self.assertEqual([case["siren_id"] for case in result["blocks"]["cases"]["groups"][0]["cases"]], ["a", "b"])
+
+    def test_same_day_reuse_refreshes_illustration_without_rewriting_report(self):
+        case = siren("a")
+        with patch.dict("os.environ", {"ILLUSTRATION_BASE_URL": ""}):
+            first = Briefing([case]).run()
+        cached = first["blocks"]["cases"]["groups"][0]["cases"][0]
+        cached.pop("illustration")
+        stored = {block["kind"]: block for block in first["blocks"].values()}
+
+        for source in ("file", "db"):
+            with self.subTest(source=source), patch.dict(
+                    "os.environ", {"ILLUSTRATION_BASE_URL": "https://cdn.example.test"}):
+                again = Briefing([case])
+                result = again.run(first) if source == "file" else again.run(stored=stored)
+                entry = result["blocks"]["cases"]["groups"][0]["cases"][0]
+                self.assertEqual(entry["illustration"]["url"], "https://cdn.example.test/fall-v1.webp")
+                self.assertEqual(entry["report"], cached["report"])
+                self.assertNotIn("illustration", cached)
+                self.assertEqual(result["sources"]["cases"], "same_day")
+                self.assertEqual(again.calls, [])
 
     def test_timeout_is_retried_once_but_other_errors_are_not(self):
         briefing = Briefing([siren("a"), siren("b"), siren("c")], fail={"c"}, timeouts={"b": 1})
@@ -174,6 +237,12 @@ class AgentBriefingTests(unittest.TestCase):
         next_quarter = Briefing([], {OVERVIEW_KIND: {**saved[OVERVIEW_KIND], "quarter": "2026-Q3"}})
         next_quarter.run()
         self.assertEqual(next_quarter.calls, ["overview"])
+
+        # 작성 방식 버전이 없거나 다른 이전 블록(예: 반말로 쓴 분석)은 통계·분기가 같아도 한 번 새로 씁니다.
+        old_writer = {key: value for key, value in saved[OVERVIEW_KIND].items() if key != "writer"}
+        rewritten = Briefing([], {OVERVIEW_KIND: old_writer})
+        self.assertEqual(rewritten.run()["sources"]["overview"], "new")
+        self.assertEqual(rewritten.calls, ["overview"])
 
     def test_overview_failure_keeps_the_previous_analysis(self):
         saved = {OVERVIEW_KIND: {"kind": OVERVIEW_KIND, "version": 1, "fingerprint": "old", "quarter": "2026-Q3"}}

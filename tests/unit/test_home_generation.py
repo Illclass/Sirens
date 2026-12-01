@@ -37,7 +37,7 @@ class HomeGenerationTests(unittest.TestCase):
 
     def written(self, **changes):
         return {"issues": [{"evidence_id": self.key, "title": "고소작업 중 떨어짐 사고",
-                            "summary": "이동식 사다리에서 작업자가 떨어져 사망했다.", **changes}]}
+                            "summary": "이동식 사다리에서 작업자가 떨어져 사망했습니다.", **changes}]}
 
     def test_source_counts_the_briefing_and_picks_the_accident(self):
         self.assertEqual(self.source["target_date"], self.bundle["period"]["end"])
@@ -53,7 +53,7 @@ class HomeGenerationTests(unittest.TestCase):
         self.assertEqual([(issue["type"], issue["highlight"]) for issue in issues], [("deadline", "의견 마감 D-1")])
 
     def test_invalid_answer_is_retried_once_with_the_problem(self):
-        bad = self.written(summary="작업자 7명이 떨어졌다.")
+        bad = self.written(summary="작업자 7명이 떨어졌습니다.")
         client = client_returning(bad, self.written())
 
         result = generate_home_summary(self.source, client=client, model="test-model")
@@ -71,7 +71,7 @@ class HomeGenerationTests(unittest.TestCase):
     def test_issue_numbers_and_report_dates_are_allowed(self):
         target = date.fromisoformat(self.source["target_date"])
         result = validate_home(GeneratedHome.model_validate(self.written(
-            summary=f"{target.month}월 {target.day}일 작업자 1명이 떨어져 사망했다.")), self.source)
+            summary=f"{target.month}월 {target.day}일 작업자 1명이 떨어져 사망했습니다.")), self.source)
 
         self.assertIn("1명", result[0]["summary"])
 
@@ -132,7 +132,7 @@ class HomeBatchTests(unittest.TestCase):
 
     def test_changed_insight_alone_reuses_issue_sentences_and_updates_the_insight(self):
         result = {"source": self.source, "model": "m", "issues": fallback_issues(self.source), "generated": True}
-        insights = iter([None, {"kind": "cluster", "text": "오늘 사이렌 3건 중 3건이 끼임이었다.", "facts": {}}])
+        insights = iter([None, {"kind": "cluster", "text": "오늘 사이렌 3건 중 3건이 끼임이었습니다.", "facts": {}}])
         original = run_daily.home_insight_for
         run_daily.home_insight_for = lambda payload, source: next(insights)
         self.addCleanup(setattr, run_daily, "home_insight_for", original)

@@ -1,0 +1,464 @@
+{
+ "version": 1,
+ "items": [
+  {
+   "code": "forklift",
+   "name": "지게차 부딪힘",
+   "file": "forklift-v1.webp",
+   "accident_type": "부딪힘",
+   "kind": "equipment",
+   "words": [
+    "지게차"
+   ]
+  },
+  {
+   "code": "forklift_tipover",
+   "name": "지게차 넘어짐",
+   "file": "forklift_tipover-v1.webp",
+   "accident_type": "깔림·뒤집힘",
+   "kind": "equipment",
+   "words": [
+    "지게차"
+   ]
+  },
+  {
+   "code": "aerial_lift",
+   "name": "고소작업대 떨어짐",
+   "file": "aerial_lift-v1.webp",
+   "accident_type": "떨어짐",
+   "kind": "equipment",
+   "words": [
+    "고소작업대"
+   ]
+  },
+  {
+   "code": "aerial_lift_crush",
+   "name": "고소작업대 천장 끼임",
+   "file": "aerial_lift_crush-v1.webp",
+   "accident_type": "끼임",
+   "kind": "equipment",
+   "words": [
+    "고소작업대"
+   ]
+  },
+  {
+   "code": "ladder",
+   "name": "사다리 떨어짐",
+   "file": "ladder-v1.webp",
+   "accident_type": "떨어짐",
+   "kind": "equipment",
+   "words": [
+    "사다리"
+   ]
+  },
+  {
+   "code": "excavator",
+   "name": "굴착기 부딪힘",
+   "file": "excavator-v1.webp",
+   "accident_type": "부딪힘",
+   "kind": "equipment",
+   "words": [
+    "굴착기"
+   ]
+  },
+  {
+   "code": "skylight",
+   "name": "채광창 밟아 떨어짐",
+   "file": "skylight-v1.webp",
+   "accident_type": "떨어짐",
+   "kind": "equipment",
+   "words": [
+    "채광창",
+    "슬레이트"
+   ]
+  },
+  {
+   "code": "roof_edge",
+   "name": "지붕 끝 떨어짐",
+   "file": "roof_edge-v1.webp",
+   "accident_type": "떨어짐",
+   "kind": "equipment",
+   "words": [
+    "지붕",
+    "옥상",
+    "지붕재"
+   ]
+  },
+  {
+   "code": "crane_load",
+   "name": "인양물 떨어져 맞음",
+   "file": "crane_load-v1.webp",
+   "accident_type": "맞음",
+   "kind": "equipment",
+   "words": [
+    "크레인",
+    "타워크레인",
+    "인양"
+   ]
+  },
+  {
+   "code": "scaffold",
+   "name": "비계 발판 떨어짐",
+   "file": "scaffold-v1.webp",
+   "accident_type": "떨어짐",
+   "kind": "equipment",
+   "words": [
+    "비계",
+    "작업발판"
+   ]
+  },
+  {
+   "code": "suspended_scaffold",
+   "name": "달비계 떨어짐",
+   "file": "suspended_scaffold-v1.webp",
+   "accident_type": "떨어짐",
+   "kind": "equipment",
+   "words": [
+    "달비계",
+    "곤돌라",
+    "외벽"
+   ]
+  },
+  {
+   "code": "mobile_scaffold",
+   "name": "이동식비계 넘어짐",
+   "file": "mobile_scaffold-v1.webp",
+   "accident_type": "떨어짐",
+   "kind": "equipment",
+   "words": [
+    "이동식비계",
+    "이동식 비계"
+   ]
+  },
+  {
+   "code": "steel_frame",
+   "name": "철골 위 떨어짐",
+   "file": "steel_frame-v1.webp",
+   "accident_type": "떨어짐",
+   "kind": "equipment",
+   "words": [
+    "철골"
+   ]
+  },
+  {
+   "code": "opening",
+   "name": "바닥 개구부 떨어짐",
+   "file": "opening-v1.webp",
+   "accident_type": "떨어짐",
+   "kind": "equipment",
+   "words": [
+    "개구부",
+    "단부"
+   ]
+  },
+  {
+   "code": "elevator_pit",
+   "name": "승강로 떨어짐",
+   "file": "elevator_pit-v1.webp",
+   "accident_type": "떨어짐",
+   "kind": "equipment",
+   "words": [
+    "엘리베이터",
+    "피트",
+    "승강기"
+   ]
+  },
+  {
+   "code": "tree_felling",
+   "name": "벌목 나무에 맞음",
+   "file": "tree_felling-v1.webp",
+   "accident_type": "맞음",
+   "kind": "equipment",
+   "words": [
+    "벌목",
+    "벌도목",
+    "나무"
+   ]
+  },
+  {
+   "code": "truck",
+   "name": "덤프트럭 부딪힘",
+   "file": "truck-v1.webp",
+   "accident_type": "부딪힘",
+   "kind": "equipment",
+   "words": [
+    "트럭",
+    "덤프",
+    "차량",
+    "화물차"
+   ]
+  },
+  {
+   "code": "truck_cargo",
+   "name": "화물차 적재함 떨어짐",
+   "file": "truck_cargo-v1.webp",
+   "accident_type": "떨어짐",
+   "kind": "equipment",
+   "words": [
+    "트럭",
+    "화물차"
+   ]
+  },
+  {
+   "code": "trench",
+   "name": "굴착면 무너짐",
+   "file": "trench-v1.webp",
+   "accident_type": "무너짐",
+   "kind": "equipment",
+   "words": [
+    "토사",
+    "굴착"
+   ]
+  },
+  {
+   "code": "retaining_wall",
+   "name": "옹벽·석축 무너짐",
+   "file": "retaining_wall-v1.webp",
+   "accident_type": "무너짐",
+   "kind": "equipment",
+   "words": [
+    "옹벽",
+    "석축"
+   ]
+  },
+  {
+   "code": "ship_block",
+   "name": "선박 블록 작업 떨어짐",
+   "file": "ship_block-v1.webp",
+   "accident_type": "떨어짐",
+   "kind": "equipment",
+   "words": [
+    "선박",
+    "블록"
+   ]
+  },
+  {
+   "code": "conveyor",
+   "name": "컨베이어 끼임",
+   "file": "conveyor-v1.webp",
+   "accident_type": "끼임",
+   "kind": "equipment",
+   "words": [
+    "컨베이어",
+    "벨트"
+   ]
+  },
+  {
+   "code": "roller",
+   "name": "롤러·회전체 끼임",
+   "file": "roller-v1.webp",
+   "accident_type": "끼임",
+   "kind": "equipment",
+   "words": [
+    "롤러",
+    "회전체"
+   ]
+  },
+  {
+   "code": "press",
+   "name": "프레스 끼임",
+   "file": "press-v1.webp",
+   "accident_type": "끼임",
+   "kind": "equipment",
+   "words": [
+    "프레스"
+   ]
+  },
+  {
+   "code": "crusher_mixer",
+   "name": "파쇄기·혼합기 끼임",
+   "file": "crusher_mixer-v1.webp",
+   "accident_type": "끼임",
+   "kind": "equipment",
+   "words": [
+    "파쇄기",
+    "혼합기",
+    "배합기",
+    "절단기"
+   ]
+  },
+  {
+   "code": "tank_confined",
+   "name": "탱크 내부 질식",
+   "file": "tank_confined-v1.webp",
+   "accident_type": "질식",
+   "kind": "equipment",
+   "words": [
+    "탱크",
+    "저장조",
+    "밀폐공간"
+   ]
+  },
+  {
+   "code": "manhole",
+   "name": "맨홀·집수정 질식",
+   "file": "manhole-v1.webp",
+   "accident_type": "질식",
+   "kind": "equipment",
+   "words": [
+    "맨홀",
+    "집수정",
+    "배관"
+   ]
+  },
+  {
+   "code": "cargo_lift",
+   "name": "화물용 리프트 끼임",
+   "file": "cargo_lift-v1.webp",
+   "accident_type": "끼임",
+   "kind": "equipment",
+   "words": [
+    "리프트"
+   ]
+  },
+  {
+   "code": "formwork",
+   "name": "거푸집·동바리 무너짐",
+   "file": "formwork-v1.webp",
+   "accident_type": "무너짐",
+   "kind": "equipment",
+   "words": [
+    "거푸집",
+    "동바리"
+   ]
+  },
+  {
+   "code": "welding_fire",
+   "name": "용접 불티 화재",
+   "file": "welding_fire-v1.webp",
+   "accident_type": "화재",
+   "kind": "equipment",
+   "words": [
+    "용접",
+    "절단",
+    "도장"
+   ]
+  },
+  {
+   "code": "electric",
+   "name": "분전반 감전",
+   "file": "electric-v1.webp",
+   "accident_type": "감전",
+   "kind": "equipment",
+   "words": [
+    "전선",
+    "분전반"
+   ]
+  },
+  {
+   "code": "panel_install",
+   "name": "판넬 설치 중 떨어짐",
+   "file": "panel_install-v1.webp",
+   "accident_type": "떨어짐",
+   "kind": "equipment",
+   "words": [
+    "판넬"
+   ]
+  },
+  {
+   "code": "stairs_floor",
+   "name": "계단·바닥 넘어짐",
+   "file": "stairs_floor-v1.webp",
+   "accident_type": "넘어짐",
+   "kind": "equipment",
+   "words": [
+    "계단",
+    "바닥"
+   ]
+  },
+  {
+   "code": "steel_plate",
+   "name": "철판·중량물 깔림",
+   "file": "steel_plate-v1.webp",
+   "accident_type": "깔림·뒤집힘",
+   "kind": "equipment",
+   "words": [
+    "철판",
+    "코일",
+    "중량물"
+   ]
+  },
+  {
+   "code": "road_roller",
+   "name": "롤러 차량 부딪힘",
+   "file": "road_roller-v1.webp",
+   "accident_type": "부딪힘",
+   "kind": "equipment",
+   "words": [
+    "롤러"
+   ]
+  },
+  {
+   "code": "fall",
+   "name": "떨어짐 기본",
+   "file": "fall-v1.webp",
+   "accident_type": "떨어짐",
+   "kind": "type_default",
+   "words": []
+  },
+  {
+   "code": "caught",
+   "name": "끼임 기본",
+   "file": "caught-v1.webp",
+   "accident_type": "끼임",
+   "kind": "type_default",
+   "words": []
+  },
+  {
+   "code": "crush",
+   "name": "깔림·뒤집힘 기본",
+   "file": "crush-v1.webp",
+   "accident_type": "깔림·뒤집힘",
+   "kind": "type_default",
+   "words": []
+  },
+  {
+   "code": "struck",
+   "name": "맞음 기본",
+   "file": "struck-v1.webp",
+   "accident_type": "맞음",
+   "kind": "type_default",
+   "words": []
+  },
+  {
+   "code": "hit",
+   "name": "부딪힘 기본",
+   "file": "hit-v1.webp",
+   "accident_type": "부딪힘",
+   "kind": "type_default",
+   "words": []
+  },
+  {
+   "code": "electric_default",
+   "name": "감전 기본",
+   "file": "electric_default-v1.webp",
+   "accident_type": "감전",
+   "kind": "type_default",
+   "words": []
+  },
+  {
+   "code": "collapse",
+   "name": "무너짐 기본",
+   "file": "collapse-v1.webp",
+   "accident_type": "무너짐",
+   "kind": "type_default",
+   "words": []
+  },
+  {
+   "code": "explosion",
+   "name": "폭발·파열 기본",
+   "file": "explosion-v1.webp",
+   "accident_type": "폭발·파열",
+   "kind": "type_default",
+   "words": []
+  },
+  {
+   "code": "general",
+   "name": "일반 작업장",
+   "file": "general-v1.webp",
+   "accident_type": null,
+   "kind": "general",
+   "words": []
+  }
+ ]
+}

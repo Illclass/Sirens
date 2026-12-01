@@ -402,11 +402,11 @@ def type_section(statistics, official_type, industry=None, as_of=None):
     if total:
         ranked = _ranked(entries)
         rank = next(index for index, entry in enumerate(ranked, 1) if entry["name"] == official_type)
-        order = "가장 많다" if rank == 1 else f"{rank}번째로 많다"
+        order = "가장 많습니다" if rank == 1 else f"{rank}번째로 많습니다"
         lines = [f"{official_type} 사고사망은 {period} {current}명으로 전체 {total}명의 {round(current / total * 100)}%이며, "
                  f"사고 유형 중 {order}."]
     else:
-        lines = [f"{official_type} 사고사망은 {period} {current}명이다."]
+        lines = [f"{official_type} 사고사망은 {period} {current}명입니다."]
 
     severity, average = item["severity"], statistics["overall"]["severity"]
     severe = bool(severity and average and severity["accidents"] >= MIN_SEVERITY_ACCIDENTS
@@ -416,7 +416,7 @@ def type_section(statistics, official_type, industry=None, as_of=None):
         ratio = round(severity["per_accident"] / average["per_accident"], 1)
         lines.append(f"{official_type}은 {severity['years'][0]}~{severity['years'][1]}년 사고 {severity['accidents']}건에 "
                      f"{severity['fatalities']}명이 사망해 사고 1건당 {severity['per_accident']}명으로, "
-                     f"전체 평균({average['per_accident']}명)의 {ratio}배다. 한 번 발생하면 여러 명이 함께 사망하는 경우가 많다.")
+                     f"전체 평균({average['per_accident']}명)의 {ratio}배입니다. 한 번 발생하면 여러 명이 함께 사망하는 경우가 많습니다.")
 
     scope = industry_scope(industry)
     scope_label = None if scope is None else SCOPES[scope] if scope != "other" else "건설·제조 외 업종"
@@ -425,10 +425,10 @@ def type_section(statistics, official_type, industry=None, as_of=None):
 
     if scoped and scoped["year_to_date"]:
         change = scoped["year_to_date"]
-        direction = "늘었다" if change["change"] > 0 else "줄었다" if change["change"] < 0 else "같다"
+        direction = "늘었습니다" if change["change"] > 0 else "줄었습니다" if change["change"] < 0 else "같습니다"
         amount = f"{abs(change['change'])}명" + (f"({change['rate']:+}%)" if change["rate"] is not None else "")
         lines.append(f"{scope_label}의 {official_type} 사고사망은 {change['current']}명으로 전년 같은 기간 "
-                     f"{change['previous']}명보다 " + (f"{amount} {direction}." if change["change"] else "같다."))
+                     f"{change['previous']}명보다 " + (f"{amount} {direction}." if change["change"] else "같습니다."))
 
     this_year = item["forecast"]["this_year"]
     seasonality = item["seasonality"]
@@ -439,16 +439,16 @@ def type_section(statistics, official_type, industry=None, as_of=None):
     if this_year and basis["quarter"] < 4 and same_year:
         low, high = this_year["low"] - current, this_year["high"] - current
         rest = f"{QUARTER_MONTHS[basis['quarter'] + 1].split('~')[0]}~12월"
-        sentence = f"예년 분기 비율로 보면 올해 남은 {rest}에 {low}~{high}명이 더 발생할 수 있다."
+        sentence = f"예년 분기 비율로 보면 올해 남은 {rest}에 {official_type} 사고사망자가 {low}~{high}명 더 나올 수 있습니다."
 
         if seasonality and now_quarter:
             share = seasonality["shares"][now_quarter - 1]
-            sentence += f" 지금({QUARTER_MONTHS[now_quarter]})은 예년 연간 사망의 {share}%가 발생한 시기다."
+            sentence += f" 지금({QUARTER_MONTHS[now_quarter]})은 예년 연간 사망의 {share}%가 발생한 시기입니다."
 
         lines.append(sentence)
     elif seasonality and now_quarter:
         lines.append(f"지금({QUARTER_MONTHS[now_quarter]})은 예년 {official_type} 연간 사망의 "
-                     f"{seasonality['shares'][now_quarter - 1]}%가 발생한 시기다.")
+                     f"{seasonality['shares'][now_quarter - 1]}%가 발생한 시기입니다.")
 
     return {"name": official_type, "scope": scope, "scope_label": scope_label, "source": basis["source"],
             "severe": severe, "severity": severity,
