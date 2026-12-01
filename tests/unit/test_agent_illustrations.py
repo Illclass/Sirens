@@ -22,6 +22,13 @@ class IllustrationTests(unittest.TestCase):
         self.assertEqual(choose_illustration(case(cause_object="이동식비계", accident_type="떨어짐"))[0]["code"],
                          "mobile_scaffold")
 
+    def test_equipment_scene_must_match_the_accident_type(self):
+        # 판넬 깔림 사고에 '판넬 설치 중 떨어짐' 장면을 쓰지 않고 깔림 기본 그림을 씁니다.
+        self.assertEqual(choose_illustration(case(cause_object="판넬", accident_type="깔림·뒤집힘")),
+                         (next(i for i in ILLUSTRATIONS if i["code"] == "crush"), "accident_type"))
+        # 기본 그림이 없는 유형(질식)은 장비 그림을 그대로 씁니다.
+        self.assertEqual(choose_illustration(case(cause_object="저장탱크", accident_type="질식"))[0]["code"], "tank_confined")
+
     def test_falls_back_to_work_word_then_type_then_general(self):
         item, by = choose_illustration(case(description="채광창을 밟아 바닥으로 떨어져 사망", accident_type="떨어짐"))
         self.assertEqual((item["code"], by), ("skylight", "work_keyword"))

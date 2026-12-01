@@ -35,21 +35,34 @@ def _matching(text, accident_type):
 
 
 def choose_illustration(case):
-    """사고 dict(cause_object, description, title, accident_type)에 맞는 그림 항목과 고른 방법입니다."""
+    """사고 dict(cause_object, description, title, accident_type)에 맞는 그림 항목과 고른 방법입니다.
+
+    장비 그림은 사고 장면까지 그려져 있어, 장비는 맞아도 사고 유형이 다르면(판넬 깔림 사고에 '판넬 설치 중 떨어짐')
+    틀린 장면이 됩니다. 그래서 유형별 기본 그림이 있는 사고는 재해유형이 같은 장비 그림만 쓰고, 없으면 기본 그림을 씁니다.
+    기본 그림이 없는 유형(질식·중독·화재 등)은 장비 그림을 그대로 씁니다.
+    """
 
     kind = case.get("accident_type")
+    default = TYPE_DEFAULTS.get(kind)
+
+    def fits(item):
+        return item is not None and (default is None or item["accident_type"] == kind)
+
     item = _matching(case.get("cause_object"), kind)
 
-    if item:
+    if fits(item):
         return item, "cause_object"
 
-    item = _matching(work_keyword(case.get("description"), case.get("title")), kind)
+    work_item = _matching(work_keyword(case.get("description"), case.get("title")), kind)
 
-    if item:
-        return item, "work_keyword"
+    if fits(work_item):
+        return work_item, "work_keyword"
 
-    code = TYPE_DEFAULTS.get(kind)
-    return (_BY_CODE[code], "accident_type") if code else (_BY_CODE[GENERAL], "general")
+    if default:
+        return _BY_CODE[default], "accident_type"
+
+    found = item or work_item
+    return (found, "cause_object" if item else "work_keyword") if found else (_BY_CODE[GENERAL], "general")
 
 
 def _base(base_url):

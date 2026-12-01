@@ -406,6 +406,13 @@ class StatisticsInsightTests(unittest.TestCase):
         self.assertIn("인용해", _judgment_check("statistics_insight", siren_only,
                                                SimpleNamespace(evidence={"siren:1": None, "stat:type": None})))
 
+    def test_insight_with_only_a_statistics_fact_is_rewritten_or_left_empty(self):
+        trace = SimpleNamespace(evidence={"stat:type": SimpleNamespace(title="", text="")})
+        fact = SimpleNamespace(text="건설·제조 외 업종의 깔림·뒤집힘 사고사망은 2026년 1~9월 11명으로 전년 같은 기간 13명보다 2명(-15.4%) 줄었습니다.",
+                               evidence_ids=["stat:type"])
+        # 코드 통계 문장과 같은 사실만 있으면 다시 쓰게 하고, 끝내 뜻이 없으면 빠져 화면은 코드 문장을 보여 줍니다.
+        self.assertIn("이번 사고와 잇는 문장이 없습니다", _judgment_check("statistics_insight", fact, trace))
+
     def test_insight_must_say_what_the_link_means(self):
         trace = SimpleNamespace(evidence={"stat:type": SimpleNamespace(title="", text="")})
 
