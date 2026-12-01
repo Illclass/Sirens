@@ -63,3 +63,29 @@ def illustration_for(case, base_url=None):
     item, matched_by = choose_illustration(case)
     return {"code": item["code"], "name": item["name"], "url": f"{base_url.rstrip('/')}/{item['file']}",
             "matched_by": matched_by}
+
+
+def refresh_illustration(entry, base_url=None):
+    """저장해 둔 사고 항목(블록의 cases[])의 그림을 지금 기본 주소로 다시 붙입니다.
+
+    이미 고른 그림이 있으면 그 그림을 그대로 쓰고 주소만 새로 만듭니다(처음엔 기인물까지 보고 골랐으므로).
+    그림이 없던 항목(주소가 없던 때 만든 보고서)은 저장된 값만으로 고릅니다. 기인물·사고 설명은 저장돼 있지 않아
+    보고서 제목·사고 개요를 사고 설명 대신 봅니다.
+    """
+
+    base_url = (base_url if base_url is not None else os.getenv(BASE_URL_ENV, "")).strip()
+
+    if not base_url:
+        return {**entry, "illustration": None}
+
+    current = entry.get("illustration") or {}
+    item = _BY_CODE.get(current.get("code"))
+
+    if item:
+        return {**entry, "illustration": {**current, "name": item["name"],
+                                          "url": f"{base_url.rstrip('/')}/{item['file']}"}}
+
+    report = entry.get("report") or {}
+    summary = " ".join(sentence.get("text", "") for sentence in report.get("summary") or [])
+    case = {"accident_type": entry.get("accident_type"), "title": report.get("title"), "description": summary}
+    return {**entry, "illustration": illustration_for(case, base_url=base_url)}

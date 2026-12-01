@@ -96,6 +96,25 @@ class AgentBriefingTests(unittest.TestCase):
         self.assertEqual(result["blocks"]["cases"]["target_date"], "2026-11-17")
         self.assertEqual(result["sources"]["cases"], "previous")
 
+    def test_reused_previous_bundle_gets_illustrations_under_the_current_address(self):
+        made_before = {"siren_id": "old", "accident_type": "떨어짐", "illustration": None,
+                       "report": {"title": "거제 선박 제조 비계 자재 유도 중 추락",
+                                  "summary": [{"text": "비계 발판 위에서 자재를 유도하던 중 떨어졌습니다."}]}}
+        picked = {"siren_id": "kept", "accident_type": "부딪힘", "report": {"title": "지게차"},
+                  "illustration": {"code": "forklift_tipover", "name": "지게차 넘어짐", "url": "https://old.test/forklift_tipover-v1.webp",
+                                   "matched_by": "cause_object"}}
+        previous = {CASES_KIND: {"kind": CASES_KIND, "version": 1, "target_date": "2026-11-13", "source_date": "2026-11-13",
+                                 "groups": [{"cases": [made_before, picked]}]}}
+
+        with patch.dict("os.environ", {"ILLUSTRATION_BASE_URL": "https://cdn.example.test/"}):
+            cases = Briefing([], previous).run()["blocks"]["cases"]["groups"][0]["cases"]
+
+        # 주소 설정 전에 만든 항목은 보고서 제목·개요로 고르고, 이미 고른 그림은 그대로 두고 주소만 바꿉니다.
+        self.assertEqual(cases[0]["illustration"]["url"], "https://cdn.example.test/scaffold-v1.webp")
+        self.assertEqual(cases[1]["illustration"]["url"], "https://cdn.example.test/forklift_tipover-v1.webp")
+        self.assertEqual(cases[1]["illustration"]["matched_by"], "cause_object")
+        self.assertIsNone(previous[CASES_KIND]["groups"][0]["cases"][0]["illustration"])
+
     def test_previous_bundle_is_reused_for_seven_days_then_dropped(self):
         def previous(source_date):
             return {CASES_KIND: {"kind": CASES_KIND, "version": 1, "target_date": source_date,

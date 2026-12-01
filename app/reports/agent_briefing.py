@@ -19,7 +19,7 @@ from datetime import date, time, timedelta
 from openai import APIConnectionError, InternalServerError, RateLimitError
 
 from app.reports.agent_cases import load_new_sirens, order_cases
-from app.reports.agent_illustrations import illustration_for
+from app.reports.agent_illustrations import illustration_for, refresh_illustration
 from app.reports.agent_statistics import build_statistics, load_rows
 from app.reports.agent_weather import WEATHER_KIND, WEATHER_VERSION, build_weather_guide
 
@@ -279,7 +279,11 @@ def build_agent_briefing(connection, *, as_of, write_case, write_overview, previ
         # 새 사고가 없거나 모두 실패한 날은 직전 묶음을 다시 싣습니다(source_date는 원래 만든 날 그대로).
         # 기한이 지났으면 싣지 않고 expired로 남겨, 화면은 '최근 새 사고 없음'으로 보여줍니다.
         if _within_reuse(previous[CASES_KIND], target_date):
-            cases = {**previous[CASES_KIND], "target_date": target_date.isoformat()}
+            # 보고서는 그대로 두고 그림 주소만 지금 설정으로 다시 붙입니다(주소 설정 전에 만든 묶음도 그림이 나오게).
+            reused = previous[CASES_KIND]
+            cases = {**reused, "target_date": target_date.isoformat(),
+                     "groups": [{**group, "cases": [refresh_illustration(case) for case in group["cases"]]}
+                                for group in reused["groups"]]}
             sources["cases"] = "previous"
         else:
             sources["cases"] = "expired"
