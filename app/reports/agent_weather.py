@@ -213,6 +213,58 @@ def province_message(province, values, codes, hazards=HAZARDS):
     return f"{_topic(province)} 오늘 {', '.join(reasons)}에 해당합니다. {', '.join(risks)}에 주의하세요."
 
 
+# 묶음 문장에서 값이 가장 심한 도를 부르는 말입니다.
+EXTREME_LABELS = {"precipitation_mm": "가장 많은 곳", "wind_speed_ms": "가장 강한 곳",
+                  "max_temperature_c": "가장 높은 곳", "min_temperature_c": "가장 낮은 곳"}
+GROUP_NAMES = 3      # 문장에 이름을 쓰는 도 수(나머지는 '등 N개 시도')
+NATIONWIDE = 12      # 이만큼 이상이면 '전국 대부분'
+
+
+def _province_names(names):
+    if len(names) >= NATIONWIDE:
+        return f"전국 대부분({len(names)}개 시도)"
+    if len(names) <= GROUP_NAMES:
+        return "·".join(names)
+    return f"{'·'.join(names[:GROUP_NAMES])} 등 {len(names)}개 시도"
+
+
+def hazard_group(hazard, items):
+    """같은 날씨 항목이 걸린 도를 묶은 카드 하나입니다(코드 틀, 모델 없음).
+
+    입력 items: 그 항목이 걸린 today.provinces 원소. 도는 값이 심한 순(이상 기준은 큰 순, 이하 기준은 작은 순)으로 둡니다.
+    예: "오늘 강원·충북·경북 등 6개 시도의 최저기온이 -12℃ 이하로 한파 기준에 해당합니다(가장 낮은 곳 강원 -15℃). …에 주의하세요."
+    한 도뿐이면 문장은 그 도의 이 항목만 다룬 province_message와 같습니다.
+    """
+
+    name, rule = next(iter(hazard["forecast"].items()))
+    if "gte" in rule or "lte" in rule:
+        items = sorted(items, key=lambda item: item["values"][name], reverse="gte" in rule)
+
+    risks = ", ".join(hazard["risks"][:MESSAGE_RISKS])
+    names = [item["province"] for item in items]
+
+    if len(items) == 1:
+        message = province_message(names[0], items[0]["values"], [hazard["code"]], hazards=(hazard,))
+    elif name in VALUE_LABELS:
+        label, unit = VALUE_LABELS[name]
+        bound = f"{_number(rule['gte'])}{unit} 이상" if "gte" in rule else f"{_number(rule['lte'])}{unit} 이하"
+        top = items[0]
+        message = (f"오늘 {_province_names(names)}의 {label}이 {bound}{'으로' if 'gte' in rule else '로'} {hazard['name']} 기준에 해당합니다"
+                   f"({EXTREME_LABELS[name]} {top['province']} {_number(top['values'][name])}{unit}). {risks}에 주의하세요.")
+    else:
+        message = f"오늘 {_province_names(names)}에 {rule['in'][0]} 예보가 있어 {hazard['name']} 대비 대상입니다. {risks}에 주의하세요."
+
+    return {"hazard": hazard["code"], "name": hazard["name"], "count": len(items), "provinces": names, "message": message}
+
+
+def hazard_groups(provinces, hazards=HAZARDS):
+    """오늘 걸린 날씨 항목별 묶음입니다. 걸린 도가 많은 항목부터, 같으면 HAZARDS 순서입니다."""
+
+    groups = [hazard_group(hazard, items) for hazard in hazards
+              if (items := [item for item in provinces if hazard["code"] in item["hazards"]])]
+    return sorted(groups, key=lambda group: -group["count"])
+
+
 def today_section(as_of, forecast=today_forecast):
     """오늘 대비 항목이 있는 도만 남긴 예보입니다. 예보를 받지 못하면 None(이유는 today_error)입니다.
 
@@ -234,15 +286,15 @@ def today_section(as_of, forecast=today_forecast):
 
     provinces = [{**item, "hazards": hazards, "message": province_message(item["province"], item["values"], hazards)}
                  for item in today["provinces"] if (hazards := forecast_hazards(item["values"]))]
-    return {**today, "checked": len(today["provinces"]), "provinces": provinces}, None
+    return {**today, "checked": len(today["provinces"]), "provinces": provinces, "groups": hazard_groups(provinces)}, None
 
 
 def build_weather_guide(connection, as_of, *, forecast=today_forecast):
     """날씨별 주의 사고·대비·관련 사고 소식 블록입니다.
 
     출력: {"kind": "AGENT_WEATHER", "version", "as_of", "season": [이번 달 계절 항목 code],
-           "today": {"date", "base", "source", "checked", "provinces": [대비 항목이 있는 도만 {province, point, values, hazards}],
-                     "errors"} 또는 None,
+           "today": {"date", "base", "source", "checked", "provinces": [대비 항목이 있는 도만 {province, point, values, hazards, message}],
+                     "groups": [항목별 묶음 {hazard, name, count, provinces, message}], "errors"} 또는 None,
            "hazards": [{code, name, warnings, forecast, months, risks, advice, sirens, news, press}]}
     today는 발행일이 오늘이고 기상청 키가 있을 때만 채웁니다(과거 날짜는 단기예보로 받을 수 없음).
     """

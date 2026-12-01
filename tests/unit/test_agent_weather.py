@@ -5,7 +5,7 @@ from datetime import date
 from unittest.mock import MagicMock
 
 from app.reports.agent_weather import (HAZARDS, WEATHER_KIND, build_weather_guide, forecast_hazards, load_weather_news,
-                                        load_weather_sirens, province_message)
+                                        hazard_groups, load_weather_sirens, province_message)
 
 AS_OF = date(2026, 12, 1)
 
@@ -96,6 +96,7 @@ class WeatherGuideTests(unittest.TestCase):
                          "강원은 오늘 눈 예보로 대설 대비 대상, 최저기온 -13℃로 한파 기준(-12℃ 이하)에 해당합니다. "
                          "쌓인 눈의 무게로 창고·가설건축물 지붕 무너짐, 결빙된 통로·계단 미끄러짐에 주의하세요.")
         self.assertEqual(guide["today"]["checked"], 2)
+        self.assertEqual([group["hazard"] for group in guide["today"]["groups"]], ["heavy_snow", "cold"])
         self.assertNotIn("today_error", guide)
 
     def test_province_message_names_the_value_the_threshold_and_the_risks(self):
@@ -106,6 +107,31 @@ class WeatherGuideTests(unittest.TestCase):
                         .startswith("부산은 오늘 최대 풍속 15.2m/s로 강풍 기준(14m/s 이상)에 해당합니다."))
         self.assertTrue(province_message("경기", {"precipitation_mm": 45.0}, ["heavy_rain"])
                         .startswith("경기는 오늘 일 강수량 45mm로 호우·장마 기준(30mm 이상)에 해당합니다."))
+
+    def test_groups_bundle_provinces_by_hazard_with_the_most_severe_first(self):
+        def province(name, **values):
+            return {"province": name, "values": values, "hazards": forecast_hazards(values)}
+
+        provinces = [province("충북", min_temperature_c=-12.5), province("강원", min_temperature_c=-15.0, precipitation_type="눈"),
+                     province("경북", min_temperature_c=-13.0), province("경기", min_temperature_c=-12.0),
+                     province("전북", precipitation_type="눈")]
+        groups = hazard_groups(provinces)
+
+        # 걸린 도가 많은 항목부터, 도는 값이 심한 순입니다.
+        self.assertEqual([(group["hazard"], group["count"], group["provinces"]) for group in groups],
+                         [("cold", 4, ["강원", "경북", "충북", "경기"]), ("heavy_snow", 2, ["강원", "전북"])])
+        self.assertEqual(groups[0]["message"],
+                         "오늘 강원·경북·충북 등 4개 시도의 최저기온이 -12℃ 이하로 한파 기준에 해당합니다(가장 낮은 곳 강원 -15℃). "
+                         "결빙된 통로·계단 미끄러짐, 콘크리트 보온용 갈탄·난로 사용 공간의 일산화탄소 중독에 주의하세요.")
+        self.assertTrue(groups[1]["message"].startswith("오늘 강원·전북에 눈 예보가 있어 대설 대비 대상입니다."))
+
+    def test_group_of_one_province_reads_like_its_own_message_and_many_read_as_nationwide(self):
+        one = hazard_groups([{"province": "서울", "values": {"max_temperature_c": 34.0}, "hazards": ["heat"]}])
+        self.assertEqual(one[0]["message"], province_message("서울", {"max_temperature_c": 34.0}, ["heat"]))
+
+        many = hazard_groups([{"province": f"도{index}", "values": {"max_temperature_c": 33.0 + index}, "hazards": ["heat"]}
+                              for index in range(12)])
+        self.assertTrue(many[0]["message"].startswith("오늘 전국 대부분(12개 시도)의 최고기온이 33℃ 이상으로"))
 
     def test_every_province_failing_is_not_shown_as_a_calm_day(self):
         def all_failed(as_of):
