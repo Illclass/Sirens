@@ -28,7 +28,9 @@ class InsightTests(unittest.TestCase):
         found = insight.weekly_rise(connection_returning(rows), TARGET)
 
         # 떨어짐: 주 평균 3.5 → 8(통과), 끼임: 3건 미만, 맞음: 주 평균 3 → 3(1.5배 미만)
-        self.assertEqual(found["text"], "떨어짐 공개 사이렌이 직전 4주 14건에서 이번 주에만 8건으로 늘었다.")
+        self.assertEqual(found["text"], "떨어짐 공개 사이렌이 이번 주 8건으로, 직전 4주 주 평균 3.5건(총 14건)보다 늘었다.")
+        self.assertEqual(insight.weekly_rise(connection_returning([("끼임", 6, 8)]), TARGET)["text"],
+                         "끼임 공개 사이렌이 이번 주 6건으로, 직전 4주 주 평균 2건(총 8건)보다 늘었다.")
         self.assertIsNone(insight.weekly_rise(connection_returning([("맞음", 3, 12)]), TARGET))
 
     def test_cluster_reports_a_type_and_its_shared_work(self):

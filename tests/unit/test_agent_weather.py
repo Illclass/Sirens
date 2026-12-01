@@ -95,6 +95,16 @@ class WeatherGuideTests(unittest.TestCase):
         self.assertEqual(guide["today"]["checked"], 2)
         self.assertNotIn("today_error", guide)
 
+    def test_every_province_failing_is_not_shown_as_a_calm_day(self):
+        def all_failed(as_of):
+            return {"date": as_of.isoformat(), "base": "2026-12-01 05:00", "source": "기상청 단기예보", "provinces": [],
+                    "errors": {"서울": "JSONDecodeError", "부산": "JSONDecodeError"}}
+
+        guide = build_weather_guide(connection_returning([]), AS_OF, forecast=all_failed)
+
+        self.assertIsNone(guide["today"])
+        self.assertIn("JSONDecodeError", guide["today_error"])
+
     def test_forecast_failure_leaves_today_empty_but_keeps_the_guide(self):
         def broken(as_of):
             raise RuntimeError("기상청 점검")

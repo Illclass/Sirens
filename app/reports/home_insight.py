@@ -87,7 +87,9 @@ def weekly_rise(connection, target):
         return None
 
     _, name, this_week, before = max(found)
-    text = (f"{name} 공개 사이렌이 직전 4주 {before}건에서 이번 주에만 {this_week}건으로 늘었다."
+    # 4주 합계와 1주 건수를 바로 이으면 줄어든 것처럼 읽혀 주 평균을 함께 씁니다.
+    average = f"{before / BASE_WEEKS:.1f}".rstrip("0").rstrip(".")
+    text = (f"{name} 공개 사이렌이 이번 주 {this_week}건으로, 직전 4주 주 평균 {average}건(총 {before}건)보다 늘었다."
             if before else f"직전 4주 없던 {name} 공개 사이렌이 이번 주에만 {this_week}건 들어왔다.")
     return {"kind": "weekly_rise", "text": text,
             "facts": {"accident_type": name, "this_week": this_week, "previous_4_weeks": before}}

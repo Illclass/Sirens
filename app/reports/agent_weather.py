@@ -186,6 +186,11 @@ def today_section(as_of, forecast=today_forecast):
     if today is None:
         return None, None
 
+    # 한 도도 받지 못했으면(키 오입력·기상청 장애) '특이 날씨 없음'과 구분되도록 오늘 칸을 비우고 이유를 남깁니다.
+    if not today["provinces"]:
+        kinds = sorted(set((today.get("errors") or {}).values()))
+        return None, f"기상청 예보를 한 시도도 받지 못했습니다({', '.join(kinds) or '응답 없음'})."
+
     provinces = [{**item, "hazards": hazards} for item in today["provinces"]
                  if (hazards := forecast_hazards(item["values"]))]
     return {**today, "checked": len(today["provinces"]), "provinces": provinces}, None
