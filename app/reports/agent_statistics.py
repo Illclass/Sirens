@@ -439,7 +439,7 @@ def type_section(statistics, official_type, industry=None, as_of=None):
     if this_year and basis["quarter"] < 4 and same_year:
         low, high = this_year["low"] - current, this_year["high"] - current
         rest = f"{QUARTER_MONTHS[basis['quarter'] + 1].split('~')[0]}~12월"
-        sentence = f"예년 분기 비율로 보면 올해 남은 {rest}에 {low}~{high}명이 더 발생할 수 있다."
+        sentence = f"예년 분기 비율로 보면 올해 남은 {rest}에 {official_type} 사고사망자가 {low}~{high}명 더 나올 수 있다."
 
         if seasonality and now_quarter:
             share = seasonality["shares"][now_quarter - 1]

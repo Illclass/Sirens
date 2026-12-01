@@ -1,7 +1,8 @@
 """날씨별 주의 사고·대비·관련 사고 소식입니다(모델 없음).
 
 배치가 새벽에 기상청 단기예보로 오늘 도별 날씨를 받아(app/collectors/kma/forecast.py), 예보 값을 forecast 기준과 비교해
-도마다 띄울 항목을 고릅니다(today). 예: 강원 최저기온 -13℃ → cold. 백엔드는 블록을 읽어 내려주기만 합니다.
+도마다 띄울 항목과 안내 문장(message)을 만듭니다(today). 예: 강원 최저기온 -13℃ → cold, "강원은 오늘 최저기온 -13℃로 한파
+기준(-12℃ 이하)에 해당합니다. …에 주의하세요." 백엔드는 블록을 읽어 내려주기만 하고, 판단·문구는 이 파일에서 정합니다.
 예보 기준은 특보 기준과 같게 두어 낮에 나올 특보 대부분을 새벽 예보로 미리 잡습니다. warnings(특보 이름)는 홈의 기존 특보
 표시와 맞출 때 쓸 수 있게 남겨 둡니다.
 
@@ -29,7 +30,7 @@ ACCIDENT_WORDS = r"사망|숨져|숨진|목숨|사고|부상|중상|중대재해
 COURT_WORDS = re.compile(r"선고|징역|벌금|집행유예|재판|기소|송치|항소")
 
 # months: 계절 안내를 띄울 달(특보가 없어도 이 달에는 대비 항목을 보여줄 수 있음). warnings: 기상청 특보 이름.
-# forecast: 새벽 단기예보 값으로 이 항목을 띄울 기준입니다(백엔드가 그대로 비교). 값의 이름은 기상청 단기예보 항목을 따릅니다:
+# forecast: 새벽 단기예보 값으로 이 항목을 띄울 기준입니다(배치가 비교해 결과만 저장). 값의 이름은 기상청 단기예보 항목을 따릅니다:
 #   precipitation_mm(일 강수량 합), precipitation_type(비·눈·비/눈), max_temperature_c, min_temperature_c, wind_speed_ms(최대 풍속).
 # siren: 사고 설명에서 날씨가 원인으로 적힌 표현, news: 기사·보도자료 제목에서 찾을 날씨 단어.
 HAZARDS = (
@@ -155,7 +156,7 @@ def load_weather_news(connection, pattern, as_of, feeds, *, accident=True, limit
 
 
 def forecast_hazards(values, hazards=HAZARDS):
-    """예보 값으로 띄울 항목 code 목록입니다. 백엔드가 같은 규칙으로 비교하도록 남긴 참고 구현입니다.
+    """예보 값으로 띄울 항목 code 목록입니다.
 
     입력: {"precipitation_mm", "precipitation_type", "max_temperature_c", "min_temperature_c", "wind_speed_ms"} 중 받은 값
     기준: gte(이상), lte(이하), in(목록 중 하나). 값이 없으면 그 항목은 고르지 않습니다.
@@ -170,6 +171,46 @@ def forecast_hazards(values, hazards=HAZARDS):
 
     return [hazard["code"] for hazard in hazards
             if hazard.get("forecast") and all(matches(name, rule) for name, rule in hazard["forecast"].items())]
+
+
+# 안내 문장에 쓰는 예보 값 이름과 단위입니다.
+VALUE_LABELS = {"precipitation_mm": ("일 강수량", "mm"), "wind_speed_ms": ("최대 풍속", "m/s"),
+                "max_temperature_c": ("최고기온", "℃"), "min_temperature_c": ("최저기온", "℃")}
+MESSAGE_RISKS = 2
+
+
+def _topic(word):
+    """'은/는'을 받침에 맞게 붙입니다."""
+
+    last = word[-1] if word else ""
+    return word + ("은" if "가" <= last <= "힣" and (ord(last) - 0xAC00) % 28 else "는")
+
+
+def _number(value):
+    return f"{value:g}"
+
+
+def province_message(province, values, codes, hazards=HAZARDS):
+    """오늘 대비가 필요한 도의 안내 한 문장입니다(코드 틀, 모델 없음).
+
+    예: "강원은 오늘 최저기온 -13℃로 한파 기준(-12℃ 이하)에 해당합니다. 결빙된 통로·계단 미끄러짐, …에 주의하세요."
+    """
+
+    chosen = [hazard for hazard in hazards if hazard["code"] in codes]
+    reasons = []
+
+    for hazard in chosen:
+        for name, rule in hazard["forecast"].items():
+            if name in VALUE_LABELS:
+                label, unit = VALUE_LABELS[name]
+                bound = (f"{_number(rule['gte'])}{unit} 이상" if "gte" in rule else f"{_number(rule['lte'])}{unit} 이하")
+                reasons.append(f"{label} {_number(values[name])}{unit}로 {hazard['name']} 기준({bound})")
+            else:
+                reasons.append(f"{values[name]} 예보로 {hazard['name']} 대비 대상")
+
+    # 한 항목이면 주의할 사고 2개, 여러 항목이면 항목마다 첫 번째 사고를 씁니다.
+    risks = chosen[0]["risks"][:MESSAGE_RISKS] if len(chosen) == 1 else [hazard["risks"][0] for hazard in chosen]
+    return f"{_topic(province)} 오늘 {', '.join(reasons)}에 해당합니다. {', '.join(risks)}에 주의하세요."
 
 
 def today_section(as_of, forecast=today_forecast):
@@ -191,8 +232,8 @@ def today_section(as_of, forecast=today_forecast):
         kinds = sorted(set((today.get("errors") or {}).values()))
         return None, f"기상청 예보를 한 시도도 받지 못했습니다({', '.join(kinds) or '응답 없음'})."
 
-    provinces = [{**item, "hazards": hazards} for item in today["provinces"]
-                 if (hazards := forecast_hazards(item["values"]))]
+    provinces = [{**item, "hazards": hazards, "message": province_message(item["province"], item["values"], hazards)}
+                 for item in today["provinces"] if (hazards := forecast_hazards(item["values"]))]
     return {**today, "checked": len(today["provinces"]), "provinces": provinces}, None
 
 

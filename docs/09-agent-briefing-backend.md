@@ -156,7 +156,7 @@ WHERE r.report_type = 'DAILY' AND r.domain_code IS NULL AND r.report_date = :dat
 | `flow` | 올해 흐름 | 올해 사고사망 감소(-91명)의 대부분은 건설업 떨어짐(-54명)에서 나왔고, 사고 1건당 사망은 그대로여서 떨어짐 사고 자체가 줄었다. … |
 | `notable` | 눈에 띄는 변화(유형별 카드, `category`가 제목) | 화재·폭발·파열은 사고 수가 21건에서 17건으로 줄었는데 사망이 26명에서 38명으로 늘었다. … |
 | `prepare` | 다가오는 분기 대비 | 1~3월은 예년 무너짐 사망의 31%가 몰린 시기다. … |
-| `outlook` | 전망이 뜻하는 것 | 예년 비율이면 4분기에 96~121명이 더 발생한다. … |
+| `outlook` | 전망이 뜻하는 것 | 예년 비율이면 4분기에 사고사망자가 96~121명 더 나올 수 있다. … |
 
 ### 3.2 숫자 데이터 (`data`, 그래프용)
 
@@ -191,7 +191,8 @@ WHERE r.report_type = 'DAILY' AND r.domain_code IS NULL AND r.report_date = :dat
     {"province": "강원", "point": "춘천",
      "values": {"precipitation_mm": 3.0, "precipitation_type": "눈", "max_temperature_c": 1.0,
                 "min_temperature_c": -13.0, "wind_speed_ms": 6.2},
-     "hazards": ["heavy_snow", "cold"]}
+     "hazards": ["heavy_snow", "cold"],
+     "message": "강원은 오늘 눈 예보로 대설 대비 대상, 최저기온 -13℃로 한파 기준(-12℃ 이하)에 해당합니다. 쌓인 눈의 무게로 창고·가설건축물 지붕 무너짐, 결빙된 통로·계단 미끄러짐에 주의하세요."}
   ],
   "errors": {"서울": "Timeout"}
 }
@@ -199,6 +200,7 @@ WHERE r.report_type = 'DAILY' AND r.domain_code IS NULL AND r.report_date = :dat
 - `provinces`: **대비 항목이 있는 시도만** 들어갑니다. `today`가 있는데 비어 있으면 "오늘 전국 특이 날씨 없음"으로 보여주세요. 한 시도 이상 예보를 받았을 때만 `today`가 있으므로, 조회 실패가 '특이 날씨 없음'으로 보이지 않습니다.
 - `checked`: 예보를 받은 시도 수(최대 17). 조회에 실패한 도는 `errors`에 남습니다. 대표 지점은 도청 소재지 한 곳이라, 강원 영동·영서처럼 날씨가 갈리는 곳은 거칠 수 있습니다.
 - `hazards`: 그 도에서 띄울 항목 `code`(아래 `hazards[].code`).
+- `message`: 화면에 그대로 보여줄 안내 한 문장. 예보 값·기준·주의할 사고를 배치가 코드 틀로 만듭니다(모델 없음). 대비 문구가 더 필요하면 `hazards[].advice`를 함께 보여주세요. 어떤 날씨에 무엇을 띄울지와 문구는 모두 배치(`app/reports/agent_weather.py`)에서 정하므로 백엔드는 판단하지 않습니다.
 
 ```json
 {

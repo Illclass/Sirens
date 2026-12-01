@@ -478,8 +478,8 @@ def outlook_evidence(statistics):
 
     if this_year and basis["quarter"] < 4:
         rest = basis["quarter"] + 1
-        lines.append(f"예년 분기 비율이면 {rest}분기({QUARTER_MONTHS[rest]})부터 연말까지 {this_year['low'] - this_year['year_to_date']}~"
-                     f"{this_year['high'] - this_year['year_to_date']}명이 더 발생한다(연간 {this_year['low']}~{this_year['high']}명).")
+        lines.append(f"예년 분기 비율이면 {rest}분기({QUARTER_MONTHS[rest]})부터 연말까지 사고사망자가 {this_year['low'] - this_year['year_to_date']}~"
+                     f"{this_year['high'] - this_year['year_to_date']}명 더 나올 수 있다(연간 {this_year['low']}~{this_year['high']}명).")
 
     average = overall["severity"]
     severe = [item for item in statistics["accident_types"]["all"]
@@ -493,8 +493,8 @@ def outlook_evidence(statistics):
         if this_year and basis["quarter"] < 4:
             rest = basis["quarter"] + 1
             when = "4분기에" if rest == 4 else f"{rest}분기부터 연말까지"
-            lines.append(f"초안: 예년 비율이면 {when} {this_year['low'] - this_year['year_to_date']}~"
-                         f"{this_year['high'] - this_year['year_to_date']}명이 더 발생한다. {top['name']}은 사고 1건당 "
+            lines.append(f"초안: 예년 비율이면 {when} 사고사망자가 {this_year['low'] - this_year['year_to_date']}~"
+                         f"{this_year['high'] - this_year['year_to_date']}명 더 나올 수 있다. {top['name']}은 사고 1건당 "
                          f"{top['severity']['per_accident']}명이 사망하는 유형이라, 한 건이 전망 범위를 크게 흔들 수 있다.")
 
     return Evidence(evidence_id="outlook", kind="statistics", title=f"고용노동부 사고사망 통계 · 전망 ({_period(statistics)} 잠정)",
@@ -517,7 +517,7 @@ OVERVIEW_GOAL = """안전 담당자가 읽는 사고사망 통계 분석을 단�
 - prepare: prepare 근거의 유형 하나로, 시기 → 올해 흐름 → 할 일을 잇는다. 할 일의 작업은 prepare:sirens의 작업이나 그 시기 특성에서 고른다.
   목표: "1~3월은 예년 무너짐 사망의 31%가 몰린 시기다. 올해 건설업 무너짐은 이미 전년보다 늘어(+3명), 해빙기 굴착·석축 작업 점검이 우선이다."
 - outlook: outlook 근거의 남은 범위와 사고 1건당 사망이 가장 큰 유형을 잇는다.
-  목표: "예년 비율이면 4분기에 96~121명이 더 발생한다. 화재·폭발은 사고 1건당 1.52명이 사망하는 유형이라, 한 건이 전망 범위를 크게 흔들 수 있다."
+  목표: "예년 비율이면 4분기에 사고사망자가 96~121명 더 나올 수 있다. 화재·폭발은 사고 1건당 1.52명이 사망하는 유형이라, 한 건이 전망 범위를 크게 흔들 수 있다."
 - 근거가 없는 항목은 빈 배열로 두고 gaps에 쓴다."""
 
 

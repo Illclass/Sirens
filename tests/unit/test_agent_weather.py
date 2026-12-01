@@ -5,7 +5,7 @@ from datetime import date
 from unittest.mock import MagicMock
 
 from app.reports.agent_weather import (HAZARDS, WEATHER_KIND, build_weather_guide, forecast_hazards, load_weather_news,
-                                      load_weather_sirens)
+                                        load_weather_sirens, province_message)
 
 AS_OF = date(2026, 12, 1)
 
@@ -92,8 +92,20 @@ class WeatherGuideTests(unittest.TestCase):
         # 대비 항목이 있는 도만 남기고, 받은 도 수는 checked로 남깁니다.
         self.assertEqual([(item["province"], item["hazards"]) for item in guide["today"]["provinces"]],
                          [("강원", ["heavy_snow", "cold"])])
+        self.assertEqual(guide["today"]["provinces"][0]["message"],
+                         "강원은 오늘 눈 예보로 대설 대비 대상, 최저기온 -13℃로 한파 기준(-12℃ 이하)에 해당합니다. "
+                         "쌓인 눈의 무게로 창고·가설건축물 지붕 무너짐, 결빙된 통로·계단 미끄러짐에 주의하세요.")
         self.assertEqual(guide["today"]["checked"], 2)
         self.assertNotIn("today_error", guide)
+
+    def test_province_message_names_the_value_the_threshold_and_the_risks(self):
+        self.assertEqual(province_message("서울", {"max_temperature_c": 34.0}, ["heat"]),
+                         "서울은 오늘 최고기온 34℃로 폭염 기준(33℃ 이상)에 해당합니다. "
+                         "옥외·고온 작업 중 온열질환(열사병·열탈진), 혼자 작업하다 쓰러진 뒤 늦게 발견에 주의하세요.")
+        self.assertTrue(province_message("부산", {"wind_speed_ms": 15.2}, ["wind"])
+                        .startswith("부산은 오늘 최대 풍속 15.2m/s로 강풍 기준(14m/s 이상)에 해당합니다."))
+        self.assertTrue(province_message("경기", {"precipitation_mm": 45.0}, ["heavy_rain"])
+                        .startswith("경기는 오늘 일 강수량 45mm로 호우·장마 기준(30mm 이상)에 해당합니다."))
 
     def test_every_province_failing_is_not_shown_as_a_calm_day(self):
         def all_failed(as_of):
