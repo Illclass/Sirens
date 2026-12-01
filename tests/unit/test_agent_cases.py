@@ -113,17 +113,26 @@ class CaseReportTests(unittest.TestCase):
 
         self.assertEqual(type_section(stats, "떨어짐", "도소매업", date(2026, 11, 18))["scope"], "other")
 
-    def test_judgment_check_blocks_again_headlines_advice_findings_and_judgment_phrases(self):
-        trace = SimpleNamespace(evidence={})
+    def test_judgment_check_blocks_past_case_places_advice_findings_and_judgment_phrases(self):
+        evidence = {
+            "case:1": SimpleNamespace(kind="investigation_case", title="재해조사보고서(2022. 3. 2. 건설업)",
+                                      text="경기도 고양시 소재 근생시설 신축공사 현장에서 비계 해체 중 추락"),
+            "case:2": SimpleNamespace(kind="investigation_case", title="재해조사보고서(2021. 5. 1. 건설업)",
+                                      text="서울특별시 소재 현장에서 비계 해체 중 추락"),
+            "siren:s1": SimpleNamespace(kind="siren", title="KOSHA 중대재해 사이렌 · 사고 개요",
+                                        text="서울 마포구 아파트 현장에서 비계 해체 중 추락"),
+            "siren:s2": SimpleNamespace(kind="siren", title="공개 사이렌", text="경남 김해시 공장 지붕 채광창 추락"),
+        }
+        trace = SimpleNamespace(evidence=evidence)
 
         def reason(field, text):
             return _judgment_check(field, SimpleNamespace(text=text, evidence_ids=[]), trace)
 
-        for headline in ("지붕 채광창을 밟고 떨어진 사고가 김해에서도 발생", "고양 비계 해체 추락에 이어 마포서도 같은 작업 중 추락",
-                         "옥상 단부 추락, 부산서 다시 발생"):
-            self.assertIn("또 났다", reason("headline", headline))
-
-        self.assertIsNone(reason("headline", "지붕 채광창 추락, 덮개 없는 채광창을 밟는 순간이 공통"))
+        # 재해조사 사례(과거) 지역만 막고, 최근 사고를 이어 말하는 헤드라인은 허용합니다.
+        self.assertIn("고양", reason("headline", "고양 비계 해체 추락에 이어 마포서도 같은 작업 중 추락"))
+        for headline in ("지붕 채광창을 밟고 떨어진 사고가 김해에서도 발생", "비계 해체 중 추락이 마포에서도 발생",
+                         "서울 비계 해체 중 추락"):
+            self.assertIsNone(reason("headline", headline))
         self.assertIn("당부", reason("findings", "사다리 사고는 11건이다. 작업발판 확보를 점검해야 한다."))
         self.assertIn("당부", reason("findings", "보호구 요인은 28건이다. 안전대 체결 상태가 핵심 항목이다."))
         self.assertIsNone(reason("findings", "사다리 사고는 11건이다. 모두 1~2m 높이의 이동식 사다리였다."))

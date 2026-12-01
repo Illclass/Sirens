@@ -36,10 +36,9 @@ case:<번호>(대표 재해조사보고서 원문: 재해발생 과정·원인·
     '같은 작업 사고 경위' 근거에서 반복되는 작업·순간을 찾아 쓴다. "반복됐다"만 덧붙이는 것은 의미가 아니다.
     작업이나 장비만 같고 피해로 이어진 경위가 다르면 해당 패턴을 헤드라인에 쓰지 말고 위험 지점 — 핵심 조치로 쓴다.
     모수·기간은 발견을 이해하는 데 필요할 때만 쓴다. '공개 사례 확인', '같은 유형이 반복됐다' 같은 표현으로 끝내지 않는다.
-    "○○에서도 발생", "다시 발생", "~에 이어"처럼 같은 사고가 또 났다는 말로 쓰지 않는다. 그 반복이 보여주는
-    공통 작업 순간이나 빠진 조치를 쓴다. 재해조사 사례(과거 사고)의 지역은 헤드라인에 쓰지 않는다.
-    나쁜 예: "최근 1년 채광창 사고 12건, 지붕 이동 중 밟힘 사례 확인", "채광창 밟음 추락이 김해에서도 발생".
-    좋은 예: "지붕 채광창 추락, 덮개 없는 채광창을 밟는 순간이 공통".
+    재해조사 사례(case:<번호>)는 몇 년 전 사고이므로 그 지역을 헤드라인에 쓰지 않는다. 최근 사고와 연달아 난 것처럼 읽힌다.
+    나쁜 예: "최근 1년 채광창 사고 12건, 지붕 이동 중 밟힘 사례 확인", "고양 비계 해체 추락에 이어 마포서도 추락"(고양은 재해조사 사례).
+    좋은 예: "지붕 작업 중 채광창을 밟고 떨어진 사고가 김해에서도 발생".
     비교 수치가 핵심인 예: "비계 추락 17건은 모두 건설업, 이번 사고는 제조업".
     일부 경위만 제공됐다면 그 사례의 범위로 한정한다. 전체 건에 대한 집계 없이 '대부분'이나 '모두'라고 쓰지 않는다.
     판정이 붙지 않은 업종·시간대 분포 숫자(예: "기타업 18건, 9~12시 55건")는 헤드라인에 쓰지 않는다.
@@ -111,8 +110,11 @@ SECTIONS = ("headline", "summary", "findings", "causes", "prevention", "legal", 
 JUDGMENT_WORDS = ("판정", "드묾", "흔함")
 # 근거의 판정 줄을 본문에 옮긴 말투입니다('반복되는 유형으로 분류됐다').
 JUDGMENT_PHRASE = re.compile(r"(?:유형|사고|원인)으로\s*분류|반복\s*원인으로\s*볼\s*수|반복으로\s*보지")
-# 같은 사고가 또 났다는 말뿐인 헤드라인('김해에서도 발생', '~에 이어 마포서도')입니다.
-AGAIN = re.compile(r"(?:에서도|서도|에도)\s*(?:발생|일어|났|반복|추락|사고)|다시\s*(?:발생|일어|났)|에\s*이어")
+# 재해조사 사례 원문의 시군구 이름('경기도 고양시' → '고양')입니다. 과거 사례라 헤드라인에 쓰면 최근 사고처럼 읽힙니다.
+# 시도 이름 바로 뒤의 시군구만 잡습니다('미실시', '개인보호구' 같은 낱말을 지역으로 보지 않음).
+CASE_PLACE = re.compile(r"(?:[가-힣]{1,4}(?:도|특별시|광역시|특별자치시|특별자치도)|서울|부산|대구|인천|광주|대전|울산|경기|강원|"
+                        r"충남|충북|전남|전북|경남|경북|제주)\s+([가-힣]{2,3})(?:시|군|구)(?=[\s,·)]|$)"
+                        r"|(서울|부산|대구|인천|광주|대전|울산|세종)(?:특별시|광역시|특별자치시)")
 # 핵심 발견 끝에 붙는 당부입니다. 할 일은 챙길 일 칸에 씁니다.
 FINDING_ADVICE = re.compile(r"(?:해야\s*한다|필요하다|점검한다|확인한다|관리한다|핵심\s*(?:항목|요소|과제)(?:이다)?|"
                             r"(?:점검|확인|관리)(?:할|하는)\s*것이)\.?$")
@@ -142,6 +144,17 @@ PROVINCES = {"서울": ("서울",), "부산": ("부산",), "대구": ("대구",)
 PLACE = re.compile(r"(" + "|".join(PROVINCES) + r")[가-힣]*\s+([가-힣]{1,4}[시군구])(?![가-힣])")
 
 
+def _past_case_place(text, trace):
+    """헤드라인에 재해조사 사례에만 나오는 지역이 있으면 그 이름을 돌려줍니다."""
+
+    past = {stem for source in trace.evidence.values() if source.kind == "investigation_case"
+            for match in CASE_PLACE.findall(f"{source.title} {source.text}") for stem in match if stem}
+    # 이번 사고·최근 사고 근거에 어떤 형태로든('서울 마포구', '김해시') 나오는 이름은 허용합니다.
+    recent = " ".join(f"{source.title} {source.text}" for source in trace.evidence.values()
+                      if source.kind != "investigation_case")
+    return next((stem for stem in sorted(past) if stem in text and stem not in recent), None)
+
+
 def _judgment_check(field, item, trace):
     """판정 문구, 개요를 되풀이하는 헤드라인, 빈 당부 문장, 추정으로만 채운 원인 분석을 다시 쓰게 합니다."""
 
@@ -156,11 +169,11 @@ def _judgment_check(field, item, trace):
     if phrase:
         return f"근거의 판정 줄을 옮긴 말투('{phrase.group(0)}')입니다. 판정은 쓰지 말고 건수와 그 의미만 쓰세요."
 
-    again = AGAIN.search(text) if field == "headline" else None
+    past_place = _past_case_place(text, trace) if field == "headline" else None
 
-    if again:
-        return (f"헤드라인이 같은 사고가 또 났다는 말('{again.group(0)}')입니다. 반복이 보여주는 공통 작업 순간이나 "
-                "빠진 조치를 쓰고, 재해조사 사례 지역은 쓰지 마세요.")
+    if past_place:
+        return (f"헤드라인의 '{past_place}'는 재해조사 사례(과거 사고) 지역입니다. 최근 사고처럼 읽히므로 "
+                "이번 사고나 최근 공개 사이렌 사고의 지역만 쓰세요.")
 
 
     summary_like = SUMMARY_LIKE.search(text) if field == "headline" else None
