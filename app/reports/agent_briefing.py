@@ -6,6 +6,7 @@
 - 재해 통계와 전망: 통계 값 지문과 발행 분기가 같으면 직전 결과를 다시 쓰고, 둘 중 하나가 바뀐 날에만 새로 씁니다.
 - 같은 날 다시 실행하면 그날 파일이나 DAILY에 저장된 성공 결과를 재사용하고 실패한 것만 다시 씁니다.
 - 모델 시간 초과·연결·요청 한도·서버 오류로 실패한 사고는 첫 실행이 끝난 뒤 한 번 더 씁니다(조사부터 다시).
+- 날씨별 주의 사고·대비·관련 사고(AGENT_WEATHER)는 모델 없이 매일 새로 만들고, 실패하면 직전 블록을 다시 싣습니다.
 - 블록에는 evidence_id가 없어 과거 리포트 조회(history)·브리핑 소식 집계(home_summary)에 섞이지 않습니다.
 """
 import json
@@ -19,6 +20,7 @@ from app.agents.evidence import CitationError
 from app.agents.llm import AgentModelError
 from app.reports.agent_cases import load_new_sirens, order_cases
 from app.reports.agent_statistics import build_statistics, load_rows
+from app.reports.agent_weather import WEATHER_KIND, WEATHER_VERSION, build_weather_guide
 
 AGENT_FILE = "agent_briefing.json"
 CASES_KIND = "AGENT_CASES"
@@ -53,10 +55,11 @@ def load_previous_blocks(connection, as_of, *, same_day=False):
         SELECT p.value FROM public.report r CROSS JOIN LATERAL jsonb_array_elements(r.body_paragraphs) AS p(value)
         WHERE r.report_type = 'DAILY' AND r.domain_code IS NULL
           AND CASE WHEN %s THEN r.report_date = %s ELSE r.report_date < %s END
-          AND p.value->>'kind' IN (%s, %s) AND p.value->>'version' = %s
+          AND ((p.value->>'kind' IN (%s, %s) AND p.value->>'version' = %s)
+               OR (p.value->>'kind' = %s AND p.value->>'version' = %s))
         ORDER BY r.report_date DESC, r.report_id DESC
         """,
-        (same_day, as_of, as_of, CASES_KIND, OVERVIEW_KIND, str(AGENT_VERSION)),
+        (same_day, as_of, as_of, CASES_KIND, OVERVIEW_KIND, str(AGENT_VERSION), WEATHER_KIND, str(WEATHER_VERSION)),
     ).fetchall()
     found = {}
 
@@ -138,7 +141,8 @@ def _saved_entries(block, target_date):
     return {case["siren_id"]: case for group in block["groups"] for case in group["cases"]}
 
 
-def build_agent_briefing(connection, *, as_of, write_case, write_overview, previous_file=None, workers=3):
+def build_agent_briefing(connection, *, as_of, write_case, write_overview, previous_file=None, workers=3,
+                         write_weather=build_weather_guide):
     """그날의 에이전트 브리핑 파일 내용을 만듭니다.
 
     입력: connection(읽기 전용 DB), as_of(발행일), write_case(사고 dict, statistics → 보고서),
@@ -186,6 +190,14 @@ def build_agent_briefing(connection, *, as_of, write_case, write_overview, previ
 
     sources.setdefault("overview", "none")
 
+    # 날씨별 주의 사고·대비·관련 사고(모델 없음, 매일 새로 만듦). 실패하면 직전 블록을 다시 싣습니다.
+    try:
+        weather, sources["weather"] = write_weather(connection, as_of), "new"
+    except AGENT_ERRORS as error:
+        errors["weather"] = _error(error)
+        weather = stored.get(WEATHER_KIND) or previous.get(WEATHER_KIND)
+        sources["weather"] = "previous" if weather else "none"
+
     # 사고 분석 보고서
     groups = order_cases(load_new_sirens(connection, target_date))
     saved = {**_saved_entries(stored.get(CASES_KIND), target_date),
@@ -203,7 +215,7 @@ def build_agent_briefing(connection, *, as_of, write_case, write_overview, previ
         sources["cases"] = "previous"
 
     return {"target_date": target_date.isoformat(), "as_of": as_of.isoformat(),
-            "blocks": {"cases": cases, "overview": overview}, "sources": sources,
+            "blocks": {"cases": cases, "overview": overview, "weather": weather}, "sources": sources,
             "new_cases": sum(len(group["cases"]) for group in groups), "errors": errors}
 
 
@@ -213,7 +225,7 @@ def agent_blocks(result, target_date):
     if not result or result.get("target_date") != target_date:
         return []
 
-    return [block for block in (result["blocks"].get("cases"), result["blocks"].get("overview")) if block]
+    return [block for block in (result["blocks"].get(name) for name in ("cases", "overview", "weather")) if block]
 
 
 def read_agent_file(path):
@@ -226,10 +238,11 @@ def read_agent_file(path):
         return None
 
     blocks = result["blocks"]
-    for name, kind in (("cases", CASES_KIND), ("overview", OVERVIEW_KIND)):
+    for name, kind, version in (("cases", CASES_KIND, AGENT_VERSION), ("overview", OVERVIEW_KIND, AGENT_VERSION),
+                                ("weather", WEATHER_KIND, WEATHER_VERSION)):
         block = blocks.get(name)
         if block is not None and (not isinstance(block, dict) or block.get("kind") != kind
-                                  or block.get("version") != AGENT_VERSION):
+                                  or block.get("version") != version):
             return None
 
     cases = blocks.get("cases")

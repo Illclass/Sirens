@@ -1,0 +1,84 @@
+"""날씨별 주의 사고·대비·관련 사고(agent_weather)를 확인합니다."""
+import re
+import unittest
+from datetime import date
+from unittest.mock import MagicMock
+
+from app.reports.agent_weather import (HAZARDS, WEATHER_KIND, build_weather_guide, forecast_hazards, load_weather_news,
+                                      load_weather_sirens)
+
+AS_OF = date(2026, 12, 1)
+
+
+def hazard(code):
+    return next(item for item in HAZARDS if item["code"] == code)
+
+
+def connection_returning(rows):
+    connection = MagicMock()
+    connection.execute.return_value.fetchall.return_value = rows
+    return connection
+
+
+class WeatherPatternTests(unittest.TestCase):
+    def test_siren_patterns_catch_weather_causes_but_not_lookalike_words(self):
+        snow = hazard("heavy_snow")["siren"]
+        self.assertTrue(re.search(snow, "적설로 인해 창고 가설건축물이 무너지며"))
+        self.assertTrue(re.search(snow, "지붕 위 제설 작업 중 떨어져"))
+        # '정제설비', '비계'처럼 날씨 단어가 낱말 안에 든 경우는 잡지 않습니다.
+        self.assertIsNone(re.search(snow, "정제설비 내부에서 플랜지를 해체하자"))
+        self.assertIsNone(re.search(hazard("heavy_rain")["siren"], "비계 위에서 자재를 옮기다 떨어져"))
+        self.assertTrue(re.search(hazard("heavy_rain")["siren"], "지게차 운행 중 빗길에 미끄러지면서"))
+        self.assertTrue(re.search(hazard("wind")["siren"], "벌도목이 바람에 의해 쓰러지면서"))
+
+    def test_every_hazard_has_risks_advice_and_patterns(self):
+        for item in HAZARDS:
+            self.assertTrue(item["risks"] and item["advice"] and item["siren"] and item["news"], item["code"])
+
+
+class ForecastTests(unittest.TestCase):
+    def test_forecast_values_pick_the_matching_hazards(self):
+        self.assertEqual(forecast_hazards({"min_temperature_c": -13, "precipitation_type": "눈"}), ["heavy_snow", "cold"])
+        self.assertEqual(forecast_hazards({"max_temperature_c": 34, "precipitation_mm": 40}), ["heavy_rain", "heat"])
+        self.assertEqual(forecast_hazards({"wind_speed_ms": 14}), ["wind"])
+        # 문턱 아래이거나 값이 없으면 고르지 않습니다.
+        self.assertEqual(forecast_hazards({"min_temperature_c": -5, "precipitation_mm": 10, "precipitation_type": "비"}), [])
+        self.assertEqual(forecast_hazards({}), [])
+
+    def test_hazards_without_forecast_are_left_to_warnings_or_season(self):
+        self.assertEqual({item["code"] for item in HAZARDS if not item["forecast"]}, {"typhoon", "thaw"})
+
+
+class WeatherGuideTests(unittest.TestCase):
+    def test_sirens_keep_the_weather_phrase_and_a_readable_excerpt(self):
+        description = "'24년 11월 28일(목) 11:53경 경기 안성시 소재 공장에서 적설로 인해 자재창고 지붕이 무너지며 깔려 사망"
+        rows = [("s1", "무너짐", "경기 안성시", "제조업", date(2024, 11, 28), description)]
+
+        found = load_weather_sirens(connection_returning(rows), hazard("heavy_snow")["siren"], AS_OF)
+
+        self.assertEqual(found[0]["weather_phrase"], "적설")
+        self.assertEqual(found[0]["accident_date"], "2024-11-28")
+        self.assertEqual(found[0]["deaths"], 1)
+        self.assertTrue(found[0]["excerpt"].startswith("'24년 11월 28일"))
+
+    def test_court_news_is_not_used_as_a_weather_accident(self):
+        rows = [(1, "NAVER_NEWS", date(2026, 9, 4), "강풍에 쓰러졌나…바지선 크레인 전도 1명 사망", "https://example.com/1"),
+                (2, "NAVER_NEWS", date(2026, 9, 1), "폭염 속 숨진 노동자 사건 대표 징역형 선고", "https://example.com/2")]
+
+        found = load_weather_news(connection_returning(rows), hazard("wind")["news"], AS_OF, ("NAVER_NEWS",))
+
+        self.assertEqual([item["document_id"] for item in found], [1])
+
+    def test_guide_lists_every_hazard_and_marks_this_months_season(self):
+        guide = build_weather_guide(connection_returning([]), AS_OF)
+
+        self.assertEqual(guide["kind"], WEATHER_KIND)
+        self.assertEqual([item["code"] for item in guide["hazards"]], [item["code"] for item in HAZARDS])
+        self.assertEqual(guide["season"], ["heavy_snow", "cold"])
+        self.assertEqual(build_weather_guide(connection_returning([]), date(2026, 7, 10))["season"], ["heavy_rain", "heat"])
+        self.assertEqual(guide["hazards"][0]["warnings"], ["호우주의보", "호우경보"])
+        self.assertEqual(guide["hazards"][0]["forecast"], {"precipitation_mm": {"gte": 30}})
+
+
+if __name__ == "__main__":
+    unittest.main()

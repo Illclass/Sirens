@@ -14,13 +14,13 @@
 | 테이블 | `public.report` |
 | 행 | `report_type = 'DAILY'`, `domain_code IS NULL`, `report_date = 발행일` |
 | 열 | `body_paragraphs`(jsonb 배열) |
-| 블록 | `kind = 'AGENT_CASES'`(사고 분석 보고서 묶음), `kind = 'AGENT_OVERVIEW'`(재해 통계와 전망), 둘 다 `version = 1` |
+| 블록 | `kind = 'AGENT_CASES'`(사고 분석 보고서 묶음), `kind = 'AGENT_OVERVIEW'`(재해 통계와 전망), `kind = 'AGENT_WEATHER'`(날씨별 주의 사고·대비·관련 사고), 모두 `version = 1` |
 
 ```sql
 SELECT p.value
 FROM public.report r CROSS JOIN LATERAL jsonb_array_elements(r.body_paragraphs) AS p(value)
 WHERE r.report_type = 'DAILY' AND r.domain_code IS NULL AND r.report_date = :date
-  AND p.value->>'kind' IN ('AGENT_CASES', 'AGENT_OVERVIEW') AND p.value->>'version' = '1';
+  AND p.value->>'kind' IN ('AGENT_CASES', 'AGENT_OVERVIEW', 'AGENT_WEATHER') AND p.value->>'version' = '1';
 ```
 
 - 발행일은 KST 기준이고, 보고 대상일은 발행일 전날입니다(홈 요약과 같음).
@@ -171,7 +171,67 @@ WHERE r.report_type = 'DAILY' AND r.domain_code IS NULL AND r.report_date = :dat
 
 **크기 주의:** `data`가 약 170KB입니다(업종·지역 전체 분기 값 포함). 프론트가 쓸 그래프가 정해지면 배치에서 그 범위로 줄일 예정이니, 지금은 백엔드에서 필요한 필드만 골라 내려도 됩니다.
 
-## 4. 응답 제안
+## 4. 날씨별 주의 사고·대비·관련 사고 (`AGENT_WEATHER`)
+
+**현재 날씨는 백엔드가 기상청에서 받아 도별로 보여주고, 이 블록은 그 날씨에 붙일 내용입니다.** 배치는 날씨 종류마다 주의할 사고, 대비 문구, 관련 사고 소식을 매일 새로 만들어 둡니다(모델 없음, 숫자·판정 없음).
+
+| 날씨 정보 | 백엔드가 받는 때 | 항목 고르기 | 화면 |
+|---|---|---|---|
+| 오늘 예보(강수량·강수형태·최고/최저기온·풍속) | 새벽 한 번(05시 발표 단기예보) | 예보 값을 `forecast` 기준과 비교 | "오늘 경남 오후 비, 강원 최저 -13℃(05시 예보)" + 해당 항목 |
+| 특보(호우·대설·폭염·한파·강풍·태풍) | 30분~1시간마다 받아 캐시 | 특보 이름을 `warnings`와 맞춤, 해제되면 내림 | "경남 호우주의보(10:00 발표)" + 해당 항목 |
+
+- 화면에는 꼭 "○시 기준"을 붙여 언제 정보인지 보이게 합니다.
+- 같은 도에서 예보와 특보가 같은 항목을 가리키면 한 번만 보여줍니다.
+
+```json
+{
+  "kind": "AGENT_WEATHER", "version": 1, "as_of": "2026-12-01",
+  "season": ["heavy_snow", "cold"],
+  "hazards": [
+    {
+      "code": "heavy_snow", "name": "대설", "warnings": ["대설주의보", "대설경보"],
+      "forecast": {"precipitation_type": {"in": ["눈", "비/눈"]}}, "months": [12, 1, 2],
+      "risks": ["쌓인 눈의 무게로 창고·가설건축물 지붕 무너짐", "지붕 위 제설 중 떨어짐", "눈길·빙판 미끄러짐"],
+      "advice": ["눈이 쌓이기 전에 창고·가설건축물·비닐하우스 지붕의 하중을 확인하고, …"],
+      "sirens": [{"siren_id": "…", "accident_date": "2024-11-28", "region": "경기 안성시", "accident_type": "무너짐",
+                  "deaths": 1, "injuries": 0, "weather_phrase": "적설", "excerpt": "…적설로 인해 자재창고 지붕 구축물이 무너지며…"}],
+      "news": [{"document_id": 1, "feed": "NAVER_NEWS", "published_date": "…", "title": "…", "source_url": "…"}],
+      "press": [{"document_id": 2, "feed": "MOEL_PRESS", "published_date": "…", "title": "…", "source_url": "…"}]
+    }
+  ]
+}
+```
+
+| 필드 | 뜻 |
+|---|---|
+| `season` | 이번 달이 계절 기간인 항목 `code`. 특보가 없어도 계절 대비로 보여줄 때 씁니다(12월: 대설·한파, 7월: 호우·폭염). |
+| `hazards[].code`, `name` | `heavy_rain` 호우·장마, `typhoon` 태풍, `wind` 강풍, `heat` 폭염, `heavy_snow` 대설, `cold` 한파, `thaw` 해빙기 |
+| `hazards[].warnings` | 기상청 특보 이름. **백엔드가 받은 특보 이름을 여기에 맞춰 항목을 고릅니다.** 예: 경남 '호우주의보' → `heavy_rain`. 해빙기는 특보가 없어 빈 배열입니다. |
+| `hazards[].forecast` | 예보 값으로 이 항목을 띄울 기준. `{값 이름: {gte(이상)·lte(이하)·in(목록)}}`, 여러 값이면 모두 맞아야 함. 태풍·해빙기는 `null`(특보·계절로만) |
+| `hazards[].months` | 계절 기간(달) |
+| `risks` | 그 날씨에 주의할 사고(화면 목록) |
+| `advice` | 대비 문구 1~2문장(코드 고정, 법정 기준 숫자 포함) |
+| `sirens` | 공개 사이렌 사고 중 설명에 그 날씨가 원인으로 적힌 사고(최근 순, 최대 5건). `weather_phrase`는 원문에서 찾은 날씨 표현, `excerpt`는 그 표현이 보이는 발췌 |
+| `news` | 최근 1년 기사 중 제목에 날씨 단어와 사고 단어가 함께 있는 것(판결 기사 제외, 최대 3건) |
+| `press` | 최근 1년 고용노동부 보도자료 중 제목에 날씨 단어가 있는 것(최대 2건) |
+
+- 사이렌 사고는 원문에 날씨 원인이 적힌 것만 싣습니다. 2026-12 기준 호우 2건, 강풍 1건, 폭염 1건, 대설 2건이 있고, 태풍·한파·해빙기는 아직 없습니다. 사례가 없는 항목은 `risks`·`advice`만 보여주면 됩니다.
+- 기사는 2026년 7월부터 수집돼 있어 지금은 적습니다(과거 기사를 채우면 같은 로직으로 늘어남).
+
+**예보 기준(`forecast`)**
+
+| 항목 | 기준 | 값 이름(기상청 단기예보) |
+|---|---|---|
+| 호우·장마 | 일 강수량 30mm 이상 | `precipitation_mm`(강수량 PCP 합) |
+| 강풍 | 최대 풍속 14m/s 이상 | `wind_speed_ms`(풍속 WSD 최대) |
+| 폭염 | 최고기온 33℃ 이상 | `max_temperature_c`(TMX) |
+| 대설 | 강수형태 눈 또는 비/눈 | `precipitation_type`(PTY) |
+| 한파 | 최저기온 -12℃ 이하 | `min_temperature_c`(TMN) |
+
+비교 규칙의 참고 구현은 `app/reports/agent_weather.py`의 `forecast_hazards`입니다.
+- 화면 예: "경남 호우주의보 · 주의할 사고: 빗길 지게차 전도, 비탈면 무너짐 … · 대비: … · 관련 사고: 2026-10-24 전남 여수 빗길 지게차 깔림"
+
+## 5. 응답 제안
 
 백엔드 API 모양은 백엔드가 정하면 되고, 홈 요약과 맞춘 예시는 이렇습니다.
 
@@ -185,13 +245,14 @@ GET /api/home/agent?date=2026-11-18
   "target_date": "2026-11-17",
   "status": "ready",
   "cases": {"source_date": "2026-11-17", "groups": [...]},
-  "overview": {"as_of": "2026-11-18", "analysis": {...}, "data": {...}, "evidence": {...}}
+  "overview": {"as_of": "2026-11-18", "analysis": {...}, "data": {...}, "evidence": {...}},
+  "weather": {"season": ["heavy_snow", "cold"], "hazards": [...]}
 }
 ```
 
 - `status`: DAILY 행이 없으면 `preparing`, 있으면 `ready`. 블록이 없는 쪽은 `null`로 내려주세요.
 - 보고서 한 건이 근거 포함 10~15KB, 하루 묶음이 약 120KB입니다. 첫 화면을 가볍게 하려면 목록(유형·사고 요약)과 보고서 상세를 나눠도 됩니다. 이 경우 상세는 `siren_id`로 같은 블록 안에서 찾으면 됩니다.
 
-## 5. 바뀔 수 있는 것
+## 6. 바뀔 수 있는 것
 - 프론트 화면 구성이 정해지면 `data` 범위와 묶음 구조(유형별 묶음 ↔ 단순 목록)를 맞춥니다. 구조가 바뀌면 `version`을 올립니다.
 - 독립 사고 기사(사이렌에 없는 사고)는 다음 단계에서 추가합니다. 그때 사고 항목에 `document_id`와 출처 구분 필드가 생깁니다.

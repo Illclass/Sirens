@@ -12,6 +12,7 @@ from openai import APITimeoutError
 from app.reports import agent_briefing
 from app.reports.agent_briefing import (AGENT_FILE, CASES_KIND, OVERVIEW_KIND, agent_blocks, build_agent_briefing,
                                         overview_key)
+from app.reports.agent_weather import WEATHER_KIND
 from app.reports.store import store_daily_report
 from tests.unit.test_report_sections import shared_bundle
 
@@ -38,6 +39,7 @@ class Briefing:
         # timeouts: {사이렌 ID: 시간 초과로 실패할 횟수}
         self.timeouts = dict(timeouts or {})
         self.calls = []
+        self.weather_calls = 0
 
     def write_case(self, case, statistics):
         self.calls.append(case["siren_id"])
@@ -47,6 +49,12 @@ class Briefing:
             self.timeouts[case["siren_id"]] -= 1
             raise APITimeoutError(request=httpx.Request("POST", "https://api.openai.com"))
         return written(case, statistics)
+
+    def write_weather(self, connection, as_of):
+        self.weather_calls += 1
+        if "weather" in self.fail:
+            raise ValueError("날씨 조회 실패")
+        return {"kind": WEATHER_KIND, "version": 1, "as_of": as_of.isoformat(), "season": [], "hazards": []}
 
     def write_overview(self, statistics):
         self.calls.append("overview")
@@ -61,7 +69,8 @@ class Briefing:
                 patch.object(agent_briefing, "build_statistics", return_value=self.statistics), \
                 patch.object(agent_briefing, "load_new_sirens", return_value=self.sirens):
             return build_agent_briefing(MagicMock(), as_of=AS_OF, write_case=self.write_case,
-                                        write_overview=self.write_overview, previous_file=previous_file, workers=2)
+                                        write_overview=self.write_overview, previous_file=previous_file, workers=2,
+                                        write_weather=self.write_weather)
 
 
 class AgentBriefingTests(unittest.TestCase):
@@ -75,7 +84,7 @@ class AgentBriefingTests(unittest.TestCase):
         self.assertEqual(cases["groups"][0]["cases"][0]["accident_date"], "2026-11-16")
         # 패턴 계산 원본은 화면값에 싣지 않습니다.
         self.assertNotIn("patterns", cases["groups"][0]["cases"][0])
-        self.assertEqual(result["sources"], {"overview": "new", "cases": "new"})
+        self.assertEqual(result["sources"], {"overview": "new", "weather": "new", "cases": "new"})
         self.assertEqual(result["new_cases"], 3)
 
     def test_day_without_new_sirens_repeats_the_previous_bundle(self):
@@ -159,10 +168,26 @@ class AgentBriefingTests(unittest.TestCase):
         self.assertEqual(result["blocks"]["overview"]["fingerprint"], "old")
         self.assertIn("overview", result["errors"])
 
+    def test_weather_guide_is_rebuilt_daily_without_the_model(self):
+        briefing = Briefing([], {OVERVIEW_KIND: {"kind": OVERVIEW_KIND, "version": 1, **overview_key(STATISTICS, AS_OF)}})
+        result = briefing.run()
+
+        self.assertEqual(briefing.weather_calls, 1)
+        self.assertEqual(briefing.calls, [])
+        self.assertEqual((result["blocks"]["weather"]["kind"], result["sources"]["weather"]), (WEATHER_KIND, "new"))
+
+    def test_weather_failure_keeps_the_previous_guide(self):
+        old = {"kind": WEATHER_KIND, "version": 1, "as_of": "2026-11-17", "season": [], "hazards": []}
+        result = Briefing([], {WEATHER_KIND: old}, fail={"weather"}).run()
+
+        self.assertEqual(result["blocks"]["weather"], old)
+        self.assertEqual(result["sources"]["weather"], "previous")
+        self.assertIn("weather", result["errors"])
+
     def test_blocks_are_attached_only_for_the_same_target_date(self):
         result = Briefing([siren("a")]).run()
 
-        self.assertEqual([block["kind"] for block in agent_blocks(result, "2026-11-17")], [CASES_KIND, OVERVIEW_KIND])
+        self.assertEqual([block["kind"] for block in agent_blocks(result, "2026-11-17")], [CASES_KIND, OVERVIEW_KIND, WEATHER_KIND])
         self.assertEqual(agent_blocks(result, "2026-11-16"), [])
         self.assertEqual(agent_blocks(None, "2026-11-17"), [])
 
