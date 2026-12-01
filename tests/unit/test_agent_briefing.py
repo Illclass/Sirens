@@ -286,6 +286,36 @@ class AgentBriefingTests(unittest.TestCase):
         self.assertEqual(params[3], date(2026, 11, 18) - timedelta(days=LOOKBACK_DAYS))
         self.assertEqual(found, {CASES_KIND: {"kind": CASES_KIND, "source_date": "2026-11-13"}})
 
+    def test_forecast_is_fetched_before_the_db_connection_and_weather_counts_as_work(self):
+        from contextlib import contextmanager
+        from scripts.reports import run_daily
+
+        order = []
+
+        @contextmanager
+        def connect(url):
+            order.append("db")
+            yield MagicMock()
+
+        def forecast(as_of):
+            order.append("forecast")
+            return None
+
+        def build(connection, **options):
+            options["write_weather"](connection, AS_OF)
+            return {"target_date": "2026-11-17", "as_of": "2026-11-18", "new_cases": 0, "errors": {},
+                    "blocks": {"cases": None, "overview": None, "weather": None},
+                    "sources": {"cases": "previous", "overview": "previous", "weather": "new"}}
+
+        with tempfile.TemporaryDirectory() as name, patch.object(run_daily, "connect_read_only", connect), \
+                patch.object(run_daily, "build_agent_briefing", side_effect=build), \
+                patch.object(run_daily, "build_weather_guide", return_value={}):
+            status, _ = run_daily.write_agent_briefing(Path(name), AS_OF, "m", 2, "postgresql://test",
+                                                       forecast_fetcher=forecast)
+
+        self.assertEqual(order, ["forecast", "db"])
+        self.assertEqual(status, "done")
+
     def test_store_puts_agent_blocks_in_the_daily_report_only(self):
         bundle = shared_bundle()
 

@@ -1,6 +1,7 @@
 """보도자료 수집 → 구조화 → 청킹 → 임베딩 → DB 적재를 실행"""
 import argparse
 import json
+from datetime import date
 from pathlib import Path
 
 from app.collectors.moel.state import collection_lock, load_state, save_state
@@ -148,7 +149,8 @@ def main(argv=None):
     parser.add_argument("--skip-collection", action="store_true", help="수집 없이 저장된 자료부터 처리")
     parser.add_argument("--max-embeddings", type=int, help="임베딩 API 호출 한도, 0이면 캐시만 사용")
     parser.add_argument("--force", action="store_true", help="완료 건도 명시적으로 재검증·재적재")
-    parser.add_argument("--since", help="과거 수집: 이 날짜(YYYY-MM-DD) 글까지 목록을 내려가며 받지 않은 글을 받습니다")
+    parser.add_argument("--since", type=lambda value: date.fromisoformat(value).isoformat(),
+                        help="과거 수집: 이 날짜(YYYY-MM-DD) 글까지 목록을 내려가며 받지 않은 글을 받습니다")
 
     args = parser.parse_args(argv)
 

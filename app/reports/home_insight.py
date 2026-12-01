@@ -36,6 +36,8 @@ MIN_SAME_WORK = 2
 PENALTY_DAYS = 90
 MIN_PENALTY_BASE = 5
 ORDER = ("weekly_rise", "cluster", "link", "penalty", "season")
+# 보도자료 제목의 사고 유형 단어('충돌', '전도' 등)는 사고 말고도 쓰여, 사고 문맥 단어가 함께 있을 때만 연결합니다.
+PRESS_CONTEXT = re.compile(r"사고|재해|사망|예방|안전|위험|중대재해")
 
 
 def _today(evidence, target, feeds):
@@ -128,6 +130,9 @@ def link(evidence, target):
 
     for press in _today(evidence, target, (PRESS_FEED,)):
         title = press.get("title") or ""
+
+        if not PRESS_CONTEXT.search(title):
+            continue
 
         for kind, count in kinds.most_common():
             pattern = TYPE_WORDS.get(kind)

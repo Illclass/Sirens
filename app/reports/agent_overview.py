@@ -314,18 +314,6 @@ def overview_data(statistics, as_of):
     }
 
 
-def _contributions(statistics, limit=5):
-    """올해 전체 증감에 크게 기여한 업종×유형 조합입니다(증감 절댓값 순)."""
-
-    found = []
-
-    for scope in ("construction", "manufacturing", "other"):
-        label = SCOPES[scope] if scope != "other" else "그 밖의 업종"
-        found += [(label, item["name"], item["year_to_date"]) for item in statistics["accident_types"][scope]
-                  if item["year_to_date"] and item["year_to_date"]["change"]]
-
-    return sorted(found, key=lambda entry: -abs(entry[2]["change"]))[:limit]
-
 
 def _driver_phrase(parts, change):
     """건수·규모 분해를 한 구절로 바꿉니다."""

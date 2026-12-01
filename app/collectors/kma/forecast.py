@@ -3,6 +3,8 @@
 - 도마다 도청 소재지 한 지점의 격자(nx, ny)를 씁니다. 위경도를 기상청 격자로 바꾸는 식은 기상청 공개 변환식입니다.
 - 새벽 05시 발표분(05:10경 제공)을 씁니다. 그보다 이르면 전날 23시 발표분을 씁니다(둘 다 오늘 예보 포함).
 - 하루 값으로 묶습니다: 강수량 합(PCP), 강수형태(PTY: 눈·비/눈·비), 최고·최저기온(TMX·TMN, 없으면 TMP 최대·최소), 최대 풍속(WSD).
+- 05시 발표분에는 오늘 최저기온(TMN, 06시)이 없어 같은 날 02시 발표분의 TMN을 함께 씁니다. 06시 이후 기온만으로
+  최저를 잡으면 새벽 최저를 놓쳐 한파를 덜 잡습니다.
 - 키는 .env의 KMA_SERVICE_KEY(공공데이터포털 '디코딩' 인증키)입니다. 없으면 조회하지 않습니다.
 """
 import math
@@ -77,6 +79,21 @@ def precipitation_mm(value):
     return float(number.group(0)) if number else 0.0
 
 
+def morning_low(items, day):
+    """그날 TMN(일 최저기온)입니다. 없으면 None입니다."""
+
+    target = day.strftime("%Y%m%d")
+
+    for item in items:
+        if item.get("category") == "TMN" and item.get("fcstDate") == target:
+            try:
+                return float(item["fcstValue"])
+            except (TypeError, ValueError):
+                return None
+
+    return None
+
+
 def daily_values(items, day):
     """한 지점의 예보 항목에서 그날 하루 값을 묶습니다. 그날 항목이 없으면 None입니다."""
 
@@ -145,10 +162,22 @@ def today_forecast(as_of, *, now=None, key=None, fetch=fetch_items):
     for province, (point, latitude, longitude) in PROVINCE_POINTS.items():
         nx, ny = grid(latitude, longitude)
         try:
-            values = daily_values(fetch(key, nx, ny, base_date, base_hour), as_of)
+            items = fetch(key, nx, ny, base_date, base_hour)
+            values = daily_values(items, as_of)
         except (requests.RequestException, KeyError, TypeError, ValueError) as error:
             errors[province] = type(error).__name__
             continue
+
+        if values is not None and morning_low(items, as_of) is None and base_hour == "0500":
+            # 05시 발표분에 없는 오늘 TMN을 02시 발표분에서 가져옵니다. 실패하면 06시 이후 기온 최저를 그대로 씁니다.
+            try:
+                low = morning_low(fetch(key, nx, ny, base_date, "0200"), as_of)
+            except (requests.RequestException, KeyError, TypeError, ValueError):
+                low = None
+
+            if low is not None:
+                values["min_temperature_c"] = min(low, values["min_temperature_c"]) \
+                    if values["min_temperature_c"] is not None else low
 
         if values is not None:
             provinces.append({"province": province, "point": point, "values": values})

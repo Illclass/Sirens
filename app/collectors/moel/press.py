@@ -155,6 +155,7 @@ def iter_press_pages(known_ids=None, max_pages=None, *, since=None, skip_ids=())
         page_ids = set()
         skipped = 0
         older = 0
+        dated = 0
 
         for index, row in enumerate(rows, start=1):
             link = row.find("a", href=True)
@@ -171,6 +172,7 @@ def iter_press_pages(known_ids=None, max_pages=None, *, since=None, skip_ids=())
 
             if since is not None:
                 day = list_date(row)
+                dated += day is not None
 
                 # 과거 수집은 기간 밖 행과 이미 받은 글의 상세 페이지를 받지 않습니다.
                 if day is not None and day < since:
@@ -199,8 +201,9 @@ def iter_press_pages(known_ids=None, max_pages=None, *, since=None, skip_ids=())
         yield articles, failures
 
         if since is not None:
-            # 이 페이지가 모두 기간 밖이면(목록은 최신순) 더 내려가지 않습니다.
-            if rows and older == len(rows):
+            # 등록일을 읽은 이 페이지의 새 행이 모두 기간 밖이면(목록은 최신순) 더 내려가지 않습니다.
+            # 앞 페이지에서 본 중복 행과 등록일을 못 읽은 행은 판단에서 뺍니다.
+            if dated and older == dated:
                 return
         elif page >= MIN_PAGES and page_ids and page_ids.issubset(known_ids):
             return

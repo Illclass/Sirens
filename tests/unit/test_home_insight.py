@@ -54,6 +54,12 @@ class InsightTests(unittest.TestCase):
         del evidence["d1"]
         self.assertIsNone(insight.link(evidence, TARGET))
 
+    def test_link_ignores_press_titles_without_accident_context(self):
+        evidence = dict([siren("s1", "부딪힘", "후진 차량에 부딪힘")])
+        evidence["d1"] = {"feed": "MOEL_PRESS", "published_date": "2026-11-17", "title": "노사 충돌 최소화를 위한 대화 지원"}
+
+        self.assertIsNone(insight.link(evidence, TARGET))
+
     def test_penalty_trend_needs_a_court_verdict_today_and_enough_history(self):
         today = {"v1": {"feed": "NEWS_VERDICT", "published_date": "2026-11-17",
                         "verdict_news": {"stage": "1심", "defendants": [{"outcome": "징역 1년"}]}}}

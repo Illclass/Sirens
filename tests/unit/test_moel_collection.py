@@ -463,6 +463,33 @@ class MoelCollectionTests(unittest.TestCase):
         self.assertEqual(fetch.call_count, 3)
         self.assertEqual(failures, [])
 
+    def test_backfill_stops_even_when_a_page_repeats_a_post_or_lacks_a_date(self):
+        def dated(rows, next_page=None):
+            body = "".join(f'<tr><td>1</td><td><a href="enewsView.do?news_seq={value}">안내</a></td>'
+                           f'<td></td><td>{day}</td></tr>' for value, day in rows)
+            link = f'<a href="?pageIndex={next_page}">다음</a>' if next_page else ""
+            return f"<table><tbody>{body}</tbody></table>{link}"
+
+        pages = [
+            dated([("105", "2026.11.17"), ("104", "2026.11.16")], 2),
+            # 앞 페이지 글(104)이 다시 나오고, 등록일 없는 행이 섞였지만 새로 읽은 날짜는 모두 기간 밖입니다.
+            dated([("104", "2026.11.16"), ("103", "2026.11.01"), ("102", "")], 3),
+            dated([("101", "2026.10.30")]),
+        ]
+
+        with patch.object(press, "fetch_html", side_effect=pages) as fetch:
+            with patch.object(press, "collect_press_detail", side_effect=lambda url, title, date:
+                              article(press.get_id(url, "news_seq"))):
+                list(press.iter_press_pages(since="2026-11-10", skip_ids={"104"}))
+
+        self.assertEqual(fetch.call_count, 2)
+
+    def test_press_run_rejects_a_malformed_since_date(self):
+        from scripts.moel.press import run as press_run
+
+        with self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()):
+            press_run.main(["--since", "2026-13-01"])
+
     def test_backfill_cli_keeps_the_incremental_checkpoint(self):
         state.save_state(self.state_path, {"_scan": {"known_ids": ["104"]}, "104": {"status": "completed"}})
         pages = [listing(["106", "104"])]

@@ -70,6 +70,22 @@ class ForecastTests(unittest.TestCase):
         self.assertEqual(len(result["provinces"]), 16)
         self.assertEqual(result["provinces"][0]["values"]["min_temperature_c"], -12.5)
 
+    def test_morning_release_takes_todays_low_from_the_two_oclock_release(self):
+        now = datetime(2026, 12, 1, 6, 0, tzinfo=KST)
+        calls = []
+
+        def fetch(key, nx, ny, base_date, base_hour):
+            calls.append(base_hour)
+            if base_hour == "0500":
+                # 05시 발표분은 06시부터라 오늘 TMN이 없고, 06시 이후 기온 최저는 -9℃입니다.
+                return [item("TMP", "-9", hour="0600"), item("TMX", "1.0", hour="1500")]
+            return [item("TMN", "-13.0", hour="0600")]
+
+        result = today_forecast(TODAY, now=now, key="k", fetch=fetch)
+
+        self.assertEqual(result["provinces"][0]["values"]["min_temperature_c"], -13.0)
+        self.assertEqual(calls.count("0200"), 17)
+
 
 if __name__ == "__main__":
     unittest.main()

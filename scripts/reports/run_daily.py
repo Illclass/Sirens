@@ -39,6 +39,8 @@ from app.agents.daily import _connect as connect_read_only
 from app.reports.agent_briefing import AGENT_FILE, build_agent_briefing, read_agent_file
 from app.reports.agent_generation import build_case_report
 from app.reports.agent_overview import build_overview
+from app.reports.agent_weather import build_weather_guide
+from app.collectors.kma.forecast import today_forecast
 from app.reports.analyses import add_impact_references, attach_analyses
 from app.reports.evidence import load_routing
 from app.reports.home_generation import fallback_issues, generate_home_summary, home_source
@@ -256,7 +258,18 @@ def write_home_summary(folder, evidence, report, model):
         path.unlink(missing_ok=True)
         return "failed", {"error": f"{type(error).__name__}: {error}"}
 
-    if previous and previous.get("source") == source and (previous.get("generated") or not source["issues"]):
+    def without_insight(value):
+        return {key: item for key, item in (value or {}).items() if key != "insight"}
+
+    # 인사이트는 DB 상태(늦게 들어온 사이렌, 연결 실패)에 따라 달라질 수 있어 재사용 판단에서 빼고,
+    # 모델이 쓴 이슈 문장은 그대로 두면서 인사이트만 새 값으로 바꿉니다.
+    if previous and without_insight(previous.get("source")) == without_insight(source) \
+            and (previous.get("generated") or not source["issues"]):
+        if previous["source"].get("insight") != source.get("insight"):
+            previous["source"]["insight"] = source.get("insight")
+            temporary = path.with_suffix(".json.tmp")
+            temporary.write_text(json.dumps(previous, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+            temporary.replace(path)
         return "reused", {"output": str(path)}
 
     try:
@@ -274,7 +287,7 @@ def write_home_summary(folder, evidence, report, model):
 
 
 def write_agent_briefing(folder, report_date, model, workers, database_url=None, *, case_writer=build_case_report,
-                         overview_writer=build_overview):
+                         overview_writer=build_overview, forecast_fetcher=today_forecast):
     """에이전트 브리핑(사고 분석 보고서 묶음, 재해 통계와 전망)을 실행 폴더에 둡니다.
 
     사고마다 별도 읽기 전용 연결로 병렬 실행합니다. 일부만 실패하면 성공한 것만 저장하고 상태를 failed로 남겨,
@@ -293,11 +306,23 @@ def write_agent_briefing(folder, report_date, model, workers, database_url=None,
         with connect_read_only(database_url) as connection:
             return case_writer(connection, case, statistics, model=model, as_of=report_date)
 
+    # 기상청 조회(17개 시도, 느리면 수 분)는 DB 연결을 열기 전에 끝내 연결을 오래 붙잡지 않게 합니다.
+    try:
+        forecast, forecast_error = forecast_fetcher(report_date), None
+    except Exception as error:  # noqa: BLE001 - 날씨 블록 안에서 today_error로 남깁니다.
+        forecast, forecast_error = None, error
+
+    def cached_forecast(as_of):
+        if forecast_error is not None:
+            raise forecast_error
+        return forecast
+
     try:
         with connect_read_only(database_url) as connection:
             result = build_agent_briefing(
                 connection, as_of=report_date, write_case=write_case, previous_file=previous, workers=workers,
-                write_overview=lambda statistics: overview_writer(connection, statistics, report_date, model=model))
+                write_overview=lambda statistics: overview_writer(connection, statistics, report_date, model=model),
+                write_weather=lambda connection, as_of: build_weather_guide(connection, as_of, forecast=cached_forecast))
     except Exception as error:  # noqa: BLE001 - 부가 단계라 어떤 오류도 PDF·DB 적재를 멈추지 않게 합니다.
         return "failed", {"error": f"{type(error).__name__}: {error}"}
 
@@ -314,7 +339,8 @@ def write_agent_briefing(folder, report_date, model, workers, database_url=None,
         return "failed", {**detail, "errors": len(result["errors"]), "error_types": types,
                           "error_details": result["errors"]}
 
-    reused = result["sources"]["cases"] != "new" and result["sources"]["overview"] != "new"
+    # 날씨 블록을 새로 만들었으면(기상청 조회 포함) 재사용이 아니라 실행한 것으로 기록합니다.
+    reused = all(result["sources"].get(name) != "new" for name in ("cases", "overview", "weather"))
     return "reused" if reused else "done", detail
 
 

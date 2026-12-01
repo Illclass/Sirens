@@ -130,6 +130,20 @@ class HomeBatchTests(unittest.TestCase):
 
         self.assertEqual((first[0], again[0]), ("done", "reused"))
 
+    def test_changed_insight_alone_reuses_issue_sentences_and_updates_the_insight(self):
+        result = {"source": self.source, "model": "m", "issues": fallback_issues(self.source), "generated": True}
+        insights = iter([None, {"kind": "cluster", "text": "오늘 사이렌 3건 중 3건이 끼임이었다.", "facts": {}}])
+        original = run_daily.home_insight_for
+        run_daily.home_insight_for = lambda payload, source: next(insights)
+        self.addCleanup(setattr, run_daily, "home_insight_for", original)
+
+        first = self.write(lambda source, model: {**result, "source": source})
+        again = self.write(lambda source, model: self.fail("이슈 문장을 다시 쓰면 안 됩니다."))
+
+        saved = json.loads((self.folder / HOME_SUMMARY_FILE).read_text(encoding="utf-8"))
+        self.assertEqual((first[0], again[0]), ("done", "reused"))
+        self.assertEqual(saved["source"]["insight"]["kind"], "cluster")
+
     def test_model_failure_saves_the_fallback_and_retries_next_run(self):
         stale = {"source": {**self.source, "issues": []}, "model": "m", "issues": [], "generated": True}
         (self.folder / HOME_SUMMARY_FILE).write_text(json.dumps(stale), encoding="utf-8")
