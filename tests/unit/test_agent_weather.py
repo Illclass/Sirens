@@ -35,6 +35,8 @@ class WeatherPatternTests(unittest.TestCase):
     def test_every_hazard_has_risks_advice_and_patterns(self):
         for item in HAZARDS:
             self.assertTrue(item["risks"] and item["advice"] and item["siren"] and item["news"], item["code"])
+            # 대비 문구는 화면에 그대로 나가므로 존댓말로 끝납니다.
+            self.assertTrue(all(text.endswith("니다.") for text in item["advice"]), item["code"])
 
 
 class ForecastTests(unittest.TestCase):
