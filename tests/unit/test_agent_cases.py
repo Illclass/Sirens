@@ -60,10 +60,10 @@ class CaseSelectionTests(unittest.TestCase):
 
     def test_groups_order_by_count_then_deaths_and_cases_by_severity_then_recency(self):
         groups = order_cases([
-            siren(1, "끼임", "작업자 2명이 숨졌다.", date(2026, 11, 10)),
-            siren(2, "떨어짐", "떨어져 사망했다.", date(2026, 11, 11)),
-            siren(3, "떨어짐", "떨어져 사망했다.", date(2026, 11, 13)),
-            siren(4, "떨어짐", "작업자 1명이 다쳤다.", date(2026, 11, 14)),
+            siren(1, "끼임", "작업자 2명이 숨졌습니다.", date(2026, 11, 10)),
+            siren(2, "떨어짐", "떨어져 사망했습니다.", date(2026, 11, 11)),
+            siren(3, "떨어짐", "떨어져 사망했습니다.", date(2026, 11, 13)),
+            siren(4, "떨어짐", "작업자 1명이 다쳤습니다.", date(2026, 11, 14)),
         ])
 
         self.assertEqual([group["accident_type"] for group in groups], ["떨어짐", "끼임"])
@@ -76,9 +76,9 @@ class CaseReportTests(unittest.TestCase):
     def test_rejected_summary_uses_current_siren_text_and_keeps_its_evidence(self):
         source = investigation()
         source["trace"]["evidence"].append(
-            {"evidence_id": "news:1", "kind": "news", "title": "보도", "text": "비계에서 떨어졌다."}
+            {"evidence_id": "news:1", "kind": "news", "title": "보도", "text": "비계에서 떨어졌습니다."}
         )
-        rejected = report(summary=[finding("11월 13일 비계에서 떨어졌다.", "news:1")])
+        rejected = report(summary=[finding("11월 13일 비계에서 떨어졌습니다.", "news:1")])
         client = client_returning(rejected, rejected, fallback_headline=[finding("비계 작업 — 난간 점검", "case:1")])
 
         result = write_case_report(source, client=client, model="gpt-test")
@@ -94,10 +94,10 @@ class CaseReportTests(unittest.TestCase):
         section = type_section(stats, "떨어짐", "제조업", date(2026, 11, 18))
 
         # 떨어짐 45명 / 전체 120명 = 38%, 유형 중 1위. 제조업 행은 데이터에 없어 업종 문장은 생략됩니다.
-        self.assertEqual(section["lines"][0], "떨어짐 사고사망은 2026년 1~9월 45명으로 전체 120명의 38%이며, 사고 유형 중 가장 많다.")
+        self.assertEqual(section["lines"][0], "떨어짐 사고사망은 2026년 1~9월 45명으로 전체 120명의 38%이며, 사고 유형 중 가장 많습니다.")
         self.assertEqual((section["scope"], section["scope_label"]), ("manufacturing", "제조업"))
         self.assertIn("올해 남은 10~12월에", section["lines"][-1])
-        self.assertIn("지금(10~12월)은 예년 연간 사망의 25.0%가 발생한 시기다.", section["lines"][-1])
+        self.assertIn("지금(10~12월)은 예년 연간 사망의 25.0%가 발생한 시기입니다.", section["lines"][-1])
         self.assertEqual(len(section["chart"]["all"]), 19)
         self.assertIsNone(type_section(stats, None))
         self.assertIsNone(type_section(stats, "없는 유형"))
@@ -108,7 +108,7 @@ class CaseReportTests(unittest.TestCase):
 
         section = type_section(build_statistics(rows), "산소결핍", as_of=date(2026, 11, 18))
 
-        self.assertEqual(section["lines"][0], "산소결핍 사고사망은 2026년 1~9월 0명이다.")
+        self.assertEqual(section["lines"][0], "산소결핍 사고사망은 2026년 1~9월 0명입니다.")
         self.assertTrue(section["chart"]["all"])
 
     def test_type_section_compares_the_accident_industry(self):
@@ -116,7 +116,7 @@ class CaseReportTests(unittest.TestCase):
 
         section = type_section(build_statistics(rows), "떨어짐", "건설업", date(2026, 11, 18))
 
-        self.assertIn("건설업의 떨어짐 사고사망은 10명으로 전년 같은 기간 15명보다 5명(-33.3%) 줄었다.", section["lines"])
+        self.assertIn("건설업의 떨어짐 사고사망은 10명으로 전년 같은 기간 15명보다 5명(-33.3%) 줄었습니다.", section["lines"])
 
     def test_type_section_skips_the_industry_line_when_industry_is_unknown(self):
         rows = dataset() + cumulative("떨어짐", {2025: [5, 5, 5, 5], 2026: [3, 3, 4]}, scope="other")
@@ -149,21 +149,21 @@ class CaseReportTests(unittest.TestCase):
         for headline in ("지붕 채광창을 밟고 떨어진 사고가 김해에서도 발생", "비계 해체 중 추락이 마포에서도 발생",
                          "서울 비계 해체 중 추락"):
             self.assertIsNone(reason("headline", headline))
-        self.assertIn("당부", reason("findings", "사다리 사고는 11건이다. 작업발판 확보를 점검해야 한다."))
-        self.assertIn("당부", reason("findings", "보호구 요인은 28건이다. 안전대 체결 상태가 핵심 항목이다."))
-        self.assertIsNone(reason("findings", "사다리 사고는 11건이다. 모두 1~2m 높이의 이동식 사다리였다."))
+        self.assertIn("당부", reason("findings", "사다리 사고는 11건입니다. 작업발판 확보를 점검해야 합니다."))
+        self.assertIn("당부", reason("findings", "보호구 요인은 28건입니다. 안전대 체결 상태가 핵심 항목입니다."))
+        self.assertIsNone(reason("findings", "사다리 사고는 11건입니다. 모두 1~2m 높이의 이동식 사다리였습니다."))
         # 다른 칸의 할 일 문장은 막지 않습니다.
-        self.assertIsNone(reason("checklist", "작업 전 점검표의 안전대 항목을 현장과 대조해 확인한다."))
-        self.assertIn("판정 줄", reason("findings", "비계 사고는 18건으로 반복되는 유형으로 분류됐다."))
+        self.assertIsNone(reason("checklist", "작업 전 점검표의 안전대 항목을 현장과 대조해 확인합니다."))
+        self.assertIn("판정 줄", reason("findings", "비계 사고는 18건으로 반복되는 유형으로 분류됐습니다."))
 
     def test_report_keeps_only_sentences_backed_by_cited_evidence(self):
         good = report(
-            headline=[finding("비계 추락이 반복된다.", "case:1")],
-            summary=[finding("11월 13일 비계에서 떨어져 1명이 사망했다.", "siren:s1")],
-            causes=[finding("부산 사례는 비계 단부에서 안전난간이 없어 떨어졌다.", "case:1")],
+            headline=[finding("비계 추락이 반복됩니다.", "case:1")],
+            summary=[finding("11월 13일 비계에서 떨어져 1명이 사망했습니다.", "siren:s1")],
+            causes=[finding("부산 사례는 비계 단부에서 안전난간이 없어 떨어졌습니다.", "case:1")],
             # 근거에 없는 숫자(3명)는 검사에서 빠져야 합니다.
-            legal=[finding("같은 유형 사고로 3명이 숨졌다.", "case:1")],
-            checklist=[finding("비계 안전난간 설치 여부를 점검한다.", "case:1")])
+            legal=[finding("같은 유형 사고로 3명이 숨졌습니다.", "case:1")],
+            checklist=[finding("비계 안전난간 설치 여부를 점검합니다.", "case:1")])
 
         written = write_case_report(investigation(), client=client_returning(good, good), model="gpt-test")
 
@@ -188,8 +188,8 @@ class CaseReportTests(unittest.TestCase):
                                           "measure_points": [{"title": "안전난간 설치", "detail": ""}],
                                           "business_size_text": None, "same_work": True}]},
         }
-        cited = report(findings=[finding("최근 1년 비계 추락 17건은 모두 건설업이었다.", "pattern:sirens")],
-                       causes=[finding("이동식비계 보수 중 안전난간이 없어 떨어졌다.", "case:1")])
+        cited = report(findings=[finding("최근 1년 비계 추락 17건은 모두 건설업이었습니다.", "pattern:sirens")],
+                       causes=[finding("이동식비계 보수 중 안전난간이 없어 떨어졌습니다.", "case:1")])
 
         written = write_case_report(investigation(), patterns=patterns, client=client_returning(cited), model="gpt-test")
 
@@ -212,9 +212,9 @@ class CaseReportTests(unittest.TestCase):
         self.assertTrue(written["statistics"]["lines"])
 
     def test_empty_advice_and_speculative_causes_are_rewritten_or_dropped(self):
-        weak = report(findings=[finding("전체 통계 감소와 별개로 추락 위험을 관리해야 한다.", "case:1")],
-                      causes=[finding("난간이 없었을 가능성이 있다. 관리가 부족했을 가능성도 있다.", "case:1")])
-        last_only = report(causes=[finding("부산 사례는 안전난간이 없어 떨어졌다. 이번 사고도 난간이 없었을 가능성이 있다.",
+        weak = report(findings=[finding("전체 통계 감소와 별개로 추락 위험을 관리해야 합니다.", "case:1")],
+                      causes=[finding("난간이 없었을 가능성이 있습니다. 관리가 부족했을 가능성도 있습니다.", "case:1")])
+        last_only = report(causes=[finding("부산 사례는 안전난간이 없어 떨어졌습니다. 이번 사고도 난간이 없었을 가능성이 있습니다.",
                                            "case:1")],
                            headline=[finding("옥상 추락 1건, 기타업 13건", "siren:s1")])
 
@@ -231,7 +231,7 @@ class CaseReportTests(unittest.TestCase):
         self.assertIn("건수가 여러 개", kept["dropped"][0]["reason"])
 
     def test_internal_judgment_words_do_not_reach_the_report(self):
-        leaked = report(findings=[finding("비계 사고 판정은 반복이다.", "case:1")])
+        leaked = report(findings=[finding("비계 사고 판정은 반복입니다.", "case:1")])
 
         written = write_case_report(investigation(), client=client_returning(leaked, leaked), model="gpt-test")
 
@@ -239,7 +239,7 @@ class CaseReportTests(unittest.TestCase):
         self.assertIn("판정", written["dropped"][0]["reason"])
 
     def test_headline_that_repeats_the_summary_is_rewritten_or_dropped(self):
-        summary_like = report(headline=[finding("11월 13일 비계에서 작업자가 사망했다.", "siren:s1")])
+        summary_like = report(headline=[finding("11월 13일 비계에서 작업자가 사망했습니다.", "siren:s1")])
 
         written = write_case_report(investigation(), client=client_returning(summary_like, summary_like),
                                     model="gpt-test")
@@ -260,7 +260,7 @@ class CaseReportTests(unittest.TestCase):
                                            model="gpt-test")["headline_mode"], "risk")
 
     def test_time_band_headline_is_allowed_but_clock_time_is_not(self):
-        band = report(headline=[finding("비계 추락은 오전에 몰렸고 이번은 11~13시다.", "siren:s1")])
+        band = report(headline=[finding("비계 추락은 오전에 몰렸고 이번은 11~13시입니다.", "siren:s1")])
         clock = report(headline=[finding("11시 13분 비계 추락", "siren:s1")])
 
         written = write_case_report(investigation(), client=client_returning(band), model="gpt-test")
@@ -276,7 +276,7 @@ class CaseReportTests(unittest.TestCase):
                                   {"content_id": 1, "accident_date": date(2023, 9, 1), "industry_name": "건설업",
                                    "accident_summary": "보수 중 추락", "cause_points": [], "measure_points": [],
                                    "same_work": False}]}}
-        cited = report(causes=[finding("안전난간 미설치가 원인이었다.", "case:1")])
+        cited = report(causes=[finding("안전난간 미설치가 원인이었습니다.", "case:1")])
 
         written = write_case_report(investigation(), patterns=patterns, client=client_returning(cited), model="gpt-test")
 
@@ -305,8 +305,8 @@ class CaseReportTests(unittest.TestCase):
         self.assertFalse(type_section(stats, "떨어짐", "제조업", date(2026, 11, 18))["severe"])
 
     def test_unknown_evidence_ids_are_stripped_when_other_evidence_remains(self):
-        mixed = report(prevention=[finding("비계 단부에 안전난간을 설치한다.", "case:1", "law:없는근거")],
-                       legal=[finding("규칙 제14조는 낙하물 방지를 정한다.", "law:없는근거")])
+        mixed = report(prevention=[finding("비계 단부에 안전난간을 설치합니다.", "case:1", "law:없는근거")],
+                       legal=[finding("규칙 제14조는 낙하물 방지를 정합니다.", "law:없는근거")])
 
         written = write_case_report(investigation(), client=client_returning(mixed, mixed), model="gpt-test")
 
@@ -314,7 +314,7 @@ class CaseReportTests(unittest.TestCase):
         self.assertEqual(written["report"]["legal"], [])
 
     def test_small_sample_statements_are_not_findings(self):
-        small = report(findings=[finding("굴착기 관련 사례 수가 적어 반복 요인으로 설명하기 어렵다.", "case:1")])
+        small = report(findings=[finding("굴착기 관련 사례 수가 적어 반복 요인으로 설명하기 어렵습니다.", "case:1")])
 
         written = write_case_report(investigation(), client=client_returning(small, small), model="gpt-test")
 
@@ -326,8 +326,8 @@ class CaseReportTests(unittest.TestCase):
                      "text": "부산 사하구 태양광발전소 지붕에서 채광창을 밟아 추락"}
         source = investigation()
         source["trace"]["evidence"].append(case_text)
-        wrong = report(causes=[finding("경북 사하구 사례는 채광창을 밟아 떨어졌다.", "case:2")])
-        right = report(causes=[finding("부산 사하구 사례는 채광창을 밟아 떨어졌다.", "case:2")])
+        wrong = report(causes=[finding("경북 사하구 사례는 채광창을 밟아 떨어졌습니다.", "case:2")])
+        right = report(causes=[finding("부산 사하구 사례는 채광창을 밟아 떨어졌습니다.", "case:2")])
 
         dropped = write_case_report(source, client=client_returning(wrong, wrong), model="gpt-test")
         kept = write_case_report(source, client=client_returning(right), model="gpt-test")
@@ -351,7 +351,7 @@ class CaseReportTests(unittest.TestCase):
         self.assertIn("사망을 붙여", second["dropped"][0]["reason"])
 
     def test_count_followed_only_by_repetition_is_replaced(self):
-        repeated = report(headline=[finding("최근 1년 사고 1건으로 관련 사고가 반복됐다", "siren:s1")])
+        repeated = report(headline=[finding("최근 1년 사고 1건으로 관련 사고가 반복됐습니다", "siren:s1")])
         replacement = [finding("채광창 위 이동 — 덮개와 작업발판 확인", "case:1")]
 
         written = write_case_report(
@@ -370,7 +370,7 @@ class CaseReportTests(unittest.TestCase):
 
 class StatisticsInsightTests(unittest.TestCase):
     def section(self, shares):
-        return {"name": "떨어짐", "scope_label": "제조업", "lines": ["떨어짐 사고사망은 2026년 1~9월 124명으로 전체 366명의 34%이며, 사고 유형 중 가장 많다."],
+        return {"name": "떨어짐", "scope_label": "제조업", "lines": ["떨어짐 사고사망은 2026년 1~9월 124명으로 전체 366명의 34%이며, 사고 유형 중 가장 많습니다."],
                 "chart": {"all": [{"year": year, "quarter": 4, "fatalities": value} for year, value in ((2022, 64), (2023, 71), (2024, 64), (2025, 50))],
                           "seasonality": {"shares": shares}}}
 
@@ -388,10 +388,10 @@ class StatisticsInsightTests(unittest.TestCase):
         def reason(text):
             return _judgment_check("statistics_insight", SimpleNamespace(text=text, evidence_ids=[]), trace)
 
-        self.assertIn("숫자만 읽는", reason("4분기에 예년 사망의 25.1%가 발생했다."))
-        self.assertIn("당부", reason("떨어짐은 가장 많은 유형이다. 비계 점검을 강화해야 한다."))
-        self.assertIsNone(reason("떨어짐은 올해 사고사망의 34%로 가장 많지만 제조업에서는 전년보다 27.6% 줄었다. "
-                                 "이번 사고는 그 감소 흐름 속에 난 제조업 비계 추락이라, 비계 위험이 건설업에만 있지 않다는 점을 보여준다."))
+        self.assertIn("숫자만 읽는", reason("4분기에 예년 사망의 25.1%가 발생했습니다."))
+        self.assertIn("당부", reason("떨어짐은 가장 많은 유형입니다. 비계 점검을 강화해야 합니다."))
+        self.assertIsNone(reason("떨어짐은 올해 사고사망의 34%로 가장 많지만 제조업에서는 전년보다 27.6% 줄었습니다. "
+                                 "이번 사고는 그 감소 흐름 속에 난 제조업 비계 추락이라, 비계 위험이 건설업에만 있지 않다는 점을 보여줍니다."))
 
     def test_insight_must_say_what_the_link_means(self):
         trace = SimpleNamespace(evidence={})
@@ -399,16 +399,16 @@ class StatisticsInsightTests(unittest.TestCase):
         def reason(text):
             return _judgment_check("statistics_insight", SimpleNamespace(text=text, evidence_ids=[]), trace)
 
-        for echo in ("제조업 떨어짐 사망은 전년보다 8명 줄었지만, 이번 사고도 제조업의 비계 작업 중 발생했다.",
-                     "건설업 부딪힘 사망은 전년보다 7명 늘었다. 이번 영암 사고는 이 증가 흐름과 같은 건설업 부딪힘 유형이다.",
-                     "이번 김해 사고는 11월에 발생한 건설업 지붕 추락 사례다."):
+        for echo in ("제조업 떨어짐 사망은 전년보다 8명 줄었지만, 이번 사고도 제조업의 비계 작업 중 발생했습니다.",
+                     "건설업 부딪힘 사망은 전년보다 7명 늘었습니다. 이번 영암 사고는 이 증가 흐름과 같은 건설업 부딪힘 유형입니다.",
+                     "이번 김해 사고는 11월에 발생한 건설업 지붕 추락 사례입니다."):
             self.assertIn("다시 말하고", reason(echo))
 
-        self.assertIn("어느 사고에나", reason("제조업 떨어짐 사망은 전년보다 8명 줄었다. "
-                                         "이번 사고는 감소 흐름에서도 추락 위험이 남아 있음을 보여준다."))
+        self.assertIn("어느 사고에나", reason("제조업 떨어짐 사망은 전년보다 8명 줄었습니다. "
+                                         "이번 사고는 감소 흐름에서도 추락 위험이 남아 있음을 보여줍니다."))
 
-        self.assertIsNone(reason("무너짐 사망은 예년 4분기에 33.4%로 평균 25%보다 8.4%p 높다. "
-                                 "이번 사고는 건설업 무너짐이 늘어난 해에 사망이 몰리는 분기까지 겹쳐 난 사고라는 점을 보여준다."))
+        self.assertIsNone(reason("무너짐 사망은 예년 4분기에 33.4%로 평균 25%보다 8.4%p 높습니다. "
+                                 "이번 사고는 건설업 무너짐이 늘어난 해에 사망이 몰리는 분기까지 겹쳐 난 사고라는 점을 보여줍니다."))
 
 
 def report(**sections):

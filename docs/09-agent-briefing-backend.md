@@ -82,7 +82,7 @@ WHERE r.report_type = 'DAILY' AND r.domain_code IS NULL AND r.report_date = :dat
 
 ### 2.3 보고서 본문 (`report`)
 
-`title`과 `gaps`를 빼면 모두 문장 배열이고, 문장마다 `{"text", "evidence_ids"}`입니다. `evidence_ids`는 같은 사고의 `evidence` 키입니다. 빈 배열이면 그 칸을 숨기세요.
+`title`과 `gaps`를 빼면 모두 문장 배열이고, 문장마다 `{"text", "evidence_ids"}`입니다. `evidence_ids`는 같은 사고의 `evidence` 키입니다. 빈 배열이면 그 칸을 숨기세요. 문장은 모두 존댓말입니다(사실은 '~습니다', 할 일은 '~합니다'). `title`·`headline`은 명사형으로 끝납니다.
 
 | 필드 | 화면 이름 | 내용 |
 |---|---|---|
@@ -153,10 +153,10 @@ WHERE r.report_type = 'DAILY' AND r.domain_code IS NULL AND r.report_date = :dat
 
 | 필드 | 화면 이름 | 2026년 3분기 예 |
 |---|---|---|
-| `flow` | 올해 흐름 | 올해 사고사망 감소(-91명)의 대부분은 건설업 떨어짐(-54명)에서 나왔고, 사고 1건당 사망은 그대로여서 떨어짐 사고 자체가 줄었다. … |
-| `notable` | 눈에 띄는 변화(유형별 카드, `category`가 제목) | 화재·폭발·파열은 사고 수가 21건에서 17건으로 줄었는데 사망이 26명에서 38명으로 늘었다. … |
-| `prepare` | 다가오는 분기 대비 | 1~3월은 예년 무너짐 사망의 31%가 몰린 시기다. … |
-| `outlook` | 전망이 뜻하는 것 | 예년 비율이면 4분기에 사고사망자가 96~121명 더 나올 수 있다. … |
+| `flow` | 올해 흐름 | 올해 사고사망 감소(-91명)의 대부분은 건설업 떨어짐(-54명)에서 나왔고, 사고 1건당 사망은 그대로여서 떨어짐 사고 자체가 줄었습니다. … |
+| `notable` | 눈에 띄는 변화(유형별 카드, `category`가 제목) | 화재·폭발·파열은 사고 수가 21건에서 17건으로 줄었는데 사망이 26명에서 38명으로 늘었습니다. … |
+| `prepare` | 다가오는 분기 대비 | 1~3월은 예년 무너짐 사망의 31%가 몰린 시기입니다. … |
+| `outlook` | 전망이 뜻하는 것 | 예년 비율이면 4분기에 사고사망자가 96~121명 더 나올 수 있습니다. … |
 
 ### 3.2 숫자 데이터 (`data`, 그래프용)
 
@@ -312,8 +312,9 @@ GET /api/home/agent?date=2026-11-18
 | 눈에 띄는 변화 | `analysis.notable[].category`·`text` | `category`(예: 업종·유형 이름)를 문장 앞에 함께 표시 |
 | **Step 3 이번 주 확인할 것 · 현장 점검 N가지** | 대표 사고의 `report.checklist` | 항목마다 `evidence_ids`의 근거 이름으로 링크(예: '사이렌 경남 거제시 떨어짐 ↗'). '근거 1·2' 같은 번호 대신 `evidence[id].title`, 주소는 `source_url`. 부제 '○○ 사고 기준 · Step 1에서 사고를 바꾸면 함께 바뀝니다'. 날씨·버튼은 넣지 않음 |
 | **Step 3.1 오늘 소식 요약** | `HOME_SUMMARY` | 홈 요약과 같은 내용. 모든 계정 동일 |
-| 큰 문장 | `HOME_SUMMARY.insight.text` | 오늘의 인사이트 한 줄. `insight`가 `null`이면 숨김 |
-| 오늘의 이슈 | `HOME_SUMMARY.issues[0]`의 `highlight`·`title`·`summary` | '오늘의 이슈 · {highlight}' 아래 '{title} — {summary}' |
+| 큰 문장 | `HOME_SUMMARY.digest.text` | 배치가 아래 순서로 처음 만들어지는 문장 하나를 넣어 둠(`digest.kind`). 화면은 그대로 표시. `digest`가 없는 이전 적재분은 `insight.text`, 그것도 없으면 숨김 |
+| ↳ `digest.kind` | `insight` → `week` → `counts` → `empty` | `insight`: 오늘의 인사이트 그대로. `week`: 인사이트가 없을 때 이번 주 공개 사이렌 최다 유형 + 확인할 것(예: '이번 주 공개 사이렌 5건 중 떨어짐이 3건으로 가장 많고, 그중 2건이 지붕 작업이었습니다. 높이 2m 이상 작업 전 작업발판·안전난간과 안전대 부착설비를 확인하세요.' 이번 주 3건 이상, 1위가 2건 이상·단독일 때만). `counts`: '어제 소식 5건: 뉴스 2 · 법령 2 · 고용노동부 1'. `empty`: '어제 수집된 소식이 없습니다'(도넛 숨김) |
+| 오늘의 이슈 | `HOME_SUMMARY.issues[0]`의 `highlight`·`title`·`summary` | '오늘의 이슈 · {highlight}' 아래 '{title} — {summary}'. 이슈가 없으면 숨김 |
 | 수집 소식 구성(도넛) | `HOME_SUMMARY.total`, `counts[]`(`label`·`count`) | 가운데 총 건수, 0건 칸은 도넛에서 빼고 범례에는 남김 |
 | 날씨 | `AGENT_WEATHER` | 아래 6.4 |
 

@@ -55,7 +55,8 @@ def home_summary_block(result):
         })
 
     return {"kind": HOME_SUMMARY_KIND, "version": HOME_SUMMARY_VERSION, "target_date": source["target_date"],
-            "total": source["total"], "counts": source["counts"], "insight": source.get("insight"), "issues": issues,
+            "total": source["total"], "counts": source["counts"], "insight": source.get("insight"),
+            "digest": source.get("digest"), "issues": issues,
             "generated": result["generated"], "model": result["model"]}
 
 
@@ -131,6 +132,7 @@ def home_summary(selected_date, report):
       total     도넛 가운데 건수
       counts    도넛·범례 4칸
       insight   오늘의 인사이트 한 줄 {kind, text, facts} 또는 None(코드가 계산, app/reports/home_insight.py)
+      digest    에이전트 화면 오늘 소식 큰 문장 {kind, text}(인사이트 → 이번 주 최다 유형 → 건수 → 소식 없음), 이전 적재분은 None
       issues    오늘의 이슈 0~2건(제목·설명·핵심 수치·원문 이동용 ID)
       generated 이슈 문장을 모델이 썼는지(false면 원문 제목·첫 문장으로 채운 대체 문장)
     배치 블록이 없는 이전 적재분은 건수만 브리핑 소식으로 세고 이슈는 비웁니다.
@@ -151,6 +153,7 @@ def home_summary(selected_date, report):
         "total": saved["total"] if saved else len(items),
         "counts": saved["counts"] if saved else section_counts(items),
         "insight": saved.get("insight") if saved else None,
+        "digest": saved.get("digest") if saved else None,
         "issues": saved["issues"] if saved else [],
         "generated": bool(saved and saved["generated"]),
     }

@@ -44,7 +44,7 @@ from app.collectors.kma.forecast import today_forecast
 from app.reports.analyses import add_impact_references, attach_analyses
 from app.reports.evidence import load_routing
 from app.reports.home_generation import fallback_issues, generate_home_summary, home_source
-from app.reports.home_insight import home_insight
+from app.reports.home_insight import home_digest, home_insight, weekly_focus
 from app.reports.home_summary import HOME_SUMMARY_FILE
 from app.reports.pdf_storage import upload_report_pdfs
 from app.reports.render import SIREN_URL_ENV, check_siren_url_template, published_domains, write_report_files
@@ -239,6 +239,21 @@ def home_insight_for(payload, source, database_url=None):
         return None
 
 
+def home_week_for(source, database_url=None):
+    """에이전트 화면용 이번 주 최다 사이렌 유형 한 줄(weekly_focus)입니다. DB가 없거나 실패하면 None입니다."""
+
+    database_url = database_url or os.getenv("DATABASE_URL")
+
+    if not database_url:
+        return None
+
+    try:
+        with connect_read_only(database_url) as connection:
+            return weekly_focus(connection, date.fromisoformat(source["target_date"]))
+    except Exception:  # noqa: BLE001 - 부가 한 줄이라 홈 요약 전체를 막지 않습니다.
+        return None
+
+
 def write_home_summary(folder, evidence, report, model):
     """홈 AI 요약(건수·오늘의 인사이트·오늘의 이슈)을 만들어 실행 폴더에 둡니다. 입력이 같고 모델이 쓴 결과면 재사용합니다.
 
@@ -253,20 +268,25 @@ def write_home_summary(folder, evidence, report, model):
         payload = json.loads(evidence.read_text(encoding="utf-8"))
         source = home_source(bundle, payload)
         source["insight"] = home_insight_for(payload, source)
+        # 인사이트가 없는 날만 이번 주 흐름을 봅니다(있으면 digest는 인사이트 그대로).
+        week = None if source["insight"] else home_week_for(source)
+        source["digest"] = home_digest(source["insight"], week, source.get("total", 0), source.get("counts", []))
         previous = json.loads(path.read_text(encoding="utf-8")) if path.exists() else None
     except (OSError, KeyError, ValueError) as error:
         path.unlink(missing_ok=True)
         return "failed", {"error": f"{type(error).__name__}: {error}"}
 
-    def without_insight(value):
-        return {key: item for key, item in (value or {}).items() if key != "insight"}
+    live = ("insight", "digest")
 
-    # 인사이트는 DB 상태(늦게 들어온 사이렌, 연결 실패)에 따라 달라질 수 있어 재사용 판단에서 빼고,
-    # 모델이 쓴 이슈 문장은 그대로 두면서 인사이트만 새 값으로 바꿉니다.
+    def without_insight(value):
+        return {key: item for key, item in (value or {}).items() if key not in live}
+
+    # 인사이트·digest는 DB 상태(늦게 들어온 사이렌, 연결 실패)에 따라 달라질 수 있어 재사용 판단에서 빼고,
+    # 모델이 쓴 이슈 문장은 그대로 두면서 이 둘만 새 값으로 바꿉니다.
     if previous and without_insight(previous.get("source")) == without_insight(source) \
             and (previous.get("generated") or not source["issues"]):
-        if previous["source"].get("insight") != source.get("insight"):
-            previous["source"]["insight"] = source.get("insight")
+        if any(previous["source"].get(key) != source.get(key) for key in live):
+            previous["source"].update({key: source.get(key) for key in live})
             temporary = path.with_suffix(".json.tmp")
             temporary.write_text(json.dumps(previous, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
             temporary.replace(path)
