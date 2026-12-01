@@ -238,6 +238,12 @@ class AgentBriefingTests(unittest.TestCase):
         next_quarter.run()
         self.assertEqual(next_quarter.calls, ["overview"])
 
+        # 작성 방식 버전이 없거나 다른 이전 블록(예: 반말로 쓴 분석)은 통계·분기가 같아도 한 번 새로 씁니다.
+        old_writer = {key: value for key, value in saved[OVERVIEW_KIND].items() if key != "writer"}
+        rewritten = Briefing([], {OVERVIEW_KIND: old_writer})
+        self.assertEqual(rewritten.run()["sources"]["overview"], "new")
+        self.assertEqual(rewritten.calls, ["overview"])
+
     def test_overview_failure_keeps_the_previous_analysis(self):
         saved = {OVERVIEW_KIND: {"kind": OVERVIEW_KIND, "version": 1, "fingerprint": "old", "quarter": "2026-Q3"}}
         result = Briefing([], saved, fail={"overview"}).run()

@@ -224,6 +224,13 @@ def _judgment_check(field, item, trace):
                     "할 일은 checklist에 쓰세요.")
 
     if field == "statistics_insight":
+        # 통계 해석은 공식 통계 근거(stat:type) 위에서만 씁니다. 근거가 없거나(공식 통계 없는 유형) 인용하지 않으면
+        # 사이렌 한두 건으로 업종·유형 위험을 비교하는 문장이 생기므로 다시 쓰게 하고, 끝내 안 되면 뺍니다.
+        if STATISTICS_EVIDENCE not in trace.evidence:
+            return "공식 사고사망 통계 근거(stat:type)가 없는 사고입니다. statistics_insight는 빈 배열로 두세요."
+        if STATISTICS_EVIDENCE not in item.evidence_ids:
+            return "통계 해석은 공식 사고사망 통계 근거(stat:type)를 인용해 그 통계로만 쓰세요."
+
         # 그래프 숫자를 읽기만 하는 문장(비교 대상 없이 숫자만)은 해석이 아니라 다시 쓰게 합니다.
         bare = next((sentence for sentence in SENTENCE_END.split(text.strip())
                      if re.search(r"\d", sentence) and not STAT_COMPARE.search(sentence)), None)
@@ -285,7 +292,7 @@ def _judgment_check(field, item, trace):
     return None
 
 
-def statistics_evidence(section, as_of):
+def statistics_evidence(section, as_of, accident_date=None):
     """'통계로 본 이번 사고'의 근거입니다. 코드가 계산한 통계 문장에 같은 분기 최근 3년 값과 분기별 비중 판정을 더합니다."""
 
     if not section:
@@ -293,6 +300,11 @@ def statistics_evidence(section, as_of):
 
     name, quarter = section["name"], (as_of.month - 1) // 3 + 1
     lines = list(section["lines"])
+
+    # 해석은 이번 사고의 시기와 잇는 것이라, 사고 날짜를 근거에 두어 '11월에 발생' 같은 숫자가 근거로 인정되게 합니다.
+    if accident_date:
+        day = accident_date if isinstance(accident_date, date) else date.fromisoformat(str(accident_date)[:10])
+        lines.insert(0, f"이번 사고: {day.year}년 {day.month}월 {day.day}일({(day.month - 1) // 3 + 1}분기)")
     same = sorted((point for point in section["chart"]["all"] if point["quarter"] == quarter),
                   key=lambda point: point["year"])[-3:]
 
@@ -322,12 +334,12 @@ def _title_check(report):
 
 
 def write_case_report(investigation, statistics=None, official_type=None, patterns=None, *, industry=None, as_of=None,
-                      client=None, model=DEFAULT_MODEL):
+                      accident_date=None, client=None, model=DEFAULT_MODEL):
     """사고 에이전트 조사 결과와 데이터 패턴으로 보고서를 씁니다.
 
     입력: investigation(investigate_incident 결과), statistics(agent_statistics.build_statistics 결과),
           official_type(공식 통계 유형), patterns(agent_patterns.build_patterns 결과), industry(사고 업종 글자),
-          as_of(발행일), client·model(OpenAI)
+          as_of(발행일), accident_date(사고일, 통계 해석 근거에 넣음), client·model(OpenAI)
     출력: {"report": AgentCaseReport dict, "dropped": [...], "headline_mode", "statistics": 통계 칸(코드 문장·그래프, 없으면 None),
           "evidence": {근거 ID: 근거 dict}}
           evidence는 보고서가 인용한 근거만 담아 화면의 근거 링크에 씁니다.
@@ -344,7 +356,7 @@ def write_case_report(investigation, statistics=None, official_type=None, patter
                                             if found else item)
 
     section = type_section(statistics, official_type, industry, as_of)
-    statistics_item = statistics_evidence(section, as_of or date.today())
+    statistics_item = statistics_evidence(section, as_of or date.today(), accident_date)
 
     if statistics_item:
         trace.evidence[STATISTICS_EVIDENCE] = statistics_item
@@ -402,7 +414,8 @@ def build_case_report(connection, case, statistics=None, *, client=None, model=D
         investigation = investigate_incident(connection, case["siren_id"], client=active, model=model, as_of=as_of)
         patterns = build_patterns(connection, case, as_of)
         written = write_case_report(investigation, statistics, case.get("official_type"), patterns,
-                                    industry=case.get("industry"), as_of=as_of, client=active, model=model)
+                                    industry=case.get("industry"), as_of=as_of, accident_date=case.get("accident_date"),
+                                    client=active, model=model)
 
     return {**written, "patterns": patterns, "siren_id": case["siren_id"], "accident_type": case.get("accident_type"),
             "official_type": case.get("official_type"),

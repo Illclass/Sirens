@@ -49,10 +49,17 @@ def _error(error):
     return f"{type(error).__name__}: {error}"
 
 
-def overview_key(statistics, as_of):
-    """통계 분석을 다시 쓸지 정하는 값입니다. 통계 지문과 발행 분기(다가오는 분기·올해 남은 기간 문장이 바뀜)입니다."""
+# 통계 분석의 작성 방식(프롬프트·문체·검사)을 바꾸면 올립니다. 같은 통계·분기라도 이 값이 다르면 한 번 새로 씁니다.
+# 2: 존댓말 통일
+OVERVIEW_WRITER = 2
 
-    return {"fingerprint": statistics["basis"]["fingerprint"], "quarter": f"{as_of.year}-Q{(as_of.month - 1) // 3 + 1}"}
+
+def overview_key(statistics, as_of):
+    """통계 분석을 다시 쓸지 정하는 값입니다. 통계 지문, 발행 분기(다가오는 분기·올해 남은 기간 문장이 바뀜),
+    작성 방식 버전(writer)입니다. writer가 없는 이전 블록은 다시 씁니다."""
+
+    return {"fingerprint": statistics["basis"]["fingerprint"], "quarter": f"{as_of.year}-Q{(as_of.month - 1) // 3 + 1}",
+            "writer": OVERVIEW_WRITER}
 
 
 def load_previous_blocks(connection, as_of, *, same_day=False):

@@ -263,7 +263,10 @@ def hazard_group(hazard, items):
         message = (f"오늘 {_province_names(names)}의 {label}이 {bound}{'으로' if 'gte' in rule else '로'} {hazard['name']} 기준에 해당합니다"
                    f"({EXTREME_LABELS[name]} {top['province']} {_number(top['values'][name])}{unit}). {risks}에 주의하세요.")
     else:
-        message = f"오늘 {_province_names(names)}에 {rule['in'][0]} 예보가 있어 {hazard['name']} 대비 대상입니다. {risks}에 주의하세요."
+        # 기준 목록이 아니라 묶인 도들의 실제 예보 값을 씁니다(모두 '비/눈'이면 '비/눈', 섞이면 '눈·비/눈').
+        kinds = list(dict.fromkeys(str(item["values"][name]) for item in items if item["values"].get(name)))
+        message = (f"오늘 {_province_names(names)}에 {'·'.join(kinds) or rule['in'][0]} 예보가 있어 {hazard['name']} 대비 대상입니다. "
+                   f"{risks}에 주의하세요.")
 
     return {"hazard": hazard["code"], "name": hazard["name"], "count": len(items), "provinces": names, "message": message}
 

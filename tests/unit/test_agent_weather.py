@@ -137,6 +137,15 @@ class WeatherGuideTests(unittest.TestCase):
                          "결빙된 통로·계단 미끄러짐, 콘크리트 보온용 갈탄·난로 사용 공간의 일산화탄소 중독에 주의하세요.")
         self.assertTrue(groups[1]["message"].startswith("오늘 강원·전북에 눈 예보가 있어 대설 대비 대상입니다."))
 
+    def test_snow_group_uses_the_forecast_types_actually_seen(self):
+        def snow(name, kind):
+            return {"province": name, "values": {"precipitation_type": kind}, "hazards": ["heavy_snow"]}
+
+        mixed = hazard_groups([snow("강원", "비/눈"), snow("경기", "비/눈")])
+        self.assertTrue(mixed[0]["message"].startswith("오늘 강원·경기에 비/눈 예보가 있어 대설 대비 대상입니다."))
+        both = hazard_groups([snow("강원", "눈"), snow("경기", "비/눈")])
+        self.assertTrue(both[0]["message"].startswith("오늘 강원·경기에 눈·비/눈 예보가 있어"))
+
     def test_group_of_one_province_reads_like_its_own_message_and_many_read_as_nationwide(self):
         one = hazard_groups([{"province": "서울", "values": {"max_temperature_c": 34.0}, "hazards": ["heat"]}])
         self.assertEqual(one[0]["message"], province_message("서울", {"max_temperature_c": 34.0}, ["heat"]))

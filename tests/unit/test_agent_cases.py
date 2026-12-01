@@ -381,23 +381,36 @@ class StatisticsInsightTests(unittest.TestCase):
         self.assertIn("판정: 특정 분기 몰림 없음", text)
         self.assertIn("판정: 3분기에 몰림", statistics_evidence(self.section([20.0, 22.0, 33.0, 25.0]), date(2026, 11, 18)).text)
         self.assertIsNone(statistics_evidence(None, date(2026, 11, 18)))
+        # 이번 사고 날짜를 근거 첫 줄에 두어, 해석에 쓴 사고 달·분기 숫자가 근거에 없는 수치로 걸리지 않게 합니다.
+        with_date = statistics_evidence(self.section([23.1, 25.0, 26.8, 25.1]), date(2026, 11, 18), date(2026, 11, 13)).text
+        self.assertTrue(with_date.startswith("이번 사고: 2026년 11월 13일(4분기)\n"))
+        self.assertTrue(statistics_evidence(self.section([23.1, 25.0, 26.8, 25.1]), date(2026, 11, 18), "2026-11-13")
+                        .text.startswith("이번 사고: 2026년 11월 13일(4분기)"))
 
     def test_insight_must_compare_and_must_not_advise(self):
-        trace = SimpleNamespace(evidence={})
+        trace = SimpleNamespace(evidence={"stat:type": SimpleNamespace(title="", text="")})
 
         def reason(text):
-            return _judgment_check("statistics_insight", SimpleNamespace(text=text, evidence_ids=[]), trace)
+            return _judgment_check("statistics_insight", SimpleNamespace(text=text, evidence_ids=["stat:type"]), trace)
 
         self.assertIn("숫자만 읽는", reason("4분기에 예년 사망의 25.1%가 발생했습니다."))
         self.assertIn("당부", reason("떨어짐은 가장 많은 유형입니다. 비계 점검을 강화해야 합니다."))
         self.assertIsNone(reason("떨어짐은 올해 사고사망의 34%로 가장 많지만 제조업에서는 전년보다 27.6% 줄었습니다. "
                                  "이번 사고는 그 감소 흐름 속에 난 제조업 비계 추락이라, 비계 위험이 건설업에만 있지 않다는 점을 보여줍니다."))
 
+    def test_insight_needs_the_official_statistics_evidence(self):
+        text = "제조업의 추락 위험은 건설업보다 높습니다."
+        siren_only = SimpleNamespace(text=text, evidence_ids=["siren:1"])
+        # 공식 통계 근거가 없는 사고는 통계 해석을 쓰지 않고, 있는데 인용하지 않으면 다시 쓰게 합니다.
+        self.assertIn("빈 배열", _judgment_check("statistics_insight", siren_only, SimpleNamespace(evidence={"siren:1": None})))
+        self.assertIn("인용해", _judgment_check("statistics_insight", siren_only,
+                                               SimpleNamespace(evidence={"siren:1": None, "stat:type": None})))
+
     def test_insight_must_say_what_the_link_means(self):
-        trace = SimpleNamespace(evidence={})
+        trace = SimpleNamespace(evidence={"stat:type": SimpleNamespace(title="", text="")})
 
         def reason(text):
-            return _judgment_check("statistics_insight", SimpleNamespace(text=text, evidence_ids=[]), trace)
+            return _judgment_check("statistics_insight", SimpleNamespace(text=text, evidence_ids=["stat:type"]), trace)
 
         for echo in ("제조업 떨어짐 사망은 전년보다 8명 줄었지만, 이번 사고도 제조업의 비계 작업 중 발생했습니다.",
                      "건설업 부딪힘 사망은 전년보다 7명 늘었습니다. 이번 영암 사고는 이 증가 흐름과 같은 건설업 부딪힘 유형입니다.",
