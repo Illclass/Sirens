@@ -81,7 +81,7 @@ GitHub(main 푸시) ─▶ GitHub Actions
 | | `sources` | `cases`·`overview`·`weather`마다 `new`(새로 씀)·`same_day`·`previous`(직전 재사용)·`expired`(7일 지나 안 실음)·`none` |
 | | `errors`, `error_types` | 실패 건수와 예외 유형(예: `APITimeoutError`). 대상별 원문은 run.json `error_details`에만 |
 | | `archive_notes` | 아카이빙 핵심 분석용 세 줄 요약을 만든 사고 수 |
-| | `weather_today` | `ok`(기상청 예보 받음)·`failed`(17개 시도 모두 실패)·`skipped`(키 없음·과거 날짜)·`none` |
+| | `weather_today` | `ok`(기상청 예보 받음)·`failed`(17개 시도 모두 실패)·`skipped`(키 없음·과거 날짜)·`previous`(날씨 블록을 못 만들어 직전 블록을 다시 실음)·`none` |
 | | `weather_checked`, `weather_flagged`, `weather_hazards` | 예보를 받은 시도 수, 대비 항목이 있는 시도 수, 걸린 항목 코드(`heavy_snow`·`cold` 등) |
 | | `weather_error_type` | 기상청 조회 실패 유형(예: `JSONDecodeError`는 대개 인코딩 키 입력) |
 | `home_summary` | `insight` | 오늘의 인사이트 종류: `weekly_rise`·`cluster`·`link`·`penalty`·`season`·`none` |

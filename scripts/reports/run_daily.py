@@ -287,14 +287,19 @@ def write_home_summary(folder, evidence, report, model):
     return status, {"output": str(path), "issues": len(result["issues"]), "insight": insight, **detail}
 
 
-def weather_log(weather):
+def weather_log(weather, source="new"):
     """배치 로그용 오늘 날씨 요약입니다. 값은 정해진 짧은 글자·건수만 씁니다(원문 오류는 run.json에만).
 
-    weather_today: ok(예보 받음) · failed(17개 시도 모두 실패) · skipped(키 없음·과거 날짜) · none(날씨 블록 없음)
+    weather_today: ok(예보 받음) · failed(17개 시도 모두 실패) · skipped(키 없음·과거 날짜) ·
+                   previous(날씨 블록을 만들지 못해 직전 블록을 다시 실음) · none(날씨 블록 없음)
     """
 
     if not weather:
         return {"weather_today": "none"}
+
+    # 직전 블록을 다시 실은 날은 그 안의 today가 다른 날짜 것이라 오늘 조회 결과로 세지 않습니다.
+    if source != "new":
+        return {"weather_today": "previous"}
 
     today = weather.get("today")
 
@@ -356,7 +361,8 @@ def write_agent_briefing(folder, report_date, model, workers, database_url=None,
     weather = result["blocks"].get("weather") or {}
     detail = {"output": str(path), "new_cases": result["new_cases"], "sources": result["sources"],
               "cases": sum(len(group["cases"]) for group in cases["groups"]) if cases else 0,
-              "archive_notes": len(archive_notes(result, result["target_date"])), **weather_log(weather)}
+              "archive_notes": len(archive_notes(result, result["target_date"])),
+              **weather_log(weather, result["sources"].get("weather", "new"))}
 
     if result["errors"]:
         # run.json에는 대상별 원문(error_details)을, 배치 로그에는 건수와 예외 유형만 남깁니다.

@@ -328,6 +328,8 @@ class AgentBriefingTests(unittest.TestCase):
                          {"weather_today": "failed", "weather_error": "기상청 예보를 한 시도도 받지 못했습니다(Timeout)."})
         self.assertEqual(weather_log({"today": None}), {"weather_today": "skipped"})
         self.assertEqual(weather_log({}), {"weather_today": "none"})
+        # 날씨 블록을 못 만들어 직전 블록을 다시 실은 날은 그 안의 today를 오늘 결과로 세지 않습니다.
+        self.assertEqual(weather_log(ok, "previous"), {"weather_today": "previous"})
 
     def test_store_puts_agent_blocks_in_the_daily_report_only(self):
         bundle = shared_bundle()

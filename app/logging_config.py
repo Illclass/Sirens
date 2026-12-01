@@ -63,7 +63,8 @@ _LOG_SUMMARIES = (
 )
 _TEXT_ERROR_TYPES = frozenset({
     "AgentModelError", "APIConnectionError", "APIError", "APIStatusError", "APITimeoutError",
-    "AuthenticationError", "BadRequestError", "CitationError", "BotoCoreError", "CalledProcessError", "CheckViolation",
+    "AuthenticationError", "BadRequestError", "CitationError", "ConnectionError", "ConnectTimeout", "HTTPError",
+    "ReadTimeout", "SSLError", "Timeout", "BotoCoreError", "CalledProcessError", "CheckViolation",
     "ClientError", "CollectionError", "DataError", "DraftError", "Error", "FileDataError",
     "FileNotFoundError", "ForeignKeyViolation", "HomeSummaryError", "IntegrityError",
     "InternalServerError", "JSONDecodeError", "KeyError", "NotNullViolation", "OpenAIError",
@@ -446,7 +447,7 @@ SAFE_DAILY_STEP_KEYS = frozenset({
     "insight",
 })
 # 새 단계 필드가 가질 수 있는 값입니다. 목록 밖 값은 로그에 남기지 않습니다.
-WEATHER_TODAY_VALUES = frozenset({"ok", "failed", "skipped", "none"})
+WEATHER_TODAY_VALUES = frozenset({"ok", "failed", "skipped", "previous", "none"})
 WEATHER_HAZARD_CODES = frozenset({"heavy_rain", "typhoon", "wind", "heat", "heavy_snow", "cold", "thaw"})
 INSIGHT_KINDS = frozenset({"weekly_rise", "cluster", "link", "penalty", "season", "none"})
 

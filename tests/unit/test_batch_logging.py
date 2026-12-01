@@ -316,6 +316,12 @@ class BatchLoggingTests(unittest.TestCase):
         self.assertEqual(safe_error("오늘 기상청 예보를 받지 못했습니다. (JSONDecodeError)").get("error"),
                          "오늘 기상청 예보를 받지 못했습니다.")
 
+    def test_network_failures_of_the_forecast_keep_their_error_type(self):
+        for name in ("ReadTimeout", "ConnectTimeout", "ConnectionError", "HTTPError", "SSLError"):
+            steps = compact_daily_report_steps({"steps": {"agent_briefing": {
+                "weather_today": "failed", "weather_error": f"기상청 예보를 한 시도도 받지 못했습니다({name})."}}})
+            self.assertEqual(steps["agent_briefing"]["weather_error_type"], name)
+
     def test_moel_summary_marks_a_backfill_run(self):
         summary = compact_moel_summary("press", {"status": "success", "since": "2026-01-01", "collection": 0})
         self.assertEqual(summary["since"], "2026-01-01")
