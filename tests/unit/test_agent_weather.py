@@ -5,7 +5,8 @@ from datetime import date
 from unittest.mock import MagicMock
 
 from app.reports.agent_weather import (HAZARDS, WEATHER_KIND, build_weather_guide, forecast_hazards, load_weather_news,
-                                        hazard_groups, load_weather_sirens, province_message)
+                                        hazard_groups, load_weather_sirens, province_message,
+                                        upcoming_hazards)
 
 AS_OF = date(2026, 12, 1)
 
@@ -46,7 +47,7 @@ class ForecastTests(unittest.TestCase):
         self.assertEqual(forecast_hazards({}), [])
 
     def test_hazards_without_forecast_are_left_to_warnings_or_season(self):
-        self.assertEqual({item["code"] for item in HAZARDS if not item["forecast"]}, {"typhoon", "thaw"})
+        self.assertEqual({item["code"] for item in HAZARDS if not item["forecast"]}, {"typhoon", "thaw", "dry_fire"})
 
 
 class WeatherGuideTests(unittest.TestCase):
@@ -74,10 +75,19 @@ class WeatherGuideTests(unittest.TestCase):
 
         self.assertEqual(guide["kind"], WEATHER_KIND)
         self.assertEqual([item["code"] for item in guide["hazards"]], [item["code"] for item in HAZARDS])
-        self.assertEqual(guide["season"], ["heavy_snow", "cold"])
+        self.assertEqual(guide["season"], ["heavy_snow", "cold", "dry_fire"])
+        self.assertIsNone(guide["upcoming"])
         self.assertEqual(build_weather_guide(connection_returning([]), date(2026, 7, 10))["season"], ["heavy_rain", "heat"])
+        self.assertEqual(build_weather_guide(connection_returning([]), date(2026, 4, 10))["season"], ["wind", "dry_fire"])
         self.assertEqual(guide["hazards"][0]["warnings"], ["호우주의보", "호우경보"])
         self.assertEqual(guide["hazards"][0]["forecast"], {"precipitation_mm": {"gte": 30}})
+
+    def test_upcoming_is_only_next_months_season_and_hidden_otherwise(self):
+        # 10월은 계절 항목이 없어 11월에 시작하는 건조기 화재를 미리 보여줍니다.
+        october = build_weather_guide(connection_returning([]), date(2026, 10, 5))
+        self.assertEqual((october["season"], october["upcoming"]), ([], {"month": 11, "codes": ["dry_fire"]}))
+        # 다음 달에도 시작하는 항목이 없으면 None(날씨 칸 숨김)입니다.
+        self.assertIsNone(upcoming_hazards(date(2026, 10, 5), hazards=[{"code": "heat", "months": [7]}]))
 
 
     def test_today_lists_each_provinces_hazards_from_the_forecast(self):

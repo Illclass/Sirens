@@ -53,7 +53,7 @@ HAZARDS = (
         "news": r"태풍",
     },
     {
-        "code": "wind", "name": "강풍", "warnings": ["강풍주의보", "강풍경보"], "months": [], "forecast": {"wind_speed_ms": {"gte": 14}},
+        "code": "wind", "name": "강풍", "warnings": ["강풍주의보", "강풍경보"], "months": [3, 4, 5], "forecast": {"wind_speed_ms": {"gte": 14}},
         "risks": ["바람에 자재·벌도목·구조물이 넘어지거나 날아옴", "크레인 인양물 흔들림", "고소작업대·비계 위 균형 상실"],
         "advice": ["순간풍속이 초당 10m를 넘으면 철골 조립과 타워크레인 설치·해체를, 초당 20m를 넘으면 타워크레인 운전을 멈춘다.",
                    "세워 둔 판넬·거푸집·자재는 바람에 넘어지지 않게 묶거나 눕혀 둔다."],
@@ -92,6 +92,16 @@ HAZARDS = (
                    "겨우내 세워 둔 가설 구조물과 장비 받침의 기울어짐을 점검한다."],
         "siren": r"해빙|언\s*땅",
         "news": r"해빙기",
+    },
+    {
+        # 단기예보에는 건조 판단 값(실효습도)이 없어 계절로만 띄웁니다.
+        "code": "dry_fire", "name": "건조기 화재", "warnings": ["건조주의보", "건조경보"], "months": [11, 12, 1, 2, 3, 4, 5],
+        "forecast": None,
+        "risks": ["용접·절단 불티가 가연물에 옮겨붙는 화재", "단열재·보온재가 쌓인 작업장의 화재 확산", "작업 후 남은 불씨로 인한 늦은 화재"],
+        "advice": ["용접·용단 작업 전 주변 가연물을 치우거나 방화포로 덮고, 가연물이 남아 있으면 화재감시자를 두고 소화기를 가까이 둔다.",
+                   "작업이 끝난 뒤에도 불씨가 남았는지 한동안 확인하고, 단열재·보온재 근처에서는 불꽃 작업을 피한다."],
+        "siren": r"건조한\s*(?:날씨|대기)|대기\s*건조|건조\s*(?:주의보|경보)|산불",
+        "news": r"건조\s*(?:주의보|경보)|대기\s*건조|산불",
     },
 )
 
@@ -289,10 +299,19 @@ def today_section(as_of, forecast=today_forecast):
     return {**today, "checked": len(today["provinces"]), "provinces": provinces, "groups": hazard_groups(provinces)}, None
 
 
+def upcoming_hazards(as_of, hazards=HAZARDS):
+    """이번 달 계절 항목이 없을 때, 다음 달에 시작하는 계절 항목입니다. 한 달 안에 시작하는 것이 없으면 None(날씨 칸 숨김)."""
+
+    month = as_of.month % 12 + 1
+    codes = [hazard["code"] for hazard in hazards if month in hazard["months"]]
+    return {"month": month, "codes": codes} if codes else None
+
+
 def build_weather_guide(connection, as_of, *, forecast=today_forecast):
     """날씨별 주의 사고·대비·관련 사고 소식 블록입니다.
 
     출력: {"kind": "AGENT_WEATHER", "version", "as_of", "season": [이번 달 계절 항목 code],
+           "upcoming": 이번 달 계절 항목이 없을 때 {"month": 다음 달, "codes": [그 달 계절 항목 code]} 또는 None,
            "today": {"date", "base", "source", "checked", "provinces": [대비 항목이 있는 도만 {province, point, values, hazards, message}],
                      "groups": [항목별 묶음 {hazard, name, count, provinces, message}], "errors"} 또는 None,
            "hazards": [{code, name, warnings, forecast, months, risks, advice, sirens, news, press}]}
@@ -310,6 +329,7 @@ def build_weather_guide(connection, as_of, *, forecast=today_forecast):
         })
 
     today, today_error = today_section(as_of, forecast)
+    season = [hazard["code"] for hazard in HAZARDS if as_of.month in hazard["months"]]
     return {"kind": WEATHER_KIND, "version": WEATHER_VERSION, "as_of": as_of.isoformat(),
-            "season": [hazard["code"] for hazard in HAZARDS if as_of.month in hazard["months"]],
+            "season": season, "upcoming": None if season else upcoming_hazards(as_of),
             "today": today, **({"today_error": today_error} if today_error else {}), "hazards": hazards}

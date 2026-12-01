@@ -211,7 +211,7 @@ WHERE r.report_type = 'DAILY' AND r.domain_code IS NULL AND r.report_date = :dat
 ```json
 {
   "kind": "AGENT_WEATHER", "version": 1, "as_of": "2026-12-01",
-  "season": ["heavy_snow", "cold"],
+  "season": ["heavy_snow", "cold", "dry_fire"], "upcoming": null,
   "hazards": [
     {
       "code": "heavy_snow", "name": "대설", "warnings": ["대설주의보", "대설경보"],
@@ -229,10 +229,11 @@ WHERE r.report_type = 'DAILY' AND r.domain_code IS NULL AND r.report_date = :dat
 
 | 필드 | 뜻 |
 |---|---|
-| `season` | 이번 달이 계절 기간인 항목 `code`. 특보가 없어도 계절 대비로 보여줄 때 씁니다(12월: 대설·한파, 7월: 호우·폭염). |
-| `hazards[].code`, `name` | `heavy_rain` 호우·장마, `typhoon` 태풍, `wind` 강풍, `heat` 폭염, `heavy_snow` 대설, `cold` 한파, `thaw` 해빙기 |
+| `season` | 이번 달이 계절 기간인 항목 `code`. 특보가 없어도 계절 대비로 보여줄 때 씁니다(12월: 대설·한파·건조기 화재, 4월: 강풍·건조기 화재, 7월: 호우·폭염). 지금 항목으로는 10월만 비어 있습니다. |
+| `upcoming` | `season`이 빌 때만 `{month: 다음 달, codes: [그 달 계절 항목]}`. 다음 달에도 시작하는 항목이 없으면 `null`이고 날씨 칸을 숨깁니다(10월 → 11월 건조기 화재). `season`이 있으면 늘 `null` |
+| `hazards[].code`, `name` | `heavy_rain` 호우·장마, `typhoon` 태풍, `wind` 강풍, `heat` 폭염, `heavy_snow` 대설, `cold` 한파, `thaw` 해빙기, `dry_fire` 건조기 화재 |
 | `hazards[].warnings` | 기상청 특보 이름. 홈의 기존 특보 표시와 항목을 맞출 때 씁니다. 예: '호우주의보' → `heavy_rain`. 해빙기는 특보가 없어 빈 배열입니다. |
-| `hazards[].forecast` | 예보 값으로 이 항목을 띄울 기준. `{값 이름: {gte(이상)·lte(이하)·in(목록)}}`, 여러 값이면 모두 맞아야 함. 태풍·해빙기는 `null`(특보·계절로만) |
+| `hazards[].forecast` | 예보 값으로 이 항목을 띄울 기준. `{값 이름: {gte(이상)·lte(이하)·in(목록)}}`, 여러 값이면 모두 맞아야 함. 태풍·해빙기·건조기 화재는 `null`(특보·계절로만, 단기예보에 건조 판단 값이 없음) |
 | `hazards[].months` | 계절 기간(달) |
 | `risks` | 그 날씨에 주의할 사고(화면 목록) |
 | `advice` | 대비 문구 1~2문장(코드 고정, 법정 기준 숫자 포함) |
@@ -240,7 +241,7 @@ WHERE r.report_type = 'DAILY' AND r.domain_code IS NULL AND r.report_date = :dat
 | `news` | 최근 1년 기사 중 제목에 날씨 단어와 사고 단어가 함께 있는 것(판결 기사 제외, 최대 3건) |
 | `press` | 최근 1년 고용노동부 보도자료 중 제목에 날씨 단어가 있는 것(최대 2건) |
 
-- 사이렌 사고는 원문에 날씨 원인이 적힌 것만 싣습니다. 2026-12 기준 호우 2건, 강풍 1건, 폭염 1건, 대설 2건이 있고, 태풍·한파·해빙기는 아직 없습니다. 사례가 없는 항목은 `risks`·`advice`만 보여주면 됩니다.
+- 사이렌 사고는 원문에 날씨 원인이 적힌 것만 싣습니다. 2026-12 기준 호우 2건, 강풍 1건, 폭염 1건, 대설 2건이 있고, 태풍·한파·해빙기·건조기 화재는 아직 없습니다. 사례가 없는 항목은 `risks`·`advice`만 보여주면 됩니다.
 - 기사는 2026년 7월부터 수집돼 있어 지금은 적습니다(과거 기사를 채우면 같은 로직으로 늘어남).
 
 **예보 기준(`forecast`)**
@@ -271,7 +272,7 @@ GET /api/home/agent?date=2026-11-18
   "status": "ready",
   "cases": {"source_date": "2026-11-17", "groups": [...]},
   "overview": {"as_of": "2026-11-18", "analysis": {...}, "data": {...}, "evidence": {...}},
-  "weather": {"season": ["heavy_snow", "cold"], "hazards": [...]}
+  "weather": {"season": ["heavy_snow", "cold", "dry_fire"], "upcoming": null, "today": {...}, "hazards": [...]}
 }
 ```
 
@@ -334,9 +335,10 @@ GET /api/home/agent?date=2026-11-18
 |---|---|---|
 | ① 대비 지역 있음 | `today.groups`가 비어 있지 않음 | 날씨 항목 카드: `groups` 앞 2개(화면 2칸). 제목 '{name} · {count}개 시도'(한 곳이면 시도 이름), 본문 `message` 그대로, 아래에 그 항목(`hazards[code = hazard]`)의 `advice[0]`·관련 사고(`sirens`)·보도자료(`press`). 도별 `today.provinces[].message`는 '지역별 보기'에 접어 둠. 3번째 항목부터는 예보 줄에만 |
 | ② 대비 지역 없음 + 이달 계절 항목 있음 | `today.provinces`가 비었거나 `today`가 `null`, `season`이 비어 있지 않음 | '이맘때의 날씨 위험 · ○월 계절 항목' 계절 카드: `season`의 항목마다 `risks` 앞 2개, `advice[0]`, 관련 사고·보도자료 |
-| ③ 이달 계절 항목도 없음 | `season`이 비어 있음 | '다가오는 날씨 위험 · ○월부터 · 이달은 해당 계절 항목 없음': `hazards[].months`에서 이번 달 다음으로 가장 먼저 오는 달의 항목 카드 |
+| ③ 이달 계절 항목도 없음 | `season`이 비고 `upcoming`이 있음 | '다가오는 날씨 위험 · {upcoming.month}월부터': `upcoming.codes`의 항목 카드 |
+| ④ 셋 다 아님 | 대비 지역 없음, `season`·`upcoming` 모두 비어 있음 | 날씨 칸 숨김(예보 줄이 있으면 예보 줄만) |
 
-- **예보 줄:** `today`가 있으면 칸 제목 아래에 '기상청 오늘 예보 · {checked}개 시도 확인 — 한파 4곳 · 대설 2곳'(`groups`의 `name`·`count`, 비면 '오늘 전국 특이 날씨 없음')를 씁니다. `today`가 `null`(키 없음, 전 시도 조회 실패, 과거 날짜 재실행)이거나 `today.date`가 오늘이 아니면 **예보 줄만 숨기고** ②·③으로 계속 보여줍니다.
+- **예보 줄:** `today`가 있으면 칸 제목 아래에 '기상청 오늘 예보 · {checked}개 시도 확인 — 한파 4곳 · 대설 2곳'(`groups`의 `name`·`count`, 비면 '오늘 전국 특이 날씨 없음')를 씁니다. `today`가 `null`(키 없음, 전 시도 조회 실패, 과거 날짜 재실행)이거나 `today.date`가 오늘이 아니면 **예보 줄만 숨기고** ②·③·④로 계속 판단합니다.
 - 판단과 문구는 모두 배치가 정한 값입니다. 백엔드·프론트는 예보 값을 다시 비교하지 않습니다.
 
 **주의:** 비슷한 재해조사 사례 표의 행 설명은 지금 `report.causes` 한 문단에 들어 있어, 화면에서 사례별로 나누려면 문장 순서(사례 1, 사례 2, 공통점, 이번 사고 대입)에 기대야 합니다. 표를 정식으로 쓰려면 배치에서 사례별 필드(`case_id`, 작업 단계, 빠진 조치)로 나눠 주는 작업이 필요합니다.
