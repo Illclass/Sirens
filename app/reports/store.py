@@ -2,6 +2,7 @@
 import json
 from pathlib import Path
 
+from app.reports.agent_briefing import AGENT_FILE, agent_blocks, read_agent_file
 from app.reports.evidence import load_routing
 from app.reports.home_summary import HOME_SUMMARY_FILE, home_summary_block
 from app.reports.render import ASSIGNMENT_LABELS, SECTION_FEEDS, published_domains
@@ -286,6 +287,8 @@ def store_daily_report(connection, folder, *, pdf_keys=None):
     home = json.loads(home_path.read_text(encoding="utf-8")) if home_path.exists() else None
     home_blocks = ([home_summary_block(home)]
                    if home and "generated" in home and home["source"]["target_date"] == bundle["period"]["end"] else [])
+    # 에이전트 브리핑(사고 분석 보고서 묶음, 재해 통계와 전망)도 같은 대상일 파일만 DAILY 본문에 붙입니다.
+    home_blocks += agent_blocks(read_agent_file(folder / AGENT_FILE), bundle["period"]["end"])
     results = {}
     content_count = 0
 

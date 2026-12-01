@@ -1,0 +1,159 @@
+"""에이전트 브리핑 배치(사고 보고서 묶음·통계 분석 재사용, DAILY 본문 적재)를 확인합니다."""
+import json
+import tempfile
+import unittest
+from datetime import date
+from pathlib import Path
+from unittest.mock import MagicMock, patch
+
+from app.reports import agent_briefing
+from app.reports.agent_briefing import (AGENT_FILE, CASES_KIND, OVERVIEW_KIND, agent_blocks, build_agent_briefing,
+                                        overview_key)
+from app.reports.store import store_daily_report
+from tests.unit.test_report_sections import shared_bundle
+
+AS_OF = date(2026, 11, 18)
+STATISTICS = {"basis": {"fingerprint": "f1"}}
+
+
+def siren(siren_id, kind="떨어짐", deaths="사망 1명"):
+    return {"siren_id": siren_id, "title": f"사고 {siren_id}", "accident_type": kind, "accident_date": date(2026, 11, 16),
+            "accident_time": None, "region": "경기", "industry": "건설업", "cause_object": None,
+            "description": f"작업 중 {deaths}", "published_date": date(2026, 11, 17)}
+
+
+def written(case, statistics):
+    return {"report": {"title": case["title"]}, "headline_mode": "finding", "statistics": None,
+            "evidence": {}, "patterns": {"big": True}}
+
+
+class Briefing:
+    """DB 읽기를 바꿔 끼운 실행입니다. calls에 모델을 부른 대상을 남깁니다."""
+
+    def __init__(self, sirens=(), previous=None, statistics=STATISTICS, fail=()):
+        self.sirens, self.previous, self.statistics, self.fail = list(sirens), previous or {}, statistics, set(fail)
+        self.calls = []
+
+    def write_case(self, case, statistics):
+        self.calls.append(case["siren_id"])
+        if case["siren_id"] in self.fail:
+            raise ValueError("모델 실패")
+        return written(case, statistics)
+
+    def write_overview(self, statistics):
+        self.calls.append("overview")
+        if "overview" in self.fail:
+            raise ValueError("모델 실패")
+        return {"data": {}, "analysis": {"flow": []}, "targets": [], "gaps": [], "dropped": [], "evidence": {}}
+
+    def run(self, previous_file=None):
+        with patch.object(agent_briefing, "load_previous_blocks", return_value=self.previous), \
+                patch.object(agent_briefing, "load_rows", return_value=[]), \
+                patch.object(agent_briefing, "build_statistics", return_value=self.statistics), \
+                patch.object(agent_briefing, "load_new_sirens", return_value=self.sirens):
+            return build_agent_briefing(MagicMock(), as_of=AS_OF, write_case=self.write_case,
+                                        write_overview=self.write_overview, previous_file=previous_file, workers=2)
+
+
+class AgentBriefingTests(unittest.TestCase):
+    def test_every_new_siren_gets_a_report_in_type_order(self):
+        result = Briefing([siren("a"), siren("b", "끼임"), siren("c")]).run()
+        cases = result["blocks"]["cases"]
+
+        self.assertEqual(cases["kind"], CASES_KIND)
+        self.assertEqual((cases["target_date"], cases["source_date"]), ("2026-11-17", "2026-11-17"))
+        self.assertEqual([[case["siren_id"] for case in group["cases"]] for group in cases["groups"]], [["a", "c"], ["b"]])
+        self.assertEqual(cases["groups"][0]["cases"][0]["accident_date"], "2026-11-16")
+        # 패턴 계산 원본은 화면값에 싣지 않습니다.
+        self.assertNotIn("patterns", cases["groups"][0]["cases"][0])
+        self.assertEqual(result["sources"], {"overview": "new", "cases": "new"})
+        self.assertEqual(result["new_cases"], 3)
+
+    def test_day_without_new_sirens_repeats_the_previous_bundle(self):
+        previous = {CASES_KIND: {"kind": CASES_KIND, "version": 1, "target_date": "2026-11-13",
+                                 "source_date": "2026-11-13", "groups": [{"cases": [{"siren_id": "old"}]}]}}
+        result = Briefing([], previous).run()
+
+        self.assertEqual(result["blocks"]["cases"]["source_date"], "2026-11-13")
+        self.assertEqual(result["blocks"]["cases"]["target_date"], "2026-11-17")
+        self.assertEqual(result["sources"]["cases"], "previous")
+
+    def test_partial_failure_keeps_the_successes_and_rerun_retries_only_failures(self):
+        first = Briefing([siren("a"), siren("b")], fail={"b"})
+        result = first.run()
+
+        self.assertEqual([case["siren_id"] for case in result["blocks"]["cases"]["groups"][0]["cases"]], ["a"])
+        self.assertIn("b", result["errors"])
+
+        again = Briefing([siren("a"), siren("b")])
+        rerun = again.run(json.loads(json.dumps(result)))
+
+        self.assertEqual(again.calls, ["b"])
+        self.assertEqual([case["siren_id"] for case in rerun["blocks"]["cases"]["groups"][0]["cases"]], ["a", "b"])
+        self.assertEqual(rerun["errors"], {})
+
+    def test_all_new_cases_failing_falls_back_to_the_previous_bundle(self):
+        previous = {CASES_KIND: {"kind": CASES_KIND, "version": 1, "target_date": "2026-11-13",
+                                 "source_date": "2026-11-13", "groups": [{"cases": [{"siren_id": "old"}]}]}}
+        result = Briefing([siren("a")], previous, fail={"a"}).run()
+
+        self.assertEqual(result["blocks"]["cases"]["source_date"], "2026-11-13")
+        self.assertIn("a", result["errors"])
+
+    def test_overview_is_rewritten_only_when_statistics_or_quarter_change(self):
+        key = overview_key(STATISTICS, AS_OF)
+        saved = {OVERVIEW_KIND: {"kind": OVERVIEW_KIND, "version": 1, **key, "analysis": {"flow": ["old"]}}}
+
+        same = Briefing([], saved)
+        self.assertEqual(same.run()["sources"]["overview"], "previous")
+        self.assertEqual(same.calls, [])
+
+        changed = Briefing([], saved, statistics={"basis": {"fingerprint": "f2"}})
+        result = changed.run()
+        self.assertEqual(changed.calls, ["overview"])
+        self.assertEqual(result["blocks"]["overview"]["fingerprint"], "f2")
+
+        next_quarter = Briefing([], {OVERVIEW_KIND: {**saved[OVERVIEW_KIND], "quarter": "2026-Q3"}})
+        next_quarter.run()
+        self.assertEqual(next_quarter.calls, ["overview"])
+
+    def test_overview_failure_keeps_the_previous_analysis(self):
+        saved = {OVERVIEW_KIND: {"kind": OVERVIEW_KIND, "version": 1, "fingerprint": "old", "quarter": "2026-Q3"}}
+        result = Briefing([], saved, fail={"overview"}).run()
+
+        self.assertEqual(result["blocks"]["overview"]["fingerprint"], "old")
+        self.assertIn("overview", result["errors"])
+
+    def test_blocks_are_attached_only_for_the_same_target_date(self):
+        result = Briefing([siren("a")]).run()
+
+        self.assertEqual([block["kind"] for block in agent_blocks(result, "2026-11-17")], [CASES_KIND, OVERVIEW_KIND])
+        self.assertEqual(agent_blocks(result, "2026-11-16"), [])
+        self.assertEqual(agent_blocks(None, "2026-11-17"), [])
+
+    def test_store_puts_agent_blocks_in_the_daily_report_only(self):
+        bundle = shared_bundle()
+
+        with tempfile.TemporaryDirectory() as name:
+            folder = Path(name)
+            (folder / "report").mkdir()
+            (folder / "report" / "reports.json").write_text(json.dumps(bundle), encoding="utf-8")
+            (folder / "evidence.json").write_text(json.dumps(bundle), encoding="utf-8")
+            block = {"kind": CASES_KIND, "version": 1, "groups": []}
+            agent = {"target_date": bundle["period"]["end"], "blocks": {"cases": block, "overview": None}}
+            (folder / AGENT_FILE).write_text(json.dumps(agent), encoding="utf-8")
+            connection = MagicMock()
+            connection.execute.side_effect = lambda sql, params=(): MagicMock(
+                fetchone=MagicMock(return_value=None if "FOR UPDATE" in sql else (1,)), rowcount=0)
+            store_daily_report(connection, folder)
+
+        saved = {(call.args[1][0], call.args[1][2]): json.loads(call.args[1][6])
+                 for call in connection.execute.call_args_list if "INSERT INTO public.report (" in call.args[0]}
+
+        self.assertIn(block, saved["DAILY", None])
+        self.assertTrue(all(item.get("kind") != CASES_KIND
+                            for (kind, _), blocks in saved.items() if kind == "CUSTOM" for item in blocks))
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,0 +1,198 @@
+"""에이전트 브리핑(사고 분석 보고서 묶음, 재해 통계와 전망)을 배치에서 만들어 DAILY 본문 블록으로 남깁니다.
+
+- 사고 보고서: 보고 대상일에 새로 게시된 사이렌 사고를 모두 씁니다(유형별 묶음 순서는 agent_cases.order_cases).
+  새 사고가 없는 날은 직전 DAILY의 묶음을 그대로 다시 싣고, source_date로 언제 만든 묶음인지 남깁니다.
+  일부 사고만 실패하면 성공한 것만 싣고, 새 사고가 모두 실패하면 직전 묶음을 다시 싣습니다.
+- 재해 통계와 전망: 통계 값 지문과 발행 분기가 같으면 직전 결과를 다시 쓰고, 둘 중 하나가 바뀐 날에만 새로 씁니다.
+- 같은 날 다시 실행하면 그날 파일에서 성공한 보고서·통계를 재사용하고 실패한 것만 다시 씁니다.
+- 블록에는 evidence_id가 없어 과거 리포트 조회(history)·브리핑 소식 집계(home_summary)에 섞이지 않습니다.
+"""
+import json
+from concurrent.futures import ThreadPoolExecutor
+from datetime import date, time
+
+import psycopg
+from openai import OpenAIError
+
+from app.agents.evidence import CitationError
+from app.agents.llm import AgentModelError
+from app.reports.agent_cases import load_new_sirens, order_cases
+from app.reports.agent_statistics import build_statistics, load_rows
+
+AGENT_FILE = "agent_briefing.json"
+CASES_KIND = "AGENT_CASES"
+OVERVIEW_KIND = "AGENT_OVERVIEW"
+AGENT_VERSION = 1
+AGENT_ERRORS = (psycopg.Error, OpenAIError, AgentModelError, CitationError, ValueError, KeyError)
+CASE_FIELDS = ("siren_id", "title", "accident_type", "official_type", "accident_date", "accident_time", "region",
+               "industry", "deaths", "injuries", "published_date")
+
+
+def _plain(value):
+    return value.isoformat() if isinstance(value, (date, time)) else value
+
+
+def _error(error):
+    return f"{type(error).__name__}: {error}"
+
+
+def overview_key(statistics, as_of):
+    """통계 분석을 다시 쓸지 정하는 값입니다. 통계 지문과 발행 분기(다가오는 분기·올해 남은 기간 문장이 바뀜)입니다."""
+
+    return {"fingerprint": statistics["basis"]["fingerprint"], "quarter": f"{as_of.year}-Q{(as_of.month - 1) // 3 + 1}"}
+
+
+def load_previous_blocks(connection, as_of):
+    """발행일 이전 가장 최근 DAILY에 저장된 에이전트 블록입니다. 출력: {kind: block}(없는 종류는 빠짐)."""
+
+    rows = connection.execute(
+        """
+        SELECT p.value FROM public.report r CROSS JOIN LATERAL jsonb_array_elements(r.body_paragraphs) AS p(value)
+        WHERE r.report_type = 'DAILY' AND r.domain_code IS NULL AND r.report_date < %s
+          AND p.value->>'kind' IN (%s, %s) AND p.value->>'version' = %s
+        ORDER BY r.report_date DESC, r.report_id DESC
+        """,
+        (as_of, CASES_KIND, OVERVIEW_KIND, str(AGENT_VERSION)),
+    ).fetchall()
+    found = {}
+
+    for (block,) in rows:
+        found.setdefault(block["kind"], block)
+
+    return found
+
+
+def case_entry(case, written):
+    """사고 한 건의 화면값입니다. 패턴 계산 원본과 조사 기록은 빼고 보고서·통계 칸·인용 근거만 남깁니다."""
+
+    return {**{field: _plain(case.get(field)) for field in CASE_FIELDS},
+            "headline_mode": written["headline_mode"], "report": written["report"],
+            "statistics": written["statistics"], "evidence": written["evidence"]}
+
+
+def build_case_block(groups, write_case, *, target_date, saved=None, workers=3):
+    """새 사고 보고서 묶음을 만듭니다.
+
+    입력: groups(order_cases 결과), write_case(사고 dict → build_case_report 결과), saved(같은 날 성공한 {siren_id: entry})
+    출력: (블록 또는 None, {siren_id: 오류}). 성공한 보고서가 하나도 없으면 블록은 None입니다.
+    """
+
+    saved = saved or {}
+    pending = [case for group in groups for case in group["cases"] if case["siren_id"] not in saved]
+
+    def run(case):
+        try:
+            return case["siren_id"], case_entry(case, write_case(case)), None
+        except AGENT_ERRORS as error:
+            return case["siren_id"], None, _error(error)
+
+    entries, errors = dict(saved), {}
+
+    with ThreadPoolExecutor(max_workers=max(1, workers)) as pool:
+        for siren_id, entry, error in pool.map(run, pending):
+            if error:
+                errors[siren_id] = error
+            else:
+                entries[siren_id] = entry
+
+    ordered = [{"accident_type": group["accident_type"], "official_type": group["official_type"],
+                "cases": [entries[case["siren_id"]] for case in group["cases"] if case["siren_id"] in entries]}
+               for group in groups]
+    ordered = [group for group in ordered if group["cases"]]
+
+    if not ordered:
+        return None, errors
+
+    return {"kind": CASES_KIND, "version": AGENT_VERSION, "target_date": target_date.isoformat(),
+            "source_date": target_date.isoformat(), "groups": ordered}, errors
+
+
+def overview_block(overview, key, as_of):
+    return {"kind": OVERVIEW_KIND, "version": AGENT_VERSION, **key, "as_of": as_of.isoformat(), **overview}
+
+
+def _saved_entries(previous_file, target_date):
+    """같은 날 파일에서 이번 대상일로 새로 쓴 보고서만 꺼냅니다(직전 묶음을 다시 실은 경우는 제외)."""
+
+    block = (previous_file or {}).get("blocks", {}).get("cases")
+
+    if not block or block.get("source_date") != target_date.isoformat():
+        return {}
+
+    return {case["siren_id"]: case for group in block["groups"] for case in group["cases"]}
+
+
+def build_agent_briefing(connection, *, as_of, write_case, write_overview, previous_file=None, workers=3):
+    """그날의 에이전트 브리핑 파일 내용을 만듭니다.
+
+    입력: connection(읽기 전용 DB), as_of(발행일), write_case(사고 dict, statistics → 보고서),
+          write_overview(statistics → build_overview 결과), previous_file(같은 날 이전 실행 결과)
+    출력: {"target_date", "as_of", "blocks": {"cases": 블록|None, "overview": 블록|None},
+           "sources": {"cases", "overview"}, "new_cases", "errors": {사이렌 ID 또는 "overview"|"statistics": 사유}}
+          sources는 new(새로 씀)·same_day(같은 날 파일)·previous(직전 DAILY)·none입니다.
+    """
+
+    target_date = date.fromordinal(as_of.toordinal() - 1)
+    same_day = previous_file if previous_file and previous_file.get("as_of") == as_of.isoformat() else None
+    previous = load_previous_blocks(connection, as_of)
+    errors, sources = {}, {}
+
+    try:
+        statistics = build_statistics(load_rows(connection))
+    except AGENT_ERRORS as error:
+        statistics, errors["statistics"] = None, _error(error)
+
+    # 재해 통계와 전망
+    overview = None
+
+    if statistics is not None:
+        key = overview_key(statistics, as_of)
+        candidates = (("same_day", (same_day or {}).get("blocks", {}).get("overview")),
+                      ("previous", previous.get(OVERVIEW_KIND)))
+        source, overview = next(((name, block) for name, block in candidates
+                                 if block and all(block.get(field) == value for field, value in key.items())),
+                                (None, None))
+
+        if overview is None:
+            try:
+                overview, source = overview_block(write_overview(statistics), key, as_of), "new"
+            except AGENT_ERRORS as error:
+                errors["overview"] = _error(error)
+
+        sources["overview"] = source or "none"
+
+    # 같은 날 통계를 새로 쓰지 못했으면 지문이 다르더라도 직전 결과를 비우지 않고 남깁니다.
+    if overview is None and previous.get(OVERVIEW_KIND):
+        overview, sources["overview"] = previous[OVERVIEW_KIND], "previous"
+
+    sources.setdefault("overview", "none")
+
+    # 사고 분석 보고서
+    groups = order_cases(load_new_sirens(connection, target_date))
+    cases, case_errors = (build_case_block(groups, lambda case: write_case(case, statistics), target_date=target_date,
+                                           saved=_saved_entries(same_day, target_date), workers=workers)
+                          if groups else (None, {}))
+    errors.update(case_errors)
+    sources["cases"] = "new" if cases else "none"
+
+    if cases is None and previous.get(CASES_KIND):
+        # 새 사고가 없거나 모두 실패한 날은 직전 묶음을 다시 싣습니다(source_date는 원래 만든 날 그대로).
+        cases = {**previous[CASES_KIND], "target_date": target_date.isoformat()}
+        sources["cases"] = "previous"
+
+    return {"target_date": target_date.isoformat(), "as_of": as_of.isoformat(),
+            "blocks": {"cases": cases, "overview": overview}, "sources": sources,
+            "new_cases": sum(len(group["cases"]) for group in groups), "errors": errors}
+
+
+def agent_blocks(result, target_date):
+    """DAILY 본문에 덧붙일 블록입니다. 다른 날짜 파일이면 붙이지 않습니다."""
+
+    if not result or result.get("target_date") != target_date:
+        return []
+
+    return [block for block in (result["blocks"].get("cases"), result["blocks"].get("overview")) if block]
+
+
+def read_agent_file(path):
+    return json.loads(path.read_text(encoding="utf-8")) if path.exists() else None

@@ -35,6 +35,10 @@ from dotenv import load_dotenv
 from openai import OpenAIError
 
 from app.paths import DATA_DIR, ENV_FILE
+from app.agents.daily import _connect as connect_read_only
+from app.reports.agent_briefing import AGENT_FILE, build_agent_briefing, read_agent_file
+from app.reports.agent_generation import build_case_report
+from app.reports.agent_overview import build_overview
 from app.reports.analyses import add_impact_references, attach_analyses
 from app.reports.evidence import load_routing
 from app.reports.home_generation import fallback_issues, generate_home_summary, home_source
@@ -241,6 +245,51 @@ def write_home_summary(folder, evidence, report, model):
     return status, {"output": str(path), "issues": len(result["issues"]), **detail}
 
 
+def write_agent_briefing(folder, report_date, model, workers, database_url=None, *, case_writer=build_case_report,
+                         overview_writer=build_overview):
+    """에이전트 브리핑(사고 분석 보고서 묶음, 재해 통계와 전망)을 실행 폴더에 둡니다.
+
+    사고마다 별도 읽기 전용 연결로 병렬 실행합니다. 일부만 실패하면 성공한 것만 저장하고 상태를 failed로 남겨,
+    다시 실행할 때 실패한 것만 다시 씁니다. 출력: (상태, run.json 상세)
+    """
+
+    path = folder / AGENT_FILE
+    database_url = database_url or os.getenv("DATABASE_URL")
+
+    if not database_url:
+        return "skipped", {"reason": "DATABASE_URL 없음"}
+
+    try:
+        previous = read_agent_file(path)
+    except (OSError, ValueError):
+        previous = None
+
+    def write_case(case, statistics):
+        with connect_read_only(database_url) as connection:
+            return case_writer(connection, case, statistics, model=model, as_of=report_date)
+
+    try:
+        with connect_read_only(database_url) as connection:
+            result = build_agent_briefing(
+                connection, as_of=report_date, write_case=write_case, previous_file=previous, workers=workers,
+                write_overview=lambda statistics: overview_writer(connection, statistics, report_date, model=model))
+    except (OSError, ValueError, psycopg.Error) as error:
+        return "failed", {"error": f"{type(error).__name__}: {error}"}
+
+    temporary = path.with_suffix(".json.tmp")
+    temporary.write_text(json.dumps(result, ensure_ascii=False, indent=2, default=str) + "\n", encoding="utf-8")
+    temporary.replace(path)
+    cases = result["blocks"]["cases"]
+    detail = {"output": str(path), "new_cases": result["new_cases"], "sources": result["sources"],
+              "cases": sum(len(group["cases"]) for group in cases["groups"]) if cases else 0}
+
+    if result["errors"]:
+        return "failed", {**detail, "errors": result["errors"]}
+
+    reused = result["sources"]["cases"] != "new" and result["sources"]["overview"] != "new"
+    return "reused" if reused else "done", detail
+
+
 def analysis_pending(result):
     return (result is None or bool(set(result.get("targets", ())) - result.get("analyses", {}).keys())
             or bool(result.get("insight_errors")))
@@ -302,6 +351,7 @@ def main(argv=None):
     parser.add_argument("--model", default=generate_daily.DEFAULT_MODEL)
     parser.add_argument("--workers", type=int, default=3, help="심층 분석 동시 실행 수")
     parser.add_argument("--no-analysis", action="store_true", help="심층 분석 없이 리포트를 만듭니다")
+    parser.add_argument("--no-agent", action="store_true", help="에이전트 브리핑(사고 분석 보고서·통계 분석)을 만들지 않습니다")
     parser.add_argument("--pdf", action="store_true", help="크롬으로 분야별 PDF를 만듭니다")
     parser.add_argument("--store", action="store_true", help="리포트를 DB(report·report_content·content_domain)에 적재합니다")
     parser.add_argument("--publish-pdf", action=argparse.BooleanOptionalAction,
@@ -415,6 +465,18 @@ def run_day(args, folder):
     if status == "failed":
         reason = _stderr_error_tag(detail) if is_json_logging() else detail["error"]
         print(f"경고: 홈 AI 요약 문장을 만들지 못했습니다. 원문 문장으로 대체합니다. ({reason})", file=sys.stderr)
+
+    # 3-2) 에이전트 브리핑(사고 분석 보고서 묶음, 재해 통계와 전망). 실패해도 리포트 적재는 계속합니다.
+    if args.no_agent:
+        run.step("agent_briefing", "skipped", reason="--no-agent")
+    else:
+        started = time.monotonic()
+        status, detail = write_agent_briefing(folder, args.report_date, args.model, args.workers)
+        run.step("agent_briefing", status, None if status in ("reused", "skipped") else started, **detail)
+
+        if status == "failed":
+            print(f"경고: 에이전트 브리핑 일부를 만들지 못했습니다. ({', '.join(detail.get('errors', {})) or detail.get('error')})",
+                  file=sys.stderr)
 
     # 4) PDF(선택). 분석이 미완료면 발행용 인쇄를 보류합니다.
     store_deferred = args.store and not args.no_analysis and analysis_pending(result)
