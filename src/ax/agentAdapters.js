@@ -35,6 +35,39 @@ export function toTodaySummary(data) {
   return summary;
 }
 
+// Step 1 사고 분석(cases.groups[].cases[])과 Step 3 점검 문장(report.checklist).
+// 사고마다 { report: Step 1 화면용, checklist: Step 3 화면용 }을 만든다. 문장은 가공하지 않고 그대로 넘긴다.
+const listText = list => (Array.isArray(list) ? list.map(item => item?.text).filter(Boolean) : []);
+export function toAccidentReports(cases) {
+  const out = [];
+  for (const group of cases?.groups || []) {
+    for (const c of group.cases || []) {
+      const r = c.report;
+      if (!r) continue;
+      // 일러스트 주소의 호스트는 자리표시자라서 경로(/illustrations/…)만 써서 우리 정적 파일을 가리킨다.
+      let src = "";
+      try { src = new URL(c.illustration?.url).pathname; } catch { src = ""; }
+      out.push({
+        report: {
+          badge: { type: c.accident_type || group.accident_type || "", place: c.region || "", date: c.accident_date ? `${String(c.accident_date).replaceAll("-", ".")} 사고` : "" },
+          headline: listText(r.headline)[0] || r.title || "",
+          overview: listText(r.summary).join(" "),
+          findings: listText(r.findings),
+          rules: listText(r.prevention),
+          figure: src.startsWith("/illustrations/") ? { src, alt: c.illustration?.name || "", caption: r.title || "" } : null,
+          casesTitle: "이번 사고와 비슷한 재해조사 사례",
+          cases: listText(r.causes).map(text => ({ kind: "재해조사 사례", text })),
+          legal: listText(r.legal),
+          statsInsight: listText(r.statistics_insight),
+          gaps: (Array.isArray(r.gaps) ? r.gaps : []).map(g => (typeof g === "string" ? g : g?.text)).filter(Boolean),
+        },
+        checklist: { basis: r.title || "", items: listText(r.checklist).map(text => ({ text, evidence: [] })) },
+      });
+    }
+  }
+  return out;
+}
+
 const firstFatalities = (list, year, quarter) => list.find(q => q.year === year && q.quarter === quarter)?.fatalities;
 
 // Step 2(같은 분기 통계 대조)와 Step 2.1(재해 통계와 전망). overview가 없으면 둘 다 null.
