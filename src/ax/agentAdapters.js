@@ -56,6 +56,8 @@ export function toAccidentReports(cases) {
       let src = "";
       try { src = new URL(c.illustration?.url, "http://local").pathname; } catch { src = ""; }
       out.push({
+        // 통계 이름과 맞추는 공식 유형(예: "물체에 맞음"). 화면에 보이는 accident_type("맞음")과 다를 수 있다.
+        statsType: c.official_type || group.official_type || c.accident_type || group.accident_type || "",
         report: {
           badge: { type: c.accident_type || group.accident_type || "", place: c.region || "", date: c.accident_date ? `${String(c.accident_date).replaceAll("-", ".")} 사고` : "" },
           headline: listText(r.headline)[0] || r.title || "",

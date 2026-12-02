@@ -20,6 +20,8 @@ function Insight({ children, label = "Agent 인사이트" }) {
 
 // 글자가 차례로 써지는 효과. delay만큼 기다렸다가 시작하고, 모션 줄이기 설정이면 바로 전부 보여 준다.
 const TYPING_MS = 18;
+// 아래 블록이 나타나기까지 기다리는 시간의 상한. 글이 길어도 이보다 오래 비어 보이지 않게 한다.
+const GEN_MAX_MS = 4000;
 function useTypedCount(total, started, delay = 0) {
   const [count, setCount] = useState(0);
   useEffect(() => {
@@ -118,7 +120,7 @@ function RiskSignal({ started, report = accidentReportSamples[0] }) {
   const overviewMs = (report.overview?.length || 0) * TYPING_MS;
   const findingsDelay = report.overview ? overviewMs + 250 : 0;
   const findingsMs = (report.findings || []).reduce((sum, text) => sum + text.length, 0) * TYPING_MS;
-  const tail = `${findingsDelay + findingsMs + 200}ms`;
+  const tail = `${Math.min(findingsDelay + findingsMs + 200, GEN_MAX_MS)}ms`;
   return <section className="stream-signal" style={{ "--gen-delay": tail }}>
     <div className="risk-lead"><div>
       {badge && <div className="signal-alert"><i aria-hidden="true"/>{[badge.type, badge.place].filter(Boolean).join(" · ")}{badge.date && <small>{badge.date}</small>}</div>}
@@ -331,7 +333,7 @@ export default function AxHome() {
   const accidents = live ? toAccidentReports(brief?.cases) : [];
   const reports = live ? accidents.map(a => a.report) : accidentReportSamples;
   const noAccident = live && brief?.status === "ready" && !accidents.length;
-  const stats = live ? toStatsReports(brief?.overview, accidents.length ? accidents[caseIndex % accidents.length]?.report?.badge?.type : undefined) : { contrast: quarterContrastSample, outlook: outlookReportSample };
+  const stats = live ? toStatsReports(brief?.overview, accidents.length ? accidents[caseIndex % accidents.length]?.statsType : undefined) : { contrast: quarterContrastSample, outlook: outlookReportSample };
   const summary = live ? toTodaySummary(brief) : todaySummarySample;
   const pendingReport = useRef(null);
   const timeline = useRef(null);
@@ -360,11 +362,11 @@ export default function AxHome() {
   const lead = reports.length ? reports[caseIndex % reports.length] : null;
   const typingMs = lead ? ((lead.overview?.length || 0) + (lead.findings || []).reduce((n, t) => n + t.length, 0)) * TYPING_MS + 500 : 0;
   const [genReady, setGenReady] = useState(false);
-  const typing = phase >= 2;
+  const typing = phase >= 2 || status !== "ok"; // 불러오기 실패·지연이면 애니메이션 단계를 기다리지 않고 바로 보여 준다
   useEffect(() => {
     setGenReady(false);
     if (!typing) return;
-    const id = setTimeout(() => setGenReady(true), Math.min(typingMs, 8000));
+    const id = setTimeout(() => setGenReady(true), Math.min(typingMs, GEN_MAX_MS));
     return () => clearTimeout(id);
   }, [typing, caseIndex, date, typingMs]);
   useEffect(() => {
@@ -400,7 +402,7 @@ export default function AxHome() {
     <div ref={timeline} className="briefing-timeline">
     <div id="risk-report" tabIndex={-1}><StepLabel number={1}>사고 패턴 추출</StepLabel>
     {reports.length ? <RiskSignal key={caseIndex % reports.length} started={phase >= 2 || status !== "ok"} report={reports[caseIndex % reports.length]}/> : <p className="stream-meta" style={{ margin: "16px 0" }}>{noAccident ? "오늘은 새로 확인된 중대재해가 없습니다." : wait || "표시할 사고 분석이 아직 없습니다."}</p>}
-    {reports.length > 1 && <div className="other-news-action" style={{ display: "flex", justifyContent: "center", margin: "28px 0 8px", "--gen-delay": `${Math.max(typingMs - 300, 0)}ms` }}>
+    {reports.length > 1 && <div className="other-news-action" style={{ display: "flex", justifyContent: "center", margin: "28px 0 8px", "--gen-delay": `${Math.min(Math.max(typingMs - 300, 0), GEN_MAX_MS - 300)}ms` }}>
       <button type="button" onClick={() => { setCaseIndex(i => (i + 1) % reports.length); scrollToReport("risk-report"); }} style={{ padding: "13px 24px", border: "1px solid #aa9bd6", borderRadius: 12, background: "#fff", color: "#3b2a9e", fontWeight: 700, fontSize: 15, cursor: "pointer" }}>다른 소식으로 분석하기</button>
     </div>}
     </div>
