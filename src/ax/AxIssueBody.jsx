@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { CollectionDonut } from "../briefing/CollectionDonut";
 import { kindOrder, kindLabel } from "../briefing/monthData";
-import { collectedFor, dateLabel, selectedDay, monthStatus } from "../briefing/monthData";
+import { collectedFor, collectedForDate, dateLabel, selectedDay, monthStatus } from "../briefing/monthData";
 import { isServerNews } from "../features/newsApi";
 import { orderedArticles } from "../features/catalog";
 import { state } from "../features/session";
@@ -95,7 +95,8 @@ export function AxIssueBody({ mode, summary = todaySummarySample }) {
     (article) => article.date <= issueDate,
   );
   const day = selectedDay();
-  const daily = collectedFor(day);
+  // 서버 응답 도넛(home.counts)이 브리핑 대상일(target_date) 기준이라 아래 목록도 같은 날짜로 불러와 건수를 맞춘다.
+  const daily = summary.countsKey ? collectedForDate(summary.countsKey) : collectedFor(day);
   const sectors = Object.entries(sourceColors).map(([kind, color]) => {
     const articles = daily.filter((a) => a.kind === kind);
     return { kind, color, articles, count: articles.length };

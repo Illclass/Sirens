@@ -216,6 +216,8 @@ export const sampleCollectedFor = (day) =>
 
 // ---------- 홈이 쓰는 값 ----------
 // 선택한 날(게시일이 그날인 소식)
+// 날짜(YYYY-MM-DD)로 직접 가져온다. 에이전트 홈 도넛이 브리핑 대상일(target_date) 기준이라 아래 목록도 같은 날짜로 맞출 때 쓴다.
+export const collectedForDate = (key) => (isServerNews() ? entryFor(dayLists, key, () => fetchDay(key), { items: [] }).items : []);
 export const collectedFor = (day) => (isServerNews() ? dayList(day).items : isSampleMonth() ? sampleCollectedFor(day) : []);
 
 // 선택한 날까지의 누적(종류별)

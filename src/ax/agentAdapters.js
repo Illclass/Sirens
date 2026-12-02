@@ -30,6 +30,7 @@ export function toTodaySummary(data) {
   }));
   summary.counts = (home.counts || []).filter(c => KIND[c.key]).map(c => ({ kind: KIND[c.key], label: c.label, count: c.count }));
   summary.total = home.total;
+  summary.countsKey = /^\d{4}-\d{2}-\d{2}$/.test(home.target_date || "") ? home.target_date : "";
   summary.countsDate = /^\d{4}-\d{2}-\d{2}$/.test(home.target_date || "") ? home.target_date.slice(5).replace("-", ".") : "";
   return summary;
 }
