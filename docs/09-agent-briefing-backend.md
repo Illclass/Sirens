@@ -298,7 +298,7 @@ GET /api/home/agent?date=2026-11-18
 | 상단: 분석 기준일, 수집 소식 N건 분석 완료 | DAILY `report_date`, `HOME_SUMMARY.total` | 팀 이름은 표시하지 않음 |
 | **Step 1 사고 패턴 추출** | 대표 사고 `AGENT_CASES.groups[0].cases[0]` | 두 사고 비교 대신 '이번 사고 + 비슷한 재해조사 사례' |
 | 작은 표시 | `accident_type`, `region`, `accident_date` | 예: '떨어짐 · 경남 거제시 · 2026.11.13 사고'. `source_date`가 대상일과 다르면 '○월 ○일 사고 기준'(6.3) |
-| 큰 제목 | `report.headline[0].text` | 앞에 ✦ |
+| 큰 제목 | `report.headline[0].text` | 앞에 ✦. 빨간 강조는 `report.headline[0].highlight`(제목 안의 부분 문자열: 줄표 ' — ' 뒤, 없으면 마지막 쉼표 뒤 구절, 나눌 곳이 없으면 `null`). 필드가 없는 이전 적재분은 같은 규칙으로 화면에서 대신 계산 |
 | Agent 사고 개요 | `report.summary` | |
 | Agent 핵심 발견 | `report.findings` | 0~3개, 없으면 숨김 |
 | 현장 수칙 N가지(접힘) | `report.prevention` | 개수는 항목 수대로 |
