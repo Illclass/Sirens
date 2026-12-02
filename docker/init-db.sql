@@ -4,7 +4,7 @@
 --   1) 기존 확정 ERD v6 (33개 테이블)
 --   2) SIRENS-news-report.html 및 최신 Figma 디자인 (콘텐츠별 M1~M7 맞춤 위젯 구독·핀 고정·캘린더 리포트)
 --   3) 팀 설계 리뷰 피드백 (수신자별 메일 재시도, 다중 담당분야 정규화, 리포트 청크·페이지 근거, 청크 버전 보존)
--- 변경 요약 (총 33개 테이블):
+-- 변경 요약 (ERD 버전 2 작성 당시 33개 테이블, 현재 35개):
 --   - 삭제 (-7개): chat_sessions, chat_messages (챗봇 2개 제외),
 --                  notification_setting, user_accident_type (구 알림설정·재해유형구독 2개 제외),
 --                  statistic_dataset, statistic_observation, content_statistic_dataset (고노부 통계 3개 제외)
@@ -24,6 +24,18 @@
 --                  - 제거: source_document(author_name, contact_email, retry_count, retry_at, last_error),
 --                          document_attachment(retry_count, retry_at, last_error), source_feed.cursor
 --                  - 추가: moel_fatal_accident_statistics (고용노동부 중대재해 통계)
+-- 2026-12-02 수정: 서버(RDS) DB와 동기화
+--                  - 다시 추가: source_document(author_name, contact_email, retry_count, retry_at, last_error),
+--                              document_attachment(retry_count, retry_at, last_error), source_feed.cursor,
+--                              idx_source_document_status_retry
+--                  - 추가: users.profile_image_url, content_law_article.relation_basis,
+--                          siren_law_link_queue / siren_news_search (사이렌 후속 작업 대기열 2개) + 트리거 2개,
+--                          idx_content_relation_one_verified_news
+--                  - 이름 변경: moel_fatal_accident_statistics 체크 제약 9개를 서버 이름으로
+--                  - 총 35개 테이블
+--                  - 초기 데이터 교체: 옛 계정 2개(admin@/user@sirens.example) 삭제,
+--                    team 1개 + work_domain M1~M7 + 테스트 계정 15개(ADMIN 8 + USER 7) 추가
+--                    (admin@test.com 은 담당 분야 없는 기획담당자 화면 확인용)
 -- ============================================================================
 
 CREATE EXTENSION IF NOT EXISTS vector;
@@ -80,6 +92,7 @@ CREATE TABLE source_feed (
     dataset_type VARCHAR(100) NOT NULL,
     list_url TEXT NOT NULL,
     enabled BOOLEAN NOT NULL DEFAULT TRUE,
+    cursor JSONB, -- 수집 이어받기 위치 (수집 파이프라인용)
     last_success_at TIMESTAMPTZ,
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     CONSTRAINT uq_source_feed_code UNIQUE (code)
@@ -135,6 +148,7 @@ CREATE TABLE users (
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     deleted_at TIMESTAMPTZ,
+    profile_image_url VARCHAR(500), -- 서버 DB에 있는 컬럼 (백엔드는 image_key 사용)
     CONSTRAINT uq_users_email UNIQUE (email),
     -- TODO: 역할·상태 값은 임시 확정. 화면·권한 설계가 바뀌면 함께 수정
     CONSTRAINT chk_users_role CHECK (role IN ('ADMIN', 'USER')),
@@ -175,7 +189,9 @@ CREATE TABLE source_document (
     document_kind     VARCHAR(100) NOT NULL,
     source_category   VARCHAR(200),
     department_name   VARCHAR(200),
+    author_name       VARCHAR(100),
     contact_phone     VARCHAR(100),
+    contact_email     VARCHAR(255),
     published_date    DATE,
     published_time    TIME,
     body_text         TEXT,
@@ -186,7 +202,11 @@ CREATE TABLE source_document (
     fetched_at        TIMESTAMPTZ  NOT NULL DEFAULT NOW(),
     updated_at        TIMESTAMPTZ  NOT NULL DEFAULT NOW(),
     processing_status VARCHAR(50)  NOT NULL DEFAULT 'pending',
-    CONSTRAINT uq_source_document_feed_ext UNIQUE (feed_id, external_id)
+    retry_count       INTEGER      NOT NULL DEFAULT 0, -- 처리 재시도 횟수
+    retry_at          TIMESTAMPTZ, -- 다음 재시도 예정 시각
+    last_error        TEXT, -- 마지막 처리 실패 원인
+    CONSTRAINT uq_source_document_feed_ext UNIQUE (feed_id, external_id),
+    CONSTRAINT chk_source_document_retry CHECK (retry_count >= 0)
 );
 
 -- 2-4. 법령 개정 버전
@@ -427,6 +447,10 @@ CREATE TABLE document_attachment (
     sha256 VARCHAR(64),
     extracted_text TEXT,
     processing_status VARCHAR(50) NOT NULL DEFAULT 'pending',
+    retry_count INTEGER NOT NULL DEFAULT 0, -- 처리 재시도 횟수
+    retry_at TIMESTAMPTZ, -- 다음 재시도 예정 시각
+    last_error TEXT, -- 마지막 처리 실패 원인
+    CONSTRAINT chk_document_attachment_retry CHECK (retry_count >= 0),
     CONSTRAINT uq_document_attachment_key UNIQUE (
         document_id,
         external_file_key
@@ -475,7 +499,7 @@ CREATE TABLE document_chunks (
 );
 
 -- ============================================================================
--- 5. 사이렌 · 재해 상세 (3개)
+-- 5. 사이렌 · 재해 상세 · 후속 작업 대기열 (5개)
 -- ============================================================================
 
 -- 5-1. 중대재해 사이렌 상세
@@ -595,22 +619,22 @@ CREATE TABLE moel_fatal_accident_statistics (
         scope,
         category_code
     ),
-    CONSTRAINT chk_moel_stats_accident_count CHECK (accident_count >= 0),
-    CONSTRAINT chk_moel_stats_fatality CHECK (
+    CONSTRAINT moel_fatal_accident_statistics_accident_count_check CHECK (accident_count >= 0),
+    CONSTRAINT moel_fatal_accident_statistics_check1 CHECK (
         fatality_count >= accident_count
     ),
-    CONSTRAINT chk_moel_stats_category_code CHECK (btrim (category_code) <> ''),
-    CONSTRAINT chk_moel_stats_category_name CHECK (btrim (category_name) <> ''),
-    CONSTRAINT chk_moel_stats_total CHECK (
+    CONSTRAINT moel_fatal_accident_statistics_category_code_check CHECK (btrim (category_code) <> ''),
+    CONSTRAINT moel_fatal_accident_statistics_category_name_check CHECK (btrim (category_name) <> ''),
+    CONSTRAINT moel_fatal_accident_statistics_check CHECK (
         is_total = (category_code = '00')
     ),
-    CONSTRAINT chk_moel_stats_kind CHECK (
+    CONSTRAINT moel_fatal_accident_statistics_statistics_kind_check CHECK (
         statistics_kind IN ('provisional', 'final')
     ),
-    CONSTRAINT chk_moel_stats_sha256 CHECK (
+    CONSTRAINT moel_fatal_accident_statistics_response_sha256_check CHECK (
         response_sha256 ~ '^[0-9a-f]{64}$'
     ),
-    CONSTRAINT chk_moel_stats_dimension_scope CHECK (
+    CONSTRAINT moel_fatal_accident_statistics_check2 CHECK (
         (
             dimension = 'industry'
             AND scope IN (
@@ -641,7 +665,7 @@ CREATE TABLE moel_fatal_accident_statistics (
             AND scope = 'province'
         )
     ),
-    CONSTRAINT chk_moel_stats_period CHECK (
+    CONSTRAINT moel_fatal_accident_statistics_check3 CHECK (
         isfinite (period_start)
         AND isfinite (period_end)
         AND period_start >= DATE '2022-01-01'
@@ -669,6 +693,26 @@ CREATE TABLE moel_fatal_accident_statistics (
             )
         )
     )
+);
+
+-- 5-4. [신규] 사이렌 → 관련 법조문 연결 작업 대기열 (sirens INSERT 시 트리거로 자동 등록)
+CREATE TABLE siren_law_link_queue (
+    siren_id UUID PRIMARY KEY REFERENCES sirens (id) ON DELETE CASCADE,
+    reference_date DATE NOT NULL DEFAULT ((CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Seoul'))::date, -- 법령 기준일 (한국 날짜)
+    next_attempt_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), -- 다음 처리 시도 시각
+    attempts SMALLINT NOT NULL DEFAULT 0, -- 시도 횟수
+    managed_article_ids UUID[] NOT NULL DEFAULT '{}'::uuid[] -- 이 작업이 연결한 법조문 id 목록
+);
+
+-- 5-5. [신규] 사이렌 → 관련 뉴스 검색 작업 대기열 (sirens INSERT 시 트리거로 자동 등록)
+CREATE TABLE siren_news_search (
+    siren_id UUID PRIMARY KEY REFERENCES sirens (id) ON DELETE CASCADE,
+    queued_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), -- 대기열 등록 시각
+    finished_at TIMESTAMPTZ, -- 처리 완료 시각 (NULL이면 대기 중)
+    attempts INTEGER NOT NULL DEFAULT 0, -- 시도 횟수
+    outcome TEXT, -- 처리 결과
+    next_attempt_at TIMESTAMPTZ, -- 다음 처리 시도 시각
+    review_retries SMALLINT NOT NULL DEFAULT 0 -- 검토 재시도 횟수
 );
 
 -- ============================================================================
@@ -780,8 +824,17 @@ CREATE TABLE content_law_article (
     content_id BIGINT NOT NULL REFERENCES content (content_id),
     law_article_id UUID NOT NULL REFERENCES law_articles (id),
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-    PRIMARY KEY (content_id, law_article_id)
+    relation_basis TEXT, -- 연결 근거
+    PRIMARY KEY (content_id, law_article_id),
+    CONSTRAINT content_law_article_relation_basis_check CHECK (
+        relation_basis IN (
+            'source_citation',
+            'related_work'
+        )
+    )
 );
+
+COMMENT ON COLUMN content_law_article.relation_basis IS '사이렌 연결 근거. source_citation은 원문 직접 인용, related_work는 작업 기준 예방 참고.';
 
 -- 7-3. 게시글 ↔ 관련 뉴스 매핑 (사이렌·리포트 하단 '관련 뉴스' 연결)
 CREATE TABLE content_relation (
@@ -831,6 +884,14 @@ CREATE INDEX idx_content_accident_type_type ON content_accident_type (accident_t
 CREATE INDEX idx_content_law_article_law ON content_law_article (law_article_id);
 
 CREATE INDEX idx_content_relation_related ON content_relation (related_content_id);
+
+-- 게시글당 관련 뉴스(RELATED_NEWS / REPRESENTATIVE_NEWS)는 최대 1개
+CREATE UNIQUE INDEX idx_content_relation_one_verified_news ON content_relation (source_content_id)
+WHERE
+    relation_type IN (
+        'RELATED_NEWS',
+        'REPRESENTATIVE_NEWS'
+    );
 
 -- 홈 위젯 보드 조회 (고정된 위젯 우선 정렬 후 sort_order 순)
 CREATE INDEX idx_user_widget_board ON user_widget (
@@ -932,6 +993,9 @@ CREATE INDEX idx_content_document_doc ON content_document (document_id);
 
 CREATE INDEX idx_document_attachment_ext_key ON document_attachment (external_file_key);
 
+-- 수집 원문 처리 대기·재시도 조회
+CREATE INDEX idx_source_document_status_retry ON source_document (processing_status, retry_at);
+
 CREATE INDEX idx_content_attachment_att ON content_attachment (attachment_id);
 
 CREATE INDEX idx_document_chunks_content ON document_chunks (content_id);
@@ -981,6 +1045,13 @@ CREATE INDEX idx_law_articles_embedding ON law_articles USING hnsw (embedding ve
 -- 사이렌 및 재해사례 조회
 CREATE INDEX idx_sirens_region ON sirens (region);
 
+-- 사이렌 후속 작업 대기열 조회
+CREATE INDEX idx_siren_law_link_pending ON siren_law_link_queue (next_attempt_at, siren_id);
+
+CREATE INDEX idx_siren_news_search_pending ON siren_news_search (queued_at, siren_id)
+WHERE
+    finished_at IS NULL;
+
 CREATE INDEX idx_accident_cases_date_region ON accident_cases (accident_date, region_code);
 
 CREATE INDEX idx_accident_cases_industry_date ON accident_cases (industry_code, accident_date);
@@ -1001,27 +1072,159 @@ CREATE INDEX idx_legal_pub_items_law_key ON legal_publication_items (law_key);
 
 CREATE INDEX idx_legal_pub_items_effective ON legal_publication_items (effective_date, legal_type);
 
--- admin@sirens.example / admin1234, -- user@sirens.example / user1234
+-- ============================================================================
+-- 9. 트리거 (사이렌 등록 시 후속 작업 대기열에 자동 추가)
+-- ============================================================================
 
+CREATE FUNCTION queue_siren_law_links() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+BEGIN
+    INSERT INTO public.siren_law_link_queue (siren_id) VALUES (NEW.id)
+    ON CONFLICT (siren_id) DO NOTHING;
+    RETURN NEW;
+END;
+$$;
+
+CREATE FUNCTION queue_siren_news_search() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+BEGIN
+    INSERT INTO public.siren_news_search (siren_id) VALUES (NEW.id)
+    ON CONFLICT (siren_id) DO NOTHING;
+    RETURN NEW;
+END;
+$$;
+
+CREATE TRIGGER queue_siren_law_links AFTER INSERT ON sirens FOR EACH ROW EXECUTE FUNCTION queue_siren_law_links();
+
+CREATE TRIGGER queue_siren_news_search AFTER INSERT ON sirens FOR EACH ROW EXECUTE FUNCTION queue_siren_news_search();
+
+-- ============================================================================
+-- 10. 초기 데이터
+-- ============================================================================
+
+-- 10-1. 팀(부서)
+INSERT INTO
+    team (name)
+VALUES ('안전보건기획팀') ON CONFLICT (name) DO NOTHING;
+
+-- 10-2. 담당 업무 분야 마스터 (M1 ~ M7) — PDF 원문 & 프론트엔드 정의 기준
+INSERT INTO
+    work_domain (
+        domain_code,
+        name,
+        tasks_description
+    )
+VALUES (
+        'M1',
+        '경영계획·KPI·CSPO/이사회 보고',
+        '안전보건 경영계획·KPI, CSPO/이사회 보고, 안전보건관리비, 관계수급사 역량, 통신4사 협의체'
+    ),
+    (
+        'M2',
+        '이행점검·정책·대외 PR',
+        '이행점검, 안전보건 예산, 정부·안전보건공단 동향 및 신규정책, 안전보건 체계 고도화, 대외 PR'
+    ),
+    (
+        'M3',
+        '적격수급업체·협력사·보호구',
+        '적격수급업체, 관계수급사 평가·역량, 도급/발주 구조, 산업안전보건관리비, 안전보호구, BP 제재'
+    ),
+    (
+        'M4',
+        '법정 선임·보건·협의체',
+        '법정 선임, 보건관리, 산안위·안전보건협의체, 공중이용시설 중대시민재해, 이행점검'
+    ),
+    (
+        'M5',
+        '위험성평가·중대재해 대응',
+        '위험성평가 고도화, 중대재해 대응 매뉴얼, 비상대응훈련, 중대재해감축 로드맵, ESG, 사이렌 사례'
+    ),
+    (
+        'M6',
+        '안전보건 AI·DX·News',
+        '안전보건 AT/DT, 위험성평가 고도화, AI 중대재해 News, Safety Moment, 홈페이지, 분당 안전관리'
+    ),
+    (
+        'M7',
+        '그룹 SHE·벤치마킹',
+        '그룹 SHE, 안전보건 예산, 현장 우수사례·포상, NW센터 이슈, 안전보건 BM'
+    ) ON CONFLICT (domain_code) DO
+UPDATE
+SET
+    name = EXCLUDED.name,
+    tasks_description = EXCLUDED.tasks_description;
+
+-- 10-3. 테스트 계정 (ADMIN 8명 + USER 7명 = 총 15명, 공통 비밀번호: test)
+--       BCrypt('test') = $2a$10$9gNK.nTkstLPj84at.54cOzkOdVqS5UrrwEk3DOm2YAi.mUStUswW
+WITH
+    target_team AS (
+        SELECT team_id
+        FROM team
+        WHERE
+            name = '안전보건기획팀'
+        LIMIT 1
+    )
 INSERT INTO
     users (
+        team_id,
+        domain_code,
         email,
         password_hash,
         name,
         role,
         status
     )
-VALUES (
-        'admin@sirens.example',
-        '$2a$10$erg56IchE.xua3YkdXv3mOWrPOY6ZF25wPEkNImsw8y51ortVY8j2',
-        '기획담당자',
-        'ADMIN',
-        'ACTIVE'
-    ),
-    (
-        'user@sirens.example',
-        '$2a$10$vLBrZcH7S2x32ZIWUbqKZ.NWQgrzmhgS3vtoWMUjEYeNakMD6GE4q',
-        '담당자',
-        'USER',
-        'ACTIVE'
-    ) ON CONFLICT (email) DO NOTHING;
+SELECT t.team_id, v.domain_code, v.email, '$2a$10$9gNK.nTkstLPj84at.54cOzkOdVqS5UrrwEk3DOm2YAi.mUStUswW', v.name, v.role, 'ACTIVE'
+FROM target_team t
+    CROSS JOIN (
+        VALUES
+            -- 어드민 (담당 분야 없음 — 기획담당자 화면 확인용)
+            (
+                NULL, 'admin@test.com', '기획담당자', 'ADMIN'
+            ),
+            -- 어드민 (M1 ~ M7)
+            (
+                'M1', 'adminm1@test.com', '김도윤', 'ADMIN'
+            ), (
+                'M2', 'adminm2@test.com', '이서연', 'ADMIN'
+            ), (
+                'M3', 'adminm3@test.com', '박준호', 'ADMIN'
+            ), (
+                'M4', 'adminm4@test.com', '최지우', 'ADMIN'
+            ), (
+                'M5', 'adminm5@test.com', '정하준', 'ADMIN'
+            ), (
+                'M6', 'adminm6@test.com', '강민서', 'ADMIN'
+            ), (
+                'M7', 'adminm7@test.com', '윤성현', 'ADMIN'
+            ),
+            -- 일반 사용자 (M1 ~ M7)
+            (
+                'M1', 'userm1@test.com', '한지민', 'USER'
+            ), (
+                'M2', 'userm2@test.com', '오현우', 'USER'
+            ), (
+                'M3', 'userm3@test.com', '서유진', 'USER'
+            ), (
+                'M4', 'userm4@test.com', '신태양', 'USER'
+            ), (
+                'M5', 'userm5@test.com', '임수빈', 'USER'
+            ), (
+                'M6', 'userm6@test.com', '조예준', 'USER'
+            ), (
+                'M7', 'userm7@test.com', '배다은', 'USER'
+            )
+    ) AS v (
+        domain_code, email, name, role
+    ) ON CONFLICT (email) DO
+UPDATE
+SET
+    team_id = EXCLUDED.team_id,
+    domain_code = EXCLUDED.domain_code,
+    password_hash = EXCLUDED.password_hash,
+    name = EXCLUDED.name,
+    role = EXCLUDED.role,
+    status = EXCLUDED.status,
+    updated_at = NOW();
