@@ -16,7 +16,6 @@ from openai import APIStatusError
 from app.logging_config import (
     compact_daily_report_steps,
     compact_moel_summary,
-    compact_siren_summary,
     log_event,
     quiet_stdio,
     run_daily_report_batch,
@@ -312,6 +311,20 @@ class BatchLoggingTests(unittest.TestCase):
         self.assertNotIn("민감한", json.dumps(steps, ensure_ascii=False))
         self.assertNotIn("insight", compact_daily_report_steps({"steps": {"home_summary": {"insight": "아무 글"}}})["home_summary"])
 
+    def test_home_section_summary_fields_and_dry_fire_hazard_are_logged_safely(self):
+        steps = compact_daily_report_steps({"steps": {
+            "home_summary": {"status": "done", "issues": 1, "sections": 3, "section_error": "APIStatusError (HTTP 503)"},
+            "agent_briefing": {"status": "done", "weather_today": "ok", "weather_hazards": ["dry_fire", "cold"]},
+        }})
+
+        self.assertEqual(steps["home_summary"], {"status": "done", "issues": 1, "sections": 3,
+                                                 "section_error_type": "APIStatusError"})
+        self.assertEqual(steps["agent_briefing"]["weather_hazards"], ["dry_fire", "cold"])
+        self.assertNotIn("section_error_type", compact_daily_report_steps(
+            {"steps": {"home_summary": {"status": "done", "section_error": "민감한 원문"}}})["home_summary"])
+        self.assertEqual(safe_error("분야별 소식 요약을 만들지 못했습니다. 다음 실행에서 다시 시도합니다. (APITimeoutError)")
+                         .get("error"), "분야별 소식 요약을 만들지 못했습니다. 다음 실행에서 다시 시도합니다.")
+
     def test_weather_warning_keeps_its_fixed_summary(self):
         self.assertEqual(safe_error("오늘 기상청 예보를 받지 못했습니다. (JSONDecodeError)").get("error"),
                          "오늘 기상청 예보를 받지 못했습니다.")
@@ -430,6 +443,7 @@ class BatchLoggingTests(unittest.TestCase):
                     patch.object(run_daily.generate_daily, "main", steps.generate), \
                     patch.object(run_daily, "home_source",
                                  return_value={"issues": [{"evidence_id": "siren:1", "title": "t", "brief": "b"}]}), \
+                    patch.object(run_daily, "section_sources", return_value=[]), \
                     patch.object(run_daily, "generate_home_summary", side_effect=api_error):
                 code = run_daily.main(["--report-date", "2026-11-13", "--output-root", str(root),
                                        "--no-analysis", "--no-agent"])

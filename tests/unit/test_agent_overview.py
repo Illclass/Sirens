@@ -44,7 +44,7 @@ class OverviewTests(unittest.TestCase):
 
         # 전체는 줄었고(−30명), 가장 큰 기여는 떨어짐 감소, 화재는 반대로 늘었습니다.
         self.assertIn("가장 큰 기여:", flow)
-        self.assertIn("사고 1건당 사망 1.0명→1.0명: 사고 1건당 사망은 그대로여서 사고 자체가 줄었다.", flow)
+        self.assertIn("사고 1건당 사망 1.0명→1.0명: 사고 1건당 사망은 그대로여서 사고 자체가 줄었습니다.", flow)
         self.assertIn("초안: 올해 사고사망 감소(-30명)의 대부분은 건설업 떨어짐(-30명)에서 나왔고", flow)
         self.assertIn("초안: 예년 비율이면 4분기에", outlook)
         self.assertIn("4분기(10~12월)부터 연말까지", outlook)
@@ -58,9 +58,9 @@ class OverviewTests(unittest.TestCase):
                 "decomposition": {"accidents_before": 16, "accidents_now": 20, "per_before": 1.25, "per_now": 1.5,
                                   "driver": "건수와 규모"}}
 
-        self.assertEqual(_notable_draft(same_count), "화재·폭발·파열은 사고 수는 9건으로 같은데 사망이 9명에서 15명으로 늘었다.")
+        self.assertEqual(_notable_draft(same_count), "화재·폭발·파열은 사고 수는 9건으로 같은데 사망이 9명에서 15명으로 늘었습니다.")
         self.assertEqual(_notable_draft(both), "끼임은 사고가 16건에서 20건으로 늘고, 사고 1건당 사망도 1.25명에서 1.5명으로 "
-                                               "늘어 사망이 20명에서 30명으로 늘었다.")
+                                               "늘어 사망이 20명에서 30명으로 늘었습니다.")
         self.assertNotIn("사고 1건당 사망은 같고", _notable_draft(both))
 
     def test_outlook_draft_covers_the_rest_of_the_year_for_early_quarters(self):
@@ -96,7 +96,7 @@ class OverviewTests(unittest.TestCase):
 
         # 그 밖의 업종 사이렌만(도소매업 1건) 세고, 건설·제조·업종 미상은 섞지 않습니다.
         self.assertIn("그 밖의 업종 떨어짐 사고 1건 · 작업별: 사다리 1건", found["prepare:sirens"])
-        self.assertIn("사다리 작업 점검이 우선이다", found["prepare"])
+        self.assertIn("사다리 작업 점검이 우선입니다", found["prepare"])
 
     def test_decomposition_tells_count_driven_from_size_driven(self):
         size = _decomposition({"current": 31, "previous": 13, "change": 18,
@@ -135,8 +135,8 @@ class OverviewTests(unittest.TestCase):
         connection = MagicMock()
         connection.execute.return_value.fetchall.return_value = []
         analysis = OverviewAnalysis.model_validate({
-            "flow": [{"text": "올해 사고사망 감소(-30명)는 떨어짐 사고 자체가 줄어든 결과다.", "evidence_ids": ["flow"]}],
-            "notable": [{"category": "화재·폭발·파열", "text": "사고 1건당 사망이 늘어 한 번에 여러 명이 숨졌다.",
+            "flow": [{"text": "올해 사고사망 감소(-30명)는 떨어짐 사고 자체가 줄어든 결과입니다.", "evidence_ids": ["flow"]}],
+            "notable": [{"category": "화재·폭발·파열", "text": "사고 1건당 사망이 늘어 한 번에 여러 명이 숨졌습니다.",
                          "evidence_ids": ["target:1"]}],
             "prepare": [], "outlook": [], "gaps": []})
         client = MagicMock()
@@ -159,11 +159,11 @@ class AnalysisCheckTests(unittest.TestCase):
         return _analysis_check(field, Finding(text=text, evidence_ids=["flow"]), Trace(evidence={}))
 
     def test_vague_words_advice_and_restating_are_rejected(self):
-        self.assertIn("정도를 흐리는", self.check("flow", "전체 감소는 건설업 떨어짐이 주도했다."))
-        self.assertIn("당부 문장", self.check("outlook", "담당자는 화재 위험을 살펴야 한다."))
-        self.assertIn("다시 읽고", self.check("notable", "화재 사고사망은 38명으로 전년 같은 기간보다 12명 늘었다."))
-        self.assertIn("한 문장", self.check("prepare", "1~3월은 무너짐이 몰린다. 담당자는 점검해야 한다."))
-        self.assertIsNone(self.check("prepare", "1~3월은 무너짐 사망이 몰리는 시기이고 올해 늘어, 굴착 작업 점검이 우선이다."))
+        self.assertIn("정도를 흐리는", self.check("flow", "전체 감소는 건설업 떨어짐이 주도했습니다."))
+        self.assertIn("당부 문장", self.check("outlook", "담당자는 화재 위험을 살펴야 합니다."))
+        self.assertIn("다시 읽고", self.check("notable", "화재 사고사망은 38명으로 전년 같은 기간보다 12명 늘었습니다."))
+        self.assertIn("한 문장", self.check("prepare", "1~3월은 무너짐이 몰립니다. 담당자는 점검해야 합니다."))
+        self.assertIsNone(self.check("prepare", "1~3월은 무너짐 사망이 몰리는 시기이고 올해 늘어, 굴착 작업 점검이 우선입니다."))
 
 
 if __name__ == "__main__":

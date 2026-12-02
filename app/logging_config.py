@@ -50,6 +50,7 @@ _LOG_SUMMARIES = (
     "복구한 분석을 리포트에 붙이지 못했습니다.",
     "홈 AI 요약 문장을 만들지 못했습니다. 원문 문장으로 대체합니다.",
     "홈 AI 요약 실패",
+    "분야별 소식 요약을 만들지 못했습니다. 다음 실행에서 다시 시도합니다.",
     "에이전트 브리핑 일부를 만들지 못했습니다.",
     "오늘 기상청 예보를 받지 못했습니다.",
     "크롬을 찾지 못해 PDF를 만들지 않았습니다.",
@@ -445,10 +446,12 @@ SAFE_DAILY_STEP_KEYS = frozenset({
     "weather_flagged",
     "weather_hazards",
     "insight",
+    "sections",
+    "section_error",
 })
 # 새 단계 필드가 가질 수 있는 값입니다. 목록 밖 값은 로그에 남기지 않습니다.
 WEATHER_TODAY_VALUES = frozenset({"ok", "failed", "skipped", "previous", "none"})
-WEATHER_HAZARD_CODES = frozenset({"heavy_rain", "typhoon", "wind", "heat", "heavy_snow", "cold", "thaw"})
+WEATHER_HAZARD_CODES = frozenset({"heavy_rain", "typhoon", "wind", "heat", "heavy_snow", "cold", "thaw", "dry_fire"})
 INSIGHT_KINDS = frozenset({"weekly_rise", "cluster", "link", "penalty", "season", "none"})
 
 
@@ -474,7 +477,7 @@ def compact_daily_report_steps(record: dict) -> dict:
             elif key == "sqlstate":
                 if isinstance(value, str) and _SQLSTATE_VALUE.fullmatch(value):
                     entry["sqlstate"] = value
-            elif key in ("new_cases", "cases", "archive_notes", "weather_checked", "weather_flagged"):
+            elif key in ("new_cases", "cases", "archive_notes", "weather_checked", "weather_flagged", "sections"):
                 if isinstance(value, int) and not isinstance(value, bool):
                     entry[key] = value
             elif key == "sources":
@@ -494,6 +497,11 @@ def compact_daily_report_steps(record: dict) -> dict:
             elif key == "error_types":
                 if isinstance(value, list):
                     entry["error_types"] = [name for name in value if name in _TEXT_ERROR_TYPES][:MAX_LOG_ITEMS]
+            elif key == "section_error":
+                # 분야별 요약 실패는 'ValueError'·'APIStatusError (HTTP 503)'처럼 유형만 남깁니다.
+                error_name = str(value).split(" ", 1)[0]
+                if error_name in _TEXT_ERROR_TYPES:
+                    entry["section_error_type"] = error_name
             elif key == "reason":
                 if isinstance(value, str) and (reason := _safe_summary(value)):
                     entry["reason"] = reason

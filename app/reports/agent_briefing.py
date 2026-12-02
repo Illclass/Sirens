@@ -13,12 +13,14 @@
 - 블록에는 evidence_id가 없어 과거 리포트 조회(history)·브리핑 소식 집계(home_summary)에 섞이지 않습니다.
 """
 import json
+import re
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date, time, timedelta
 
 from openai import APIConnectionError, InternalServerError, RateLimitError
 
 from app.reports.agent_cases import load_new_sirens, order_cases
+from app.reports.agent_illustrations import illustration_fields, refresh_illustration
 from app.reports.agent_statistics import build_statistics, load_rows
 from app.reports.agent_weather import WEATHER_KIND, WEATHER_VERSION, build_weather_guide
 
@@ -48,10 +50,17 @@ def _error(error):
     return f"{type(error).__name__}: {error}"
 
 
-def overview_key(statistics, as_of):
-    """통계 분석을 다시 쓸지 정하는 값입니다. 통계 지문과 발행 분기(다가오는 분기·올해 남은 기간 문장이 바뀜)입니다."""
+# 통계 분석의 작성 방식(프롬프트·문체·검사)을 바꾸면 올립니다. 같은 통계·분기라도 이 값이 다르면 한 번 새로 씁니다.
+# 2: 존댓말 통일
+OVERVIEW_WRITER = 2
 
-    return {"fingerprint": statistics["basis"]["fingerprint"], "quarter": f"{as_of.year}-Q{(as_of.month - 1) // 3 + 1}"}
+
+def overview_key(statistics, as_of):
+    """통계 분석을 다시 쓸지 정하는 값입니다. 통계 지문, 발행 분기(다가오는 분기·올해 남은 기간 문장이 바뀜),
+    작성 방식 버전(writer)입니다. writer가 없는 이전 블록은 다시 씁니다."""
+
+    return {"fingerprint": statistics["basis"]["fingerprint"], "quarter": f"{as_of.year}-Q{(as_of.month - 1) // 3 + 1}",
+            "writer": OVERVIEW_WRITER}
 
 
 def load_previous_blocks(connection, as_of, *, same_day=False):
@@ -118,13 +127,40 @@ def archive_note(case, written):
     return "\n".join(lines) or None
 
 
+# 큰 제목에서 강조할 구절: 줄표(' — ') 뒤, 없으면 마지막 쉼표(', ') 뒤입니다. 헤드라인은 '근거 — 이번 사고'나
+# '공통점, 이번 사고' 모양이라 뒤쪽이 이번 사고만의 점입니다. 제목 안의 부분 문자열이 아니면 넣지 않습니다.
+HEADLINE_SPLIT = re.compile(r"\s+[—–]\s+|,\s+")
+
+
+def headline_highlight(text):
+    """헤드라인에서 화면이 빨갛게 강조할 구절입니다. 나눌 곳이 없으면 None입니다."""
+
+    parts = HEADLINE_SPLIT.split((text or "").strip())
+    phrase = parts[-1].strip() if len(parts) > 1 else ""
+    return phrase if phrase and phrase in text else None
+
+
+def with_highlight(entry):
+    """사고 항목의 report.headline[0]에 highlight를 붙입니다(이전에 저장한 항목을 다시 실을 때도 채움)."""
+
+    headline = ((entry.get("report") or {}).get("headline") or [])
+
+    if not headline or not isinstance(headline[0], dict):
+        return entry
+
+    first = {**headline[0], "highlight": headline_highlight(headline[0].get("text"))}
+    return {**entry, "report": {**entry["report"], "headline": [first, *headline[1:]]}}
+
+
 def case_entry(case, written):
     """사고 한 건의 화면값입니다. 패턴 계산 원본과 조사 기록은 빼고 보고서·통계 칸·인용 근거만 남깁니다.
-    archive는 아카이빙 '핵심 분석'용 요약이라 화면에는 쓰지 않습니다."""
+    archive는 아카이빙 '핵심 분석'용 요약이라 화면에는 쓰지 않습니다. illustration은 사고 그림(기본 주소가 없으면 None), illustration_code는 고른 그림 이름(늘 남김)입니다."""
 
-    return {**{field: _plain(case.get(field)) for field in CASE_FIELDS},
-            "headline_mode": written["headline_mode"], "report": written["report"],
-            "statistics": written["statistics"], "evidence": written["evidence"], "archive": archive_note(case, written)}
+    return with_highlight({**{field: _plain(case.get(field)) for field in CASE_FIELDS},
+                           **illustration_fields(case),
+                           "headline_mode": written["headline_mode"], "report": written["report"],
+                           "statistics": written["statistics"], "evidence": written["evidence"],
+                           "archive": archive_note(case, written)})
 
 
 def build_case_block(groups, write_case, *, target_date, saved=None, workers=3, retries=1):
@@ -136,15 +172,18 @@ def build_case_block(groups, write_case, *, target_date, saved=None, workers=3, 
     """
 
     saved = saved or {}
-    pending = [case for group in groups for case in group["cases"] if case["siren_id"] not in saved]
+    pending = [case for group in groups for case in group["cases"]]
 
     def run(case):
         try:
+            cached = saved.get(case["siren_id"])
+            if cached is not None:
+                return case, with_highlight({**cached, **illustration_fields(case)}), None
             return case, case_entry(case, write_case(case)), None
         except AGENT_ERRORS as error:
             return case, None, error
 
-    entries, errors = dict(saved), {}
+    entries, errors = {}, {}
 
     for attempt in range(retries + 1):
         failed = []
@@ -274,7 +313,11 @@ def build_agent_briefing(connection, *, as_of, write_case, write_overview, previ
         # 새 사고가 없거나 모두 실패한 날은 직전 묶음을 다시 싣습니다(source_date는 원래 만든 날 그대로).
         # 기한이 지났으면 싣지 않고 expired로 남겨, 화면은 '최근 새 사고 없음'으로 보여줍니다.
         if _within_reuse(previous[CASES_KIND], target_date):
-            cases = {**previous[CASES_KIND], "target_date": target_date.isoformat()}
+            # 보고서는 그대로 두고 그림 주소만 지금 설정으로 다시 붙입니다(주소 설정 전에 만든 묶음도 그림이 나오게).
+            reused = previous[CASES_KIND]
+            cases = {**reused, "target_date": target_date.isoformat(),
+                     "groups": [{**group, "cases": [with_highlight(refresh_illustration(case)) for case in group["cases"]]}
+                                for group in reused["groups"]]}
             sources["cases"] = "previous"
         else:
             sources["cases"] = "expired"

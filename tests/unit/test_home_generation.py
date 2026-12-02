@@ -37,7 +37,7 @@ class HomeGenerationTests(unittest.TestCase):
 
     def written(self, **changes):
         return {"issues": [{"evidence_id": self.key, "title": "고소작업 중 떨어짐 사고",
-                            "summary": "이동식 사다리에서 작업자가 떨어져 사망했다.", **changes}]}
+                            "summary": "이동식 사다리에서 작업자가 떨어져 사망했습니다.", **changes}]}
 
     def test_source_counts_the_briefing_and_picks_the_accident(self):
         self.assertEqual(self.source["target_date"], self.bundle["period"]["end"])
@@ -53,7 +53,7 @@ class HomeGenerationTests(unittest.TestCase):
         self.assertEqual([(issue["type"], issue["highlight"]) for issue in issues], [("deadline", "의견 마감 D-1")])
 
     def test_invalid_answer_is_retried_once_with_the_problem(self):
-        bad = self.written(summary="작업자 7명이 떨어졌다.")
+        bad = self.written(summary="작업자 7명이 떨어졌습니다.")
         client = client_returning(bad, self.written())
 
         result = generate_home_summary(self.source, client=client, model="test-model")
@@ -71,7 +71,7 @@ class HomeGenerationTests(unittest.TestCase):
     def test_issue_numbers_and_report_dates_are_allowed(self):
         target = date.fromisoformat(self.source["target_date"])
         result = validate_home(GeneratedHome.model_validate(self.written(
-            summary=f"{target.month}월 {target.day}일 작업자 1명이 떨어져 사망했다.")), self.source)
+            summary=f"{target.month}월 {target.day}일 작업자 1명이 떨어져 사망했습니다.")), self.source)
 
         self.assertIn("1명", result[0]["summary"])
 
@@ -115,6 +115,17 @@ class HomeBatchTests(unittest.TestCase):
         (self.folder / "report" / "reports.json").write_text(json.dumps(self.bundle), encoding="utf-8")
         (self.folder / "evidence.json").write_text(json.dumps(self.bundle), encoding="utf-8")
         self.source = home_source(self.bundle, self.bundle)
+        original = run_daily.generate_sections
+        self.section_calls = 0
+
+        def generate_sections(sections, model):
+            self.section_calls += 1
+            return [{"key": group["key"], "count": len(group["items"]), "summary": "분야별 요약",
+                     "evidence_ids": [group["items"][0]["evidence_id"]], "content_ids": []}
+                    for group in sections]
+
+        run_daily.generate_sections = generate_sections
+        self.addCleanup(setattr, run_daily, "generate_sections", original)
 
     def write(self, generate):
         original = run_daily.generate_home_summary
@@ -129,10 +140,13 @@ class HomeBatchTests(unittest.TestCase):
         again = self.write(lambda source, model: self.fail("다시 생성하면 안 됩니다."))
 
         self.assertEqual((first[0], again[0]), ("done", "reused"))
+        self.assertEqual(self.section_calls, 1)
+        saved = json.loads((self.folder / HOME_SUMMARY_FILE).read_text(encoding="utf-8"))
+        self.assertEqual(home_summary_block(saved)["section_summaries"][0]["summary"], "분야별 요약")
 
     def test_changed_insight_alone_reuses_issue_sentences_and_updates_the_insight(self):
         result = {"source": self.source, "model": "m", "issues": fallback_issues(self.source), "generated": True}
-        insights = iter([None, {"kind": "cluster", "text": "오늘 사이렌 3건 중 3건이 끼임이었다.", "facts": {}}])
+        insights = iter([None, {"kind": "cluster", "text": "오늘 사이렌 3건 중 3건이 끼임이었습니다.", "facts": {}}])
         original = run_daily.home_insight_for
         run_daily.home_insight_for = lambda payload, source: next(insights)
         self.addCleanup(setattr, run_daily, "home_insight_for", original)
@@ -161,6 +175,21 @@ class HomeBatchTests(unittest.TestCase):
         result = {"source": self.source, "model": "m", "issues": fallback_issues(self.source), "generated": True}
         self.assertEqual(self.write(lambda source, model: result)[0], "done")
 
+    def test_section_failure_preserves_issues_and_retries_only_sections(self):
+        generate_sections = run_daily.generate_sections
+        run_daily.generate_sections = MagicMock(side_effect=ValueError("검증 실패"))
+        result = {"model": "m", "issues": fallback_issues(self.source), "generated": True}
+
+        status, detail = self.write(lambda source, model: {**result, "source": source})
+        saved = json.loads((self.folder / HOME_SUMMARY_FILE).read_text(encoding="utf-8"))
+        # 분야 요약 실패는 이슈 문장 단계를 실패로 만들지 않고 사유만 남깁니다.
+        self.assertEqual((status, saved["issues"], saved["section_summaries"]), ("done", result["issues"], []))
+        self.assertEqual(detail["section_error"], "ValueError")
+
+        run_daily.generate_sections = generate_sections
+        status, _ = self.write(lambda source, model: self.fail("이슈는 재사용해야 합니다."))
+        self.assertEqual((status, self.section_calls), ("done", 1))
+
     def test_unreadable_input_removes_the_previous_summary(self):
         (self.folder / HOME_SUMMARY_FILE).write_text("{}", encoding="utf-8")
         (self.folder / "report" / "reports.json").write_text("{", encoding="utf-8")
@@ -179,7 +208,9 @@ class HomeBatchTests(unittest.TestCase):
         (self.folder / "evidence.json").write_text(json.dumps(payload), encoding="utf-8")
         self.source = home_source(self.bundle, self.bundle)
         self.assertEqual(self.source["total"], 2)
-        result = {"source": self.source, "model": "m", "issues": fallback_issues(self.source), "generated": False}
+        sections = [{"key": "siren", "count": 1, "summary": "분야별 요약", "evidence_ids": [key], "content_ids": []}]
+        result = {"source": self.source, "model": "m", "issues": fallback_issues(self.source), "generated": False,
+                  "section_summaries": sections}
         (self.folder / HOME_SUMMARY_FILE).write_text(json.dumps(result), encoding="utf-8")
         connection = MagicMock()
 
@@ -199,6 +230,8 @@ class HomeBatchTests(unittest.TestCase):
 
         self.assertEqual([block["kind"] for block in saved["DAILY", None] if block["kind"] == HOME_SUMMARY_KIND],
                          [HOME_SUMMARY_KIND])
+        self.assertEqual(next(block["section_summaries"] for block in saved["DAILY", None]
+                              if block["kind"] == HOME_SUMMARY_KIND), sections)
         self.assertIn(("CUSTOM", "M6"), saved)
         self.assertTrue(all(block["kind"] != HOME_SUMMARY_KIND and block.get("group") != "unassigned"
                             for (kind, _), blocks in saved.items() if kind == "CUSTOM" for block in blocks))

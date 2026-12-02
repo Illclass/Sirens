@@ -478,29 +478,28 @@ class DailyReportDraftTests(unittest.TestCase):
 
         self.assert_draft_rejected(evidence_payload(), client, "수치")
 
-    def test_m2_preserves_each_numbered_inspection_finding(self):
+    def test_m2_inspection_release_gets_a_written_summary_like_other_domains(self):
+        # M2 감독 결과도 원문 지적 목록을 떼어 붙이지 않고, 다른 분야처럼 모델이 쓴 주요 내용 문장을 씁니다
+        # (지적 항목은 보도자료 분석과 '확인할 것'이 다룹니다).
         payload = evidence_payload()
         payload["reports"]["M2"] = payload["reports"].pop("M6")
         payload["evidence"][INCIDENT] = {
             **SOURCE, "feed": "MOEL_PRESS", "title": "제조공장 합동 감독 결과",
             "body_excerpt": "주요 위반사항은 ① 컨베이어 끼임 방지조치 미실시(→ 말림 위험), "
-                            "② 체인 덮개 미설치, ③ 믹서기 방호울 미설치, "
-                            "④ 이동용 전선 미접지, ⑤ 성형실 계단 난간 미설치 등이었다.",
+                            "② 체인 덮개 미설치, ③ 믹서기 방호울 미설치 등이었다.",
             "prevention_measures": [],
         }
-        client = model_client({
-            **ENTRY, "facts": "", "fact_sources": [], "action_sources": [3],
-            "details": ["사내 유사 설비의 방호·접지·난간 점검 항목과 관련된다."],
-        })
+        facts = "제조공장 합동 감독에서 컨베이어 끼임 방지조치와 체인 덮개·믹서기 방호울 미설치가 확인됐다."
+        client = model_client({**ENTRY, "facts": facts, "details": TWO_DETAILS})
 
         bundle = generate_daily_reports(payload, client=client)
 
-        item = bundle["reports"]["M2"]["primary"][0]
-        self.assertEqual(item["facts"].splitlines(), [
-            "컨베이어 끼임 방지조치 미실시", "체인 덮개 미설치", "믹서기 방호울 미설치",
-            "이동용 전선 미접지", "성형실 계단 난간 미설치",
-        ])
-        self.assertEqual(item["fact_citations"][0]["source"], "body")
+        self.assertEqual(bundle["reports"]["M2"]["primary"][0]["facts"], facts)
+        # 주요 내용 문장을 비우면(예전처럼 목록을 기대하면) 모델 응답 오류로 보고 원문 발췌로 대체합니다.
+        empty = generate_daily_reports(payload, client=model_client({**ENTRY, "facts": "", "fact_sources": [],
+                                                                     "details": TWO_DETAILS}))
+        self.assertRegex(empty["draft_failures"][0]["error"], "본문")
+        self.assertTrue(empty["reports"]["M2"]["primary"][0]["draft_failed"])
 
     def test_m2_rejects_a_real_count_attributed_to_the_wrong_finding(self):
         payload = evidence_payload()

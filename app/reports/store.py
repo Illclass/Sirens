@@ -29,6 +29,10 @@ def analysis_summary(analysis):
                 "similar": [item["case"] for item in result.get("similar_cases", [])],
                 "trends": texts("trends"), "history": texts("history")}
 
+    if analysis["kind"] in ("press", "verdict"):
+        return {"kind": analysis["kind"], "findings": texts("findings"), "applies_to": texts("applies_to"),
+                "linked": texts("linked_cases"), "dates": texts("dates")}
+
     return {"kind": "law", "background": texts("background"),
             "changes": [{"what": item["what"], "meaning": item.get("meaning", "")} for item in result.get("changes", [])],
             "obligations": texts("obligations"), "history": texts("history"), "issues": texts("issues")}
@@ -42,7 +46,8 @@ def analysis_text(summary):
 
     labels = {"causes": "사고 원인", "rules": "관련 법령", "similar": "유사 사고", "trends": "최근 동향",
               "history": "이력", "background": "개정 배경", "changes": "바뀐 내용", "obligations": "새 의무",
-              "issues": "검토 쟁점"}
+              "issues": "검토 쟁점", "findings": "핵심 내용", "applies_to": "적용 대상", "linked": "관련 사고",
+              "dates": "일정"}
     lines = []
 
     for key, label in labels.items():
