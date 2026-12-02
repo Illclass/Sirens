@@ -1,10 +1,8 @@
 package com.safesiren.backend.news.service;
 
 import com.safesiren.backend.content.dto.ContentSourceRow;
-import com.safesiren.backend.content.dto.DomainItem;
 import com.safesiren.backend.content.entity.ContentType;
 import com.safesiren.backend.content.repository.ContentDocumentRepository;
-import com.safesiren.backend.content.repository.ContentDomainRepository;
 import com.safesiren.backend.global.exception.BusinessException;
 import com.safesiren.backend.global.exception.ErrorCode;
 import com.safesiren.backend.news.dto.NewsDetailResponse;
@@ -17,14 +15,10 @@ import org.springframework.transaction.annotation.Transactional;
 
 /**
  * CONTENT-03 뉴스 상세
- * ⚠️ 2026-11 기준 데이터 현황: NEWS 소식 0건, 뉴스 수집 경로(source_feed) 미등록
- * → 지금은 어떤 번호든 404. 가짜 데이터로만 검증함 (공공누리 / 일반 언론사 / 원문 없음)
  * ⚠️ 수집 쪽에서 채워야 정상 표시되는 값
  * - source_document.metadata 의 "license" (예: "KOGL-1") → 없으면 전문 대신 요약만 나감
  * - source_feed.organization 은 한글 이름 (예: "대한민국 정책브리핑") → 출처 문구에 그대로 들어감
- * - source_document.department_name 에 언론사 이름
  */
-
 @Service
 @RequiredArgsConstructor
 @Transactional(readOnly = true) // 조회 전용
@@ -35,7 +29,6 @@ public class NewsService {
 
     private final ContentDocumentRepository contentDocumentRepository;
     private final SourceDocumentRepository sourceDocumentRepository;
-    private final ContentDomainRepository contentDomainRepository;
 
     /** CONTENT-03 뉴스 상세 */
     public NewsDetailResponse getNews(Long contentId) {
@@ -57,27 +50,18 @@ public class NewsService {
         String bodyText = PUBLIC_LICENSE.equalsIgnoreCase(license) ? blankToNull(row.bodyText()) : null;
         String licenseNote = bodyText == null ? null : buildLicenseNote(organization);
 
-        // 4. 언론사: 부서 이름 → 없으면 수집 기관 / 요약: 원문 요약 → 없으면 미리보기
-        String source = firstNonBlank(row.departmentName(), organization);
+        // 4. 요약: 원문 요약 → 없으면 미리보기
         String summary = firstNonBlank(row.summary(), row.preview());
-
-        List<DomainItem> domains = contentDomainRepository
-                .findByContentIdOrderByDomainRoleAscDomainCodeAsc(contentId)
-                .stream()
-                .map(DomainItem::from)
-                .toList();
 
         return new NewsDetailResponse(
                 row.contentId(),
                 row.title(),
                 row.analysis(),
-                source,
                 row.contentDate(),
                 summary,
                 bodyText,
                 licenseNote,
-                row.sourceUrl(),
-                domains);
+                row.sourceUrl());
     }
 
     /** 첫 번째 값이 비어 있으면 두 번째 값 (둘 다 비면 null) */
