@@ -13,6 +13,13 @@ function fitSize(natural) {
   return { w: Math.floor(natural.w * scale), h: Math.floor(natural.h * scale) };
 }
 
+// 확대하면 창도 함께 커진다(화면에 닿을 때까지). 그보다 큰 부분은 끌어서 본다.
+function stageSize(box, zoom) {
+  const maxW = window.innerWidth * 0.94 - 32;
+  const maxH = window.innerHeight * 0.92 - 96;
+  return { width: Math.min(box.w * zoom, maxW), height: Math.min(box.h * zoom, maxH) };
+}
+
 // Both the React report and the news detail use the same data-poster index.
 export default function PosterViewer() {
   const dialog = useRef(null);
@@ -125,7 +132,7 @@ export default function PosterViewer() {
       <div
         ref={stage}
         className="poster-stage"
-        style={box ? { width: box.w, height: box.h } : undefined}
+        style={box ? stageSize(box, zoom) : undefined}
         onPointerDown={startDrag}
         onPointerMove={moveDrag}
         onPointerUp={endDrag}

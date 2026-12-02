@@ -394,6 +394,12 @@ function MailWorkspace({ view, content }) {
   );
 }
 const toTop = () => window.scrollTo({ top: 0, behavior: "instant" });
+// 사진(프로필, 사이렌 등)은 끌어 옮길 수 없다. 위젯 순서 바꾸기 핸들은 그대로 둔다.
+if (typeof document !== "undefined") {
+  document.addEventListener("dragstart", (event) => {
+    if (event.target instanceof HTMLImageElement && !event.target.closest("[data-content-grip]")) event.preventDefault();
+  });
+}
 function App({ revision }) {
   const user = state.demoUser,
     view = state.page,
