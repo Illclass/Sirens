@@ -24,7 +24,8 @@ function reportContent(section) {
     if (el.nextElementSibling?.getAttribute("aria-hidden") === "true") el.nextElementSibling.remove();
   });
   copy.querySelectorAll("br").forEach(el => el.replaceWith(" "));
-  copy.querySelectorAll("td,th,time,small,.fatal-bar-row > span,.stream-bars div > span,.delta-label,.type-trends span").forEach(el => el.append(" "));
+  copy.querySelectorAll("td,th,time,small,.stream-meta > span,.fatal-bar-row > span,.stream-bars div > span,.delta-label,.type-trends span").forEach(el => el.append(" "));
+  copy.querySelectorAll("small").forEach(el => el.prepend(" "));
   copy.querySelectorAll("p,h1,h2,h3,h4,h5,li,dt,dd,div,summary,tr,figcaption,button,.stream-insight b").forEach(el => {
     el.prepend("\n");
     el.append("\n");
