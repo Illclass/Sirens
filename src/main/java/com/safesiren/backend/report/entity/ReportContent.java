@@ -11,7 +11,7 @@ import lombok.NoArgsConstructor;
 /**
  * 리포트에 포함된 소식 (조회 전용)
  * REPORT-02 "함께 볼 최근 소식" 에 필요한 컬럼만 매핑 (근거용 chunk·quote·page 등은 제외)
- * report·content 는 연관관계 없이 ID 값만 (ContentDomain 과 같은 방식)
+ * report·content 는 연관관계 없이 ID 값만
  */
 @Entity
 @Table(name = "report_content")
