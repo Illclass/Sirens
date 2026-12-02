@@ -11,6 +11,7 @@ public record RelatedContentRow(
         Long contentId, // content.content_id (같은 뉴스 중복 제거용, 응답에는 안 나감)
         String title, // content.title
         OffsetDateTime contentDate, // content.content_date
-        String sourceUrl // source_document.source_url (원문 없으면 null)
+        String sourceUrl, // source_document.source_url (원문 없으면 null)
+        String relationType // content_relation.relation_type (RELATED_NEWS / REPRESENTATIVE_NEWS / VERDICT_NEWS)
 ) {
 }
