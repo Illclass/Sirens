@@ -24,7 +24,7 @@ import org.springframework.context.annotation.Import;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
 
-/** CONTENT-06·07 컨트롤러 테스트: 401, 404, 응답 JSON 모양(지운 필드 없음) */
+/** CONTENT-06·07 컨트롤러 테스트: 401, 404, 응답 JSON 모양(지운 필드 없음, 연결 종류 있음) */
 @WebMvcTest(ContentController.class)
 @Import(SecurityConfig.class)
 @ActiveProfiles("test")
@@ -66,16 +66,17 @@ class ContentRelatedControllerTest {
     }
 
     @Test
-    void 연관_뉴스는_title_contentDate_sourceUrl_만() throws Exception {
+    void 연관_뉴스는_title_contentDate_sourceUrl_relationType_만() throws Exception {
         given(contentRelatedService.getRelatedContents(501L)).willReturn(List.of(new RelatedContentResponse(
-                "아산 데크 붕괴 추락사", OffsetDateTime.parse("2026-11-09T08:15:00+09:00"), "https://news/41")));
+                "아산 데크 붕괴 추락사", OffsetDateTime.parse("2026-11-09T08:15:00+09:00"), "https://news/41", "VERDICT_NEWS")));
 
         mockMvc.perform(get("/api/contents/501/related-contents").with(user("1").roles("USER")))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data[0].title").value("아산 데크 붕괴 추락사"))
                 .andExpect(jsonPath("$.data[0].contentDate").value("2026-11-09T08:15:00+09:00"))
+                .andExpect(jsonPath("$.data[0].sourceUrl").value("https://news/41"))
+                .andExpect(jsonPath("$.data[0].relationType").value("VERDICT_NEWS")) // 판결 보도 구분용으로 다시 추가
                 .andExpect(jsonPath("$.data[0].relatedContentId").doesNotExist()) // 명세에서 지운 필드
-                .andExpect(jsonPath("$.data[0].relatedContentType").doesNotExist())
-                .andExpect(jsonPath("$.data[0].relationType").doesNotExist());
+                .andExpect(jsonPath("$.data[0].relatedContentType").doesNotExist());
     }
 }

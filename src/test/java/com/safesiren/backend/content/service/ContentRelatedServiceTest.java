@@ -26,7 +26,7 @@ import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
-/** CONTENT-06·07 서비스 단위 테스트: 제목 문장, 원문 링크, 첫 원문만 남기기, 빈 목록, 404 */
+/** CONTENT-06·07 서비스 단위 테스트: 제목 문장, 원문 링크, 첫 원문만 남기기, 연결 종류, 빈 목록, 404 */
 @ExtendWith(MockitoExtension.class)
 class ContentRelatedServiceTest {
 
@@ -96,6 +96,20 @@ class ContentRelatedServiceTest {
     }
 
     @Test
+    void 연결_종류를_그대로_넘겨_판결_기사를_구분할_수_있음() {
+        given(contentRepository.existsById(ID)).willReturn(true);
+        given(contentRelationRepository.findRelatedNews(ID)).willReturn(List.of(
+                newsRow(51L, "대표 기사", "https://news/51", "REPRESENTATIVE_NEWS"),
+                newsRow(52L, "1심 징역형 선고", "https://news/52", "VERDICT_NEWS"),
+                newsRow(53L, "관련 기사", null, "RELATED_NEWS")));
+
+        List<RelatedContentResponse> res = contentRelatedService.getRelatedContents(ID);
+
+        assertThat(res).extracting(RelatedContentResponse::relationType)
+                .containsExactly("REPRESENTATIVE_NEWS", "VERDICT_NEWS", "RELATED_NEWS");
+    }
+
+    @Test
     void 없는_소식이면_뉴스_404() {
         given(contentRepository.existsById(ID)).willReturn(false);
 
@@ -108,10 +122,15 @@ class ContentRelatedServiceTest {
         return new RelatedLawRow(lawKey, lawName, number, title, "조문 내용");
     }
 
+    /** 연결 종류를 안 적으면 RELATED_NEWS (기존 테스트용) */
     private static RelatedContentRow newsRow(Long id, String title, String sourceUrl) {
-        return new RelatedContentRow(id, title, OffsetDateTime.parse("2026-11-09T08:15:00+09:00"), sourceUrl);
+        return newsRow(id, title, sourceUrl, "RELATED_NEWS");
     }
-    
+
+    private static RelatedContentRow newsRow(Long id, String title, String sourceUrl, String relationType) {
+        return new RelatedContentRow(id, title, OffsetDateTime.parse("2026-11-09T08:15:00+09:00"), sourceUrl, relationType);
+    }
+
     /** 네이티브 쿼리 결과(인터페이스) 대신 쓰는 가짜 값 */
     private static LawSourceUrl lawUrl(String lawKey, String sourceUrl) {
         return new LawSourceUrl() {
