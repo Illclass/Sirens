@@ -4,12 +4,12 @@ from datetime import date
 from types import SimpleNamespace
 from unittest.mock import MagicMock
 
-from app.reports.agent_cases import OFFICIAL_TYPES, official_type, order_cases
-from app.reports.agent_generation import (AgentCaseReport, HeadlineOnly, _judgment_check, insight_angles, statistics_evidence,
+from app.reports.agent.cases import OFFICIAL_TYPES, official_type, order_cases
+from app.reports.agent.generation import (AgentCaseReport, HeadlineOnly, _judgment_check, insight_angles, statistics_evidence,
                                           write_case_report)
 from tests.unit.test_agent_statistics import cumulative, dataset
-from app.reports.agent_patterns import pattern_evidence, weak_pattern
-from app.reports.agent_statistics import build_statistics, type_section
+from app.reports.agent.patterns import pattern_evidence, weak_pattern
+from app.reports.agent.statistics import build_statistics, type_section
 
 
 def siren(siren_id, kind, description, day):

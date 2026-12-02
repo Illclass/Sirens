@@ -6,7 +6,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import MagicMock
 
-from app.reports.home_generation import (
+from app.reports.home.generation import (
     GeneratedHome,
     HomeSummaryError,
     fallback_issues,
@@ -14,8 +14,8 @@ from app.reports.home_generation import (
     home_source,
     validate_home,
 )
-from app.reports.home_summary import HOME_SUMMARY_FILE, HOME_SUMMARY_KIND, home_summary, home_summary_block
-from app.reports.store import build_paragraphs, store_daily_report
+from app.reports.home.summary import HOME_SUMMARY_FILE, HOME_SUMMARY_KIND, home_summary, home_summary_block
+from app.reports.daily.store import build_paragraphs, store_daily_report
 from scripts.reports import run_daily
 from tests.unit.test_report_sections import shared_bundle
 

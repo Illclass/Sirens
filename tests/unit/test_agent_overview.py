@@ -6,10 +6,10 @@ from unittest.mock import MagicMock
 
 from unittest.mock import patch
 
-from app.reports import agent_overview
-from app.reports.agent_overview import (OverviewAnalysis, _decomposition, _notable_draft, build_overview, explain_targets,
+from app.reports.agent import overview as agent_overview
+from app.reports.agent.overview import (OverviewAnalysis, _decomposition, _notable_draft, build_overview, explain_targets,
                                         flow_evidence, load_news, outlook_evidence, overview_data, prepare_evidence)
-from app.reports.agent_statistics import build_statistics
+from app.reports.agent.statistics import build_statistics
 from tests.unit.test_agent_statistics import cumulative, dataset
 
 
@@ -154,7 +154,7 @@ class OverviewTests(unittest.TestCase):
 class AnalysisCheckTests(unittest.TestCase):
     def check(self, field, text):
         from app.agents.evidence import Trace
-        from app.reports.agent_overview import Finding, _analysis_check
+        from app.reports.agent.overview import Finding, _analysis_check
 
         return _analysis_check(field, Finding(text=text, evidence_ids=["flow"]), Trace(evidence={}))
 

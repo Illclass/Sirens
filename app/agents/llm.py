@@ -1,6 +1,6 @@
 """에이전트의 모델 호출입니다.
 
-요청 옵션은 리포트 초안(app/reports/drafting.py)과 같은 규칙입니다. 추론 모델에는 temperature를 보내지 않고,
+요청 옵션은 리포트 초안(app/reports/daily/drafting.py)과 같은 규칙입니다. 추론 모델에는 temperature를 보내지 않고,
 추론 토큰이 출력 한도를 다 쓰지 않도록 한도를 넉넉히 둡니다.
 """
 import json

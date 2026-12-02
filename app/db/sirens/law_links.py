@@ -7,8 +7,8 @@ from dotenv import load_dotenv
 from psycopg.rows import dict_row
 
 from app.paths import ENV_FILE
-from app.reports.evidence import load_routing
-from app.reports.law_references import law_mentions, read_articles
+from app.reports.daily.evidence import load_routing
+from app.reports.daily.law_references import law_mentions, read_articles
 
 
 BATCH_SIZE = 100

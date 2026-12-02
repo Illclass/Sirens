@@ -8,7 +8,7 @@ from unittest.mock import patch
 import pymupdf
 from dotenv.main import load_dotenv as real_load_dotenv
 
-from app.reports.pdf_storage import upload_report_pdfs
+from app.reports.daily.pdf_storage import upload_report_pdfs
 from app.storage.s3_client import S3BucketSettings
 from scripts.reports import run_daily
 from tests.unit.test_report_analyses import INCIDENT, bundle_with, incident_output

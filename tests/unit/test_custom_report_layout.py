@@ -9,10 +9,10 @@ from unittest.mock import MagicMock
 
 from datetime import date
 
-from app.reports.drafting import GeneratedBatch, _priority_items, _same_subject, generate_daily_reports
-from app.reports.evidence import load_routing
+from app.reports.daily.drafting import GeneratedBatch, _priority_items, _same_subject, generate_daily_reports
+from app.reports.daily.evidence import load_routing
 from app.reports.render import published_domains, render_daily_report, write_report_files
-from app.reports.store import store_daily_report
+from app.reports.daily.store import store_daily_report
 from tests.unit.test_report_drafting import REMINDER
 
 

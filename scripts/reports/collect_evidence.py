@@ -10,7 +10,7 @@ import psycopg
 from dotenv import load_dotenv
 
 from app.paths import ENV_FILE
-from app.reports.evidence import collect_evidence, load_routing
+from app.reports.daily.evidence import collect_evidence, load_routing
 
 
 def main(argv=None):

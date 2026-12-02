@@ -52,14 +52,3 @@ class Trace(BaseModel):
         return Trace(calls=[*self.calls, call], evidence=evidence)
 
 
-class CitationError(ValueError):
-    """작성 결과가 조사 기록에 없는 근거를 인용했습니다."""
-
-
-def check_citations(trace, evidence_ids):
-    """인용한 근거 ID가 모두 조사 기록에 있는지 검사합니다. 없으면 CitationError를 냅니다."""
-
-    missing = [key for key in evidence_ids if key not in trace.evidence]
-
-    if missing:
-        raise CitationError(f"조사 기록에 없는 근거를 인용했습니다: {', '.join(missing)}")

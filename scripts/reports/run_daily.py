@@ -36,20 +36,20 @@ from openai import OpenAIError
 
 from app.paths import DATA_DIR, ENV_FILE
 from app.agents.daily import _connect as connect_read_only
-from app.reports.agent_briefing import AGENT_FILE, archive_notes, build_agent_briefing, read_agent_file
-from app.reports.agent_generation import build_case_report
-from app.reports.agent_overview import build_overview
-from app.reports.agent_weather import build_weather_guide
+from app.reports.agent.briefing import AGENT_FILE, archive_notes, build_agent_briefing, read_agent_file
+from app.reports.agent.generation import build_case_report
+from app.reports.agent.overview import build_overview
+from app.reports.agent.weather import build_weather_guide
 from app.collectors.kma.forecast import today_forecast
-from app.reports.analyses import add_impact_references, attach_analyses
-from app.reports.evidence import load_routing
-from app.reports.home_generation import fallback_issues, generate_home_summary, home_source
-from app.reports.home_insight import home_digest, home_insight, weekly_focus
-from app.reports.home_sections import generate_sections, section_fingerprint, section_sources
-from app.reports.home_summary import HOME_SUMMARY_FILE, briefing_items
-from app.reports.pdf_storage import upload_report_pdfs
+from app.reports.daily.analyses import add_impact_references, attach_analyses
+from app.reports.daily.evidence import load_routing
+from app.reports.home.generation import fallback_issues, generate_home_summary, home_source
+from app.reports.home.insight import home_digest, home_insight, weekly_focus
+from app.reports.home.sections import generate_sections, section_fingerprint, section_sources
+from app.reports.home.summary import HOME_SUMMARY_FILE, briefing_items
+from app.reports.daily.pdf_storage import upload_report_pdfs
 from app.reports.render import SIREN_URL_ENV, check_siren_url_template, published_domains, write_report_files
-from app.reports.store import build_paragraphs, store_daily_report, unassigned_paragraphs
+from app.reports.daily.store import build_paragraphs, store_daily_report, unassigned_paragraphs
 from scripts.reports import analyze_daily, collect_evidence, generate_daily
 
 from app.logging_config import is_json_logging, run_daily_report_batch, safe_error

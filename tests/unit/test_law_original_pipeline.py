@@ -12,7 +12,6 @@ import numpy as np
 from openai import OpenAIError
 
 from app.embeddings import DIMENSIONS
-from app.rag.laws.retriever import LawRetriever
 from scripts.laws import chunk, collect, compare, embed, run
 
 
@@ -128,12 +127,5 @@ class LawOriginalPipelineTests(TestCase):
                 embed.embed_laws(parts, root / "output")
 
             self.assertEqual(len(vectors.call_args.args[0]), 2)
-            output = root / "output"
-            search = LawRetriever(output / "law_vectors.npy", output / "law_metadata.json")
-
-            with patch("app.rag.laws.retriever.embed_texts", return_value=np.ones((1, DIMENSIONS))) as query:
-                results = search.search("질의")
-
-            query.assert_called_once_with(["질의"])
-            self.assertEqual("".join(result["content"] for result in results), content)
-            self.assertEqual(len({result["id"] for result in results}), 2)
+            # 긴 조문도 자르지 않고 같은 1536차원 색인 하나에 들어갑니다(검색은 DB의 law_versions가 맡음).
+            self.assertEqual(np.load(root / "output" / "law_vectors.npy").shape, (2, DIMENSIONS))

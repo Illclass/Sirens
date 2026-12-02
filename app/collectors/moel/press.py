@@ -222,12 +222,3 @@ def iter_press_pages(known_ids=None, max_pages=None, *, since=None, skip_ids=())
         page += 1
 
 
-def collect_press_list(known_ids=None, max_pages=None):
-    articles = []
-    failures = []
-
-    for page_articles, page_failures in iter_press_pages(known_ids, max_pages):
-        articles.extend(page_articles)
-        failures.extend(page_failures)
-
-    return articles, failures

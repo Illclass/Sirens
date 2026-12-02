@@ -7,9 +7,9 @@ from unittest.mock import MagicMock, patch
 from openai import LengthFinishReasonError
 from pydantic import ValidationError
 
-from app.reports.drafting import EvidenceRecord, _siren_title, _whole_sentences, GeneratedBatch, ReportDraftError, generate_daily_reports
+from app.reports.daily.drafting import EvidenceRecord, _siren_title, _whole_sentences, GeneratedBatch, ReportDraftError, generate_daily_reports
 from app.reports.render import render_daily_report
-from app.reports.render_domain import _ai_mark
+from app.reports.render.domain import _ai_mark
 
 MARK = {label: _ai_mark(label) for label in ("AI 제안", "AI 조사", "AI 분석")}
 
@@ -200,7 +200,7 @@ class DailyReportDraftTests(unittest.TestCase):
         request = client.chat.completions.parse.call_args.kwargs["messages"][1]["content"]
         self.assertNotIn(article["body_excerpt"], request)
 
-    @patch("app.reports.drafting.OpenAI")
+    @patch("app.reports.daily.drafting.OpenAI")
     def test_reminder_only_report_skips_the_model(self, openai):
         bundle = generate_daily_reports(evidence_payload(section=None, reminder=True))
 
@@ -542,7 +542,7 @@ class DailyReportDraftTests(unittest.TestCase):
         payload = evidence_payload()
         payload["reports"]["X1"] = payload["reports"].pop("M6")
 
-        with patch("app.reports.drafting.OpenAI") as client:
+        with patch("app.reports.daily.drafting.OpenAI") as client:
             with self.assertRaisesRegex(ReportDraftError, "알 수 없는 담당 분야.*X1"):
                 generate_daily_reports(payload, impact=True)
 

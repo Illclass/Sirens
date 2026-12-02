@@ -95,13 +95,3 @@ def open_pdf(pdf_path: str | Path):
         yield doc
 
 
-def extract_pdf(pdf_path: str | Path) -> dict:
-    """Read the PDF's source blocks, fonts, coordinates and image bounds."""
-    with open_pdf(pdf_path) as doc:
-        pages = [extract_page(page) for page in doc]
-
-    return {
-        "source_file": str(pdf_path),
-        "page_count": len(pages),
-        "pages": pages,
-    }

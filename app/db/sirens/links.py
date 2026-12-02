@@ -41,12 +41,6 @@ SELECT_SIRENS = """
 """
 
 
-def read_records(connection):
-    rows = connection.execute(SELECT_SIRENS + " ORDER BY s.id").fetchall()
-
-    return [dict(zip(FIELDS, row, strict=True)) for row in rows]
-
-
 def content_date(accident):
     if accident.get("published_date"):
         day = accident["published_date"]

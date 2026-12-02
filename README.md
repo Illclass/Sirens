@@ -15,6 +15,7 @@ test -e .env || cp .env.example .env
 
 - `DATABASE_URL`은 기존 PostgreSQL·pgvector DB를 가리킵니다. AI 처리와 임베딩에는 `OPENAI_API_KEY`가 필요합니다.
 - 뉴스 검색에는 `NAVER_CLIENT_ID`와 `NAVER_CLIENT_SECRET`, 현행 법령 수집에는 `LAW_API_OC`가 필요합니다. 원본 보관이나 리포트 PDF 발행에 S3를 사용하면 `S3_BUCKET`, `AWS_REGION`, AWS 인증을 설정합니다.
+- 에이전트 브리핑의 오늘 도별 날씨에는 `KMA_SERVICE_KEY`(기상청 단기예보), 사고 그림에는 `ILLUSTRATION_BASE_URL`(그림 파일 기본 주소)을 씁니다. 비우면 그 칸만 비워 두고 나머지는 그대로 만듭니다.
 - 새 DB 환경에서 자동 뉴스·법령 연결과 조사통계 적재를 사용하려면 해당 SQL을 먼저 적용합니다. [뉴스 대기열](app/db/news/siren_search.sql) · [법령 대기열](app/db/sirens/law_links.sql) · [조사통계 테이블](app/db/moel/fatal_accident_statistics.sql)
 
 ## 일일 리포트
@@ -64,26 +65,54 @@ python -B -m scripts.reports.run_daily --report-date 2026-11-27
 
 ## 홈 AI 요약
 
-리포트 생성 단계에서 전사 브리핑 네 칸의 건수와 오늘의 이슈 1건(사고·처벌이 모두 A등급이면 2건, 없으면 의견 마감 3일 이내 예고)을 만들어 DAILY 본문에 `HOME_SUMMARY` 블록으로 저장합니다. 날씨 특보 문구는 백엔드가 기상청 특보와 문구표로 붙입니다.
+리포트 생성 단계에서 전사 브리핑 네 칸의 건수, 오늘의 인사이트와 에이전트 화면용 큰 문장(`digest`), 오늘의 이슈 1건(사고·처벌이 모두 A등급이면 2건, 없으면 의견 마감 3일 이내 예고), 분야별 소식 요약(`section_summaries`)을 만들어 DAILY 본문에 `HOME_SUMMARY` 블록으로 저장합니다. 날씨는 백엔드가 특보를 따로 받지 않고, 배치가 새벽 기상청 단기예보로 만든 `AGENT_WEATHER` 블록 하나를 홈·에이전트 화면이 함께 씁니다.
 
 ## 에이전트 브리핑
 
-홈의 에이전트 모드에서 보여 줄 사고 분석 보고서와 재해 통계 분석입니다. 배치가 미리 만들고 화면은 작성되는 것처럼 재생합니다. 숫자와 판정은 코드가 계산하고, 모델은 근거로만 문장을 쓰며 문장마다 근거·수치 검사를 받습니다. 일일 배치(`run_daily` 3-2단계)가 그날 신규 사이렌 사고마다 보고서를 만들어 DAILY 본문의 `AGENT_CASES`·`AGENT_OVERVIEW` 블록으로 저장합니다. 새 사고가 없는 날은 직전 묶음을, 통계 값과 분기가 그대로면 직전 통계 분석을 다시 싣습니다. [에이전트 브리핑 설계서](docs/08-agent-briefing.md) · [백엔드 명세](docs/09-agent-briefing-backend.md)
+홈의 에이전트 모드에서 보여 줄 사고 분석 보고서와 재해 통계 분석입니다. 배치가 미리 만들고 화면은 작성되는 것처럼 재생합니다. 숫자와 판정은 코드가 계산하고, 모델은 근거로만 문장을 쓰며 문장마다 근거·수치 검사를 받습니다. 일일 배치(`run_daily` 3-2단계)가 그날 신규 사이렌 사고마다 보고서를 만들어 DAILY 본문의 `AGENT_CASES`·`AGENT_OVERVIEW`·`AGENT_WEATHER` 블록으로 저장합니다. 새 사고가 없는 날은 직전 묶음을, 통계 값과 분기가 그대로면 직전 통계 분석을 다시 싣습니다. [에이전트 브리핑 설계서](docs/07-agent-briefing.md) · [백엔드 명세](docs/08-agent-briefing-backend.md)
 
 | 내용 | 모듈 |
 | --- | --- |
-| 공식 사고사망 통계 계산(분기 값·증감·계절성·전망·사고당 사망) | `app/reports/agent_statistics.py` |
-| 신규 사이렌 사고를 유형별로 묶은 보고서 대상, 사이렌↔공식 유형 매핑 | `app/reports/agent_cases.py` |
-| 공개 사이렌·재해조사보고서 패턴과 코드 판정 | `app/reports/agent_patterns.py` |
-| 사고 분석 보고서(핵심 발견, 비슷한 사고의 경위, 예방, 적용 법령, 챙길 일, 통계) | `app/reports/agent_generation.py` |
-| 재해 통계와 전망(그래프용 숫자 + 올해 흐름·눈에 띄는 변화·다가오는 분기·전망 분석) | `app/reports/agent_overview.py` |
-| 일일 배치용 묶음 만들기·재사용, DAILY 본문 블록 | `app/reports/agent_briefing.py` |
+| 공식 사고사망 통계 계산(분기 값·증감·계절성·전망·사고당 사망) | `app/reports/agent/statistics.py` |
+| 신규 사이렌 사고를 유형별로 묶은 보고서 대상, 사이렌↔공식 유형 매핑 | `app/reports/agent/cases.py` |
+| 공개 사이렌·재해조사보고서 패턴과 코드 판정 | `app/reports/agent/patterns.py` |
+| 사고 분석 보고서(핵심 발견, 비슷한 사고의 경위, 예방, 적용 법령, 챙길 일, 통계) | `app/reports/agent/generation.py` |
+| 재해 통계와 전망(그래프용 숫자 + 올해 흐름·눈에 띄는 변화·다가오는 분기·전망 분석) | `app/reports/agent/overview.py` |
+| 일일 배치용 묶음 만들기·재사용, DAILY 본문 블록, 큰 제목 강조 구절 | `app/reports/agent/briefing.py` |
+| 날씨별 대비(오늘 예보 판정·묶음·계절·다가오는 항목) | `app/reports/agent/weather.py` |
+| 사고 그림 고르기(44장) | `app/reports/agent/illustrations.py` |
+| 홈 분야별 소식 요약 | `app/reports/home/sections.py` |
+| 분야 리포트 보도자료·판결 업무 영향 에이전트 | `app/agents/document_impact.py` |
+
+조사 에이전트 한 건만 따로 돌려 보려면 `python -B -m scripts.agents.run {incident,news,law,press,verdict} ... --output <새 JSON 경로>`를 씁니다. DB는 읽기 전용으로 엽니다.
+
+## 코드 구조
+
+| 폴더 | 역할 |
+| --- | --- |
+| `app/collectors/` | 원문 수집(KOSHA 사이렌, 고용노동부 게시판, 네이버 뉴스, 기상청 예보) |
+| `app/documents/` | 첨부 문서 본문 추출(PDF·HWPX·HWP·XLSX)과 청킹 |
+| `app/ocr/`, `app/sirens/` | 사이렌 카드 OCR, 모델 구조화, 분류·이미지 보관 |
+| `app/news/` | 뉴스 기사 판별·검증·요약, 판결 기사 처리 |
+| `app/db/` | 출처별 DB 읽기·쓰기(`sirens`, `moel`, `news`) |
+| `app/storage/` | S3 원본 보관(사이렌 이미지, 고용노동부 첨부, 법령 원문) |
+| `app/agents/` | LangGraph 조사 에이전트(사고·법령·보도자료·판결 분석)와 조사 기록 |
+| `app/reports/daily/` | 일일 리포트 본체: 근거 수집 → 초안 → 심층 분석 붙이기 → DB 적재 |
+| `app/reports/render/` | 분야 리포트·전사 브리핑 HTML과 CSS·로고·폰트 |
+| `app/reports/home/` | 홈 AI 요약(`HOME_SUMMARY` 블록) |
+| `app/reports/agent/` | 에이전트 화면(`AGENT_CASES`·`AGENT_OVERVIEW`·`AGENT_WEATHER` 블록) |
+| `app/reports/routing.json` | 분야 배정 규칙 |
+| `scripts/` | 실행 명령(수집·리포트·에이전트 단독 실행) |
+| `app/*.py` | 공통: 프로젝트 경로(`paths`), 배치 로그(`logging_config`), OpenAI 모델·임베딩(`openai_models`, `embeddings`), 법령 색인 검증(`law_index`) |
+
+`evidence.py`가 두 곳에 있습니다. `app/reports/daily/evidence.py`는 리포트에 쓸 전날 자료를 모으고, `app/agents/evidence.py`는 에이전트가 도구로 찾은 근거와 호출 기록을 담습니다.
 
 ## 배포
 
 `main`에 배포 대상 변경을 푸시하면 GitHub Actions가 테스트를 실행한 뒤 변경된 이미지를 ECR에 푸시하고 EKS `u2-3` 네임스페이스에 반영합니다. 워크플로를 수동 실행하면 배치를 빌드합니다. [배포 워크플로](.github/workflows/deploy.yml)
 
-- 배치 이미지(`Dockerfile`)는 `sirens-batch-cron`, `moel-batch-cron`, 그리고 생성된 경우 `daily-report-cron`에 배포합니다.
+- 배치 이미지(`Dockerfile`)는 `sirens-batch-cron`, `moel-batch-cron`, `daily-report-cron`에 배포합니다(`daily-report-cron`이 없는 클러스터에서는 건너뜁니다).
+- CronJob이 부르는 실행 명령(`scripts.sirens.run`, `scripts.moel.run`, `scripts.reports.run_daily`)과 데이터 경로(`data/sirens/*`, `data/moel`)는 인프라 설정과 맞물려 있어, 바꾸려면 인프라 저장소도 함께 고쳐야 합니다.
 
 설계·검증 산출물은 [산출물 문서](docs/README.md), 수집 상태와 로컬 산출물은 [데이터 안내](data/README.md)에 있습니다.
 
@@ -94,4 +123,8 @@ python -m pip install -r requirements.txt
 python -B -m tests
 ```
 
-테스트는 외부 API와 실제 DB 연결을 차단합니다.
+테스트는 외부 API와 실제 DB 연결을 차단합니다. 실제 DB에 임시 스키마를 만들어 적재를 확인하는 격리 DB 테스트는 따로 실행합니다. [테스트 보고서](docs/06-test-report.md)
+
+```bash
+RUN_ISOLATED_DB_TESTS=1 python -B -m unittest tests.integration.test_source_storage -v
+```

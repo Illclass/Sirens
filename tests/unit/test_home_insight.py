@@ -1,11 +1,10 @@
 """홈 '오늘의 인사이트' 한 줄(후보 계산·문턱·우선순위)과 이슈 설명의 당부 차단을 확인합니다."""
 import unittest
 from datetime import date
-from types import SimpleNamespace
 from unittest.mock import MagicMock
 
-from app.reports import home_insight as insight
-from app.reports.home_generation import GeneratedHome, HomeSummaryError, validate_home
+from app.reports.home import insight
+from app.reports.home.generation import GeneratedHome, HomeSummaryError, validate_home
 
 TARGET, AS_OF = date(2026, 11, 17), date(2026, 11, 18)
 

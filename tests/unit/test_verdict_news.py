@@ -10,7 +10,7 @@ from app.news.verdicts import (
     Defendant, VerdictAccident, VerdictExtraction, candidate_title, extract_verdict, known_case_in_title, same_case,
     verdict_summary,
 )
-from app.reports.evidence import (
+from app.reports.daily.evidence import (
     VERDICT_FEED,
     _assign,
     _company_only,
