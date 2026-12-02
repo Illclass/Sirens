@@ -107,7 +107,7 @@ function RiskSignal({ started, report = accidentReportSamples[0] }) {
   </section>;
 }
 
-// Step 3 · 이번 주 확인할 것. 문장과 근거 링크는 받은 그대로 보여 주고, 근거가 없는 항목은 근거 줄을 숨긴다.
+// Step 3 · 관련 소식 선별. 점검 문장은 받은 그대로 보여 준다.
 function WeeklyChecklist({ checklist = weeklyChecklistSample, total }) {
   const items = checklist.items || [];
   if (!items.length) return null;
@@ -325,7 +325,7 @@ export default function AxHome() {
     <div id="risk-report" tabIndex={-1}><StepLabel number={1}>사고 패턴 추출</StepLabel>
     <RiskSignal key={caseIndex} started={phase >= 2 || status !== "ok"} report={accidentReportSamples[caseIndex]}/>
     <div className="other-news-action" style={{ display: "flex", justifyContent: "center", margin: "28px 0 8px" }}>
-      <button type="button" onClick={() => setCaseIndex(i => (i + 1) % accidentReportSamples.length)} style={{ padding: "13px 24px", border: "1px solid #aa9bd6", borderRadius: 12, background: "#fff", color: "#3b2a9e", fontWeight: 700, fontSize: 15, cursor: "pointer" }}>다른 소식으로 분석하기</button>
+      <button type="button" onClick={() => { setCaseIndex(i => (i + 1) % accidentReportSamples.length); scrollToReport("risk-report"); }} style={{ padding: "13px 24px", border: "1px solid #aa9bd6", borderRadius: 12, background: "#fff", color: "#3b2a9e", fontWeight: 700, fontSize: 15, cursor: "pointer" }}>다른 소식으로 분석하기</button>
     </div>
     </div>
     <section className="base-report report-spread"><header><StepLabel number={2}>같은 분기 통계 대조</StepLabel><h2>{quarterContrastSample.title}</h2></header><div>
