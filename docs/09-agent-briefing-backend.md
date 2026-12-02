@@ -2,7 +2,7 @@
 
 홈 '에이전트 모드'의 **사고 분석 보고서**와 **재해 통계와 전망**을 백엔드가 읽어 화면에 내려주는 방법입니다. 내용은 일일 배치가 미리 만들어 DB에 넣어 두고, 백엔드는 읽어서 전달만 합니다(모델 호출·계산 없음). 만드는 방법은 [에이전트 브리핑 설계서](08-agent-briefing.md)에 있습니다.
 
-- **작성 기준:** 2026-12-01 `feat/agent-case-insight`, 블록 `AGENT_*` `version` 1, `HOME_SUMMARY` `version` 2
+- **작성 기준:** 2026-12-02 `fix/agent-report-content`, 블록 `AGENT_*` `version` 1, `HOME_SUMMARY` `version` 2(`digest`·`section_summaries`는 필드만 추가)
 - **예시 값:** 2026-11-18 발행분(보고 대상일 11/17) 실제 실행 결과
 
 ## 1. 어디에 있나
@@ -317,6 +317,7 @@ GET /api/home/agent?date=2026-11-18
 | **Step 3.1 오늘 소식 요약** | `HOME_SUMMARY` | 홈 요약과 같은 내용. 모든 계정 동일 |
 | 큰 문장 | `HOME_SUMMARY.digest.text` | 배치가 아래 순서로 처음 만들어지는 문장 하나를 넣어 둠(`digest.kind`). 화면은 그대로 표시. `digest`가 없는 이전 적재분은 `insight.text`, 그것도 없으면 숨김 |
 | ↳ `digest.kind` | `insight` → `week` → `counts` → `empty` | `insight`: 오늘의 인사이트 그대로. `week`: 인사이트가 없을 때 이번 주 공개 사이렌 최다 유형 + 확인할 것(예: '이번 주 공개 사이렌 5건 중 떨어짐이 3건으로 가장 많고, 그중 2건이 지붕 작업이었습니다. 높이 2m 이상 작업 전 작업발판·안전난간과 안전대 부착설비를 확인하세요.' 이번 주 3건 이상, 1위가 2건 이상·단독일 때만). `counts`: '어제 소식 5건: 뉴스 2 · 법령 2 · 고용노동부 1'. `empty`: '어제 수집된 소식이 없습니다'(도넛 숨김) |
+| 분야별 소식 분석 | `HOME_SUMMARY.section_summaries[]` | 분야마다 `{key(news·siren·law·moel), count, summary, evidence_ids, content_ids}`. `summary`(1~3문장, 모델이 쓰고 근거·숫자·피해 인용을 코드가 검사)를 그대로 표시하고 `count`는 도넛 `counts`와 같은 기준(전사 브리핑에 실린 소식). 사고는 '양주에서는 ~하던 중, 광주에서는 ~직후 떨어졌습니다' 모양. 소식이 없는 분야는 항목이 없고, 이전 적재분·생성 실패한 날은 빈 배열이라 칸을 숨김 |
 | 오늘의 이슈 | `HOME_SUMMARY.issues[0]`의 `highlight`·`title`·`summary` | '오늘의 이슈 · {highlight}' 아래 '{title} — {summary}'. 이슈가 없으면 숨김 |
 | 수집 소식 구성(도넛) | `HOME_SUMMARY.total`, `counts[]`(`label`·`count`) | 가운데 총 건수, 0건 칸은 도넛에서 빼고 범례에는 남김 |
 | 날씨 | `AGENT_WEATHER` | 아래 6.4 |
