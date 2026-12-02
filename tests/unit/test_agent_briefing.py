@@ -11,7 +11,7 @@ from openai import APITimeoutError
 
 from app.reports import agent_briefing
 from app.reports.agent_briefing import (AGENT_FILE, CASES_KIND, OVERVIEW_KIND, agent_blocks, archive_note, archive_notes,
-                                        build_agent_briefing, overview_key)
+                                        build_agent_briefing, headline_highlight, overview_key, with_highlight)
 from app.reports.agent_weather import WEATHER_KIND
 from app.reports.store import store_daily_report
 from tests.unit.test_report_sections import shared_bundle
@@ -435,6 +435,25 @@ class AgentBriefingTests(unittest.TestCase):
         self.assertIn(block, saved["DAILY", None])
         self.assertTrue(all(item.get("kind") != CASES_KIND
                             for (kind, _), blocks in saved.items() if kind == "CUSTOM" for item in blocks))
+
+
+class HeadlineHighlightTests(unittest.TestCase):
+    def test_highlight_is_the_phrase_after_the_dash_or_last_comma(self):
+        # 화면이 큰 제목에서 빨갛게 강조할 구절입니다. 제목 안의 부분 문자열만 돌려줍니다.
+        self.assertEqual(headline_highlight("공개 사이렌에서 반복된 비계 관련 떨어짐, 이번 사고는 해체 작업 중 발생"),
+                         "이번 사고는 해체 작업 중 발생")
+        self.assertEqual(headline_highlight("세라믹 판넬 전도 — 고정·지지와 운반순서 설정"), "고정·지지와 운반순서 설정")
+        self.assertEqual(headline_highlight("사고사망 1,500명 중 건설업 66%, 이번 사고는 제조업"), "이번 사고는 제조업")
+        self.assertIsNone(headline_highlight("나눌 곳이 없는 제목"))
+        self.assertIsNone(headline_highlight(""))
+
+    def test_highlight_is_added_to_saved_entries_too(self):
+        entry = {"report": {"headline": [{"text": "비계 추락 17건은 모두 건설업, 이번 사고는 제조업", "evidence_ids": ["a"]}]}}
+
+        self.assertEqual(with_highlight(entry)["report"]["headline"][0],
+                         {"text": "비계 추락 17건은 모두 건설업, 이번 사고는 제조업", "evidence_ids": ["a"],
+                          "highlight": "이번 사고는 제조업"})
+        self.assertEqual(with_highlight({"report": {"headline": []}}), {"report": {"headline": []}})
 
 
 if __name__ == "__main__":

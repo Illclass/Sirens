@@ -13,6 +13,7 @@
 - 블록에는 evidence_id가 없어 과거 리포트 조회(history)·브리핑 소식 집계(home_summary)에 섞이지 않습니다.
 """
 import json
+import re
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date, time, timedelta
 
@@ -126,14 +127,40 @@ def archive_note(case, written):
     return "\n".join(lines) or None
 
 
+# 큰 제목에서 강조할 구절: 줄표(' — ') 뒤, 없으면 마지막 쉼표(', ') 뒤입니다. 헤드라인은 '근거 — 이번 사고'나
+# '공통점, 이번 사고' 모양이라 뒤쪽이 이번 사고만의 점입니다. 제목 안의 부분 문자열이 아니면 넣지 않습니다.
+HEADLINE_SPLIT = re.compile(r"\s+[—–]\s+|,\s+")
+
+
+def headline_highlight(text):
+    """헤드라인에서 화면이 빨갛게 강조할 구절입니다. 나눌 곳이 없으면 None입니다."""
+
+    parts = HEADLINE_SPLIT.split((text or "").strip())
+    phrase = parts[-1].strip() if len(parts) > 1 else ""
+    return phrase if phrase and phrase in text else None
+
+
+def with_highlight(entry):
+    """사고 항목의 report.headline[0]에 highlight를 붙입니다(이전에 저장한 항목을 다시 실을 때도 채움)."""
+
+    headline = ((entry.get("report") or {}).get("headline") or [])
+
+    if not headline or not isinstance(headline[0], dict):
+        return entry
+
+    first = {**headline[0], "highlight": headline_highlight(headline[0].get("text"))}
+    return {**entry, "report": {**entry["report"], "headline": [first, *headline[1:]]}}
+
+
 def case_entry(case, written):
     """사고 한 건의 화면값입니다. 패턴 계산 원본과 조사 기록은 빼고 보고서·통계 칸·인용 근거만 남깁니다.
     archive는 아카이빙 '핵심 분석'용 요약이라 화면에는 쓰지 않습니다. illustration은 사고 그림(기본 주소가 없으면 None), illustration_code는 고른 그림 이름(늘 남김)입니다."""
 
-    return {**{field: _plain(case.get(field)) for field in CASE_FIELDS},
-            **illustration_fields(case),
-            "headline_mode": written["headline_mode"], "report": written["report"],
-            "statistics": written["statistics"], "evidence": written["evidence"], "archive": archive_note(case, written)}
+    return with_highlight({**{field: _plain(case.get(field)) for field in CASE_FIELDS},
+                           **illustration_fields(case),
+                           "headline_mode": written["headline_mode"], "report": written["report"],
+                           "statistics": written["statistics"], "evidence": written["evidence"],
+                           "archive": archive_note(case, written)})
 
 
 def build_case_block(groups, write_case, *, target_date, saved=None, workers=3, retries=1):
@@ -151,7 +178,7 @@ def build_case_block(groups, write_case, *, target_date, saved=None, workers=3, 
         try:
             cached = saved.get(case["siren_id"])
             if cached is not None:
-                return case, {**cached, **illustration_fields(case)}, None
+                return case, with_highlight({**cached, **illustration_fields(case)}), None
             return case, case_entry(case, write_case(case)), None
         except AGENT_ERRORS as error:
             return case, None, error
@@ -289,7 +316,7 @@ def build_agent_briefing(connection, *, as_of, write_case, write_overview, previ
             # 보고서는 그대로 두고 그림 주소만 지금 설정으로 다시 붙입니다(주소 설정 전에 만든 묶음도 그림이 나오게).
             reused = previous[CASES_KIND]
             cases = {**reused, "target_date": target_date.isoformat(),
-                     "groups": [{**group, "cases": [refresh_illustration(case) for case in group["cases"]]}
+                     "groups": [{**group, "cases": [with_highlight(refresh_illustration(case)) for case in group["cases"]]}
                                 for group in reused["groups"]]}
             sources["cases"] = "previous"
         else:
