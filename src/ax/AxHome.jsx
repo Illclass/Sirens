@@ -143,7 +143,7 @@ function QuarterContrast({ data = quarterContrastSample }) {
     <p className="stream-meta">{data.source}</p>
     <div className="stream-stats"><div><small>{data.latestLabel}</small><p className="stream-kpi">{latest.value}<small>{data.unit}</small></p>
       {data.trend && <span className="trend-alert" style={/^\s*▼/.test(data.trend) ? { background: "#eaf1fd", color: "#2f6fe4" } : undefined}>{data.trend}</span>}</div>
-      <figure className="stream-bars"><figcaption><span>떨어짐 사고사망</span></figcaption>{data.years.map(row => <div key={row.year}><span>{row.year}</span><span className="stream-series" aria-hidden="true"><i style={{ width: row.value / peak * 100 + "%" }}/></span><b>{row.value}{data.unit}</b></div>)}</figure></div>
+      <figure className="stream-bars"><figcaption><span>{data.legend || "떨어짐 사고사망"}</span></figcaption>{data.years.map(row => <div key={row.year}><span>{row.year}</span><span className="stream-series" aria-hidden="true"><i style={{ width: row.value / peak * 100 + "%" }}/></span><b>{row.value}{data.unit}</b></div>)}</figure></div>
     {data.insight && <Insight><ArrowText>{data.insight}</ArrowText></Insight>}
     {(data.outlook || data.basis) && <Evidence title="집계 기준">
       {data.outlook && <p>{data.outlook.label} <b>{data.outlook.range}</b> · {data.outlook.basis}</p>}
@@ -345,7 +345,7 @@ export default function AxHome() {
     </section>
     {stats.outlook && opened.includes("stats-report") && <FollowUp id="stats-report"><StepLabel number="2.1">재해 통계와 전망</StepLabel><OutlookReport data={stats.outlook}/></FollowUp>}
     <WeeklyChecklist total={items.length} checklist={live ? { items: [] } : weeklyChecklistSample}/>
-    {status === "ok" && <FollowUp id="daily-report"><StepLabel number="3.1">데일리 상세 분석</StepLabel><div className="agent-briefing restored-daily"><AxIssueBody mode="daily" summary={summary}/></div></FollowUp>}
+    {status === "ok" && <FollowUp id="daily-report"><StepLabel number="3.1">데일리 상세 분석</StepLabel><div className="agent-briefing restored-daily">{wait ? <p className="stream-meta" style={{ margin: "16px 0" }}>{wait}</p> : <AxIssueBody mode="daily" summary={summary}/>}</div></FollowUp>}
     </div>
     <PdfDownload timeline={timeline} date={date} team={team} ready={status === "ok"}/>
     </ScrollIndex></div>

@@ -106,10 +106,10 @@ export function AxIssueBody({ mode, summary = todaySummarySample }) {
   const comparison = compareScenes(cases);
   const [selectedKind, setSelectedKind] = useState(null);
   // 서버 응답(home.counts)이 있으면 그 건수로 도넛·범례를 그리고, 없으면 선택한 날짜의 수집 소식으로 계산한다.
-  const donutSectors = kindOrder.map(kind => summary.counts
+  const donutSectors = kindOrder.map(kind => summary.counts?.length
     ? { kind, color: sourceColors[kind], articles: [], count: summary.counts.find(c => c.kind === kind)?.count ?? 0 }
     : sectors.find(group => group.kind === kind));
-  const donutTotal = summary.counts ? (summary.total ?? donutSectors.reduce((sum, g) => sum + g.count, 0)) : daily.length;
+  const donutTotal = summary.counts?.length ? (summary.total ?? donutSectors.reduce((sum, g) => sum + g.count, 0)) : daily.length;
   function openKind(kind) {
     const heading = document.getElementById("digest-kind-" + kind);
     if (!heading) return;

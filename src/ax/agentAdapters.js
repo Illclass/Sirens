@@ -69,6 +69,7 @@ export function toStatsReports(overview) {
       title: `${quarter}분기의 ${subject}사고사망`,
       source: [basis.source, `${years[0].year}–${last.year}년 ${quarter}분기(${(quarter - 1) * 3 + 1}~${quarter * 3}월)`].filter(Boolean).join(" · "),
       latestLabel: `${last.year}년 ${quarter}분기 ${subject}사고사망`,
+      legend: `${subject}사고사망`,
       unit: "명",
       years,
       trend,
@@ -78,15 +79,18 @@ export function toStatsReports(overview) {
 
   // Step 2.1: 분기별 꺾은선, 올해 흐름 막대, 흐름·눈에 띄는 변화·대비·전망 문장
   const all = d.overall.quarterly || [];
-  const previous = [1, 2, 3, 4].map(q => firstFatalities(all, year - 1, q)).filter(Number.isFinite);
+  // 통계 기준 연도(basis.year)가 발행 연도와 다르면(연초 발행) 기준 연도를 쓴다.
+  const statsYear = Number(basis.year) || year;
+  const previous = [1, 2, 3, 4].map(q => firstFatalities(all, statsYear - 1, q)).filter(Number.isFinite);
   const current = [];
   for (let q = 1; q <= 4; q++) {
-    const v = firstFatalities(all, year, q);
+    const v = firstFatalities(all, statsYear, q);
     if (!Number.isFinite(v)) break;
     current.push(v);
   }
   const f = d.overall.forecast?.this_year;
-  const forecast = current.length < 4 && f && Number.isFinite(f.year_to_date) ? { low: f.low - f.year_to_date, high: f.high - f.year_to_date } : null;
+  // 연간 전망에서 누적을 뺀 값은 남은 분기 합계라, 4분기만 남은 3분기 실적 시점에서만 4분기 전망으로 쓴다.
+  const forecast = current.length === 3 && f && Number.isFinite(f.low) && Number.isFinite(f.high) && Number.isFinite(f.year_to_date) ? { low: f.low - f.year_to_date, high: f.high - f.year_to_date } : null;
   const items = Object.entries(INDUSTRY).filter(([key]) => key !== "other").flatMap(([key, industry]) => (d.accident_types?.[key] || []).map(t => ({ label: `${industry} ${t.name}`, value: t.year_to_date?.change })))
     .filter(item => Number.isFinite(item.value) && item.value !== 0)
     .sort((a, b) => Math.abs(b.value) - Math.abs(a.value)).slice(0, 4);
@@ -94,11 +98,11 @@ export function toStatsReports(overview) {
     source: [basis.source, period].filter(Boolean).join(" · "),
     trend: previous.length && current.length ? {
       title: "분기별 사고사망자",
-      subtitle: `${year - 1}년과 ${year}년 분기별 비교${forecast ? " · 점선과 띠는 전망 범위" : ""}`,
+      subtitle: `${statsYear - 1}년과 ${statsYear}년 분기별 비교${forecast ? " · 점선과 띠는 전망 범위" : ""}`,
       unit: "명",
       labels: ["1분기", "2분기", "3분기", "4분기"],
-      previous: { label: `${year - 1}년`, values: previous },
-      current: { label: `${year}년`, values: current },
+      previous: { label: `${statsYear - 1}년`, values: previous },
+      current: { label: `${statsYear}년`, values: current },
       forecast,
     } : null,
     changes: items.length ? {
@@ -112,5 +116,6 @@ export function toStatsReports(overview) {
     prepare: arrows(texts(analysis.prepare).join(" ")),
     outlook: arrows(texts(analysis.outlook).join(" ")),
   };
-  return { contrast, outlook };
+  const empty = !outlook.trend && !outlook.changes && !outlook.flow && !outlook.notable.length && !outlook.prepare && !outlook.outlook;
+  return { contrast, outlook: empty ? null : outlook };
 }
