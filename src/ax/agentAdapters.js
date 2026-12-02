@@ -54,7 +54,7 @@ export function toAccidentReports(cases) {
       if (!r) continue;
       // 일러스트 주소의 호스트는 자리표시자라서 경로(/illustrations/…)만 써서 우리 정적 파일을 가리킨다.
       let src = "";
-      try { src = new URL(c.illustration?.url).pathname; } catch { src = ""; }
+      try { src = new URL(c.illustration?.url, "http://local").pathname; } catch { src = ""; }
       out.push({
         report: {
           badge: { type: c.accident_type || group.accident_type || "", place: c.region || "", date: c.accident_date ? `${String(c.accident_date).replaceAll("-", ".")} 사고` : "" },
@@ -67,7 +67,7 @@ export function toAccidentReports(cases) {
           casesTitle: "이번 사고와 비슷한 재해조사 사례",
           cases: listText(r.causes).map(text => ({ kind: "재해조사 사례", text })),
           legal: listText(r.legal),
-          statsInsight: listText(r.statistics_insight),
+          statsInsight: listText(r.statistics_insight).map(arrows),
           gaps: (Array.isArray(r.gaps) ? r.gaps : []).map(g => (typeof g === "string" ? g : g?.text)).filter(Boolean),
         },
         checklist: { basis: r.title || "", items: listText(r.checklist).map(text => ({ text, evidence: [] })) },

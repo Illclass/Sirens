@@ -99,17 +99,21 @@ function RiskSignal({ started, report = accidentReportSamples[0] }) {
       {report.overview && <StreamingDiagnosis started={started} text={report.overview} label="Agent 사고 개요"/>}
       {report.findings?.length > 0 && <Insight label="Agent 핵심 발견"><ol style={{ margin: "4px 0 0", paddingLeft: 20 }}>{report.findings.map((text, i) => <li key={i}>{text}</li>)}</ol></Insight>}
     </div>
+      <div>
       {report.rules?.length > 0 && <Evidence title={`현장 수칙 ${report.rules.length}가지`} defaultOpen><ol>{report.rules.map((text, i) => <li key={i}>{text}</li>)}</ol></Evidence>}
       {report.legal?.length > 0 && <Evidence title={`관련 법령 ${report.legal.length}건`}><ol>{report.legal.map((text, i) => <li key={i}>{text}</li>)}</ol></Evidence>}
+      </div>
     </div><div className="risk-exhibit">
-    {figure && <figure><div className="stream-illustration"><img src={figure.src} alt={figure.alt || ""} style={{ display: "block", width: "100%", height: "auto", borderRadius: 12 }}/></div>
-      {figure.caption && <figcaption style={{ display: "block" }}><b>{figure.caption}</b></figcaption>}</figure>}
+    {figure ? <figure><div className="stream-illustration"><img src={figure.src} alt={figure.alt || ""} style={{ display: "block", width: "100%", height: "auto", borderRadius: 12 }}/></div>
+      {figure.caption && <figcaption style={{ display: "block" }}><b>{figure.caption}</b></figcaption>}</figure> : <div/>}
+    <div>
     {cases.length > 0 && <Evidence title={report.casesTitle || "이번 사고와 비슷한 재해조사 사례"} defaultOpen>
       <table><thead><tr><th>사례</th><th>무엇이 빠져 사고로 이어졌나</th></tr></thead><tbody>{cases.map((c, i) => <tr key={i}><th>{c.kind}</th><td>{c.text}</td></tr>)}</tbody></table>
       {report.caseSummary && <p>{report.caseSummary}</p>}
     </Evidence>}
-    {report.statsInsight?.length > 0 && <Insight label="통계로 보면">{report.statsInsight.join(" ")}</Insight>}
+    {report.statsInsight?.length > 0 && <Insight label="통계로 보면"><ArrowText>{report.statsInsight.join(" ")}</ArrowText></Insight>}
     {report.gaps?.length > 0 && <Evidence title="확인되지 않은 정보"><ul>{report.gaps.map((text, i) => <li key={i}>{text}</li>)}</ul></Evidence>}
+    </div>
     </div>
   </section>;
 }
@@ -290,7 +294,8 @@ export default function AxHome() {
   const status = monthStatus();
   const [opened, setOpened] = useState([]);
   const [caseIndex, setCaseIndex] = useState(0);
-  // 서버 모드는 /api/home/agent 응답을, 데모 모드는 시안 값을 쓴다. 사고 분석(cases) 필드는 모양이 정해지면 연결한다.
+  useEffect(() => setCaseIndex(0), [date]);
+  // 서버 모드는 /api/home/agent 응답을, 데모 모드는 시안 값을 쓴다. 사고 분석(cases)은 사고가 있는 날에만 채워지고, 없는 날은 null이다.
   const live = isServerNews();
   const agent = useAgentBriefing(date.replaceAll(".", "-"), live);
   const brief = agent.data;
@@ -355,7 +360,7 @@ export default function AxHome() {
       <div className="analysis-actions">{stats.outlook && <button disabled={!!preparing} onClick={() => reveal("stats-report")}>{preparing === "stats-report" ? "재해 통계 구성 중…" : "재해 통계 전망 보기"}</button>}<StatsGo/></div></div>
     </section>
     {stats.outlook && opened.includes("stats-report") && <FollowUp id="stats-report"><StepLabel number="2.1">재해 통계와 전망</StepLabel><OutlookReport data={stats.outlook}/></FollowUp>}
-    <WeeklyChecklist total={live ? summary.total ?? items.length : items.length} checklist={live ? accidents[0]?.checklist || { items: [] } : weeklyChecklistSample}/>
+    <WeeklyChecklist total={live ? summary.total ?? items.length : items.length} checklist={live ? accidents[caseIndex % (accidents.length || 1)]?.checklist || { items: [] } : weeklyChecklistSample}/>
     </>}
     {status === "ok" && <FollowUp id="daily-report"><StepLabel number={noAccident ? 3 : "3.1"}>{noAccident ? "오늘 소식" : "데일리 상세 분석"}</StepLabel><div className="agent-briefing restored-daily">{wait ? <p className="stream-meta" style={{ margin: "16px 0" }}>{wait}</p> : <AxIssueBody mode="daily" summary={summary}/>}</div></FollowUp>}
     </div>
