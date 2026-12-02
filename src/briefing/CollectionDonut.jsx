@@ -2,7 +2,7 @@ import { useId, useState } from "react";
 import { sourceColors } from "./issue";
 import { kindLabel } from "./monthData";
 
-export function CollectionDonut({ sectors, total, selectedKind, goToKind, headingPrefix, showTotal = false }) {
+export function CollectionDonut({ sectors, total, selectedKind, goToKind, headingPrefix, showTotal = false, disabledKinds = [] }) {
   const [hoveredKind, setHoveredKind] = useState(null);
   const [focusedKind, setFocusedKind] = useState(null);
   const highlightedKind = hoveredKind ?? focusedKind;
@@ -61,10 +61,11 @@ export function CollectionDonut({ sectors, total, selectedKind, goToKind, headin
           onPointerEnter={() => setHoveredKind(kind)} onPointerLeave={() => setHoveredKind(null)}
           cx="54" cy="54" r="41.5" fill="none" pathLength="100" strokeWidth="17"
           stroke="transparent" strokeDasharray={share + " " + (100 - share)}
-          strokeDashoffset={-start} transform="rotate(-90 54 54)" onClick={() => goToKind(kind)} />)}
+          strokeDashoffset={-start} transform="rotate(-90 54 54)" style={disabledKinds.includes(kind) ? { cursor: "default" } : undefined}
+          onClick={() => { if (!disabledKinds.includes(kind)) goToKind(kind); }} />)}
       </svg>{showTotal && <strong className="donut-total" aria-label={`총 수집 ${total}건`}>{total}<small>건</small></strong>}</div>
       <div className="donut-labels">
-        {ringLabels.map(({kind, count, x, y, anchorX, anchorY}) => <button type="button" className="donut-label" key={kind} onClick={() => goToKind(kind)}
+        {ringLabels.map(({kind, count, x, y, anchorX, anchorY}) => <button type="button" className="donut-label" key={kind} disabled={disabledKinds.includes(kind)} onClick={() => goToKind(kind)}
           data-highlighted={highlightedKind === kind}
           onPointerEnter={() => setHoveredKind(kind)} onPointerLeave={() => setHoveredKind(null)}
           onFocus={() => setFocusedKind(kind)} onBlur={() => setFocusedKind(null)}

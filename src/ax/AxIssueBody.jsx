@@ -110,6 +110,8 @@ export function AxIssueBody({ mode, summary = todaySummarySample }) {
     ? { kind, color: sourceColors[kind], articles: [], count: summary.counts.find(c => c.kind === kind)?.count ?? 0 }
     : sectors.find(group => group.kind === kind));
   const donutTotal = summary.counts?.length ? (summary.total ?? donutSectors.reduce((sum, g) => sum + g.count, 0)) : daily.length;
+  // 하단 분야별 목록에 없는 분야(도넛 건수와 집계 기준일이 다른 경우)는 눌러도 이동할 곳이 없어 비활성화한다.
+  const disabledKinds = summary.counts?.length ? kindOrder.filter(kind => !sectors.find(group => group.kind === kind)?.count) : [];
   function openKind(kind) {
     const heading = document.getElementById("digest-kind-" + kind);
     if (!heading) return;
@@ -207,9 +209,9 @@ export function AxIssueBody({ mode, summary = todaySummarySample }) {
               {summary.background && <details className="digest-context"><summary>핵심 판단의 배경</summary><p>{summary.background}</p></details>}
             </div>
             <figure className="digest-distribution">
-              <figcaption>수집 소식 구성</figcaption>
+              <figcaption>수집 소식 구성{summary.countsDate && <small className="stream-meta" style={{ marginLeft: 8 }}>{summary.countsDate} 기준</small>}</figcaption>
               <CollectionDonut showTotal sectors={donutSectors} total={donutTotal}
-                selectedKind={selectedKind} goToKind={openKind} headingPrefix="digest-kind-" />
+                selectedKind={selectedKind} goToKind={openKind} headingPrefix="digest-kind-" disabledKinds={disabledKinds} />
               <p className="stream-meta" style={{ display: "flex", flexWrap: "wrap", justifyContent: "center", gap: "2px 12px", margin: "10px 0 0" }}>{kindOrder.map(kind => <span key={kind}><i aria-hidden="true" style={{ display: "inline-block", width: 8, height: 8, borderRadius: "50%", marginRight: 5, background: sourceColors[kind] }}/>{summary.counts?.find(c => c.kind === kind)?.label || kindLabel[kind] || kind} {donutSectors.find(group => group.kind === kind)?.count ?? 0}</span>)}</p>
             </figure>
           </div>
