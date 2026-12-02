@@ -292,6 +292,8 @@ export default function AxHome() {
   const agent = useAgentBriefing(date.replaceAll(".", "-"), live);
   const brief = agent.data;
   const wait = !live ? "" : agent.status === "loading" ? "분석 결과를 불러오는 중입니다." : agent.status === "error" ? "분석 결과를 불러오지 못했습니다." : brief && brief.status !== "ready" ? "분석을 준비 중입니다." : "";
+  // 응답이 준비됐는데 사고 분석(cases)이 null이면 그날 새 사고가 없다는 뜻이다. 이 경우 Step 1은 한 줄, Step 2는 재해 통계와 전망, Step 3은 오늘 소식으로 바꿔 보여 준다.
+  const noAccident = live && brief?.status === "ready" && brief.cases == null;
   const stats = live ? toStatsReports(brief?.overview) : { contrast: quarterContrastSample, outlook: outlookReportSample };
   const summary = live ? toTodaySummary(brief) : todaySummarySample;
   const pendingReport = useRef(null);
@@ -334,18 +336,23 @@ export default function AxHome() {
     <ScrollIndex scroller="window" selector="[data-briefing-index]" className="indexed-body">
     <div ref={timeline} className="briefing-timeline">
     <div id="risk-report" tabIndex={-1}><StepLabel number={1}>사고 패턴 추출</StepLabel>
-    {live ? <p className="stream-meta" style={{ margin: "16px 0" }}>{wait || "표시할 사고 분석이 아직 없습니다."}</p> : <RiskSignal key={caseIndex} started={phase >= 2 || status !== "ok"} report={accidentReportSamples[caseIndex]}/>}
+    {live ? <p className="stream-meta" style={{ margin: "16px 0" }}>{noAccident ? "오늘은 새로 확인된 중대재해가 없습니다." : wait || "표시할 사고 분석이 아직 없습니다."}</p> : <RiskSignal key={caseIndex} started={phase >= 2 || status !== "ok"} report={accidentReportSamples[caseIndex]}/>}
     {!live && <div className="other-news-action" style={{ display: "flex", justifyContent: "center", margin: "28px 0 8px" }}>
       <button type="button" onClick={() => { setCaseIndex(i => (i + 1) % accidentReportSamples.length); scrollToReport("risk-report"); }} style={{ padding: "13px 24px", border: "1px solid #aa9bd6", borderRadius: 12, background: "#fff", color: "#3b2a9e", fontWeight: 700, fontSize: 15, cursor: "pointer" }}>다른 소식으로 분석하기</button>
     </div>}
     </div>
+    {noAccident ? (stats.outlook
+      ? <FollowUp id="stats-report"><StepLabel number={2}>재해 통계와 전망</StepLabel><OutlookReport data={stats.outlook}/></FollowUp>
+      : <section className="base-report report-spread"><header><StepLabel number={2}>재해 통계와 전망</StepLabel></header><p className="stream-meta">이 날짜의 통계 분석이 아직 없습니다.</p></section>
+    ) : <>
     <section className="base-report report-spread"><header><StepLabel number={2}>같은 분기 통계 대조</StepLabel>{stats.contrast && <h2>{stats.contrast.title}</h2>}</header><div>
       {stats.contrast ? <QuarterContrast data={stats.contrast}/> : <p className="stream-meta">{wait || "이 날짜의 통계 분석이 아직 없습니다."}</p>}
       <div className="analysis-actions">{stats.outlook && <button disabled={!!preparing} onClick={() => reveal("stats-report")}>{preparing === "stats-report" ? "재해 통계 구성 중…" : "재해 통계 전망 보기"}</button>}<StatsGo/></div></div>
     </section>
     {stats.outlook && opened.includes("stats-report") && <FollowUp id="stats-report"><StepLabel number="2.1">재해 통계와 전망</StepLabel><OutlookReport data={stats.outlook}/></FollowUp>}
     <WeeklyChecklist total={items.length} checklist={live ? { items: [] } : weeklyChecklistSample}/>
-    {status === "ok" && <FollowUp id="daily-report"><StepLabel number="3.1">데일리 상세 분석</StepLabel><div className="agent-briefing restored-daily">{wait ? <p className="stream-meta" style={{ margin: "16px 0" }}>{wait}</p> : <AxIssueBody mode="daily" summary={summary}/>}</div></FollowUp>}
+    </>}
+    {status === "ok" && <FollowUp id="daily-report"><StepLabel number={noAccident ? 3 : "3.1"}>{noAccident ? "오늘 소식" : "데일리 상세 분석"}</StepLabel><div className="agent-briefing restored-daily">{wait ? <p className="stream-meta" style={{ margin: "16px 0" }}>{wait}</p> : <AxIssueBody mode="daily" summary={summary}/>}</div></FollowUp>}
     </div>
     <PdfDownload timeline={timeline} date={date} team={team} ready={status === "ok"}/>
     </ScrollIndex></div>
