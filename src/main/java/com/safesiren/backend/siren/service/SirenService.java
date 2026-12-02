@@ -1,12 +1,10 @@
 package com.safesiren.backend.siren.service;
 
 import com.safesiren.backend.content.entity.Content;
-import com.safesiren.backend.content.repository.ContentDomainRepository;
 import com.safesiren.backend.global.exception.BusinessException;
 import com.safesiren.backend.global.exception.ErrorCode;
 import com.safesiren.backend.global.s3.S3UrlService;
 import com.safesiren.backend.siren.dto.SirenDetailResponse;
-import com.safesiren.backend.content.dto.DomainItem;
 import com.safesiren.backend.siren.entity.Siren;
 import com.safesiren.backend.siren.repository.SirenRepository;
 import java.util.List;
@@ -20,7 +18,6 @@ import org.springframework.transaction.annotation.Transactional;
 public class SirenService {
 
     private final SirenRepository sirenRepository;
-    private final ContentDomainRepository contentDomainRepository;
     private final S3UrlService s3UrlService;
 
     /** CONTENT-02 사이렌 상세 */
@@ -36,14 +33,7 @@ public class SirenService {
             imageUrl = siren.getSourceImageUrl();
         }
 
-        // 3. 담당 분야 목록 (PRIMARY 먼저)
-        List<DomainItem> domains = contentDomainRepository
-                .findByContentIdOrderByDomainRoleAscDomainCodeAsc(contentId)
-                .stream()
-                .map(DomainItem::from)
-                .toList();
-
-        // 4. null 처리: 대책 목록은 빈 배열, 재해유형은 null 허용
+        // 3. null 처리: 대책 목록은 빈 배열, 재해유형은 null 허용
         List<String> measures = siren.getPreventionMeasures() == null
                 ? List.of()
                 : siren.getPreventionMeasures();
@@ -54,18 +44,17 @@ public class SirenService {
         return new SirenDetailResponse(
                 content.getId(),
                 content.getTitle(),
+                content.getContentDate(), // 목록과 같은 날짜 (sirens.published_date 아님)
                 content.getAnalysis(),
                 siren.getDescription(),
                 siren.getAccidentDate(),
                 siren.getAccidentTime(),
-                siren.getPublishedDate(),
                 siren.getRegion(),
                 siren.getIndustry(),
                 accidentType,
                 siren.getCauseObject(),
                 imageUrl,
                 siren.getSourceImageUrl(),
-                measures,
-                domains);
+                measures);
     }
 }

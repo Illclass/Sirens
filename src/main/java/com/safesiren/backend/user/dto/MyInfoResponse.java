@@ -8,8 +8,8 @@ public record MyInfoResponse(
         String role, // "ADMIN" 또는 "USER" (화면 문구 변환은 프론트)
         String profileImageUrl, // users.image_key → 10분짜리 주소, 없으면 null
         TeamInfo team, // 소속 팀, 없으면 null
-        DomainInfo domain, // 담당 분야, 없으면 null
-        Usage usage) { // 이용 현황 숫자
+        DomainInfo domain) { // 담당 분야, 없으면 null
+
 
     /** "team": { "teamId": 1, "name": "안전보건기획팀" } */
     public record TeamInfo(Long teamId, String name) {
@@ -17,12 +17,5 @@ public record MyInfoResponse(
 
     /** "domain": { "code": "M5", "name": "위험성평가·재해 대응" } */
     public record DomainInfo(String code, String name) {
-    }
-
-    /**
-     * "usage": { "enabledWidgetCount": 5, "scrapCount": 0 } — 화면 "구독 위젯 N개", "저장한
-     * 소식 N건"
-     */
-    public record Usage(long enabledWidgetCount, long scrapCount) {
     }
 }
