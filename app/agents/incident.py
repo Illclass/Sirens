@@ -23,7 +23,7 @@ from app.agents.trend_tools import accident_trend_tool
 from app.agents.writing import write_with_evidence
 from app.embeddings import embed_texts
 from app.news.article_kinds import is_roundup
-from app.reports.similar_accidents import read_similar_accidents
+from app.reports.daily.similar_accidents import read_similar_accidents
 
 
 STATISTIC_CATEGORIES = (

@@ -13,6 +13,16 @@ from app.collectors.moel import client, press, state
 from scripts.moel.press import collect
 
 
+def collect_press_list(known_ids=None, max_pages=None):
+    """보도자료 목록을 모두 모읍니다(운영 수집이 쓰는 iter_press_pages를 페이지별로 그대로 돌림)."""
+
+    articles, failures = [], []
+    for page_articles, page_failures in press.iter_press_pages(known_ids, max_pages):
+        articles.extend(page_articles)
+        failures.extend(page_failures)
+    return articles, failures
+
+
 def article(document_id="101", text="안전 수칙", views="1", link="가"):
     return {
         "external_id": document_id,
@@ -427,7 +437,7 @@ class MoelCollectionTests(unittest.TestCase):
 
         with patch.object(press, "fetch_html", side_effect=pages) as fetch:
             with patch.object(press, "collect_press_detail", side_effect=detail):
-                articles, failures = press.collect_press_list({"101", "100"})
+                articles, failures = collect_press_list({"101", "100"})
         self.assertEqual(len(articles), 8)
         self.assertEqual(failures, [])
         self.assertEqual(fetch.call_count, 4)
@@ -507,14 +517,14 @@ class MoelCollectionTests(unittest.TestCase):
         pages = [listing([str(110 - page)], page + 1) for page in range(1, 11)]
         with patch.object(press, "fetch_html", side_effect=pages) as fetch:
             with patch.object(press, "collect_press_detail", return_value=article()):
-                press.collect_press_list()
+                collect_press_list()
         self.assertEqual(fetch.call_count, 10)
 
     def test_known_first_page_still_checks_second_page(self):
         pages = [listing(["104", "103"], 2), listing(["102", "101"], 3)]
         with patch.object(press, "fetch_html", side_effect=pages) as fetch:
             with patch.object(press, "collect_press_detail", return_value=article()):
-                articles, failures = press.collect_press_list({"104", "103", "102", "101"})
+                articles, failures = collect_press_list({"104", "103", "102", "101"})
         self.assertEqual(fetch.call_count, 2)
         self.assertEqual(len(articles), 4)
         self.assertEqual(failures, [])
@@ -527,7 +537,7 @@ class MoelCollectionTests(unittest.TestCase):
         ]
         with patch.object(press, "fetch_html", side_effect=pages) as fetch:
             with patch.object(press, "collect_press_detail", return_value=article()):
-                articles, failures = press.collect_press_list({"104", "103", "101", "100", "99"})
+                articles, failures = collect_press_list({"104", "103", "101", "100", "99"})
         self.assertEqual(fetch.call_count, 3)
         self.assertEqual(len(articles), 6)
         self.assertEqual(failures, [])
@@ -536,13 +546,13 @@ class MoelCollectionTests(unittest.TestCase):
         pages = [listing([str(200 - page)], page + 1) for page in range(1, 13)]
         with patch.object(press, "fetch_html", side_effect=pages) as fetch:
             with patch.object(press, "collect_press_detail", return_value=article()):
-                press.collect_press_list({"188"})
+                collect_press_list({"188"})
         self.assertEqual(fetch.call_count, 12)
 
     def test_short_board_stops_at_last_available_page(self):
         with patch.object(press, "fetch_html", return_value=listing(["101"])) as fetch:
             with patch.object(press, "collect_press_detail", return_value=article()):
-                press.collect_press_list({"101"})
+                collect_press_list({"101"})
         self.assertEqual(fetch.call_count, 1)
 
     def test_bootstrap_interruption_retries_all_ten_pages(self):

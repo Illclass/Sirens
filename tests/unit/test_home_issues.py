@@ -1,8 +1,8 @@
 import unittest
 from datetime import date
 
-from app.reports.evidence import VERDICT_FEED
-from app.reports.home_issues import (
+from app.reports.daily.evidence import VERDICT_FEED
+from app.reports.home.issues import (
     accident_candidates,
     casualties,
     deadline_candidates,

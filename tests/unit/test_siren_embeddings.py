@@ -7,7 +7,6 @@ import numpy as np
 from app import embeddings as common_embeddings
 from app.db.sirens.schema import REQUIRED_TABLES, require_schema_ready
 from app.sirens import embeddings
-from app.rag.sirens.vector_retriever import SirensVectorRetriever
 from app.sirens.embeddings import embed_new_accidents
 
 
@@ -72,22 +71,6 @@ class EmbeddingTests(unittest.TestCase):
         client.embeddings.create.side_effect = RuntimeError("offline test")
         with self.assertRaises(RuntimeError):
             embeddings.embed_texts(["사고"], client=client)
-
-    def test_query_uses_same_model_and_passes_1536_vector_to_mock_database(self):
-        client = Mock()
-        client.embeddings.create.return_value = response(0)
-        connection = Mock()
-        connection.execute.return_value.fetchall.return_value = []
-        retriever = SirensVectorRetriever.__new__(SirensVectorRetriever)
-        retriever.database_url = "offline-test"
-        with patch.object(common_embeddings, "OpenAI", return_value=client), \
-             patch.object(common_embeddings, "load_dotenv"), \
-             patch("app.rag.sirens.vector_retriever.psycopg.connect") as connect, \
-             patch("app.rag.sirens.vector_retriever.register_vector"):
-            connect.return_value.__enter__.return_value = connection
-            self.assertEqual(retriever.search("추락 사고"), [])
-        self.assertEqual(client.embeddings.create.call_args.kwargs["model"], embeddings.MODEL)
-        self.assertEqual(connection.execute.call_args.args[1][0].shape, (1536,))
 
 
 class SchemaTests(unittest.TestCase):

@@ -9,7 +9,7 @@ from app.agents.document_tools import _vector_literal
 from app.agents.evidence import Evidence
 from app.agents.tools import Tool, clip
 from app.embeddings import embed_texts
-from app.reports.law_references import LAW_FEED
+from app.reports.daily.law_references import LAW_FEED
 
 
 class LawSearchArguments(BaseModel):

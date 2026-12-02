@@ -22,7 +22,7 @@ from app.agents.history import past_reports_tool
 from app.agents.trend_tools import law_history_tool
 from app.agents.writing import write_with_evidence
 from app.embeddings import embed_texts
-from app.reports.evidence import load_routing
+from app.reports.daily.evidence import load_routing
 
 
 LAW_FEEDS = ("MOEL_REVISION", "MOEL_LAWMAKING", "MOEL_INSTRUCTION")

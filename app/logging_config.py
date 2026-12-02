@@ -64,7 +64,7 @@ _LOG_SUMMARIES = (
 )
 _TEXT_ERROR_TYPES = frozenset({
     "AgentModelError", "APIConnectionError", "APIError", "APIStatusError", "APITimeoutError",
-    "AuthenticationError", "BadRequestError", "CitationError", "ConnectionError", "ConnectTimeout", "HTTPError",
+    "AuthenticationError", "BadRequestError", "ConnectionError", "ConnectTimeout", "HTTPError",
     "ReadTimeout", "SSLError", "Timeout", "BotoCoreError", "CalledProcessError", "CheckViolation",
     "ClientError", "CollectionError", "DataError", "DraftError", "Error", "FileDataError",
     "FileNotFoundError", "ForeignKeyViolation", "HomeSummaryError", "IntegrityError",

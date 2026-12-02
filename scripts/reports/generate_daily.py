@@ -10,8 +10,8 @@ from openai import OpenAIError
 from pydantic import ValidationError
 
 from app.paths import ENV_FILE
-from app.reports.analyses import add_impact_references, attach_analyses
-from app.reports.drafting import DEFAULT_MODEL, generate_daily_reports
+from app.reports.daily.analyses import add_impact_references, attach_analyses
+from app.reports.daily.drafting import DEFAULT_MODEL, generate_daily_reports
 from app.reports.render import SIREN_URL_ENV, check_siren_url_template, write_report_files
 
 

@@ -1,6 +1,6 @@
 import unittest
 
-from app.reports.store import _assignments, _citation_rows, analysis_summary, build_paragraphs
+from app.reports.daily.store import _assignments, _citation_rows, analysis_summary, build_paragraphs
 
 
 PAYLOAD = {

@@ -1,6 +1,6 @@
 # 리포트 생성·출력 설계서
 
-전날 수집한 자료로 전사 안전보건 일일 브리핑과 M1~M7 담당자 맞춤 리포트를 만들고, HTML·PDF로 출력하고, DB에 적재하는 과정입니다. 에이전트 모드의 사고 보고서·통계 분석은 [에이전트 브리핑 설계서](08-agent-briefing.md)를 참고합니다.
+전날 수집한 자료로 전사 안전보건 일일 브리핑과 M1~M7 담당자 맞춤 리포트를 만들고, HTML·PDF로 출력하고, DB에 적재하는 과정입니다. 에이전트 모드의 사고 보고서·통계 분석은 [에이전트 브리핑 설계서](07-agent-briefing.md)를 참고합니다.
 
 ## 1. 한 번 실행 (`run_daily`)
 
@@ -11,7 +11,7 @@ python -B -m scripts.reports.run_daily --report-date 2026-11-27 --pdf --store
 | 단계 | 하는 일 | 결과 파일(`data/reports/daily/<발행일>/`) |
 |---|---|---|
 | 1. 근거 수집 | 발행일 전날(KST) 게시 자료를 DB에서 읽기 전용으로 조회하고 분야에 배정 | `evidence.json` |
-| 2. 심층 분석 | 사고·법령 항목에 에이전트 실행, 분야별 최근 동향 작성 ([AI 분석 설계서](03-ai-analysis.md)) | `analyses.json` |
+| 2. 심층 분석 | 사고·법령·보도자료·판결 항목에 에이전트 실행, 분야별 최근 동향 작성 ([AI 분석 설계서](03-ai-analysis.md)) | `analyses.json` |
 | 3. 초안·HTML | 분야별 항목 초안 작성·검증, 분석 결합, HTML 렌더링. 홈 AI 요약도 이 단계에서 만듭니다 | `report/M*.html`(리포트가 있는 분야만), `report/index.html`, `report/reports.json`, `home_summary.json` |
 | 4. PDF (`--pdf`) | 크롬으로 A4 PDF 인쇄 | `pdf/*.pdf` |
 | 5. DB 적재 (`--store`) | 리포트·인용 근거·분야 배정 저장 | DB `report` 등 |
@@ -21,7 +21,7 @@ python -B -m scripts.reports.run_daily --report-date 2026-11-27 --pdf --store
 - **멈춤 조건:** 근거 수집이나 초안 생성이 실패하면 멈추고 1을 돌려줍니다. 분석이나 최근 동향 생성에 실패하면 DB 적재를 보류합니다.
 - `--no-analysis`로 심층 분석을 건너뛸 수 있습니다.
 
-## 2. 초안 작성과 검증 (`app/reports/drafting.py`)
+## 2. 초안 작성과 검증 (`app/reports/daily/drafting.py`)
 
 - **모델:** `gpt-6-luna`, 한 번에 10개 항목씩 요청합니다.
 - **모델에 주는 것:** 분야의 업무·관점·작성 지침, 분야별 확인 항목(법령·정책은 공통 '확인할 점': 담당자 행동으로 끝나는 한 문장), 원문 자료(예고 목적·주요 변경, 첨부 청크, 판결 처분)
@@ -67,9 +67,9 @@ python -B -m scripts.reports.run_daily --report-date 2026-11-27 --pdf --store
 - 분야에 배정되지 않은 소식도 브리핑에는 싣습니다.
 
 ### 3.3 홈 AI 요약
-DAILY 본문에 `HOME_SUMMARY` 블록(v2)으로 저장합니다. 네 소식 칸의 건수, 오늘의 인사이트 한 줄, 에이전트 화면용 한 줄(`digest`: 인사이트 → 이번 주 최다 사이렌 유형과 확인할 것 → 건수 → 소식 없음), 오늘의 이슈 1건(사고·처벌이 모두 A등급이면 2건, 없으면 마감 3일 이내 예고)을 담습니다. 분야별 소식 요약(`section_summaries`: 뉴스·사이렌·법령·고용노동부마다 1~3문장, 전사 브리핑에 실린 소식만)도 같은 블록에 담고, 생성에 실패하면 빈 배열로 두고 다음 실행에서 다시 만듭니다. 홈 날씨는 백엔드가 기상청 특보를 따로 받지 않고, 같은 DAILY 본문의 `AGENT_WEATHER.today`(새벽 05시 단기예보 기준)를 씁니다([백엔드 명세 4절](09-agent-briefing-backend.md)).
+DAILY 본문에 `HOME_SUMMARY` 블록(v2)으로 저장합니다. 네 소식 칸의 건수, 오늘의 인사이트 한 줄, 에이전트 화면용 한 줄(`digest`: 인사이트 → 이번 주 최다 사이렌 유형과 확인할 것 → 건수 → 소식 없음), 오늘의 이슈 1건(사고·처벌이 모두 A등급이면 2건, 없으면 마감 3일 이내 예고)을 담습니다. 분야별 소식 요약(`section_summaries`: 뉴스·사이렌·법령·고용노동부마다 1~3문장, 전사 브리핑에 실린 소식만)도 같은 블록에 담고, 생성에 실패하면 빈 배열로 두고 다음 실행에서 다시 만듭니다. 홈 날씨는 백엔드가 기상청 특보를 따로 받지 않고, 같은 DAILY 본문의 `AGENT_WEATHER.today`(새벽 05시 단기예보 기준)를 씁니다([백엔드 명세 4절](08-agent-briefing-backend.md)).
 
-- **오늘의 인사이트(`insight`, 모델 없음):** 오늘 소식이 평소나 다른 소식과 비교해 무엇을 말하는지 코드가 한 문장으로 씁니다(`app/reports/home_insight.py`). 아래 순서에서 문턱을 넘는 첫 후보 하나만 쓰고, 없으면 `null`입니다. 형식은 `{kind, text, facts}`입니다.
+- **오늘의 인사이트(`insight`, 모델 없음):** 오늘 소식이 평소나 다른 소식과 비교해 무엇을 말하는지 코드가 한 문장으로 씁니다(`app/reports/home/insight.py`). 아래 순서에서 문턱을 넘는 첫 후보 하나만 쓰고, 없으면 `null`입니다. 형식은 `{kind, text, facts}`입니다.
 
   | 순서 | `kind` | 문턱 | 예 |
   |---|---|---|---|
@@ -89,7 +89,7 @@ DAILY 본문에 `HOME_SUMMARY` 블록(v2)으로 저장합니다. 네 소식 칸�
 - **쪽수:** 기본은 제한이 없어 심층 분석을 모두 싣습니다. 제한하려면 `render_daily_report(max_pages=…)`로 걸 수 있고, 이때 분석 분량을 우선순위 순으로 배분합니다.
 - **재렌더링:** 모델을 다시 부르지 않고 저장된 결과로 다시 그릴 수 있습니다(`scripts.reports.render_daily --input reports.json --output-dir <새 폴더>`).
 
-## 5. DB 적재 (`app/reports/store.py`, ERD 변경 없음)
+## 5. DB 적재 (`app/reports/daily/store.py`, ERD 변경 없음)
 
 | 테이블 | 저장 내용 |
 |---|---|

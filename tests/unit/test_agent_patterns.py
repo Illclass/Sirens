@@ -2,7 +2,7 @@
 import unittest
 from datetime import date, time
 
-from app.reports.agent_patterns import case_pattern, factors, pattern_evidence, points, related_types, siren_pattern, weak_pattern, work_keyword
+from app.reports.agent.patterns import case_pattern, factors, pattern_evidence, points, related_types, siren_pattern, weak_pattern, work_keyword
 
 CAUSES = """❍ 작업발판 미설치
 - 추락 위험 장소에 작업발판을 설치하지 않음

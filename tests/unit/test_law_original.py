@@ -1,7 +1,7 @@
 """입법·행정예고 '주요내용' 원문을 담당자 리포트에 읽기 좋게 풀어 쓰는지 확인합니다."""
 import unittest
 
-from app.reports.render_domain import _original_changes, parse_major_changes
+from app.reports.render.domain import _original_changes, parse_major_changes
 
 NOTICE = """가. (제1장 총칙) 정의·적용범위 신설, 이 훈령과「노동감독관 수사규칙」의 역할분담, 집무자세 보완, 기피·회피 규정 신설
 나. (제4장 신고사건 등의 처리) 신고사건 처리원칙, 접수·관할·조사, 조사결과 처리 등에 대해 규정, 신고사건 전문위원회 규정 신설 등 개편

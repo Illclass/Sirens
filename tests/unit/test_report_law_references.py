@@ -2,8 +2,8 @@ import unittest
 from urllib.parse import unquote, urlsplit
 from unittest.mock import Mock
 
-from app.reports.evidence import load_routing
-from app.reports.law_references import _article_url, law_mentions, read_siren_law_links
+from app.reports.daily.evidence import load_routing
+from app.reports.daily.law_references import _article_url, law_mentions, read_siren_law_links
 
 
 class ReportLawReferencesTests(unittest.TestCase):

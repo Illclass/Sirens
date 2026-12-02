@@ -4,7 +4,7 @@ import unittest
 from datetime import date
 from unittest.mock import MagicMock
 
-from app.reports.agent_weather import (HAZARDS, WEATHER_KIND, build_weather_guide, forecast_hazards, load_weather_news,
+from app.reports.agent.weather import (HAZARDS, WEATHER_KIND, build_weather_guide, forecast_hazards, load_weather_news,
                                         hazard_groups, load_weather_sirens, province_message,
                                         upcoming_hazards)
 

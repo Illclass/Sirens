@@ -10,13 +10,12 @@ from datetime import date
 import psycopg
 from openai import OpenAIError
 
-from app.agents.evidence import CitationError
 from app.agents.history import domain_flow
 from app.agents.incident import investigate_incident, investigate_news_incident
 from app.agents.law_impact import LAW_FEEDS, analyze_law_change
 from app.agents.llm import DEFAULT_MODEL, AgentModelError, make_client
-from app.agents.press_impact import PRESS_FEEDS, VERDICT_FEED, analyze_press_release, analyze_verdict
-from app.reports.evidence import NEWS_FEEDS
+from app.agents.document_impact import PRESS_FEEDS, VERDICT_FEED, analyze_press_release, analyze_verdict
+from app.reports.daily.evidence import NEWS_FEEDS
 
 
 # 검토 후보는 담당이 확정되지 않은 항목이라 비용을 들여 분석하지 않습니다.
@@ -112,7 +111,7 @@ def run_daily_analyses(payload, *, database_url, model=DEFAULT_MODEL, workers=3,
     def run(key):
         try:
             return key, _run_one(key, payload["evidence"][key], database_url, model, runners, as_of), None
-        except (psycopg.Error, OpenAIError, AgentModelError, CitationError, ValueError) as error:
+        except (psycopg.Error, OpenAIError, AgentModelError, ValueError) as error:
             return key, None, f"{type(error).__name__}: {error}"
 
     with ThreadPoolExecutor(max_workers=max(1, workers)) as pool:
