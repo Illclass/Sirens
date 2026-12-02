@@ -11,7 +11,7 @@ import "./scroll-index.css";
 import "./stream.css";
 
 function Insight({ children, label = "Agent 인사이트" }) {
-  return <span className="stream-insight"><b>{label}</b>{children}</span>;
+  return <div className="stream-insight"><b>{label}</b>{children}</div>;
 }
 
 function StreamingDiagnosis({ text, started, label = "Agent 긴급 위험 진단" }) {
@@ -323,7 +323,7 @@ export default function AxHome() {
     <ScrollIndex scroller="window" selector="[data-briefing-index]" className="indexed-body">
     <div ref={timeline} className="briefing-timeline">
     <div id="risk-report" tabIndex={-1}><StepLabel number={1}>사고 패턴 추출</StepLabel>
-    <RiskSignal started={phase >= 2 || status !== "ok"} report={accidentReportSamples[caseIndex]}/>
+    <RiskSignal key={caseIndex} started={phase >= 2 || status !== "ok"} report={accidentReportSamples[caseIndex]}/>
     <div className="other-news-action" style={{ display: "flex", justifyContent: "center", margin: "28px 0 8px" }}>
       <button type="button" onClick={() => setCaseIndex(i => (i + 1) % accidentReportSamples.length)} style={{ padding: "13px 24px", border: "1px solid #aa9bd6", borderRadius: 12, background: "#fff", color: "#3b2a9e", fontWeight: 700, fontSize: 15, cursor: "pointer" }}>다른 소식으로 분석하기</button>
     </div>
