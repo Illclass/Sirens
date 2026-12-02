@@ -310,10 +310,11 @@ def _verdict_text(verdict):
     lines = [" · ".join(filter(None, (verdict.get("court"), verdict.get("stage"), verdict.get("company")))),
              "혐의: " + ", ".join(verdict.get("charges") or []) if verdict.get("charges") else "",
              "선고일: " + verdict["decision_date"] if verdict.get("decision_date") else ""]
-    lines += [f"{item.get('role')}: {item.get('outcome')}" for item in verdict.get("defendants") or [] if item.get("outcome")]
+    lines += [f"{item.get('role')}: {item.get('outcome')}" for item in verdict.get("defendants") or []
+              if isinstance(item, dict) and item.get("outcome")]
     lines += ["원래 사고: " + " ".join(filter(None, (item.get("accident_month"), item.get("province"), item.get("municipality"),
                                                    item.get("kind"), item.get("casualties"))))
-              for item in verdict.get("accidents") or [] if any(item.values())]
+              for item in verdict.get("accidents") or [] if isinstance(item, dict) and any(item.values())]
     return "\n".join(line for line in lines if line)
 
 
@@ -373,8 +374,10 @@ def verdict_history_tool():
             WHERE d.metadata ? 'verdict_news' AND d.published_date >= %s AND d.published_date <= %s
               AND d.document_id <> %s
               AND d.metadata->'verdict_news'->>'stage' = ANY(%s)
-              AND jsonb_typeof(d.metadata->'verdict_news'->'charges') = 'array'
-              AND EXISTS (SELECT 1 FROM jsonb_array_elements_text(d.metadata->'verdict_news'->'charges') c
+              -- 조건 평가 순서는 보장되지 않아, 배열이 아닌 charges는 함수 안에서 빈 배열로 바꿔 오류를 막습니다.
+              AND EXISTS (SELECT 1 FROM jsonb_array_elements_text(
+                              CASE WHEN jsonb_typeof(d.metadata->'verdict_news'->'charges') = 'array'
+                                   THEN d.metadata->'verdict_news'->'charges' ELSE '[]'::jsonb END) c
                           WHERE strpos(c, %s) > 0)
             ORDER BY d.published_date DESC, d.document_id
             """,
@@ -384,8 +387,8 @@ def verdict_history_tool():
         leaders = {}
 
         for _, _, _, verdict in rows:
-            for item in verdict.get("defendants") or []:
-                if re.search(r"대표|경영책임자|사장|회장", item.get("role") or "") and (kind := _outcome(item.get("outcome"))):
+            for item in (verdict or {}).get("defendants") or []:
+                if isinstance(item, dict) and re.search(r"대표|경영책임자|사장|회장", item.get("role") or "") and (kind := _outcome(item.get("outcome"))):
                     leaders[kind] = leaders.get(kind, 0) + 1
 
         summary = ", ".join(f"{name} {leaders[name]}명" for name, _ in VERDICT_OUTCOMES if leaders.get(name))
