@@ -113,16 +113,39 @@ function relatedState(part, empty) {
   if (part.status === "error") return '<p class="small muted related-empty">불러오지 못했어요.</p>';
   return part.items.length ? "" : `<p class="small muted related-empty">${empty}</p>`;
 }
+const VERDICT = "VERDICT_NEWS";
+
+// 판결 기사 제목 맨 앞의 "[2심 판결문]" 같은 표기에서 심급만 읽는다. 서버가 심급을 따로 주지 않아서, 표기가 없으면 배지를 달지 않는다.
+const trialOf = (title) => /^\s*\[\s*(\d)\s*심/.exec(String(title || ""))?.[1];
+
+// 관련 뉴스·판결 보도 한 줄 (제목 + 날짜 · 원문 링크). 판결 보도는 제목 앞에 심급 배지를 붙인다.
+function relatedNewsItem(i, { trial = false } = {}) {
+  const date = String(i.contentDate || "").slice(0, 10).replaceAll("-", ".");
+  const meta = [date ? `<time>${safe(date)}</time>` : "", originLink(i.sourceUrl, "원문 링크")].filter(Boolean).join(" · ");
+  const level = trial ? trialOf(i.title) : "";
+  const badge = level ? `<b class="trial-badge">${level}심</b> ` : "";
+  // 배지가 심급을 보여 주므로 제목 맨 앞의 "[2심 판결문]" 표기는 걷어 중복을 피한다.
+  const title = level ? String(i.title).replace(/^\s*\[[^\]]*\]\s*/, "") : i.title;
+  return `<li><span class="related-title">${badge}${safe(title)}</span>${meta ? `<span class="related-meta">${meta}</span>` : ""}</li>`;
+}
+
+// 사이렌 상세: 관련 뉴스 + 판결 보도(있을 때만)
 function sirenNews(n) {
   const part = getRelated(n).news;
-  const list = part.items
-    .map((i) => {
-      const date = String(i.contentDate || "").slice(0, 10).replaceAll("-", ".");
-      const meta = [date ? `<time>${safe(date)}</time>` : "", originLink(i.sourceUrl, "원문 링크")].filter(Boolean).join(" · ");
-      return `<li><span class="related-title">${safe(i.title)}</span>${meta ? `<span class="related-meta">${meta}</span>` : ""}</li>`;
-    })
-    .join("");
-  return `<section class="siren-related siren-related-news"><h3>관련 뉴스</h3>${list ? `<ul>${list}</ul>` : relatedState(part, "관련 뉴스가 없습니다.")}</section>`;
+  const news = part.items.filter((i) => i.relationType !== VERDICT); // relationType이 없던 옛 응답도 여기로
+  const verdicts = part.items.filter((i) => i.relationType === VERDICT);
+  const newsList = news.map((i) => relatedNewsItem(i)).join("");
+  const newsSection = `<section class="siren-related siren-related-news"><h3>관련 뉴스</h3>${
+    newsList ? `<ul>${newsList}</ul>` : relatedState({ ...part, items: news }, "관련 뉴스가 없습니다.")
+  }</section>`;
+  // 1심 → 2심 순서로 보이도록 보도일이 이른 것부터 놓는다(날짜가 같으면 서버가 준 순서 그대로, 날짜가 없는 것은 맨 아래).
+  const dated = verdicts.filter((i) => i.contentDate).sort((a, b) => String(a.contentDate).localeCompare(String(b.contentDate)));
+  const ordered = [...dated, ...verdicts.filter((i) => !i.contentDate)];
+  const verdictList = ordered.map((i) => relatedNewsItem(i, { trial: true })).join("");
+  const verdictSection = verdictList
+    ? `<section class="siren-related siren-related-verdict"><h3>판결 보도</h3><ul>${verdictList}</ul></section>`
+    : "";
+  return newsSection + verdictSection;
 }
 function sirenLaws(n) {
   const part = getRelated(n).laws;

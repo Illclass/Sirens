@@ -18,23 +18,47 @@ function Insight({ children, label = "Agent 인사이트" }) {
   return <div className="stream-insight"><b>{label}</b>{children}</div>;
 }
 
-function StreamingDiagnosis({ text, started, label = "Agent 긴급 위험 진단" }) {
-  const [length, setLength] = useState(0);
+// 글자가 차례로 써지는 효과. delay만큼 기다렸다가 시작하고, 모션 줄이기 설정이면 바로 전부 보여 준다.
+const TYPING_MS = 18;
+// 아래 블록이 나타나기까지 기다리는 시간의 상한. 글이 길어도 이보다 오래 비어 보이지 않게 한다.
+const GEN_MAX_MS = 4000;
+function useTypedCount(total, started, delay = 0) {
+  const [count, setCount] = useState(0);
   useEffect(() => {
     if (!started) return;
     const motion = matchMedia("(prefers-reduced-motion: reduce)");
-    let frame;
-    const start = performance.now();
-    function tick(now) {
-      const count = motion.matches ? text.length : Math.min(text.length, Math.floor((now - start) / 18));
-      setLength(count);
-      if (count < text.length) frame = requestAnimationFrame(tick);
+    if (motion.matches) { setCount(total); return; }
+    let frame, timer;
+    function begin() {
+      const start = performance.now();
+      function tick(now) {
+        const next = Math.min(total, Math.floor((now - start) / TYPING_MS));
+        setCount(next);
+        if (next < total) frame = requestAnimationFrame(tick);
+      }
+      tick(start);
     }
-    tick(start);
-    return () => cancelAnimationFrame(frame);
-  }, [started, text]);
+    timer = setTimeout(begin, delay);
+    return () => { clearTimeout(timer); cancelAnimationFrame(frame); };
+  }, [started, total, delay]);
+  return count;
+}
+
+function StreamingDiagnosis({ text, started, label = "Agent 긴급 위험 진단", delay = 0 }) {
+  const length = useTypedCount(text.length, started, delay);
   return <Insight label={label}><span className="visually-hidden">{text}</span>
-    <span aria-hidden="true">{text.slice(0,length)}{started && <i className="typing-cursor" data-done={length === text.length}>▍</i>}</span></Insight>;
+    <span aria-hidden="true">{text.slice(0,length)}{started && length > 0 && <i className="typing-cursor" data-done={length === text.length}>▍</i>}</span></Insight>;
+}
+
+// 핵심 발견도 사고 개요와 같은 타이핑 효과로, 항목을 위에서부터 차례로 쓴다.
+function StreamingFindings({ items, started, delay = 0, label = "Agent 핵심 발견" }) {
+  const total = items.reduce((sum, text) => sum + text.length, 0);
+  const length = useTypedCount(total, started, delay);
+  let left = length;
+  const shown = items.map(text => { const part = text.slice(0, Math.max(0, left)); left -= text.length; return part; });
+  const last = shown.reduce((index, part, i) => part ? i : index, -1);
+  return <Insight label={label}><span className="visually-hidden">{items.join("\n")}</span>
+    <ol aria-hidden="true" style={{ margin: "4px 0 0", paddingLeft: 20 }}>{items.map((text, i) => shown[i] ? <li key={i}>{shown[i]}{started && i === last && <i className="typing-cursor" data-done={length === total}>▍</i>}</li> : null)}</ol></Insight>;
 }
 
 function useAnalysisRun(run, ready) {
@@ -92,22 +116,27 @@ function headlineParts(headline = "", highlight = "") {
 function RiskSignal({ started, report = accidentReportSamples[0] }) {
   const { badge, figure } = report;
   const cases = report.cases || [];
-  return <section className="stream-signal">
+  // 개요 → 핵심 발견 순서로 타이핑하고, 그 뒤에 나머지 블록이 차례로 나타난다.
+  const overviewMs = (report.overview?.length || 0) * TYPING_MS;
+  const findingsDelay = report.overview ? overviewMs + 250 : 0;
+  const findingsMs = (report.findings || []).reduce((sum, text) => sum + text.length, 0) * TYPING_MS;
+  const tail = `${Math.min(findingsDelay + findingsMs + 200, GEN_MAX_MS)}ms`;
+  return <section className="stream-signal" style={{ "--gen-delay": tail }}>
     <div className="risk-lead"><div>
       {badge && <div className="signal-alert"><i aria-hidden="true"/>{[badge.type, badge.place].filter(Boolean).join(" · ")}{badge.date && <small>{badge.date}</small>}</div>}
       <h1>{headlineParts(report.headline, report.highlight)}</h1>
       {report.overview && <StreamingDiagnosis started={started} text={report.overview} label="Agent 사고 개요"/>}
-      {report.findings?.length > 0 && <Insight label="Agent 핵심 발견"><ol style={{ margin: "4px 0 0", paddingLeft: 20 }}>{report.findings.map((text, i) => <li key={i}>{text}</li>)}</ol></Insight>}
+      {report.findings?.length > 0 && <StreamingFindings started={started} items={report.findings} delay={findingsDelay}/>}
     </div>
       <div>
-      {report.rules?.length > 0 && <Evidence title={`현장 수칙 ${report.rules.length}가지`} defaultOpen><ol>{report.rules.map((text, i) => <li key={i}>{text}</li>)}</ol></Evidence>}
+      {report.rules?.length > 0 && <Evidence title={`현장 수칙 ${report.rules.length}가지`}><ol>{report.rules.map((text, i) => <li key={i}>{text}</li>)}</ol></Evidence>}
       {report.legal?.length > 0 && <Evidence title={`관련 법령 ${report.legal.length}건`}><ol>{report.legal.map((text, i) => <li key={i}>{text}</li>)}</ol></Evidence>}
       </div>
     </div><div className="risk-exhibit">
     {figure ? <figure><div className="stream-illustration"><img src={figure.src} alt={figure.alt || ""} style={{ display: "block", width: "100%", height: "auto", borderRadius: 12 }}/></div>
       {figure.caption && <figcaption style={{ display: "block" }}><b>{figure.caption}</b></figcaption>}</figure> : <div/>}
     <div>
-    {cases.length > 0 && <Evidence title={report.casesTitle || "이번 사고와 비슷한 재해조사 사례"} defaultOpen>
+    {cases.length > 0 && <Evidence title={report.casesTitle || "이번 사고와 비슷한 재해조사 사례"}>
       <table><thead><tr><th>사례</th><th>무엇이 빠져 사고로 이어졌나</th></tr></thead><tbody>{cases.map((c, i) => <tr key={i}><th>{c.kind}</th><td>{c.text}</td></tr>)}</tbody></table>
       {report.caseSummary && <p>{report.caseSummary}</p>}
     </Evidence>}
@@ -122,7 +151,7 @@ function RiskSignal({ started, report = accidentReportSamples[0] }) {
 function WeeklyChecklist({ checklist = weeklyChecklistSample, total }) {
   const items = checklist.items || [];
   if (!items.length) return null;
-  return <section className="base-report report-spread"><header><StepLabel number={3}>관련 소식 선별</StepLabel><h2>우리 팀이 확인할 소식</h2><p className="stream-meta">{[total > 0 && `전체 ${total}건 중 1건 선별`, checklist.basis && `${checklist.basis} 기준`].filter(Boolean).join(" · ")}</p></header><div>
+  return <section data-gen="wait" className="base-report report-spread"><header><StepLabel number={3}>관련 소식 선별</StepLabel><h2>우리 팀이 확인할 소식</h2><p className="stream-meta">{[total > 0 && `전체 ${total}건 중 1건 선별`, checklist.basis && `${checklist.basis} 기준`].filter(Boolean).join(" · ")}</p></header><div>
     <ol className="daily-lines" style={{ listStyle: "none", padding: 0, display: "grid", gap: 14, margin: "0 0 18px" }}>{items.map((item, i) => <li key={i}>
       <strong>{i + 1}. {item.text}</strong>
     </li>)}</ol>
@@ -304,7 +333,7 @@ export default function AxHome() {
   const accidents = live ? toAccidentReports(brief?.cases) : [];
   const reports = live ? accidents.map(a => a.report) : accidentReportSamples;
   const noAccident = live && brief?.status === "ready" && !accidents.length;
-  const stats = live ? toStatsReports(brief?.overview) : { contrast: quarterContrastSample, outlook: outlookReportSample };
+  const stats = live ? toStatsReports(brief?.overview, accidents.length ? accidents[caseIndex % accidents.length]?.statsType : undefined) : { contrast: quarterContrastSample, outlook: outlookReportSample };
   const summary = live ? toTodaySummary(brief) : todaySummarySample;
   const pendingReport = useRef(null);
   const timeline = useRef(null);
@@ -327,6 +356,32 @@ export default function AxHome() {
     }, 450);
   }
   const phase = useAnalysisRun(0, status === "ok");
+  // 2·3단계 블록은 화면에 들어올 때 에이전트가 생성하듯 나타난다.
+  // 1단계 글자가 다 써지기 전에는 본문 높이가 계속 변하므로, 그동안 2단계가 화면 안에 있다고 잘못 판단해
+  // 눈에 띄기 전에 먼저 생성되어 버린다. 타이핑이 끝난 뒤부터 화면 진입을 감시한다.
+  const lead = reports.length ? reports[caseIndex % reports.length] : null;
+  const typingMs = lead ? ((lead.overview?.length || 0) + (lead.findings || []).reduce((n, t) => n + t.length, 0)) * TYPING_MS + 500 : 0;
+  const [genReady, setGenReady] = useState(false);
+  const typing = phase >= 2 || status !== "ok"; // 불러오기 실패·지연이면 애니메이션 단계를 기다리지 않고 바로 보여 준다
+  useEffect(() => {
+    setGenReady(false);
+    if (!typing) return;
+    const id = setTimeout(() => setGenReady(true), Math.min(typingMs, GEN_MAX_MS));
+    return () => clearTimeout(id);
+  }, [typing, caseIndex, date, typingMs]);
+  useEffect(() => {
+    if (!genReady) return;
+    const targets = [...document.querySelectorAll('.briefing-timeline [data-gen="wait"]')];
+    if (!targets.length) return;
+    if (typeof IntersectionObserver === "undefined") { targets.forEach(el => { el.dataset.gen = "in"; }); return; }
+    const observer = new IntersectionObserver(entries => entries.forEach(entry => {
+      if (!entry.isIntersecting) return;
+      entry.target.dataset.gen = "in";
+      observer.unobserve(entry.target);
+    }), { threshold: 0.12, rootMargin: "0px 0px -6% 0px" });
+    targets.forEach(el => observer.observe(el));
+    return () => observer.disconnect();
+  });
   return <article className="agent-layout sirens-stream" data-entry-ready={phase > 0 || status !== "ok"}>
     <header className="stream-hub">
       <div className="stream-hub-intro">
@@ -347,22 +402,23 @@ export default function AxHome() {
     <div ref={timeline} className="briefing-timeline">
     <div id="risk-report" tabIndex={-1}><StepLabel number={1}>사고 패턴 추출</StepLabel>
     {reports.length ? <RiskSignal key={caseIndex % reports.length} started={phase >= 2 || status !== "ok"} report={reports[caseIndex % reports.length]}/> : <p className="stream-meta" style={{ margin: "16px 0" }}>{noAccident ? "오늘은 새로 확인된 중대재해가 없습니다." : wait || "표시할 사고 분석이 아직 없습니다."}</p>}
-    {reports.length > 1 && <div className="other-news-action" style={{ display: "flex", justifyContent: "center", margin: "28px 0 8px" }}>
+    {reports.length > 1 && <div className="other-news-action" style={{ display: "flex", justifyContent: "center", margin: "28px 0 8px", "--gen-delay": `${Math.min(Math.max(typingMs - 300, 0), GEN_MAX_MS - 300)}ms` }}>
       <button type="button" onClick={() => { setCaseIndex(i => (i + 1) % reports.length); scrollToReport("risk-report"); }} style={{ padding: "13px 24px", border: "1px solid #aa9bd6", borderRadius: 12, background: "#fff", color: "#3b2a9e", fontWeight: 700, fontSize: 15, cursor: "pointer" }}>다른 소식으로 분석하기</button>
     </div>}
     </div>
     {noAccident ? (stats.outlook
       ? <FollowUp id="stats-report" className="after-step-one"><StepLabel number={2}>재해 통계와 전망</StepLabel><OutlookReport data={stats.outlook}/></FollowUp>
-      : <section className="base-report report-spread"><header><StepLabel number={2}>재해 통계와 전망</StepLabel></header><div><p className="stream-meta">{wait || "이 날짜의 통계 분석이 아직 없습니다."}</p><div className="analysis-actions"><StatsGo/></div></div></section>
+      : <section data-gen="wait" className="base-report report-spread"><header><StepLabel number={2}>재해 통계와 전망</StepLabel></header><div><p className="stream-meta">{wait || "이 날짜의 통계 분석이 아직 없습니다."}</p><div className="analysis-actions"><StatsGo/></div></div></section>
     ) : <>
-    <section className="base-report report-spread"><header><StepLabel number={2}>같은 분기 통계 대조</StepLabel>{stats.contrast && <h2>{stats.contrast.title}</h2>}</header><div>
+    <section data-gen="wait" className="base-report report-spread"><header><StepLabel number={2}>같은 분기 통계 대조</StepLabel>{stats.contrast && <h2>{stats.contrast.title}</h2>}</header><div>
       {stats.contrast ? <QuarterContrast data={stats.contrast}/> : <p className="stream-meta">{wait || "이 날짜의 통계 분석이 아직 없습니다."}</p>}
       <div className="analysis-actions">{stats.outlook && <button disabled={!!preparing} onClick={() => reveal("stats-report")}>{preparing === "stats-report" ? "재해 통계 구성 중…" : "재해 통계 전망 보기"}</button>}<StatsGo/></div></div>
     </section>
     {stats.outlook && opened.includes("stats-report") && <FollowUp id="stats-report"><StepLabel number="2.1">재해 통계와 전망</StepLabel><OutlookReport data={stats.outlook}/></FollowUp>}
     <WeeklyChecklist total={live ? summary.total ?? items.length : items.length} checklist={live ? accidents[caseIndex % (accidents.length || 1)]?.checklist || { items: [] } : weeklyChecklistSample}/>
     </>}
-    {status === "ok" && <FollowUp id="daily-report"><StepLabel number={noAccident ? 3 : "3.1"}>{noAccident ? "오늘 소식" : "데일리 상세 분석"}</StepLabel><div className="agent-briefing restored-daily">{wait ? <p className="stream-meta" style={{ margin: "16px 0" }}>{wait}</p> : <AxIssueBody mode="daily" summary={summary}/>}</div></FollowUp>}
+    {status === "ok" && !noAccident && !opened.includes("daily-report") && <section data-gen="wait" className="base-report report-spread"><header><StepLabel number="3.1">데일리 상세 분석</StepLabel></header><div><div className="analysis-actions"><button disabled={!!preparing || !!wait} onClick={() => reveal("daily-report")}>{preparing === "daily-report" ? "오늘 소식 요약 구성 중…" : "오늘 소식 요약 보기"}</button></div></div></section>}
+    {status === "ok" && (noAccident || opened.includes("daily-report")) && <FollowUp id="daily-report"><StepLabel number={noAccident ? 3 : "3.1"}>{noAccident ? "오늘 소식" : "데일리 상세 분석"}</StepLabel><div className="agent-briefing restored-daily">{wait ? <p className="stream-meta" style={{ margin: "16px 0" }}>{wait}</p> : <AxIssueBody mode="daily" summary={summary}/>}</div></FollowUp>}
     </div>
     <PdfDownload timeline={timeline} date={date} team={team} ready={status === "ok"}/>
     </ScrollIndex></div>

@@ -1860,6 +1860,7 @@ body
 #root #app .siren-related li:first-child { border-top: 0; padding-top: 0; }
 #root #app .siren-related .related-title { display: block; font-size: 14px; font-weight: 600; line-height: 1.55; }
 #root #app .siren-related .related-meta { display: flex; flex-wrap: wrap; gap: 4px 8px; margin-top: 2px; font-size: 12.5px; color: var(--sir-muted); }
+#root #app .siren-related .trial-badge { display: inline-block; margin-right: 4px; padding: 1px 8px; border-radius: 999px; background: var(--sir-accent); color: #fff; font-size: 12px; font-weight: 700; vertical-align: 1px; }
 #root #app .siren-related .related-link { color: var(--sir-accent); font-weight: 700; text-decoration: none; }
 #root #app .siren-related .related-link:hover { text-decoration: underline; text-underline-offset: 3px; }
 #root #app .siren-related .related-empty { margin: 0; }

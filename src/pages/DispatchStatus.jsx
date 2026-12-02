@@ -90,11 +90,10 @@ function shortTime(value) {
   const match = /^\d{4}-(\d{2})-(\d{2})[T ](\d{2}:\d{2})/.exec(String(value || ""));
   return match ? `${match[1]}.${match[2]} ${match[3]}` : String(value || "");
 }
-// 분야별 한 줄에 보일 열람 상태. 실패·발송 중이면 그 상태를 먼저 보여 주고, 열람 정보가 없으면 undefined("-")
+// 분야별 한 줄에 보일 열람 상태. 담당자별 리포트는 성공·실패를 따지지 않고 열람 여부만 보여 주며(요사정),
+// 실패율·사유는 일일 브리핑에서만 다룬다. 열람 정보가 없으면 undefined("-")
 function readSummary(report) {
   if (!report) return {};
-  if (report.failedCount > 0) return { label: `실패 ${report.failedCount}명` };
-  if (report.pendingCount > 0) return { label: `발송 중 ${report.pendingCount}명` };
   if (!report.sentCount) return {}; // 발송 건이 0건이면 열람 여부를 따질 수 없어 "-"로 둔다
   if (report.readCount === undefined) return {};
   if (report.sentCount > 1) return report.readCount ? { label: `${report.readCount}/${report.sentCount}명 열람` } : { readAt: null };
