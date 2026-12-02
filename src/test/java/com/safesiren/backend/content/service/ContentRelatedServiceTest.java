@@ -11,7 +11,6 @@ import com.safesiren.backend.content.dto.RelatedContentResponse;
 import com.safesiren.backend.content.dto.RelatedContentRow;
 import com.safesiren.backend.content.dto.RelatedLawResponse;
 import com.safesiren.backend.content.dto.RelatedLawRow;
-import com.safesiren.backend.content.entity.ContentType;
 import com.safesiren.backend.content.repository.ContentLawArticleRepository;
 import com.safesiren.backend.content.repository.ContentRelationRepository;
 import com.safesiren.backend.content.repository.ContentRepository;
@@ -21,7 +20,6 @@ import com.safesiren.backend.source.dto.LawSourceUrl;
 import com.safesiren.backend.source.repository.SourceDocumentRepository;
 import java.time.OffsetDateTime;
 import java.util.List;
-import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
@@ -107,14 +105,13 @@ class ContentRelatedServiceTest {
     }
 
     private static RelatedLawRow lawRow(String lawKey, String lawName, String number, String title) {
-        return new RelatedLawRow(UUID.randomUUID(), lawKey, lawName, number, title, "조문 내용");
+        return new RelatedLawRow(lawKey, lawName, number, title, "조문 내용");
     }
 
     private static RelatedContentRow newsRow(Long id, String title, String sourceUrl) {
-        return new RelatedContentRow(id, ContentType.NEWS, "REPRESENTATIVE_NEWS", title,
-                OffsetDateTime.parse("2026-11-09T08:15:00+09:00"), sourceUrl);
+        return new RelatedContentRow(id, title, OffsetDateTime.parse("2026-11-09T08:15:00+09:00"), sourceUrl);
     }
-
+    
     /** 네이티브 쿼리 결과(인터페이스) 대신 쓰는 가짜 값 */
     private static LawSourceUrl lawUrl(String lawKey, String sourceUrl) {
         return new LawSourceUrl() {

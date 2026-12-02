@@ -13,7 +13,7 @@ public interface ContentLawArticleRepository extends JpaRepository<ContentLawArt
     /** CONTENT-06: 소식에 연결된 조문 + 법령 이름 (법령 이름 → 조 순서로 정렬) */
     @Query("""
             select new com.safesiren.backend.content.dto.RelatedLawRow(
-                la.id, lv.lawKey, l.name, la.articleNumber, la.articleTitle, la.content)
+                lv.lawKey, l.name, la.articleNumber, la.articleTitle, la.content)
             from ContentLawArticle cla
             join LawArticle la on la.id = cla.lawArticleId
             join la.lawVersion lv
