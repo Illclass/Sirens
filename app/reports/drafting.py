@@ -475,15 +475,21 @@ def _reference_from_evidence(item, rules):
     }
 
 
+# 따옴표로 줄인 연도('’26.11.15.', "'27.3.")입니다. 뒤에 점과 월이 와야 연도로 봅니다.
+SHORT_YEAR = re.compile(r"[’‘'`]\s?(\d{2})\.\s?\d{1,2}")
+
+
 def _numbers(text):
     return set(re.findall(r"\d+(?:\.\d+)?", text))
 
 
 def _source_numbers(text):
-    """원문에서 확인되는 숫자입니다. '12.8일'처럼 점으로 쓴 날짜를 '12월 8일'로 옮겨 써도 확인되도록 각 자리도 포함합니다."""
+    """원문에서 확인되는 숫자입니다. '12.8일'처럼 점으로 쓴 날짜를 '12월 8일'로 옮겨 써도 확인되도록 각 자리도 포함합니다.
+    보도자료의 줄인 연도('’27.3.15.')도 '2027년'으로 옮겨 쓸 수 있게 네 자리 연도를 더합니다."""
 
     numbers = _numbers(text)
-    return numbers | {part for number in numbers for part in number.split(".")}
+    short_years = {f"20{year}" for year in SHORT_YEAR.findall(text)}
+    return numbers | short_years | {part for number in numbers for part in number.split(".")}
 
 
 def _validate_entry(entry, item):
@@ -999,3 +1005,10 @@ def generate_daily_reports(payload, *, client=None, model=DEFAULT_MODEL, impact=
         "evidence": {key: record.model_dump(mode="json") for key, record in bundle.evidence.items()
                      if key in retained or "published_in_period" in record.selection},
     }
+
+
+# 홈 요약(home_sections)이 초안과 같은 모델 옵션·수치 검사를 쓰도록 공개 이름을 둡니다.
+completion_options = _completion_options
+is_reasoning_model = _is_reasoning_model
+numbers_in = _numbers
+source_numbers = _source_numbers

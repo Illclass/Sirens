@@ -45,10 +45,11 @@ from app.reports.analyses import add_impact_references, attach_analyses
 from app.reports.evidence import load_routing
 from app.reports.home_generation import fallback_issues, generate_home_summary, home_source
 from app.reports.home_insight import home_digest, home_insight, weekly_focus
-from app.reports.home_summary import HOME_SUMMARY_FILE
+from app.reports.home_sections import generate_sections, section_fingerprint, section_sources
+from app.reports.home_summary import HOME_SUMMARY_FILE, briefing_items
 from app.reports.pdf_storage import upload_report_pdfs
 from app.reports.render import SIREN_URL_ENV, check_siren_url_template, published_domains, write_report_files
-from app.reports.store import store_daily_report
+from app.reports.store import build_paragraphs, store_daily_report, unassigned_paragraphs
 from scripts.reports import analyze_daily, collect_evidence, generate_daily
 
 from app.logging_config import is_json_logging, run_daily_report_batch, safe_error
@@ -271,6 +272,13 @@ def write_home_summary(folder, evidence, report, model):
         # 인사이트가 없는 날만 이번 주 흐름을 봅니다(있으면 digest는 인사이트 그대로).
         week = None if source["insight"] else home_week_for(source)
         source["digest"] = home_digest(source["insight"], week, source.get("total", 0), source.get("counts", []))
+        # 분야 요약은 홈 도넛 건수와 같은 소식(전사 브리핑에 실린 것)만 씁니다.
+        target = source.get("target_date")
+        briefed = {item["evidence_id"] for item in briefing_items(
+            build_paragraphs(bundle, payload) + unassigned_paragraphs(bundle, payload),
+            date.fromisoformat(target))} if target else set()
+        sections = section_sources(payload.get("evidence", {}), source.get("target_date"), briefed)
+        section_key = section_fingerprint(sections, model)
         previous = json.loads(path.read_text(encoding="utf-8")) if path.exists() else None
     except (OSError, KeyError, ValueError) as error:
         path.unlink(missing_ok=True)
@@ -285,26 +293,44 @@ def write_home_summary(folder, evidence, report, model):
     # 모델이 쓴 이슈 문장은 그대로 두면서 이 둘만 새 값으로 바꿉니다.
     if previous and without_insight(previous.get("source")) == without_insight(source) \
             and (previous.get("generated") or not source["issues"]):
-        if any(previous["source"].get(key) != source.get(key) for key in live):
-            previous["source"].update({key: source.get(key) for key in live})
-            temporary = path.with_suffix(".json.tmp")
-            temporary.write_text(json.dumps(previous, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-            temporary.replace(path)
-        return "reused", {"output": str(path), "insight": (source.get("insight") or {}).get("kind") or "none"}
+        result, status, detail = {**previous, "source": source}, "reused", {}
+    else:
+        try:
+            result, status, detail = generate_home_summary(source, model=model), "done", {}
+        except (OSError, KeyError, ValueError, OpenAIError) as error:
+            result = {"source": source, "model": None, "issues": fallback_issues(source), "generated": False}
+            status_code = getattr(error, "status_code", None)
+            extra = {"http_status": status_code} if isinstance(status_code, int) and not isinstance(status_code, bool) else {}
+            status, detail = "failed", {"error": f"{type(error).__name__}: {error}", **extra}
 
-    try:
-        result, status, detail = generate_home_summary(source, model=model), "done", {}
-    except (OSError, KeyError, ValueError, OpenAIError) as error:
-        result = {"source": source, "model": None, "issues": fallback_issues(source), "generated": False}
-        status_code = getattr(error, "status_code", None)
-        extra = {"http_status": status_code} if isinstance(status_code, int) and not isinstance(status_code, bool) else {}
-        status, detail = "failed", {"error": f"{type(error).__name__}: {error}", **extra}
+    if previous and previous.get("section_fingerprint") == section_key and "section_summaries" in previous:
+        result.update(section_fingerprint=section_key, section_summaries=previous["section_summaries"])
+    elif sections:
+        try:
+            result["section_summaries"] = generate_sections(sections, model=model)
+            result["section_fingerprint"] = section_key
+            if status == "reused":
+                status = "done"
+        except (ValueError, OpenAIError) as error:
+            # 분야 요약은 부가 칸이라 실패해도 이슈 문장 단계의 상태는 그대로 두고 사유만 남깁니다(다음 실행에서 다시 시도).
+            result.pop("section_fingerprint", None)
+            result["section_summaries"] = []
+            status = "done" if status == "reused" else status
+            status_code = getattr(error, "status_code", None)
+            detail["section_error"] = (f"{type(error).__name__} (HTTP {status_code})"
+                                       if isinstance(status_code, int) else type(error).__name__)
+    else:
+        result.update(section_fingerprint=section_key, section_summaries=[])
+
+    if status == "reused" and result == previous:
+        return status, {"output": str(path), "insight": (source.get("insight") or {}).get("kind") or "none"}
 
     temporary = path.with_suffix(".json.tmp")
     temporary.write_text(json.dumps(result, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     temporary.replace(path)
     insight = (result["source"].get("insight") or {}).get("kind") or "none"
-    return status, {"output": str(path), "issues": len(result["issues"]), "insight": insight, **detail}
+    return status, {"output": str(path), "issues": len(result["issues"]), "sections": len(result["section_summaries"]),
+                    "insight": insight, **detail}
 
 
 def weather_log(weather, source="new"):
@@ -570,6 +596,10 @@ def run_day(args, folder):
     if status == "failed":
         reason = _stderr_error_tag(detail) if is_json_logging() else detail["error"]
         print(f"경고: 홈 AI 요약 문장을 만들지 못했습니다. 원문 문장으로 대체합니다. ({reason})", file=sys.stderr)
+
+    if detail.get("section_error"):
+        print(f"경고: 분야별 소식 요약을 만들지 못했습니다. 다음 실행에서 다시 시도합니다. ({detail['section_error']})",
+              file=sys.stderr)
 
     # 3-2) 에이전트 브리핑(사고 분석 보고서 묶음, 재해 통계와 전망). 실패해도 리포트 적재는 계속합니다.
     if args.no_agent:
