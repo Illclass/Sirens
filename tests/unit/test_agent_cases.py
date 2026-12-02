@@ -5,7 +5,7 @@ from types import SimpleNamespace
 from unittest.mock import MagicMock
 
 from app.reports.agent_cases import OFFICIAL_TYPES, official_type, order_cases
-from app.reports.agent_generation import (AgentCaseReport, HeadlineOnly, _judgment_check, statistics_evidence,
+from app.reports.agent_generation import (AgentCaseReport, HeadlineOnly, _judgment_check, insight_angles, statistics_evidence,
                                           write_case_report)
 from tests.unit.test_agent_statistics import cumulative, dataset
 from app.reports.agent_patterns import pattern_evidence, weak_pattern
@@ -158,7 +158,7 @@ class CaseReportTests(unittest.TestCase):
 
     def test_report_keeps_only_sentences_backed_by_cited_evidence(self):
         good = report(
-            headline=[finding("비계 추락이 반복됩니다.", "case:1")],
+            headline=[finding("비계 추락 반복", "case:1")],
             summary=[finding("11월 13일 비계에서 떨어져 1명이 사망했습니다.", "siren:s1")],
             causes=[finding("부산 사례는 비계 단부에서 안전난간이 없어 떨어졌습니다.", "case:1")],
             # 근거에 없는 숫자(3명)는 검사에서 빠져야 합니다.
@@ -260,7 +260,7 @@ class CaseReportTests(unittest.TestCase):
                                            model="gpt-test")["headline_mode"], "risk")
 
     def test_time_band_headline_is_allowed_but_clock_time_is_not(self):
-        band = report(headline=[finding("비계 추락은 오전에 몰렸고 이번은 11~13시입니다.", "siren:s1")])
+        band = report(headline=[finding("비계 추락은 오전에 몰림, 이번은 11~13시", "siren:s1")])
         clock = report(headline=[finding("11시 13분 비계 추락", "siren:s1")])
 
         written = write_case_report(investigation(), client=client_returning(band), model="gpt-test")
@@ -387,6 +387,43 @@ class StatisticsInsightTests(unittest.TestCase):
         self.assertTrue(statistics_evidence(self.section([23.1, 25.0, 26.8, 25.1]), date(2026, 11, 18), "2026-11-13")
                         .text.startswith("이번 사고: 2026년 11월 13일(4분기)"))
 
+    def angled(self, scope, current, previous, total=124, shares=(23.1, 25.0, 26.8, 25.1), severe=False):
+        section = self.section(list(shares))
+        label = {"construction": "건설업", "manufacturing": "제조업", "other": "건설·제조 외 업종"}[scope]
+        return {**section, "scope": scope, "scope_label": label, "type_total": total, "severe": severe,
+                "severity": {"per_accident": 2.0}, "average": {"per_accident": 1.1},
+                "change": {"current": current, "previous": previous, "change": current - previous},
+                "scope_share": round(current / total * 100)}
+
+    def test_code_picks_the_link_between_statistics_and_this_accident(self):
+        def codes(section, quarter=4):
+            return [angle["code"] for angle in insight_angles(section, quarter)]
+
+        # 줄어드는 업종·몰림 없는 분기는 이을 뜻이 아닙니다('줄었지만 사고가 났다'를 막음).
+        self.assertEqual(codes(self.angled("other", 21, 34)), [])
+        self.assertEqual(codes(self.angled("construction", 82, 136)), ["main_industry"])
+        self.assertEqual(codes(self.angled("manufacturing", 17, 20)), ["minor_industry"])
+        self.assertEqual(codes(self.angled("manufacturing", 40, 30)), ["rising"])
+        self.assertEqual(codes(self.angled("other", 21, 34, shares=(20.0, 22.0, 33.0, 25.0)), 3), ["peak_quarter"])
+        self.assertEqual(codes(self.angled("other", 21, 34, shares=(20.0, 22.0, 33.0, 25.0)), 4), [])
+        self.assertEqual(codes(self.angled("other", 21, 34, severe=True)), ["severe"])
+
+        evidence = statistics_evidence(self.angled("construction", 82, 136), date(2026, 11, 18))
+        self.assertIn("이을 뜻(1) 주된 업종: 떨어짐 사고사망 124명 중 건설업이 82명(66%)입니다.", evidence.text)
+        self.assertEqual(evidence.metadata["angles"], [{"code": "main_industry", "anchor": "66%"}])
+        self.assertIn("이을 뜻: 없음", statistics_evidence(self.angled("other", 21, 34), date(2026, 11, 18)).text)
+
+    def test_insight_must_use_a_link_the_code_picked(self):
+        def reason(text, angles):
+            trace = SimpleNamespace(evidence={"stat:type": SimpleNamespace(title="", text="", metadata={"angles": angles})})
+            return _judgment_check("statistics_insight", SimpleNamespace(text=text, evidence_ids=["stat:type"]), trace)
+
+        made_up = "이번 사고는 감소 흐름과 별도로 해체 작업의 추락방호 조건이 주요 위험 지점임을 보여줍니다."
+        self.assertIn("빈 배열", reason(made_up, []))
+        self.assertIn("이을 뜻", reason(made_up, [{"code": "main_industry", "anchor": "66%"}]))
+        self.assertIsNone(reason("떨어짐 사고사망 124명 중 66%가 건설업입니다. 이번 사고는 이 유형 사망이 가장 많이 나오는 업종의 비계 해체 사고입니다.",
+                                 [{"code": "main_industry", "anchor": "66%"}]))
+
     def test_insight_must_compare_and_must_not_advise(self):
         trace = SimpleNamespace(evidence={"stat:type": SimpleNamespace(title="", text="")})
 
@@ -405,6 +442,28 @@ class StatisticsInsightTests(unittest.TestCase):
         self.assertIn("빈 배열", _judgment_check("statistics_insight", siren_only, SimpleNamespace(evidence={"siren:1": None})))
         self.assertIn("인용해", _judgment_check("statistics_insight", siren_only,
                                                SimpleNamespace(evidence={"siren:1": None, "stat:type": None})))
+
+    def test_insight_with_only_a_statistics_fact_is_rewritten_or_left_empty(self):
+        trace = SimpleNamespace(evidence={"stat:type": SimpleNamespace(title="", text="")})
+        fact = SimpleNamespace(text="건설·제조 외 업종의 깔림·뒤집힘 사고사망은 2026년 1~9월 11명으로 전년 같은 기간 13명보다 2명(-15.4%) 줄었습니다.",
+                               evidence_ids=["stat:type"])
+        # 코드 통계 문장과 같은 사실만 있으면 다시 쓰게 하고, 끝내 뜻이 없으면 빠져 화면은 코드 문장을 보여 줍니다.
+        self.assertIn("이번 사고와 잇는 문장이 없습니다", _judgment_check("statistics_insight", fact, trace))
+
+    def test_reworded_decrease_cliches_and_sentence_headlines_are_rewritten(self):
+        trace = SimpleNamespace(evidence={"stat:type": SimpleNamespace(title="", text="")})
+
+        def insight(text):
+            return _judgment_check("statistics_insight", SimpleNamespace(text=text, evidence_ids=["stat:type"]), trace)
+
+        def headline(text):
+            return _judgment_check("headline", SimpleNamespace(text=text, evidence_ids=[]), SimpleNamespace(evidence={}))
+
+        self.assertIn("어느 사고에나", insight("이번 사고는 업종 전체의 감소가 개별 작업의 전도 위험 감소를 뜻하지 않음을 보여줍니다."))
+        self.assertIn("어느 사고에나", insight("이번 사고는 감소한 건설업 떨어짐 통계 뒤에도 비계 해체에서 추락이 발생했음을 보여줍니다."))
+        self.assertIn("명사형", headline("사다리 추락이 반복됐고, 이번엔 마트 진열 적재 중 발생했습니다"))
+        self.assertIn("뜻이 흐린", headline("최근 1년 비계 관련 떨어짐 18건, 이번 사고도 같은 위험군"))
+        self.assertIsNone(headline("비계 추락 17건은 모두 건설업, 이번 사고는 제조업"))
 
     def test_insight_must_say_what_the_link_means(self):
         trace = SimpleNamespace(evidence={"stat:type": SimpleNamespace(title="", text="")})

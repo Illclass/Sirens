@@ -346,26 +346,30 @@ def _analysis_rows(analysis, domain, ai_tag, detail="standard", record=None, sim
             ]),
         ]
         merged_similar = bool(similar)
+    elif analysis["kind"] in ("press", "verdict"):
+        # 보도자료·판결 업무 영향: 작은 제목 없이 '분석'(문단)과 '확인할 것' 두 행만 둡니다. 적발 항목·대상·일정·조문 목록은
+        # 분석 문단에 엮여 있고, 목록 자체는 reports.json·DB(analyses)에 남깁니다.
+        impacts = [item for item in result.get("domain_impacts", []) if item["domain"] == domain]
+        paragraphs = [escape(item["text"]) for item in result.get("analysis", [])] or \
+            [escape(item["text"]) for item in result.get("summary", []) + result.get("findings", [])]
+        paragraphs += [escape(f"{item['task']} 업무에서는 {item['impact']}") for item in impacts]
+        rows = [
+            ("분석", ["".join(f"<p>{text}</p>" for text in paragraphs)]),
+            ("확인할 것", [escape(item["action"]) for item in impacts]),
+        ]
     else:
 
         def texts(key):
             # 예전 분석 결과에는 개정 이유·적용 대상·제재·관련 규정·쟁점이 없으므로 빈 목록으로 봅니다.
             return [escape(item["text"]) for item in take(result.get(key, []), key)]
 
-        # 조항별 현행·개정은 항목의 '바뀐 내용'에 있으므로 여기서는 개요·제재·쟁점만 둡니다.
+        # 조항별 현행·개정은 항목의 '바뀐 내용'에 있으므로 여기서는 개요·의무·제재·쟁점을 작은 제목 없이 문단으로 잇습니다.
         # 조항별 실무 의미와 분야별 영향은 analyses.json에 남깁니다.
-        # 갈래를 세 행으로 모으고, 원래 갈래 이름은 행 안의 작은 제목으로 둡니다.
-        rows = [
-            ("개정 개요", [_labeled("개정 이유", texts("background")), _labeled("적용 대상", texts("applies_to")),
-                         _labeled("시행·기한", [escape(item["text"]) for item in take(result["effective"], "effective")])]),
-            ("의무·제재", [
-                _labeled("새 의무", [f"[{escape(item['category'])}] {escape(item['text'])}"
-                                   for item in take(result["obligations"], "obligations")]),
-                _labeled("위반 시 제재", texts("penalties")),
-            ]),
-            ("검토할 점", [_labeled("함께 볼 규정", texts("related_rules")), _labeled("개정 이력", texts("history")),
-                         _labeled("검토 쟁점", texts("issues"))]),
-        ]
+        obligations = [f"{escape(item['text'])}" for item in take(result["obligations"], "obligations")]
+        paragraphs = [*texts("background"), *texts("applies_to"),
+                      *[escape(item["text"]) for item in take(result["effective"], "effective")],
+                      *obligations, *texts("penalties"), *texts("related_rules"), *texts("history"), *texts("issues")]
+        rows = [("분석", ["".join(f"<p>{text}</p>" for text in paragraphs)])]
 
     # 확인하지 못한 점(gaps)과 비교 근거, 재발 방지는 화면에 싣지 않고 reports.json의 analyses에 남깁니다.
     # 재발 방지는 리포트 초안의 감소대책·할 일과, 인용 문서는 '근거' 행과 겹치기 때문입니다.
@@ -823,7 +827,7 @@ def _render_domain(bundle, domain, siren_url, details, compact_others):
     evidence = bundle["evidence"]
     period = bundle["period"]
     layout = _domain_layout(report, evidence, period["as_of"])
-    entries, anchors, deadlines = layout["entries"], layout["anchors"], layout["deadlines"]
+    entries, anchors = layout["entries"], layout["anchors"]
     bodies = {}
 
     for code, bucket in layout["buckets"].items():

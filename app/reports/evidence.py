@@ -389,8 +389,11 @@ def _match_routes(source, rules):
         terms = rule.get("match_terms", rule["keywords"])
         title_hits = [term for term in terms if _contains(title, term)]
 
-        if not title_hits and rule.get("title_all_terms"):
+        excluded = any(_contains(title, term) for term in rule.get("title_exclude_terms", ()))
+
+        if not title_hits and rule.get("title_all_terms") and not excluded:
             # 제목에 묶음마다 한 단어씩 모두 있어야 합니다(예: 안전 + 우수사례). 일반 우수사례·시상은 제외됩니다.
+            # title_exclude_terms가 제목에 있으면 이 묶음 조건으로는 잡지 않습니다(예: '정부 예산안'은 회사 예산이 아님).
             group_hits = [next((term for term in group if _contains(title, term)), None) for group in rule["title_all_terms"]]
             title_hits = group_hits if all(group_hits) else []
 

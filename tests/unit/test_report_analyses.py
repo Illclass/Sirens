@@ -9,7 +9,7 @@ from unittest.mock import MagicMock, patch
 
 from app.agents.daily import analysis_targets, run_daily_analyses, run_domain_flows
 from app.reports.allocation import analysis_order, casualties
-from app.reports.analyses import add_impact_references, attach_analyses
+from app.reports.analyses import add_impact_references, attach_analyses, compact_analysis
 from app.reports.drafting import generate_daily_reports
 from app.reports.evidence import load_routing
 from app.reports.pages import estimate_pages
@@ -81,8 +81,45 @@ def bundle_with(analyses):
 
 
 class TargetTests(unittest.TestCase):
-    def test_only_assigned_sirens_and_law_changes_are_analyzed_once(self):
-        self.assertEqual(analysis_targets(payload()), [INCIDENT, LAW])
+    def test_only_assigned_sirens_law_changes_and_press_releases_are_analyzed_once(self):
+        # 검토 후보(document:8)는 담당이 확정되지 않아 분석하지 않습니다.
+        self.assertEqual(analysis_targets(payload()), [INCIDENT, LAW, "document:7"])
+
+    def test_verdict_article_goes_to_the_verdict_agent_and_attaches_as_verdict(self):
+        data = payload()
+        data["evidence"]["document:3810"] = {"feed": "NEWS_VERDICT", "document_id": 3810, "title": "판결"}
+        data["reports"]["M1"] = {"primary": [{"evidence_id": "document:3810"}], "references": [], "review": [],
+                                 "deadline_reminders": []}
+        verdict = {"agent": "verdict_impact", "model": "m", "subject": {"document_id": 3810, "press_kind": "판결"},
+                   "analysis": {"analysis": []}, "dropped": [], "trace": {"evidence": []}}
+        runners = {"incident": MagicMock(return_value=incident_output()), "law": MagicMock(return_value=law_output()),
+                   "press": MagicMock(return_value={"agent": "press_impact", "subject": {"document_id": 7}}),
+                   "verdict": MagicMock(return_value=verdict)}
+
+        self.assertIn("document:3810", analysis_targets(data))
+
+        with patch("app.agents.daily._connect", return_value=MagicMock()):
+            result = run_daily_analyses(data, database_url="postgresql://example.test/db", runners=runners, flows=False)
+
+        self.assertEqual(runners["verdict"].call_args.args[1], 3810)
+        self.assertEqual(compact_analysis(result["analyses"]["document:3810"])["kind"], "verdict")
+
+    def test_press_release_goes_to_the_press_agent_and_attaches_as_press(self):
+        press = {"agent": "press_impact", "model": "gpt-test", "subject": {"document_id": 7, "press_kind": "감독·적발"},
+                 "analysis": {"findings": [{"text": "컨베이어 끼임 방지조치 미실시", "evidence_ids": ["doc:7"]}]},
+                 "dropped": [], "trace": {"evidence": [{"evidence_id": "doc:7", "title": "보도자료", "kind": "press_document",
+                                                         "source_url": None}]}}
+        runners = {"incident": MagicMock(return_value=incident_output()), "law": MagicMock(return_value=law_output()),
+                   "press": MagicMock(return_value=press)}
+
+        with patch("app.agents.daily._connect", return_value=MagicMock()):
+            result = run_daily_analyses(payload(), database_url="postgresql://example.test/db", runners=runners,
+                                        flows=False)
+
+        self.assertEqual(runners["press"].call_args.args[1], 7)
+        compact = compact_analysis(result["analyses"]["document:7"])
+        self.assertEqual((compact["kind"], compact["press_kind"]), ("press", "감독·적발"))
+        self.assertIn("doc:7", compact["sources"])
 
     def test_standalone_accident_article_is_analyzed_by_document_id(self):
         data = payload()
@@ -102,13 +139,14 @@ class TargetTests(unittest.TestCase):
 
     def test_one_failed_item_does_not_stop_the_others(self):
         runners = {"incident": MagicMock(return_value=incident_output()),
-                   "law": MagicMock(side_effect=ValueError("문서를 찾을 수 없습니다: 1105"))}
+                   "law": MagicMock(side_effect=ValueError("문서를 찾을 수 없습니다: 1105")),
+                   "press": MagicMock(return_value={"agent": "press_impact", "subject": {"document_id": 7}})}
 
         with patch("app.agents.daily._connect", return_value=MagicMock()):
             result = run_daily_analyses(payload(), database_url="postgresql://example.test/db", runners=runners,
                                         flows=False)
 
-        self.assertEqual(list(result["analyses"]), [INCIDENT])
+        self.assertEqual(list(result["analyses"]), [INCIDENT, "document:7"])
         self.assertEqual(result["errors"], {LAW: "ValueError: 문서를 찾을 수 없습니다: 1105"})
         self.assertEqual(runners["incident"].call_args.args[1], SIREN_ID)
         as_of = date.fromisoformat(payload()["period"]["as_of"])
@@ -274,7 +312,7 @@ class RenderTests(unittest.TestCase):
 
         markup = render_daily_report(bundle, "M6")
 
-        self.assertIn(f'<dt>개정 개요{MARK["AI 조사"]}</dt>', markup)
+        self.assertIn(f'<dt>분석{MARK["AI 조사"]}</dt>', markup)
         self.assertNotIn("<dt>조항별 의미</dt>", markup)
         self.assertIn('<ul class="report-changes">', markup)
         # 분야 영향은 별도 행 대신 확인·조치의 업무 영향·할 일로 나오고, 비교 근거·확인 못한 점은 싣지 않습니다.
@@ -397,16 +435,16 @@ class LawImpactInReportTests(unittest.TestCase):
                       issues=[{"text": "면제 인정 범위가 고시로 정해질 예정이다.", "evidence_ids": ["doc:1105"]}])
 
         markup = render_daily_report(bundle, "M6")
-        block = markup.split('<dt>개정 개요', 1)[1].split("<dt>근거</dt>", 1)[0]
-        block = '<dt>개정 개요' + block
+        block = markup.split('<dt>분석', 1)[1].split("<dt>근거</dt>", 1)[0]
+        block = '<dt>분석' + block
 
+        # 개정 영향은 '분석' 한 행에 작은 제목 없이 문단으로 잇습니다(이유 → 대상 → 제재 → 쟁점).
         labels = [re.sub(r"<[^>]+>", "", label) for label in re.findall(r"<dt>(.*?)</dt>", block)]
-        self.assertEqual(labels, ["개정 개요", "의무·제재", "검토할 점"])
-        # 합친 행 안에는 원래 갈래 이름이 작은 표지로 남습니다.
-        for label in ("개정 이유", "적용 대상", "시행·기한", "위반 시 제재", "검토 쟁점"):
-            self.assertIn(f'<span class="report-sub-label">{label}</span>', block)
-        # 새 의무는 '바뀐 내용'의 조항별 개정과 겹쳐 싣지 않습니다.
-        self.assertNotIn('<span class="report-sub-label">새 의무</span>', block)
+        self.assertEqual(labels, ["분석"])
+        self.assertNotIn('report-sub-label', block)
+        texts = ("중복 교육 부담을 줄이려는 개정이다.", "방사선·항만 교육 이수 근로자", "교육 미실시 시 과태료",
+                 "면제 인정 범위가 고시로 정해질 예정이다.")
+        self.assertEqual(sorted(texts, key=block.index), list(texts))
         # 조항별 현행·개정은 '바뀐 내용'에 두고, 개정 영향에는 조항별 실무 의미를 다시 싣지 않습니다.
         self.assertNotIn('일정 교육을 이수하면', block)
         self.assertNotIn('실무 의미', block)
@@ -521,3 +559,33 @@ class CaseNameTests(unittest.TestCase):
                          "재해조사보고서(2023. 3. 24. 기타 업종 이상온도 접촉 사고)")
         self.assertEqual(_case_name("재해조사보고서 2023-05-08 맞음 제조업: 경판 이탈"),
                          "재해조사보고서(2023. 5. 8. 제조업 맞음 사고): 경판 이탈")
+
+
+class PressAnalysisRenderTests(unittest.TestCase):
+    def test_press_analysis_is_paragraphs_and_this_domain_checks_only(self):
+        bundle, _ = bundle_with({})
+        result = {
+            "summary": [{"text": "아워홈 합동 감독 결과", "evidence_ids": ["doc:7"]}],
+            "analysis": [{"text": "컨베이어 끼임 방지조치 미실시 등 14건이 적발됐다.", "evidence_ids": ["doc:7"]},
+                         {"text": "회전체 끼임은 실제 사망사고로 이어진 위험이다.", "evidence_ids": ["sirencount:a"]}],
+            "findings": [{"text": "컨베이어 벨트 사이 끼임 방지조치 미실시", "evidence_ids": ["doc:7"]}],
+            "applies_to": [], "dates": [],
+            "linked_cases": [{"text": "최근 1년 공개 사이렌 중 '컨베이어'·'끼임' 사고 4건", "evidence_ids": ["sirencount:a"]}],
+            "related_rules": [],
+            "domain_impacts": [
+                {"domain": "M6", "task": "현장 점검", "impact": "컨베이어 방호 점검 항목", "action": "점검표의 비상정지 항목을 대조합니다",
+                 "evidence_ids": ["doc:7"]},
+                {"domain": "M3", "task": "협력사 관리", "impact": "다른 분야 영향", "action": "다른 분야 할 일", "evidence_ids": ["doc:7"]}],
+            "gaps": []}
+        bundle["analyses"] = {INCIDENT: {"kind": "press", "press_kind": "감독·적발", "result": result, "sources": {}}}
+
+        markup = render_daily_report(bundle, "M6")
+
+        # 보도자료 분석은 '분석'(문단)과 '확인할 것' 두 행만, 작은 제목 없이 씁니다.
+        self.assertIn(f'<dt>분석{MARK["AI 조사"]}</dt><dd><p>컨베이어 끼임 방지조치 미실시 등 14건이 적발됐다.</p>'
+                      '<p>회전체 끼임은 실제 사망사고로 이어진 위험이다.</p><p>현장 점검 업무에서는 컨베이어 방호 점검 항목</p></dd>',
+                      markup)
+        self.assertIn("<dt>확인할 것</dt><dd>점검표의 비상정지 항목을 대조합니다</dd>", markup)
+        self.assertNotIn("다른 분야", markup)
+        for hidden in ("발표 내용", "사고와 연결", "근거 조문", "적발 항목"):
+            self.assertNotIn(hidden, markup)
