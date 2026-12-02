@@ -5,6 +5,10 @@ import { state } from "../features/session";
 import { quarterContrastSample, outlookReportSample } from "./statsReport";
 import { weeklyChecklistSample } from "./weeklyChecklist";
 import { arrowLinkStyle } from "./arrowLink";
+import { isServerNews } from "../features/newsApi";
+import { useAgentBriefing } from "./agentApi";
+import { toStatsReports, toTodaySummary } from "./agentAdapters";
+import { todaySummarySample } from "./todaySummary";
 import { accidentReportSamples } from "./accidentReport";
 import ScrollIndex from "@/components/kokonutui/scroll-index";
 import "./scroll-index.css";
@@ -283,6 +287,13 @@ export default function AxHome() {
   const status = monthStatus();
   const [opened, setOpened] = useState([]);
   const [caseIndex, setCaseIndex] = useState(0);
+  // 서버 모드는 /api/home/agent 응답을, 데모 모드는 시안 값을 쓴다. 사고 분석(cases) 필드는 모양이 정해지면 연결한다.
+  const live = isServerNews();
+  const agent = useAgentBriefing(date.replaceAll(".", "-"), live);
+  const brief = agent.data;
+  const wait = !live ? "" : agent.status === "loading" ? "분석 결과를 불러오는 중입니다." : agent.status === "error" ? "분석 결과를 불러오지 못했습니다." : brief && brief.status !== "ready" ? "분석을 준비 중입니다." : "";
+  const stats = live ? toStatsReports(brief?.overview) : { contrast: quarterContrastSample, outlook: outlookReportSample };
+  const summary = live ? toTodaySummary(brief) : todaySummarySample;
   const pendingReport = useRef(null);
   const timeline = useRef(null);
   useLayoutEffect(() => {
@@ -323,18 +334,18 @@ export default function AxHome() {
     <ScrollIndex scroller="window" selector="[data-briefing-index]" className="indexed-body">
     <div ref={timeline} className="briefing-timeline">
     <div id="risk-report" tabIndex={-1}><StepLabel number={1}>사고 패턴 추출</StepLabel>
-    <RiskSignal started={phase >= 2 || status !== "ok"} report={accidentReportSamples[caseIndex]}/>
-    <div className="other-news-action" style={{ display: "flex", justifyContent: "center", margin: "28px 0 8px" }}>
+    {live ? <p className="stream-meta" style={{ margin: "16px 0" }}>{wait || "표시할 사고 분석이 아직 없습니다."}</p> : <RiskSignal started={phase >= 2 || status !== "ok"} report={accidentReportSamples[caseIndex]}/>}
+    {!live && <div className="other-news-action" style={{ display: "flex", justifyContent: "center", margin: "28px 0 8px" }}>
       <button type="button" onClick={() => setCaseIndex(i => (i + 1) % accidentReportSamples.length)} style={{ padding: "13px 24px", border: "1px solid #aa9bd6", borderRadius: 12, background: "#fff", color: "#3b2a9e", fontWeight: 700, fontSize: 15, cursor: "pointer" }}>다른 소식으로 분석하기</button>
+    </div>}
     </div>
-    </div>
-    <section className="base-report report-spread"><header><StepLabel number={2}>같은 분기 통계 대조</StepLabel><h2>{quarterContrastSample.title}</h2></header><div>
-      <QuarterContrast/>
-      <div className="analysis-actions"><button disabled={!!preparing} onClick={() => reveal("stats-report")}>{preparing === "stats-report" ? "재해 통계 구성 중…" : "재해 통계 전망 보기"}</button><StatsGo/></div></div>
+    <section className="base-report report-spread"><header><StepLabel number={2}>같은 분기 통계 대조</StepLabel>{stats.contrast && <h2>{stats.contrast.title}</h2>}</header><div>
+      {stats.contrast ? <QuarterContrast data={stats.contrast}/> : <p className="stream-meta">{wait || "이 날짜의 통계 분석이 아직 없습니다."}</p>}
+      <div className="analysis-actions">{stats.outlook && <button disabled={!!preparing} onClick={() => reveal("stats-report")}>{preparing === "stats-report" ? "재해 통계 구성 중…" : "재해 통계 전망 보기"}</button>}<StatsGo/></div></div>
     </section>
-    {opened.includes("stats-report") && <FollowUp id="stats-report"><StepLabel number="2.1">재해 통계와 전망</StepLabel><OutlookReport/></FollowUp>}
-    <WeeklyChecklist total={items.length}/>
-    {status === "ok" && <FollowUp id="daily-report"><StepLabel number="3.1">데일리 상세 분석</StepLabel><div className="agent-briefing restored-daily"><AxIssueBody mode="daily"/></div></FollowUp>}
+    {stats.outlook && opened.includes("stats-report") && <FollowUp id="stats-report"><StepLabel number="2.1">재해 통계와 전망</StepLabel><OutlookReport data={stats.outlook}/></FollowUp>}
+    <WeeklyChecklist total={items.length} checklist={live ? { items: [] } : weeklyChecklistSample}/>
+    {status === "ok" && <FollowUp id="daily-report"><StepLabel number="3.1">데일리 상세 분석</StepLabel><div className="agent-briefing restored-daily"><AxIssueBody mode="daily" summary={summary}/></div></FollowUp>}
     </div>
     <PdfDownload timeline={timeline} date={date} team={team} ready={status === "ok"}/>
     </ScrollIndex></div>
