@@ -362,7 +362,8 @@ export default function AxHome() {
     {stats.outlook && opened.includes("stats-report") && <FollowUp id="stats-report"><StepLabel number="2.1">재해 통계와 전망</StepLabel><OutlookReport data={stats.outlook}/></FollowUp>}
     <WeeklyChecklist total={live ? summary.total ?? items.length : items.length} checklist={live ? accidents[caseIndex % (accidents.length || 1)]?.checklist || { items: [] } : weeklyChecklistSample}/>
     </>}
-    {status === "ok" && <FollowUp id="daily-report"><StepLabel number={noAccident ? 3 : "3.1"}>{noAccident ? "오늘 소식" : "데일리 상세 분석"}</StepLabel><div className="agent-briefing restored-daily">{wait ? <p className="stream-meta" style={{ margin: "16px 0" }}>{wait}</p> : <AxIssueBody mode="daily" summary={summary}/>}</div></FollowUp>}
+    {status === "ok" && !noAccident && !opened.includes("daily-report") && <section className="base-report report-spread"><header><StepLabel number="3.1">데일리 상세 분석</StepLabel></header><div><div className="analysis-actions"><button disabled={!!preparing || !!wait} onClick={() => reveal("daily-report")}>{preparing === "daily-report" ? "오늘 소식 요약 구성 중…" : "오늘 소식 요약 보기"}</button></div></div></section>}
+    {status === "ok" && (noAccident || opened.includes("daily-report")) && <FollowUp id="daily-report"><StepLabel number={noAccident ? 3 : "3.1"}>{noAccident ? "오늘 소식" : "데일리 상세 분석"}</StepLabel><div className="agent-briefing restored-daily">{wait ? <p className="stream-meta" style={{ margin: "16px 0" }}>{wait}</p> : <AxIssueBody mode="daily" summary={summary}/>}</div></FollowUp>}
     </div>
     <PdfDownload timeline={timeline} date={date} team={team} ready={status === "ok"}/>
     </ScrollIndex></div>
