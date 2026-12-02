@@ -331,7 +331,7 @@ export default function AxHome() {
   const accidents = live ? toAccidentReports(brief?.cases) : [];
   const reports = live ? accidents.map(a => a.report) : accidentReportSamples;
   const noAccident = live && brief?.status === "ready" && !accidents.length;
-  const stats = live ? toStatsReports(brief?.overview) : { contrast: quarterContrastSample, outlook: outlookReportSample };
+  const stats = live ? toStatsReports(brief?.overview, accidents.length ? accidents[caseIndex % accidents.length]?.report?.badge?.type : undefined) : { contrast: quarterContrastSample, outlook: outlookReportSample };
   const summary = live ? toTodaySummary(brief) : todaySummarySample;
   const pendingReport = useRef(null);
   const timeline = useRef(null);

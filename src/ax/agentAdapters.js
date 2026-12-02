@@ -80,7 +80,8 @@ export function toAccidentReports(cases) {
 const firstFatalities = (list, year, quarter) => list.find(q => q.year === year && q.quarter === quarter)?.fatalities;
 
 // Step 2(같은 분기 통계 대조)와 Step 2.1(재해 통계와 전망). overview가 없으면 둘 다 null.
-export function toStatsReports(overview) {
+// accidentType: Step 1에 보이는 사고의 유형. 주면 Step 2도 그 유형의 통계로 맞춘다(없거나 통계에 없는 유형이면 목표 유형, 그것도 없으면 전체).
+export function toStatsReports(overview, accidentType) {
   const d = overview?.data;
   const none = { contrast: null, outlook: null };
   if (!d?.overall) return none;
@@ -94,12 +95,15 @@ export function toStatsReports(overview) {
 
   // Step 2: 목표 유형(없으면 전체)의 같은 분기 사고사망을 최근 3년 비교
   const target = (overview.targets || []).find(t => t.kind === "type");
-  const entity = target ? (d.accident_types?.all || []).find(t => t.name === target.label) : null;
+  const types = d.accident_types?.all || [];
+  const byCase = accidentType ? types.find(t => t.name === accidentType) : null;
+  const entity = byCase || (target ? types.find(t => t.name === target.label) : null);
+  const subjectName = byCase ? accidentType : target?.label;
   const years = (entity || d.overall).quarterly?.filter(q => q.quarter === quarter && q.year < year && Number.isFinite(q.fatalities))
     .sort((a, b) => a.year - b.year).slice(-3).map(q => ({ year: q.year, value: q.fatalities })) || [];
   let contrast = null;
   if (years.length) {
-    const subject = entity ? `${target.label} ` : "";
+    const subject = entity ? `${subjectName} ` : "";
     const last = years.at(-1);
     let trend = "";
     if (years.length >= 2) {
@@ -117,7 +121,7 @@ export function toStatsReports(overview) {
       unit: "명",
       years,
       trend,
-      basis: String(evidence.outlook?.text || "").split("\n").filter(line => line && !line.startsWith("초안")).join(" ") || undefined,
+      basis: byCase && byCase.name !== target?.label ? undefined : String(evidence.outlook?.text || "").split("\n").filter(line => line && !line.startsWith("초안")).join(" ") || undefined,
     };
   }
 
