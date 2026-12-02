@@ -38,6 +38,14 @@ export function toTodaySummary(data) {
 // Step 1 사고 분석(cases.groups[].cases[])과 Step 3 점검 문장(report.checklist).
 // 사고마다 { report: Step 1 화면용, checklist: Step 3 화면용 }을 만든다. 문장은 가공하지 않고 그대로 넘긴다.
 const listText = list => (Array.isArray(list) ? list.map(item => item?.text).filter(Boolean) : []);
+// 응답에 강조 구절 필드가 없어서, 제목의 마지막 쉼표(, )나 줄표( — ) 뒤 구절을 빨갛게 강조한다. 구분이 없으면 강조하지 않는다.
+// 서버가 report.headline[0].highlight를 내려주면 그 값을 먼저 쓴다.
+function headlineHighlight(text) {
+  const comma = text.lastIndexOf(", ");
+  const dash = text.lastIndexOf(" — ");
+  const [at, len] = dash > comma ? [dash, 3] : [comma, 2];
+  return at > 0 ? text.slice(at + len).trim() : "";
+}
 export function toAccidentReports(cases) {
   const out = [];
   for (const group of cases?.groups || []) {
@@ -51,6 +59,7 @@ export function toAccidentReports(cases) {
         report: {
           badge: { type: c.accident_type || group.accident_type || "", place: c.region || "", date: c.accident_date ? `${String(c.accident_date).replaceAll("-", ".")} 사고` : "" },
           headline: listText(r.headline)[0] || r.title || "",
+          highlight: r.headline?.[0]?.highlight || headlineHighlight(listText(r.headline)[0] || ""),
           overview: listText(r.summary).join(" "),
           findings: listText(r.findings),
           rules: listText(r.prevention),
