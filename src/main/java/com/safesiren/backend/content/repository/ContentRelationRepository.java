@@ -18,7 +18,7 @@ public interface ContentRelationRepository extends JpaRepository<ContentRelation
      */
     @Query("""
             select new com.safesiren.backend.content.dto.RelatedContentRow(
-                c.id, c.contentType, cr.relationType, c.title, c.contentDate, sd.sourceUrl)
+                c.id, c.title, c.contentDate, sd.sourceUrl)
             from ContentRelation cr
             join Content c on c.id = cr.relatedContentId
             left join ContentDocument cd on cd.contentId = c.id
