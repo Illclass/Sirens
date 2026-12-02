@@ -1,7 +1,6 @@
 import {sourceColors} from "../briefing/issue";
 import {
   getNewsSelection,
-  articleAnalysis,
   newsDetail,
   articleUrl,
   newsCount,
@@ -80,7 +79,7 @@ function ArticleDetail({ article }) {
       )}
       <div className="news-summary" tabIndex={0} aria-label="소식 본문">
         <div>
-          {featureNodes(articleAnalysis(article) + newsDetail(article))}
+          {featureNodes(newsDetail(article))}
         </div>
       </div>
     </article>
