@@ -1764,7 +1764,7 @@ body
 #root #app .sx-gtitle { display:inline-block; margin:0; font-size:17px; font-weight:700; background:linear-gradient(120deg,#3617ce,#4aa66f 90%); -webkit-background-clip:text; background-clip:text; color:transparent; }
 #root #app .sx-wx-head { display:flex; align-items:baseline; gap:10px; margin-bottom:14px; }
 #root #app .sx-wx-head b { font-size:13px; font-weight:400; color:var(--sir-muted); }
-#root #app .sx-wx-grid { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:14px 28px; }
+#root #app .sx-wx-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(220px,1fr)); gap:14px 28px; }
 #root #app .sx-wx-card { display:grid; grid-template-columns:auto 1fr; gap:12px; align-items:start; }
 #root #app .sx-wx-card svg { color:var(--sir-accent); margin-top:2px; }
 #root #app .sx-wx-card h3 { display:inline; font-size:15px; font-weight:700; color:var(--sx-ink); }
@@ -1786,6 +1786,7 @@ body
 #root #app .sx-ai { padding:22px 28px 24px; }
 #root #app .sx-ai-lead { margin:12px 0 8px !important; font-size:22px; line-height:1.4; font-weight:800; color:var(--sx-ink); }
 #root #app .sx-ai p { font-size:14px; line-height:1.6; color:var(--sx-mute); }
+#root #app .sx-ai p + p { margin-top:8px; }
 #root #app .sx-ai strong { color:var(--sx-ink); }
 
 /* KPI + 도넛 */

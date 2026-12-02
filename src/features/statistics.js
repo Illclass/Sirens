@@ -110,15 +110,40 @@ const weatherCards = [
     "젖은 발판과 옥외 통로의 결빙·미끄러짐 위험",
   ],
 ];
-function weatherSection() {
-  return `<section class="sx-weather" aria-label="날씨별 현장 위험"><div class="sx-wx-head"><h2 class="sx-gtitle"><span aria-hidden="true">✦</span> 날씨별 현장 위험</h2><b>11월</b></div><div class="sx-wx-grid">${weatherCards
-    .map(([icon, condition, risk]) => {
-      const cut = condition.lastIndexOf(" · ");
-      const sub = condition.slice(0, cut),
-        title = condition.slice(cut + 3);
-      return `<article class="sx-wx-card"><svg aria-hidden="true" width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round">${icon}</svg><div><h3>${title}</h3><small>${sub}</small><p>${risk}</p></div></article>`;
-    })
-    .join("")}</div></section>`;
+const WX_ICON = {
+  dry_fire: weatherCards[0][0],
+  heat: weatherCards[0][0],
+  cold: weatherCards[1][0],
+  heavy_snow: weatherCards[2][0],
+  heavy_rain: weatherCards[2][0],
+};
+// ▲는 늘어난 값이라 빨강, ▼는 줄어든 값이라 파랑으로 그린다(에이전트 홈과 같은 색). 나머지 문장은 그대로 둔다.
+function arrowText(text) {
+  return safe(text)
+    .split(/([▲▼]\s?[\d.,]+\s?(?:%p|%|명|건))/g)
+    .map((part, i) => (i % 2 ? `<span style="color:${part[0] === "▲" ? "#e5484d" : "#2f6fe4"};font-weight:700;white-space:nowrap">${part}</span>` : part))
+    .join("");
+}
+function weatherCard(icon, title, sub, risk) {
+  return `<article class="sx-wx-card"><svg aria-hidden="true" width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round">${icon}</svg><div><h3>${safe(title)}</h3>${sub ? `<small>${safe(sub)}</small>` : ""}${risk ? `<p>${safe(risk)}</p>` : ""}</div></article>`;
+}
+// 서버 모드는 통계 응답의 weather(월·대설·한파 등)를 그대로 보여 주고, 없으면 영역을 숨긴다. 샘플 모드는 내장 문구.
+function weatherSection(weather) {
+  let month = "11월";
+  let cards;
+  if (isServerStats()) {
+    if (!weather?.items?.length) return "";
+    month = weather.month ? `${weather.month}월` : "";
+    cards = weather.items.map((item) => weatherCard(WX_ICON[item.code] || WX_ICON.cold, item.name, "", item.risk)).join("");
+  } else {
+    cards = weatherCards
+      .map(([icon, condition, risk]) => {
+        const cut = condition.lastIndexOf(" · ");
+        return weatherCard(icon, condition.slice(cut + 3), condition.slice(0, cut), risk);
+      })
+      .join("");
+  }
+  return `<section class="sx-weather" aria-label="날씨별 현장 위험"><div class="sx-wx-head"><h2 class="sx-gtitle"><span aria-hidden="true">✦</span> 날씨별 현장 위험</h2>${month ? `<b>${month}</b>` : ""}</div><div class="sx-wx-grid">${cards}</div></section>`;
 }
 const regionGeometry = {
   서울: [
@@ -312,7 +337,7 @@ function statusPage(res) {
   // 기간을 아직 모르면 출처 링크도 만들지 않는다
   const source = year ? statsSource(year, q, `${year}년 1~${q * 3}월`) : "";
   return `<section class="official-stats sx-stats"><h1 class="visually-hidden">재해 통계</h1>
-  ${weatherSection()}${picker}
+  ${weatherSection(null)}${picker}
   <p class="sx-status" role="status">${message} ${retry}</p>
   ${source}
   </section>`;
@@ -334,14 +359,19 @@ function statisticsPage() {
     [...data["유형"]].sort((a, b) => b[1] - b[2] - (a[1] - a[2]))[0] || none;
   const values = sorted(data[breakdown === "규모" ? scaleGroup : breakdown]);
   const label = `${year}년 1~${q * 3}월`;
+  // 서버 모드는 통계 응답의 AI 분석(ai.flow, ai.notable) 문장을 그대로 보여 주고, 없으면 숫자로 만든 기존 문장을 쓴다.
+  const ai = isServerStats() ? data.ai : null;
+  const aiBody = ai
+    ? `${ai.flow.map((t) => `<p>${arrowText(t)}</p>`).join("")}${ai.notable.map((n) => `<p>${n.category ? `<strong>${safe(n.category)}</strong> ` : ""}${arrowText(n.text)}</p>`).join("")}`
+    : "";
   return `<section class="official-stats sx-stats"><h1 class="visually-hidden">재해 통계</h1>
-  ${weatherSection()}
+  ${weatherSection(data.weather)}
   ${periodBar(year, q)}
   <div class="sx-main">
   <div class="sx-left">
-  <section class="sx-ai"><h2 class="sx-gtitle"><span aria-hidden="true">✦</span> AI 요약</h2>
+  <section class="sx-ai"><h2 class="sx-gtitle">${ai ? `<span aria-hidden="true">✦</span> AI 요약` : "요약"}</h2>
   <h3 class="sx-ai-lead">${rise[1] > rise[2] ? `사망사고는 ${count < prev ? "줄었지만" : count > prev ? "늘었고" : "전년과 같았고"},<br> ${safe(rise[0])} 사고는 늘었습니다.` : `발생 건수가 가장 많은 사고 유형은 ${safe(type[0])}입니다.`}</h3>
-  <p>${label} 사망사고는 ${count === prev ? "전년 동기와 같았습니다" : prev === 0 ? `전년 동기(0건) 대비 ${count}건 증가했습니다` : `전년 동기보다 ${((Math.abs(count - prev) * 100) / prev).toFixed(1)}% ${count > prev ? "증가" : "감소"}했습니다`}. 가장 많이 발생한 유형은 <strong>${safe(type[0])}(${safe(type[1])}건)</strong>${rise[1] > rise[2] ? `이고, 증가 폭이 가장 큰 유형은 <strong>${safe(rise[0])}(전년 ${safe(rise[2])}건 → 조회 기간 ${safe(rise[1])}건)</strong>입니다.` : "입니다. 전년 동기보다 건수가 증가한 유형은 없습니다."}</p></section>
+  ${aiBody || `<p>${label} 사망사고는 ${count === prev ? "전년 동기와 같았습니다" : prev === 0 ? `전년 동기(0건) 대비 ${count}건 증가했습니다` : `전년 동기보다 ${((Math.abs(count - prev) * 100) / prev).toFixed(1)}% ${count > prev ? "증가" : "감소"}했습니다`}. 가장 많이 발생한 유형은 <strong>${safe(type[0])}(${safe(type[1])}건)</strong>${rise[1] > rise[2] ? `이고, 증가 폭이 가장 큰 유형은 <strong>${safe(rise[0])}(전년 ${safe(rise[2])}건 → 조회 기간 ${safe(rise[1])}건)</strong>입니다.` : "입니다. 전년 동기보다 건수가 증가한 유형은 없습니다."}</p>`}</section>
   <section class="sx-card sx-kpis" aria-label="사망사고 발생 현황">${kpi("사망사고", count, prev, "건")}${kpi("사망자", deaths, prevDeaths, "명")}</section>
   </div>
   <section class="sx-card sx-rank"><h2>${breakdown}별 순위 <small>${label} · 발생건수 기준</small></h2>

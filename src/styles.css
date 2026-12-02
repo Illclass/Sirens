@@ -7721,3 +7721,6 @@ body .button.navigation-button:hover .navigation-button__label {
     width: min(300px, calc(100vw - 28px));
   }
 }
+
+/* 사진을 마우스로 잡아 끌어도 이미지가 딸려 나오지 않게 한다 */
+img { -webkit-user-drag: none; user-select: none; }

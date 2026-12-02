@@ -1,25 +1,24 @@
 import { useEffect, useLayoutEffect, useId, useRef, useState } from "react";
-import { Worksites } from "../briefing/Worksites";
 import { collectedFor, dateLabel, monthStatus, selectedDay } from "../briefing/monthData";
-import { orderedArticles } from "../features/catalog";
 import { AxIssueBody } from "./AxIssueBody";
 import { state } from "../features/session";
-import { perspectives } from "./briefingPerspectives";
 import { quarterContrastSample, outlookReportSample } from "./statsReport";
 import { weeklyChecklistSample } from "./weeklyChecklist";
+import { arrowLinkStyle } from "./arrowLink";
+import { isServerNews } from "../features/newsApi";
+import { useAgentBriefing } from "./agentApi";
+import { toAccidentReports, toStatsReports, toTodaySummary } from "./agentAdapters";
+import { todaySummarySample } from "./todaySummary";
+import { accidentReportSamples } from "./accidentReport";
 import ScrollIndex from "@/components/kokonutui/scroll-index";
 import "./scroll-index.css";
 import "./stream.css";
 
-const scenes = [
-  { id: 53, city: "양주", title: "작업대에서 철골로", hazard: "지지점이 바뀌는 이동", detail: "고소작업대에서 철골 상부로 건너가던 중 추락했습니다." },
-  { id: 9, city: "광주", title: "절단 직후의 지지점", hazard: "절단 부위에 몸을 기댐", detail: "몸을 기대던 측면 철판이 절단되면서 개구부로 추락했습니다." }
-];
 function Insight({ children, label = "Agent 인사이트" }) {
-  return <span className="stream-insight"><b>✦ {label}</b>{children}</span>;
+  return <div className="stream-insight"><b>{label}</b>{children}</div>;
 }
 
-function StreamingDiagnosis({ text, started }) {
+function StreamingDiagnosis({ text, started, label = "Agent 긴급 위험 진단" }) {
   const [length, setLength] = useState(0);
   useEffect(() => {
     if (!started) return;
@@ -34,7 +33,7 @@ function StreamingDiagnosis({ text, started }) {
     tick(start);
     return () => cancelAnimationFrame(frame);
   }, [started, text]);
-  return <Insight label="Agent 긴급 위험 진단"><span className="visually-hidden">{text}</span>
+  return <Insight label={label}><span className="visually-hidden">{text}</span>
     <span aria-hidden="true">{text.slice(0,length)}{started && <i className="typing-cursor" data-done={length === text.length}>▍</i>}</span></Insight>;
 }
 
@@ -66,8 +65,8 @@ function useAnalysisRun(run, ready) {
   return phase;
 }
 
-function Evidence({ title, children, className = "" }) {
-  const [open, setOpen] = useState(false);
+function Evidence({ title, children, className = "", defaultOpen = false }) {
+  const [open, setOpen] = useState(defaultOpen);
   const id = useId();
   return <div className={"stream-evidence " + className}>
     <button type="button" className="stream-disclosure" aria-expanded={open} aria-controls={id} onClick={() => setOpen(!open)}>
@@ -82,39 +81,57 @@ function StepLabel({ number, children }) {
   return <p className="briefing-step-label" data-briefing-index={`${step} · ${children}`}><b>{step}</b> · {children}</p>;
 }
 
-function Origin({ article }) {
-  return article?.url ? <a href={article.url} target="_blank" rel="noreferrer">원문 보기 ↗</a> : null;
+// 제목 안에서 강조할 구절(highlight)만 빨간 형광펜으로 그린다. 구절이 제목에 없으면 제목을 그대로 보여 준다.
+function headlineParts(headline = "", highlight = "") {
+  const at = highlight ? headline.indexOf(highlight) : -1;
+  if (at < 0) return headline;
+  return [headline.slice(0, at), <mark key="m">{highlight}</mark>, headline.slice(at + highlight.length)];
 }
 
-function RiskSignal({ started, diagnosis }) {
-  const [spot, setSpot] = useState(null);
+// Step 1 · 사고 패턴 추출. 제목·개요·핵심 발견·현장 수칙은 받은 문장 그대로 보여 주고, 사례 표는 기본으로 펼친다.
+function RiskSignal({ started, report = accidentReportSamples[0] }) {
+  const { badge, figure } = report;
+  const cases = report.cases || [];
   return <section className="stream-signal">
-    <div className="risk-lead"><div><div className="signal-alert"><i aria-hidden="true"/>고위험 · 84점<small>시연 등급</small></div>
-      <h1>두 현장 모두 <mark>몸을 지지하던 곳이 바뀐 순간</mark> 추락했습니다.</h1>
-      <StreamingDiagnosis started={started} text={diagnosis}/></div>
-      <Evidence title="현장 수칙 2가지"><ol>
-        <li>작업대 밖으로 임의로 건너가지 않고 현장에 정해진 안전한 이동 경로를 이용합니다.</li>
-        <li>절단할 부재에 기대지 않고 작업 중에도 안정적인 발판이 유지되는지 확인합니다.</li>
-      </ol></Evidence>
+    <div className="risk-lead"><div>
+      {badge && <div className="signal-alert"><i aria-hidden="true"/>{[badge.type, badge.place].filter(Boolean).join(" · ")}{badge.date && <small>{badge.date}</small>}</div>}
+      <h1>{headlineParts(report.headline, report.highlight)}</h1>
+      {report.overview && <StreamingDiagnosis started={started} text={report.overview} label="Agent 사고 개요"/>}
+      {report.findings?.length > 0 && <Insight label="Agent 핵심 발견"><ol style={{ margin: "4px 0 0", paddingLeft: 20 }}>{report.findings.map((text, i) => <li key={i}>{text}</li>)}</ol></Insight>}
+    </div>
+      <div>
+      {report.rules?.length > 0 && <Evidence title={`현장 수칙 ${report.rules.length}가지`} defaultOpen><ol>{report.rules.map((text, i) => <li key={i}>{text}</li>)}</ol></Evidence>}
+      {report.legal?.length > 0 && <Evidence title={`관련 법령 ${report.legal.length}건`}><ol>{report.legal.map((text, i) => <li key={i}>{text}</li>)}</ol></Evidence>}
+      </div>
     </div><div className="risk-exhibit">
+    {figure ? <figure><div className="stream-illustration"><img src={figure.src} alt={figure.alt || ""} style={{ display: "block", width: "100%", height: "auto", borderRadius: 12 }}/></div>
+      {figure.caption && <figcaption style={{ display: "block" }}><b>{figure.caption}</b></figcaption>}</figure> : <div/>}
     <div>
-    <figure><div className="stream-illustration"><Worksites />
-    </div><figcaption>{scenes.map((s,i) => <button key={s.id} aria-expanded={spot === i} onClick={() => setSpot(spot === i ? null : i)}><b>{s.city}</b> · {s.hazard}</button>)}</figcaption></figure>
-    {spot !== null && <p role="status"><b>{scenes[spot].city}</b>　{scenes[spot].detail}　<Origin article={orderedArticles.find(a => a.id === scenes[spot].id)} /></p>}
-    </div><Evidence title="두 사고의 근거 비교"><table><thead><tr><th>현장</th><th>추락 직전의 변화</th><th>사고 기록</th></tr></thead><tbody>{scenes.map(s => <tr key={s.id}><th>{s.city}</th><td>{s.detail}</td><td><Origin article={orderedArticles.find(a => a.id === s.id)} /></td></tr>)}</tbody></table></Evidence></div>
+    {cases.length > 0 && <Evidence title={report.casesTitle || "이번 사고와 비슷한 재해조사 사례"} defaultOpen>
+      <table><thead><tr><th>사례</th><th>무엇이 빠져 사고로 이어졌나</th></tr></thead><tbody>{cases.map((c, i) => <tr key={i}><th>{c.kind}</th><td>{c.text}</td></tr>)}</tbody></table>
+      {report.caseSummary && <p>{report.caseSummary}</p>}
+    </Evidence>}
+    {report.statsInsight?.length > 0 && <Insight label="통계로 보면"><ArrowText>{report.statsInsight.join(" ")}</ArrowText></Insight>}
+    {report.gaps?.length > 0 && <Evidence title="확인되지 않은 정보"><ul>{report.gaps.map((text, i) => <li key={i}>{text}</li>)}</ul></Evidence>}
+    </div>
+    </div>
   </section>;
 }
 
-// Step 3 · 이번 주 확인할 것. 문장과 근거 링크는 받은 그대로 보여 주고, 근거가 없는 항목은 근거 줄을 숨긴다.
-function WeeklyChecklist({ checklist = weeklyChecklistSample }) {
+// Step 3 · 관련 소식 선별. 점검 문장은 받은 그대로 보여 준다.
+function WeeklyChecklist({ checklist = weeklyChecklistSample, total }) {
   const items = checklist.items || [];
   if (!items.length) return null;
-  return <section className="base-report report-spread"><header><StepLabel number={3}>이번 주 확인할 것</StepLabel><h2>현장 점검 {items.length}가지</h2>{checklist.basis && <p className="stream-meta">{checklist.basis} 기준 · Step 1에서 사고를 바꾸면 함께 바뀝니다</p>}</header><div>
+  return <section className="base-report report-spread"><header><StepLabel number={3}>관련 소식 선별</StepLabel><h2>우리 팀이 확인할 소식</h2><p className="stream-meta">{[total > 0 && `전체 ${total}건 중 1건 선별`, checklist.basis && `${checklist.basis} 기준`].filter(Boolean).join(" · ")}</p></header><div>
     <ol className="daily-lines" style={{ listStyle: "none", padding: 0, display: "grid", gap: 14, margin: "0 0 18px" }}>{items.map((item, i) => <li key={i}>
       <strong>{i + 1}. {item.text}</strong>
-      {item.evidence?.length > 0 && <small className="stream-meta" style={{ gridColumn: "1 / -1" }}>근거 {item.evidence.map((e, j) => <span key={j}>{j > 0 && " · "}{/^https?:\/\//i.test(e.url || "") ? <a href={e.url} target="_blank" rel="noreferrer">{e.label} ↗</a> : e.label}</span>)}</small>}
     </li>)}</ol>
   </div></section>;
+}
+
+// 전체 통계 화면으로 이어지는 화살표. 줄 오른쪽 끝에 둔다.
+function StatsGo() {
+  return <button type="button" data-content-go="stats" style={{ marginLeft: "auto", ...arrowLinkStyle }}>전체 통계 보기 →</button>;
 }
 
 // 증감 표시(▲/▼ + 숫자)를 색 화살표로 바꿔 그린다. 늘면 빨강, 줄면 파랑이고 나머지 문장은 그대로 둔다.
@@ -133,7 +150,7 @@ function QuarterContrast({ data = quarterContrastSample }) {
     <p className="stream-meta">{data.source}</p>
     <div className="stream-stats"><div><small>{data.latestLabel}</small><p className="stream-kpi">{latest.value}<small>{data.unit}</small></p>
       {data.trend && <span className="trend-alert" style={/^\s*▼/.test(data.trend) ? { background: "#eaf1fd", color: "#2f6fe4" } : undefined}>{data.trend}</span>}</div>
-      <figure className="stream-bars"><figcaption><span>떨어짐 사고사망</span></figcaption>{data.years.map(row => <div key={row.year}><span>{row.year}</span><span className="stream-series" aria-hidden="true"><i style={{ width: row.value / peak * 100 + "%" }}/></span><b>{row.value}{data.unit}</b></div>)}</figure></div>
+      <figure className="stream-bars"><figcaption><span>{data.legend || "떨어짐 사고사망"}</span></figcaption>{data.years.map(row => <div key={row.year}><span>{row.year}</span><span className="stream-series" aria-hidden="true"><i style={{ width: row.value / peak * 100 + "%" }}/></span><b>{row.value}{data.unit}</b></div>)}</figure></div>
     {data.insight && <Insight><ArrowText>{data.insight}</ArrowText></Insight>}
     {(data.outlook || data.basis) && <Evidence title="집계 기준">
       {data.outlook && <p>{data.outlook.label} <b>{data.outlook.range}</b> · {data.outlook.basis}</p>}
@@ -232,6 +249,7 @@ function OutlookReport({ data = outlookReportSample }) {
     {data.notable?.length > 0 && <Evidence title="눈에 띄는 변화">
       <ul>{data.notable.map((item, i) => <li key={i}><b>{item.category}</b> <ArrowText>{item.text}</ArrowText></li>)}</ul>
     </Evidence>}
+    <div className="stats-go-row" style={{ display: "flex", justifyContent: "flex-end", marginTop: 16 }}><StatsGo/></div>
   </section>;
 }
 
@@ -241,8 +259,8 @@ function scrollToReport(id) {
   target?.scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth", block: "start" });
 }
 
-function FollowUp({ id, children }) {
-  return <section className="follow-report" id={id} tabIndex={-1}>
+function FollowUp({ id, children, className = "" }) {
+  return <section className={`follow-report ${className}`.trim()} id={id} tabIndex={-1}>
     <span className="follow-scan" aria-hidden="true"/><div className="append-frame"><div>{children}</div></div>
   </section>;
 }
@@ -269,13 +287,25 @@ function PdfDownload({ timeline, date, team, ready }) {
 }
 
 export default function AxHome() {
-  const voice = perspectives.safety;
   const day = selectedDay();
   const date = dateLabel(day);
   const team = state.demoUser?.team || "안전보건팀";
   const items = collectedFor(day);
   const status = monthStatus();
   const [opened, setOpened] = useState([]);
+  const [caseIndex, setCaseIndex] = useState(0);
+  useEffect(() => setCaseIndex(0), [date]);
+  // 서버 모드는 /api/home/agent 응답을, 데모 모드는 시안 값을 쓴다. 사고 분석(cases)은 사고가 있는 날에만 채워지고, 없는 날은 null이다.
+  const live = isServerNews();
+  const agent = useAgentBriefing(date.replaceAll(".", "-"), live);
+  const brief = agent.data;
+  const wait = !live ? "" : agent.status === "loading" ? "분석 결과를 불러오는 중입니다." : agent.status === "error" ? "분석 결과를 불러오지 못했습니다." : brief && brief.status !== "ready" ? "분석을 준비 중입니다." : "";
+  // 응답이 준비됐는데 사고 분석(cases)이 null이면 그날 새 사고가 없다는 뜻이다. 이 경우 Step 1은 한 줄, Step 2는 재해 통계와 전망, Step 3은 오늘 소식으로 바꿔 보여 준다.
+  const accidents = live ? toAccidentReports(brief?.cases) : [];
+  const reports = live ? accidents.map(a => a.report) : accidentReportSamples;
+  const noAccident = live && brief?.status === "ready" && !accidents.length;
+  const stats = live ? toStatsReports(brief?.overview) : { contrast: quarterContrastSample, outlook: outlookReportSample };
+  const summary = live ? toTodaySummary(brief) : todaySummarySample;
   const pendingReport = useRef(null);
   const timeline = useRef(null);
   useLayoutEffect(() => {
@@ -316,15 +346,23 @@ export default function AxHome() {
     <ScrollIndex scroller="window" selector="[data-briefing-index]" className="indexed-body">
     <div ref={timeline} className="briefing-timeline">
     <div id="risk-report" tabIndex={-1}><StepLabel number={1}>사고 패턴 추출</StepLabel>
-    <RiskSignal diagnosis={voice.diagnosis} started={phase >= 2 || status !== "ok"}/>
+    {reports.length ? <RiskSignal key={caseIndex % reports.length} started={phase >= 2 || status !== "ok"} report={reports[caseIndex % reports.length]}/> : <p className="stream-meta" style={{ margin: "16px 0" }}>{noAccident ? "오늘은 새로 확인된 중대재해가 없습니다." : wait || "표시할 사고 분석이 아직 없습니다."}</p>}
+    {reports.length > 1 && <div className="other-news-action" style={{ display: "flex", justifyContent: "center", margin: "28px 0 8px" }}>
+      <button type="button" onClick={() => { setCaseIndex(i => (i + 1) % reports.length); scrollToReport("risk-report"); }} style={{ padding: "13px 24px", border: "1px solid #aa9bd6", borderRadius: 12, background: "#fff", color: "#3b2a9e", fontWeight: 700, fontSize: 15, cursor: "pointer" }}>다른 소식으로 분석하기</button>
+    </div>}
     </div>
-    <section className="base-report report-spread"><header><StepLabel number={2}>같은 분기 통계 대조</StepLabel><h2>{quarterContrastSample.title}</h2></header><div>
-      <QuarterContrast/>
-      <div className="analysis-actions"><button disabled={!!preparing} onClick={() => reveal("stats-report")}>{preparing === "stats-report" ? "재해 통계 구성 중…" : opened.includes("stats-report") ? "전체 재해 통계 보기 ↓" : "재해 통계와 전망 보기"}</button></div></div>
+    {noAccident ? (stats.outlook
+      ? <FollowUp id="stats-report" className="after-step-one"><StepLabel number={2}>재해 통계와 전망</StepLabel><OutlookReport data={stats.outlook}/></FollowUp>
+      : <section className="base-report report-spread"><header><StepLabel number={2}>재해 통계와 전망</StepLabel></header><div><p className="stream-meta">{wait || "이 날짜의 통계 분석이 아직 없습니다."}</p><div className="analysis-actions"><StatsGo/></div></div></section>
+    ) : <>
+    <section className="base-report report-spread"><header><StepLabel number={2}>같은 분기 통계 대조</StepLabel>{stats.contrast && <h2>{stats.contrast.title}</h2>}</header><div>
+      {stats.contrast ? <QuarterContrast data={stats.contrast}/> : <p className="stream-meta">{wait || "이 날짜의 통계 분석이 아직 없습니다."}</p>}
+      <div className="analysis-actions">{stats.outlook && <button disabled={!!preparing} onClick={() => reveal("stats-report")}>{preparing === "stats-report" ? "재해 통계 구성 중…" : "재해 통계 전망 보기"}</button>}<StatsGo/></div></div>
     </section>
-    {opened.includes("stats-report") && <FollowUp id="stats-report"><StepLabel number="2.1">재해 통계와 전망</StepLabel><OutlookReport/></FollowUp>}
-    <WeeklyChecklist/>
-    {status === "ok" && <FollowUp id="daily-report"><StepLabel number="3.1">데일리 상세 분석</StepLabel><div className="agent-briefing restored-daily"><AxIssueBody mode="daily"/></div></FollowUp>}
+    {stats.outlook && opened.includes("stats-report") && <FollowUp id="stats-report"><StepLabel number="2.1">재해 통계와 전망</StepLabel><OutlookReport data={stats.outlook}/></FollowUp>}
+    <WeeklyChecklist total={live ? summary.total ?? items.length : items.length} checklist={live ? accidents[caseIndex % (accidents.length || 1)]?.checklist || { items: [] } : weeklyChecklistSample}/>
+    </>}
+    {status === "ok" && <FollowUp id="daily-report"><StepLabel number={noAccident ? 3 : "3.1"}>{noAccident ? "오늘 소식" : "데일리 상세 분석"}</StepLabel><div className="agent-briefing restored-daily">{wait ? <p className="stream-meta" style={{ margin: "16px 0" }}>{wait}</p> : <AxIssueBody mode="daily" summary={summary}/>}</div></FollowUp>}
     </div>
     <PdfDownload timeline={timeline} date={date} team={team} ready={status === "ok"}/>
     </ScrollIndex></div>
