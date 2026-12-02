@@ -35,6 +35,48 @@ export function toTodaySummary(data) {
   return summary;
 }
 
+// Step 1 사고 분석(cases.groups[].cases[])과 Step 3 점검 문장(report.checklist).
+// 사고마다 { report: Step 1 화면용, checklist: Step 3 화면용 }을 만든다. 문장은 가공하지 않고 그대로 넘긴다.
+const listText = list => (Array.isArray(list) ? list.map(item => item?.text).filter(Boolean) : []);
+// 응답에 강조 구절 필드가 없어서, 제목의 마지막 쉼표(, )나 줄표( — ) 뒤 구절을 빨갛게 강조한다. 구분이 없으면 강조하지 않는다.
+// 서버가 report.headline[0].highlight를 내려주면 그 값을 먼저 쓴다.
+function headlineHighlight(text) {
+  const comma = text.lastIndexOf(", ");
+  const dash = text.lastIndexOf(" — ");
+  const [at, len] = dash > comma ? [dash, 3] : [comma, 2];
+  return at > 0 ? text.slice(at + len).trim() : "";
+}
+export function toAccidentReports(cases) {
+  const out = [];
+  for (const group of cases?.groups || []) {
+    for (const c of group.cases || []) {
+      const r = c.report;
+      if (!r) continue;
+      // 일러스트 주소의 호스트는 자리표시자라서 경로(/illustrations/…)만 써서 우리 정적 파일을 가리킨다.
+      let src = "";
+      try { src = new URL(c.illustration?.url, "http://local").pathname; } catch { src = ""; }
+      out.push({
+        report: {
+          badge: { type: c.accident_type || group.accident_type || "", place: c.region || "", date: c.accident_date ? `${String(c.accident_date).replaceAll("-", ".")} 사고` : "" },
+          headline: listText(r.headline)[0] || r.title || "",
+          highlight: r.headline?.[0]?.highlight || headlineHighlight(listText(r.headline)[0] || ""),
+          overview: listText(r.summary).join(" "),
+          findings: listText(r.findings),
+          rules: listText(r.prevention),
+          figure: src.startsWith("/illustrations/") ? { src, alt: c.illustration?.name || "", caption: r.title || "" } : null,
+          casesTitle: "이번 사고와 비슷한 재해조사 사례",
+          cases: listText(r.causes).map(text => ({ kind: "재해조사 사례", text })),
+          legal: listText(r.legal),
+          statsInsight: listText(r.statistics_insight).map(arrows),
+          gaps: (Array.isArray(r.gaps) ? r.gaps : []).map(g => (typeof g === "string" ? g : g?.text)).filter(Boolean),
+        },
+        checklist: { basis: r.title || "", items: listText(r.checklist).map(text => ({ text, evidence: [] })) },
+      });
+    }
+  }
+  return out;
+}
+
 const firstFatalities = (list, year, quarter) => list.find(q => q.year === year && q.quarter === quarter)?.fatalities;
 
 // Step 2(같은 분기 통계 대조)와 Step 2.1(재해 통계와 전망). overview가 없으면 둘 다 null.

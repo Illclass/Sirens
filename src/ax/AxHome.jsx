@@ -7,7 +7,7 @@ import { weeklyChecklistSample } from "./weeklyChecklist";
 import { arrowLinkStyle } from "./arrowLink";
 import { isServerNews } from "../features/newsApi";
 import { useAgentBriefing } from "./agentApi";
-import { toStatsReports, toTodaySummary } from "./agentAdapters";
+import { toAccidentReports, toStatsReports, toTodaySummary } from "./agentAdapters";
 import { todaySummarySample } from "./todaySummary";
 import { accidentReportSamples } from "./accidentReport";
 import ScrollIndex from "@/components/kokonutui/scroll-index";
@@ -99,14 +99,21 @@ function RiskSignal({ started, report = accidentReportSamples[0] }) {
       {report.overview && <StreamingDiagnosis started={started} text={report.overview} label="Agent 사고 개요"/>}
       {report.findings?.length > 0 && <Insight label="Agent 핵심 발견"><ol style={{ margin: "4px 0 0", paddingLeft: 20 }}>{report.findings.map((text, i) => <li key={i}>{text}</li>)}</ol></Insight>}
     </div>
+      <div>
       {report.rules?.length > 0 && <Evidence title={`현장 수칙 ${report.rules.length}가지`} defaultOpen><ol>{report.rules.map((text, i) => <li key={i}>{text}</li>)}</ol></Evidence>}
+      {report.legal?.length > 0 && <Evidence title={`관련 법령 ${report.legal.length}건`}><ol>{report.legal.map((text, i) => <li key={i}>{text}</li>)}</ol></Evidence>}
+      </div>
     </div><div className="risk-exhibit">
-    {figure && <figure><div className="stream-illustration"><img src={figure.src} alt={figure.alt || ""} style={{ display: "block", width: "100%", height: "auto", borderRadius: 12 }}/></div>
-      {figure.caption && <figcaption style={{ display: "block" }}><b>{figure.caption}</b></figcaption>}</figure>}
+    {figure ? <figure><div className="stream-illustration"><img src={figure.src} alt={figure.alt || ""} style={{ display: "block", width: "100%", height: "auto", borderRadius: 12 }}/></div>
+      {figure.caption && <figcaption style={{ display: "block" }}><b>{figure.caption}</b></figcaption>}</figure> : <div/>}
+    <div>
     {cases.length > 0 && <Evidence title={report.casesTitle || "이번 사고와 비슷한 재해조사 사례"} defaultOpen>
       <table><thead><tr><th>사례</th><th>무엇이 빠져 사고로 이어졌나</th></tr></thead><tbody>{cases.map((c, i) => <tr key={i}><th>{c.kind}</th><td>{c.text}</td></tr>)}</tbody></table>
       {report.caseSummary && <p>{report.caseSummary}</p>}
     </Evidence>}
+    {report.statsInsight?.length > 0 && <Insight label="통계로 보면"><ArrowText>{report.statsInsight.join(" ")}</ArrowText></Insight>}
+    {report.gaps?.length > 0 && <Evidence title="확인되지 않은 정보"><ul>{report.gaps.map((text, i) => <li key={i}>{text}</li>)}</ul></Evidence>}
+    </div>
     </div>
   </section>;
 }
@@ -252,8 +259,8 @@ function scrollToReport(id) {
   target?.scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth", block: "start" });
 }
 
-function FollowUp({ id, children }) {
-  return <section className="follow-report" id={id} tabIndex={-1}>
+function FollowUp({ id, children, className = "" }) {
+  return <section className={`follow-report ${className}`.trim()} id={id} tabIndex={-1}>
     <span className="follow-scan" aria-hidden="true"/><div className="append-frame"><div>{children}</div></div>
   </section>;
 }
@@ -287,11 +294,16 @@ export default function AxHome() {
   const status = monthStatus();
   const [opened, setOpened] = useState([]);
   const [caseIndex, setCaseIndex] = useState(0);
-  // 서버 모드는 /api/home/agent 응답을, 데모 모드는 시안 값을 쓴다. 사고 분석(cases) 필드는 모양이 정해지면 연결한다.
+  useEffect(() => setCaseIndex(0), [date]);
+  // 서버 모드는 /api/home/agent 응답을, 데모 모드는 시안 값을 쓴다. 사고 분석(cases)은 사고가 있는 날에만 채워지고, 없는 날은 null이다.
   const live = isServerNews();
   const agent = useAgentBriefing(date.replaceAll(".", "-"), live);
   const brief = agent.data;
   const wait = !live ? "" : agent.status === "loading" ? "분석 결과를 불러오는 중입니다." : agent.status === "error" ? "분석 결과를 불러오지 못했습니다." : brief && brief.status !== "ready" ? "분석을 준비 중입니다." : "";
+  // 응답이 준비됐는데 사고 분석(cases)이 null이면 그날 새 사고가 없다는 뜻이다. 이 경우 Step 1은 한 줄, Step 2는 재해 통계와 전망, Step 3은 오늘 소식으로 바꿔 보여 준다.
+  const accidents = live ? toAccidentReports(brief?.cases) : [];
+  const reports = live ? accidents.map(a => a.report) : accidentReportSamples;
+  const noAccident = live && brief?.status === "ready" && !accidents.length;
   const stats = live ? toStatsReports(brief?.overview) : { contrast: quarterContrastSample, outlook: outlookReportSample };
   const summary = live ? toTodaySummary(brief) : todaySummarySample;
   const pendingReport = useRef(null);
@@ -334,18 +346,23 @@ export default function AxHome() {
     <ScrollIndex scroller="window" selector="[data-briefing-index]" className="indexed-body">
     <div ref={timeline} className="briefing-timeline">
     <div id="risk-report" tabIndex={-1}><StepLabel number={1}>사고 패턴 추출</StepLabel>
-    {live ? <p className="stream-meta" style={{ margin: "16px 0" }}>{wait || "표시할 사고 분석이 아직 없습니다."}</p> : <RiskSignal key={caseIndex} started={phase >= 2 || status !== "ok"} report={accidentReportSamples[caseIndex]}/>}
-    {!live && <div className="other-news-action" style={{ display: "flex", justifyContent: "center", margin: "28px 0 8px" }}>
-      <button type="button" onClick={() => { setCaseIndex(i => (i + 1) % accidentReportSamples.length); scrollToReport("risk-report"); }} style={{ padding: "13px 24px", border: "1px solid #aa9bd6", borderRadius: 12, background: "#fff", color: "#3b2a9e", fontWeight: 700, fontSize: 15, cursor: "pointer" }}>다른 소식으로 분석하기</button>
+    {reports.length ? <RiskSignal key={caseIndex % reports.length} started={phase >= 2 || status !== "ok"} report={reports[caseIndex % reports.length]}/> : <p className="stream-meta" style={{ margin: "16px 0" }}>{noAccident ? "오늘은 새로 확인된 중대재해가 없습니다." : wait || "표시할 사고 분석이 아직 없습니다."}</p>}
+    {reports.length > 1 && <div className="other-news-action" style={{ display: "flex", justifyContent: "center", margin: "28px 0 8px" }}>
+      <button type="button" onClick={() => { setCaseIndex(i => (i + 1) % reports.length); scrollToReport("risk-report"); }} style={{ padding: "13px 24px", border: "1px solid #aa9bd6", borderRadius: 12, background: "#fff", color: "#3b2a9e", fontWeight: 700, fontSize: 15, cursor: "pointer" }}>다른 소식으로 분석하기</button>
     </div>}
     </div>
+    {noAccident ? (stats.outlook
+      ? <FollowUp id="stats-report" className="after-step-one"><StepLabel number={2}>재해 통계와 전망</StepLabel><OutlookReport data={stats.outlook}/></FollowUp>
+      : <section className="base-report report-spread"><header><StepLabel number={2}>재해 통계와 전망</StepLabel></header><div><p className="stream-meta">{wait || "이 날짜의 통계 분석이 아직 없습니다."}</p><div className="analysis-actions"><StatsGo/></div></div></section>
+    ) : <>
     <section className="base-report report-spread"><header><StepLabel number={2}>같은 분기 통계 대조</StepLabel>{stats.contrast && <h2>{stats.contrast.title}</h2>}</header><div>
       {stats.contrast ? <QuarterContrast data={stats.contrast}/> : <p className="stream-meta">{wait || "이 날짜의 통계 분석이 아직 없습니다."}</p>}
       <div className="analysis-actions">{stats.outlook && <button disabled={!!preparing} onClick={() => reveal("stats-report")}>{preparing === "stats-report" ? "재해 통계 구성 중…" : "재해 통계 전망 보기"}</button>}<StatsGo/></div></div>
     </section>
     {stats.outlook && opened.includes("stats-report") && <FollowUp id="stats-report"><StepLabel number="2.1">재해 통계와 전망</StepLabel><OutlookReport data={stats.outlook}/></FollowUp>}
-    <WeeklyChecklist total={items.length} checklist={live ? { items: [] } : weeklyChecklistSample}/>
-    {status === "ok" && <FollowUp id="daily-report"><StepLabel number="3.1">데일리 상세 분석</StepLabel><div className="agent-briefing restored-daily">{wait ? <p className="stream-meta" style={{ margin: "16px 0" }}>{wait}</p> : <AxIssueBody mode="daily" summary={summary}/>}</div></FollowUp>}
+    <WeeklyChecklist total={live ? summary.total ?? items.length : items.length} checklist={live ? accidents[caseIndex % (accidents.length || 1)]?.checklist || { items: [] } : weeklyChecklistSample}/>
+    </>}
+    {status === "ok" && <FollowUp id="daily-report"><StepLabel number={noAccident ? 3 : "3.1"}>{noAccident ? "오늘 소식" : "데일리 상세 분석"}</StepLabel><div className="agent-briefing restored-daily">{wait ? <p className="stream-meta" style={{ margin: "16px 0" }}>{wait}</p> : <AxIssueBody mode="daily" summary={summary}/>}</div></FollowUp>}
     </div>
     <PdfDownload timeline={timeline} date={date} team={team} ready={status === "ok"}/>
     </ScrollIndex></div>
