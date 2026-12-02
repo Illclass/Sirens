@@ -327,6 +327,8 @@ export function initSubscriptions() {
         }
         state.page = showArticleAnalysis ? "news" : d.contentGo;
         render();
+        // 새 화면은 항상 맨 위에서 시작한다(이전 화면에서 내려간 위치가 남지 않게).
+        window.scrollTo({ top: 0, behavior: "instant" });
         if (showArticleAnalysis)
           el("article-analysis-heading")?.focus({
             preventScroll: true,
