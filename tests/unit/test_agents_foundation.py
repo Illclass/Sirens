@@ -7,7 +7,7 @@ from unittest.mock import MagicMock
 from openai import LengthFinishReasonError
 from pydantic import BaseModel
 
-from app.agents.evidence import CitationError, Evidence, Trace, check_citations
+from app.agents.evidence import Evidence, Trace
 from app.agents.law_tools import law_search_tool
 from app.agents.llm import AgentModelError, completion_options, parse_structured
 from app.agents.loop import Limits, Plan, llm_planner, run_research
@@ -43,9 +43,7 @@ def parsed(value):
 
 
 def cited_writer(state):
-    ids = list(state["trace"].evidence)
-    check_citations(state["trace"], ids)
-    return {"cited": ids}
+    return {"cited": list(state["trace"].evidence)}
 
 
 class LawToolTests(unittest.TestCase):
@@ -130,10 +128,6 @@ class TraceTests(unittest.TestCase):
 
         self.assertEqual(list(trace.evidence), ["law:1"])
         self.assertEqual([c.evidence_ids for c in trace.calls], [["law:1"], ["law:1"]])
-        check_citations(trace, ["law:1"])
-
-        with self.assertRaisesRegex(CitationError, "law:9"):
-            check_citations(trace, ["law:1", "law:9"])
 
 
 class ResearchLoopTests(unittest.TestCase):

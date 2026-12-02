@@ -1,12 +1,11 @@
 import unittest
 from datetime import date
 from html import escape
-from unittest.mock import MagicMock
 
-from app.reports.drafting import generate_daily_reports
-from app.reports.home_summary import briefing_items, home_summary, load_home_summary
+from app.reports.daily.drafting import generate_daily_reports
+from app.reports.home.summary import briefing_items, home_summary
 from app.reports.render import render_index
-from app.reports.store import build_paragraphs, unassigned_paragraphs
+from app.reports.daily.store import build_paragraphs, unassigned_paragraphs
 from tests.unit.test_report_drafting import ENTRY, INCIDENT, evidence_payload, model_client
 from tests.unit.test_report_sections import shared_bundle
 
@@ -125,14 +124,11 @@ class HomeSummaryTests(unittest.TestCase):
         self.assertLessEqual(len(summary), 120)
 
     def test_missing_daily_report_is_preparing(self):
-        connection = MagicMock()
-        connection.execute.return_value.fetchone.return_value = None
-        result = load_home_summary(connection, date(2026, 11, 29))
+        result = home_summary(date(2026, 11, 29), None)
 
         self.assertEqual((result["status"], result["report_id"], result["issues"]), ("preparing", None, []))
         self.assertEqual((result["date"], result["target_date"]), ("2026-11-29", "2026-11-28"))
         self.assertEqual([section["count"] for section in result["counts"]], [0, 0, 0, 0])
-        self.assertEqual(connection.execute.call_args.args[1], (date(2026, 11, 29),))
 
 
 if __name__ == "__main__":

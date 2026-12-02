@@ -1,6 +1,6 @@
 import unittest
 
-from app.reports.home_sections import GeneratedSections, section_sources, short_place, validate_sections
+from app.reports.home.sections import GeneratedSections, section_sources, short_place, validate_sections
 
 
 class HomeSectionTests(unittest.TestCase):
@@ -57,7 +57,7 @@ class HomeSectionTests(unittest.TestCase):
         self.assertEqual(len(section_sources(evidence, "2026-11-09")[0]["items"]), 2)
 
     def test_short_press_years_count_as_four_digit_years(self):
-        from app.reports.drafting import source_numbers
+        from app.reports.daily.drafting import source_numbers
 
         numbers = source_numbers("한파 안전 대책기간(’26.11.15.~’27.3.15.) 운영")
         self.assertTrue({"2026", "2027", "11", "15", "3"} <= numbers)

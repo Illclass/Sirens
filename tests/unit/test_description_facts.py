@@ -2,10 +2,7 @@
 import unittest
 from unittest.mock import Mock, patch
 
-from app.ocr.validation import (
-    DescriptionFacts, FactBatch, FactItem, QuotedValue, extract_facts_batch,
-    facts_key, validated_facts,
-)
+from app.ocr.validation import DescriptionFacts, QuotedValue, validated_facts
 from app.ocr.structure import GroundedSirenData, structure_ocr
 
 
@@ -32,21 +29,6 @@ class DescriptionFactsTests(unittest.TestCase):
     def test_ambiguous_or_unmentioned_objects_remain_null(self):
         empty = facts(region=None, cause=None, quote=None)
         self.assertEqual(validated_facts("작업 중 떨어져 사망", empty), {"지역": None, "기인물": None})
-
-    def test_batch_key_mismatch_and_duplicate_keys_are_rejected(self):
-        key = facts_key(TEXT)
-        item = FactItem(key="0", **facts().model_dump())
-        client = Mock()
-        response = client.chat.completions.parse.return_value
-        response.choices = [Mock(message=Mock(parsed=FactBatch(items=[item])))]
-        result = extract_facts_batch({key: TEXT}, client)
-        self.assertEqual(result[key]["values"]["기인물"], "사다리")
-        response.choices[0].message.parsed = FactBatch(items=[item, item])
-        with self.assertRaises(ValueError):
-            extract_facts_batch({key: TEXT}, client)
-        response.choices[0].message.parsed = FactBatch(items=[])
-        with self.assertRaises(ValueError):
-            extract_facts_batch({key: TEXT}, client)
 
     def test_new_structure_uses_same_call_and_does_not_save_evidence_fields(self):
         parsed = GroundedSirenData(
@@ -112,11 +94,8 @@ class DescriptionFactsTests(unittest.TestCase):
 
     def test_other_records_quote_cannot_fill_this_record(self):
         other = "전남 여수시에서 지게차가 전도되어 깔려 사망."
-        item = FactItem(key="0", **facts(region="전남 여수시", cause="지게차", quote=other).model_dump())
-        client = Mock()
-        client.chat.completions.parse.return_value.choices = [Mock(message=Mock(parsed=FactBatch(items=[item])))]
-        values = extract_facts_batch({"hash-for-this-record": TEXT}, client)
-        self.assertEqual(values["hash-for-this-record"]["values"], {"지역": "경기 고양시", "기인물": None})
+        self.assertEqual(validated_facts(TEXT, facts(region="전남 여수시", cause="지게차", quote=other)),
+                         {"지역": "경기 고양시", "기인물": None})
 
     def test_abbreviated_location_keeps_printed_name_without_expansion(self):
         text = "경기 김포 소재 사업장에서 사고 발생"

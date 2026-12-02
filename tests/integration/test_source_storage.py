@@ -33,9 +33,9 @@ from app.db.sirens.transform import transform_siren
 from app.paths import ENV_FILE, PROJECT_ROOT
 from app.news.discovery import AccidentNews
 from app.news.siren import SEOUL
-from app.reports.evidence import _read_standalone_sources
-from app.reports.similar_accidents import read_similar_accidents
-from app.reports.store import store_daily_report
+from app.reports.daily.evidence import _read_standalone_sources
+from app.reports.daily.similar_accidents import read_similar_accidents
+from app.reports.daily.store import store_daily_report
 from app.storage.s3_client import S3BucketSettings
 from scripts.moel.press import load, run
 from tests.unit.test_report_store import BUNDLE, PAYLOAD
@@ -256,7 +256,8 @@ class SourceStorageTests(unittest.TestCase):
 
         bundle = deepcopy(BUNDLE)
         payload = deepcopy(PAYLOAD)
-        bundle["period"] = {"as_of": "2026-11-11"}
+        # 실제 배치처럼 보고 대상일(전날)과 발행일을 함께 둡니다.
+        bundle["period"] = {"start": "2026-11-10", "end": "2026-11-10", "as_of": "2026-11-11"}
         chunk_id = str(uuid4())
 
         for record in payload["evidence"].values():
@@ -564,7 +565,9 @@ class SourceStorageTests(unittest.TestCase):
         self.assertIsNone(find_standalone_article(self.connection, {**siren, "region": "경기 평택시"}))
         with self.connection.transaction():
             source_id = self.connection.execute(
-                "INSERT INTO content(content_type,title,content_date) VALUES ('SIREN','사이렌',now()) RETURNING content_id",
+                # 공개 시각을 고정합니다(now()면 테스트를 돌리는 날짜에 따라 결과가 달라짐).
+                "INSERT INTO content(content_type,title,content_date) VALUES ('SIREN','사이렌','2026-11-27 09:00+09') "
+                "RETURNING content_id",
             ).fetchone()[0]
             self.connection.execute(
                 "INSERT INTO sirens(content_id, accident_date, published_date) VALUES (%s, %s, '2026-11-27')",

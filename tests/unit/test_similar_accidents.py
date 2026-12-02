@@ -1,6 +1,6 @@
 import unittest
 
-from app.reports.similar_accidents import _matching_work
+from app.reports.daily.similar_accidents import _matching_work
 
 
 def accident(description, accident_type="질식", cause_object=None):

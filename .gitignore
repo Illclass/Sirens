@@ -28,6 +28,9 @@ dist/
 # 과거 테스트와 JSON·DB 백업은 로컬 보관만 합니다.
 /archive/
 
+# 로컬 실행 결과(리포트 HTML·PDF·시안·샘플)는 커밋하지 않습니다.
+/output/
+
 # develop의 시스템·에디터·임시 파일 제외 규칙
 .AppleDouble
 .LSOverride

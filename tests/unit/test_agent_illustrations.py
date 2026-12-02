@@ -1,8 +1,8 @@
 """사고 그림 고르기(기인물 → 작업 단어 → 재해유형 → 일반)와 주소 만들기를 확인합니다."""
 import unittest
 
-from app.reports.agent_illustrations import (ILLUSTRATIONS, TYPE_DEFAULTS, choose_illustration, illustration_fields,
-                                             illustration_for, refresh_illustration)
+from app.reports.agent.illustrations import (ILLUSTRATIONS, TYPE_DEFAULTS, choose_illustration, illustration_fields,
+                                             refresh_illustration)
 
 BASE = "https://cdn.example.test/illustrations/"
 
@@ -37,8 +37,8 @@ class IllustrationTests(unittest.TestCase):
         self.assertEqual((item["code"], by), ("general", "general"))
 
     def test_url_needs_the_base_url(self):
-        self.assertIsNone(illustration_for(case(cause_object="사다리"), base_url=""))
-        value = illustration_for(case(cause_object="사다리", accident_type="떨어짐"), base_url=BASE)
+        self.assertIsNone(illustration_fields(case(cause_object="사다리"), base_url="")["illustration"])
+        value = illustration_fields(case(cause_object="사다리", accident_type="떨어짐"), base_url=BASE)["illustration"]
         self.assertEqual(value, {"code": "ladder", "name": "사다리 떨어짐", "url": BASE + "ladder-v1.webp",
                                  "matched_by": "cause_object"})
 

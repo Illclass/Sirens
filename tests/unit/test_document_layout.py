@@ -5,7 +5,7 @@ import unittest
 
 import pymupdf
 
-from app.documents.pdf.extract import extract_pdf
+from app.documents.pdf.extract import extract_page, open_pdf
 from app.documents.pdf.moel.press import PRESS_RELEASE
 
 
@@ -51,7 +51,8 @@ class DocumentLayoutTests(unittest.TestCase):
                 page = document.new_page()
                 page.insert_text((30, 45), "Source line")
                 document.save(source)
-            page = extract_pdf(source)["pages"][0]
+            with open_pdf(source) as opened:
+                page = extract_page(opened[0])
 
         self.assertEqual(page["blocks"][0]["lines"][0]["spans"][0]["text"], "Source line")
         self.assertNotIn("tables", page)

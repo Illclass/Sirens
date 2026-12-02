@@ -5,7 +5,7 @@ import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 
-from app.reports.drafting import generate_daily_reports
+from app.reports.daily.drafting import generate_daily_reports
 from app.reports.render import render_daily_report, render_index
 from scripts.reports import render_daily
 from tests.unit.test_report_drafting import ENTRY, evidence_payload, model_client

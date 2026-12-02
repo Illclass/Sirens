@@ -4,6 +4,8 @@
   .venv/bin/python -m scripts.agents.run incident --siren-id <사이렌 UUID> --output <새 JSON 경로>
   .venv/bin/python -m scripts.agents.run news --document-id <독립 사고 기사 문서 ID> --output <새 JSON 경로>
   .venv/bin/python -m scripts.agents.run law --document-id <문서 ID> --output <새 JSON 경로>
+  .venv/bin/python -m scripts.agents.run press --document-id <보도자료 문서 ID> --output <새 JSON 경로>
+  .venv/bin/python -m scripts.agents.run verdict --document-id <판결 기사 문서 ID> --output <새 JSON 경로>
 
 DB 세션을 읽기 전용으로 열고, 기존 파일은 덮어쓰지 않습니다.
 """
@@ -18,6 +20,7 @@ import psycopg
 from dotenv import load_dotenv
 from openai import OpenAIError
 
+from app.agents.document_impact import analyze_press_release, analyze_verdict
 from app.agents.incident import investigate_incident, investigate_news_incident
 from app.agents.law_impact import analyze_law_change
 from app.agents.llm import DEFAULT_MODEL, AgentModelError
@@ -33,8 +36,12 @@ def main(argv=None):
     news.add_argument("--document-id", type=int, required=True)
     law = commands.add_parser("law", help="법령·고시 개정 영향 분석")
     law.add_argument("--document-id", type=int, required=True)
+    press = commands.add_parser("press", help="고용노동부 보도자료 업무 영향 분석")
+    press.add_argument("--document-id", type=int, required=True)
+    verdict = commands.add_parser("verdict", help="판결 기사 업무 영향 분석")
+    verdict.add_argument("--document-id", type=int, required=True)
 
-    for command in (incident, news, law):
+    for command in (incident, news, law, press, verdict):
         command.add_argument("--output", type=Path, required=True, help="새 결과 JSON 경로(기존 파일은 덮어쓰지 않음)")
         command.add_argument("--model", default=DEFAULT_MODEL)
 
@@ -64,6 +71,10 @@ def main(argv=None):
                 result = investigate_incident(connection, str(args.siren_id), model=args.model)
             elif args.agent == "news":
                 result = investigate_news_incident(connection, args.document_id, model=args.model)
+            elif args.agent == "press":
+                result = analyze_press_release(connection, args.document_id, model=args.model)
+            elif args.agent == "verdict":
+                result = analyze_verdict(connection, args.document_id, model=args.model)
             else:
                 result = analyze_law_change(connection, args.document_id, model=args.model)
     except (psycopg.Error, OpenAIError, AgentModelError, ValueError) as error:

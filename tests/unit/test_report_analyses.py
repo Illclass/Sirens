@@ -8,17 +8,17 @@ from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 from app.agents.daily import analysis_targets, run_daily_analyses, run_domain_flows
-from app.reports.allocation import analysis_order, casualties
-from app.reports.analyses import add_impact_references, attach_analyses, compact_analysis
-from app.reports.drafting import generate_daily_reports
-from app.reports.evidence import load_routing
-from app.reports.pages import estimate_pages
+from app.reports.render.allocation import analysis_order, casualties
+from app.reports.daily.analyses import add_impact_references, attach_analyses, compact_analysis
+from app.reports.daily.drafting import generate_daily_reports
+from app.reports.daily.evidence import load_routing
+from app.reports.render.page_estimate import estimate_pages
 from app.agents.incident import _case_title
 from app.reports.render import PAGE_MARGIN, _render_domain, _statistics_lines, render_daily_report
-from app.reports.render_domain import _case_name, _source_name
+from app.reports.render.domain import _case_name, _source_name
 from scripts.reports.generate_daily import main as generate_daily
 from tests.unit.test_report_drafting import ENTRY, INCIDENT, evidence_payload, model_client
-from app.reports.render_domain import _ai_mark
+from app.reports.render.domain import _ai_mark
 
 MARK = {label: _ai_mark(label) for label in ("AI 제안", "AI 조사", "AI 분석")}
 

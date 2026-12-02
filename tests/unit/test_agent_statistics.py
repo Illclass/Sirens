@@ -2,7 +2,7 @@
 import unittest
 from datetime import date, datetime, timezone
 
-from app.reports.agent_statistics import build_statistics
+from app.reports.agent.statistics import build_statistics
 
 QUARTER_END = {1: (3, 31), 2: (6, 30), 3: (9, 30), 4: (12, 31)}
 COLLECTED = datetime(2026, 11, 22, tzinfo=timezone.utc)

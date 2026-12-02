@@ -9,11 +9,11 @@ from unittest.mock import MagicMock, patch
 import httpx
 from openai import APITimeoutError
 
-from app.reports import agent_briefing
-from app.reports.agent_briefing import (AGENT_FILE, CASES_KIND, OVERVIEW_KIND, agent_blocks, archive_note, archive_notes,
+from app.reports.agent import briefing as agent_briefing
+from app.reports.agent.briefing import (AGENT_FILE, CASES_KIND, OVERVIEW_KIND, agent_blocks, archive_note, archive_notes,
                                         build_agent_briefing, headline_highlight, overview_key, with_highlight)
-from app.reports.agent_weather import WEATHER_KIND
-from app.reports.store import store_daily_report
+from app.reports.agent.weather import WEATHER_KIND
+from app.reports.daily.store import store_daily_report
 from tests.unit.test_report_sections import shared_bundle
 
 AS_OF = date(2026, 11, 18)
@@ -343,7 +343,7 @@ class AgentBriefingTests(unittest.TestCase):
         self.assertEqual(archive_notes(reused, "2026-11-17"), [])
 
     def test_previous_blocks_are_read_one_per_kind_from_the_recent_window(self):
-        from app.reports.agent_briefing import LOOKBACK_DAYS, load_previous_blocks
+        from app.reports.agent.briefing import LOOKBACK_DAYS, load_previous_blocks
 
         connection = MagicMock()
         connection.execute.return_value.fetchall.return_value = [({"kind": CASES_KIND, "source_date": "2026-11-13"},)]

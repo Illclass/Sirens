@@ -2,7 +2,7 @@ import unittest
 from datetime import date, time
 from unittest.mock import MagicMock
 
-from app.reports.evidence import (
+from app.reports.daily.evidence import (
     _assign, _match_routes, _matched_standalone_news, _news_excerpt, _read_standalone_sources, _selection,
     _siren_signals, _support_for, load_routing,
 )
@@ -143,7 +143,7 @@ class ReportEvidenceTests(unittest.TestCase):
         self.assertEqual(_siren_signals(siren, news, self.rules, ["NEWS-SI"]), [])
 
     def test_signal_sentence_is_source_text_only_for_the_signalled_domain(self):
-        from app.reports.drafting import EvidenceRecord, _source_texts
+        from app.reports.daily.drafting import EvidenceRecord, _source_texts
 
         record = EvidenceRecord.model_validate({
             "feed": "KOSHA_SIRENS", "title": "추락", "selection": ["published_in_period"],

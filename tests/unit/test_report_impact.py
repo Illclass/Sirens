@@ -5,8 +5,8 @@ from unittest.mock import MagicMock
 
 from openai import APIConnectionError
 
-from app.reports.drafting import GeneratedBatch, generate_daily_reports
-from app.reports.impact import DomainImpact, ImpactBatch, ItemImpact, _valid_additions
+from app.reports.daily.drafting import GeneratedBatch, generate_daily_reports
+from app.reports.daily.ai_references import DomainImpact, ImpactBatch, ItemImpact, _valid_additions
 from app.reports.render import render_daily_report
 from tests.unit.test_report_drafting import ENTRY, INCIDENT, evidence_payload
 

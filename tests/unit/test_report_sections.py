@@ -1,7 +1,7 @@
 import unittest
 from unittest.mock import patch
 
-from app.reports.drafting import generate_daily_reports
+from app.reports.daily.drafting import generate_daily_reports
 from app.reports.render import check_siren_url_template, render_daily_report, render_index
 from tests.unit.test_report_drafting import ENTRY, INCIDENT, evidence_payload, model_client
 
