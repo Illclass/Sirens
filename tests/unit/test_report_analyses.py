@@ -293,7 +293,7 @@ class RenderTests(unittest.TestCase):
 
         markup = render_daily_report(bundle, "M6")
 
-        self.assertIn(f'<dt>개정 개요{MARK["AI 조사"]}</dt>', markup)
+        self.assertIn(f'<dt>분석{MARK["AI 조사"]}</dt>', markup)
         self.assertNotIn("<dt>조항별 의미</dt>", markup)
         self.assertIn('<ul class="report-changes">', markup)
         # 분야 영향은 별도 행 대신 확인·조치의 업무 영향·할 일로 나오고, 비교 근거·확인 못한 점은 싣지 않습니다.
@@ -416,16 +416,16 @@ class LawImpactInReportTests(unittest.TestCase):
                       issues=[{"text": "면제 인정 범위가 고시로 정해질 예정이다.", "evidence_ids": ["doc:1105"]}])
 
         markup = render_daily_report(bundle, "M6")
-        block = markup.split('<dt>개정 개요', 1)[1].split("<dt>근거</dt>", 1)[0]
-        block = '<dt>개정 개요' + block
+        block = markup.split('<dt>분석', 1)[1].split("<dt>근거</dt>", 1)[0]
+        block = '<dt>분석' + block
 
+        # 개정 영향은 '분석' 한 행에 작은 제목 없이 문단으로 잇습니다(이유 → 대상 → 제재 → 쟁점).
         labels = [re.sub(r"<[^>]+>", "", label) for label in re.findall(r"<dt>(.*?)</dt>", block)]
-        self.assertEqual(labels, ["개정 개요", "의무·제재", "검토할 점"])
-        # 합친 행 안에는 원래 갈래 이름이 작은 표지로 남습니다.
-        for label in ("개정 이유", "적용 대상", "시행·기한", "위반 시 제재", "검토 쟁점"):
-            self.assertIn(f'<span class="report-sub-label">{label}</span>', block)
-        # 새 의무는 '바뀐 내용'의 조항별 개정과 겹쳐 싣지 않습니다.
-        self.assertNotIn('<span class="report-sub-label">새 의무</span>', block)
+        self.assertEqual(labels, ["분석"])
+        self.assertNotIn('report-sub-label', block)
+        texts = ("중복 교육 부담을 줄이려는 개정이다.", "방사선·항만 교육 이수 근로자", "교육 미실시 시 과태료",
+                 "면제 인정 범위가 고시로 정해질 예정이다.")
+        self.assertEqual(sorted(texts, key=block.index), list(texts))
         # 조항별 현행·개정은 '바뀐 내용'에 두고, 개정 영향에는 조항별 실무 의미를 다시 싣지 않습니다.
         self.assertNotIn('일정 교육을 이수하면', block)
         self.assertNotIn('실무 의미', block)
@@ -543,10 +543,12 @@ class CaseNameTests(unittest.TestCase):
 
 
 class PressAnalysisRenderTests(unittest.TestCase):
-    def test_press_analysis_shows_findings_linked_accidents_and_this_domain_impact_only(self):
+    def test_press_analysis_is_paragraphs_and_this_domain_checks_only(self):
         bundle, _ = bundle_with({})
         result = {
             "summary": [{"text": "아워홈 합동 감독 결과", "evidence_ids": ["doc:7"]}],
+            "analysis": [{"text": "컨베이어 끼임 방지조치 미실시 등 14건이 적발됐다.", "evidence_ids": ["doc:7"]},
+                         {"text": "회전체 끼임은 실제 사망사고로 이어진 위험이다.", "evidence_ids": ["sirencount:a"]}],
             "findings": [{"text": "컨베이어 벨트 사이 끼임 방지조치 미실시", "evidence_ids": ["doc:7"]}],
             "applies_to": [], "dates": [],
             "linked_cases": [{"text": "최근 1년 공개 사이렌 중 '컨베이어'·'끼임' 사고 4건", "evidence_ids": ["sirencount:a"]}],
@@ -560,9 +562,11 @@ class PressAnalysisRenderTests(unittest.TestCase):
 
         markup = render_daily_report(bundle, "M6")
 
-        self.assertIn(f'<dt>발표 내용{MARK["AI 조사"]}</dt>', markup)
-        self.assertIn('<span class="report-sub-label">적발 항목</span>', markup)
-        self.assertIn("<dt>사고와 연결</dt>", markup)
-        self.assertIn("점검표의 비상정지 항목을 대조합니다", markup)
-        self.assertNotIn("다른 분야 할 일", markup)
-        self.assertNotIn("<dt>근거 조문</dt>", markup)
+        # 보도자료 분석은 '분석'(문단)과 '확인할 것' 두 행만, 작은 제목 없이 씁니다.
+        self.assertIn(f'<dt>분석{MARK["AI 조사"]}</dt><dd><p>컨베이어 끼임 방지조치 미실시 등 14건이 적발됐다.</p>'
+                      '<p>회전체 끼임은 실제 사망사고로 이어진 위험이다.</p><p>현장 점검 업무에서는 컨베이어 방호 점검 항목</p></dd>',
+                      markup)
+        self.assertIn("<dt>확인할 것</dt><dd>점검표의 비상정지 항목을 대조합니다</dd>", markup)
+        self.assertNotIn("다른 분야", markup)
+        for hidden in ("발표 내용", "사고와 연결", "근거 조문", "적발 항목"):
+            self.assertNotIn(hidden, markup)

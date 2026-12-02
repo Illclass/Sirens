@@ -43,7 +43,7 @@ PROMOTION = re.compile(r"기대(?:된다|한다|됩니다|합니다)|기여할|�
 # 발표 내용 칸에 붙인 당부입니다. 할 일은 domain_impacts의 action에만 씁니다.
 ADVICE = re.compile(r"(?:해야|살펴야|유의해야|확인해야|대조해야|점검해야|구분해야)\s*(?:한다|합니다|함)|"
                     r"(?:하도록|있도록|않도록)\s*(?:한다|합니다|유의)")
-FACT_FIELDS = ("summary", "findings", "applies_to", "dates", "linked_cases", "related_rules")
+FACT_FIELDS = ("summary", "analysis", "findings", "applies_to", "dates", "linked_cases", "related_rules")
 MATCH_WINDOW_DAYS = 365
 MAX_MATCHES = 3
 
@@ -72,6 +72,11 @@ subject.press_kind가 보도자료 종류다.
 WRITE_GOAL = """보도자료 업무 영향 분석을 쓴다. 보도자료 문장을 옮겨 적지 말고, 담당자가 "우리 사업장에서 무엇을 대조할지"를 알 수 있게 쓴다.
 subject.press_kind(보도자료 종류)에 맞는 칸만 쓰고, 근거가 없는 칸은 빈 배열로 둔다.
 - summary: 무엇을 발표했는지 1개(1~2문장). 누가·무엇을·언제를 숫자와 함께 쓴다.
+- analysis: 담당자가 화면에서 읽는 본문 분석 2~3문단(항목 하나가 한 문단, 문단마다 3~4문장). 보도자료 요약이 아니라 해석이다.
+  1문단: 무엇이 발표됐고 핵심이 무엇인지(적발 항목이나 핵심 조치를 숫자와 함께), 이 발표가 왜 나왔는지(배경·앞선 흐름).
+  2문단: 같은 위반·작업·위험이 실제 사망사고로 이어진 사례와 근거 조문을 이어, 이 내용이 현장에서 어떤 위험을 뜻하는지.
+  3문단(있을 때만): 앞서 리포트에서 다룬 같은 주제나 관련 지침과의 관계, 시행일·점검 기간처럼 일정이 업무에 주는 의미.
+  findings·applies_to 등 아래 칸과 같은 사실을 써도 되지만 문장을 그대로 옮기지 말고 의미로 엮는다. 당부·할 일은 쓰지 않는다.
 - findings: 감독·적발이면 적발된 위반 항목(무엇을 하지 않았는지, 몇 건인지), 그 밖이면 핵심 조치·기준 1~4개.
   보도자료 본문(press_document)이나 첨부(subject_chunk)를 인용한다. 감독·적발이 아니면 '적발'이라고 쓰지 않는다.
 - applies_to: 적용·점검 대상(업종·규모·작업·노동자 조건) 0~2개. 근거에 있는 범위로만 쓴다.
@@ -91,6 +96,7 @@ subject.press_kind(보도자료 종류)에 맞는 칸만 쓰고, 근거가 없�
 
 class PressImpactAnalysis(BaseModel):
     summary: list[Finding]
+    analysis: list[Finding]
     findings: list[Finding]
     applies_to: list[Finding]
     dates: list[Finding]
