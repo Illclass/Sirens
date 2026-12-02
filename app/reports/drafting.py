@@ -24,8 +24,6 @@ CASE_FEEDS = {"KOSHA_SIRENS", "MOEL_ACCIDENT_INVESTIGATION", *NEWS_FEEDS}
 SIREN_ACTIONS = {
     "M6": "현장 관리자에게 아래 항목을 전달하고, 해당 작업 전에 확인하도록 안내한다.",
 }
-INSPECTION_HEADING = re.compile(r"(?:주요\s*)?(?:위반\s*사항|지적\s*사항)(?:은|는|\s*[:：])?\s*(?=①)")
-INSPECTION_MARKERS = "①②③④⑤⑥⑦⑧⑨⑩⑪⑫⑬⑭⑮⑯⑰⑱⑲⑳"
 # 사이렌 사고 설명의 "'26년 11월 17일(화) 09:32경" 부분. 사고일은 코드가 따로 표시하므로 모델에는 보내지 않습니다.
 # M2 집계 수치: 건수·인원·금액·비율처럼 집계 대상과 함께 읽어야 하는 숫자입니다. 날짜·조문 번호는 해당하지 않습니다.
 STATISTIC = re.compile(r"\d[\d,.]*\s*(?:만|억|천)?\s*(?:건|명|개소|개사|곳|개|회|차례|원|%|퍼센트|배|톤)")
@@ -51,7 +49,7 @@ DRAFT_PROMPT = """안전보건 담당자에게 전달할 한국어 일일 리포
 
 [필드]
 - title: 사고 유형이나 문서의 핵심을 짧게 쓴다. 법령·정책 문서는 원문 제목의 문서 종류와 상태(입법예고, 행정예고, 공포 등)를 유지한다. 주 담당·참조 같은 배정 구분은 붙이지 않는다.
-- facts: 무엇이 일어났거나 바뀌었는지 쓴다. 사고는 원문의 지역(시·군·구)과 작업을 넣어 다른 사고와 구분한다. 법령·정책 문서는 바뀐 내용을 쓴다. 무엇이 어떻게 바뀌는지(현행과 개정안), 새로 생기거나 강화·완화되는 의무, 적용 대상(사업장·업종·작업), 원문에 있는 시행일을 쓰고 제·개정 이유는 한 구절로 줄인다. 판결 기사는 처벌 수준과 판결의 쟁점을 쓴다. inspection_findings가 있으면 facts와 fact_sources는 비운다(코드가 지적 목록을 붙인다).
+- facts: 무엇이 일어났거나 바뀌었는지 쓴다. 사고는 원문의 지역(시·군·구)과 작업을 넣어 다른 사고와 구분한다. 법령·정책 문서는 바뀐 내용을 쓴다. 무엇이 어떻게 바뀌는지(현행과 개정안), 새로 생기거나 강화·완화되는 의무, 적용 대상(사업장·업종·작업), 원문에 있는 시행일을 쓰고 제·개정 이유는 한 구절로 줄인다. 판결 기사는 처벌 수준과 판결의 쟁점을 쓴다.
 - news_fact: sources에 representative_news가 있을 때, 사이렌 설명에 더해 기사에서 확인된 사실을 한 문장으로 쓴다. 더할 내용이 없으면 빈 값으로 둔다. '보도에 따르면'은 코드가 붙인다. 이때 facts에는 사이렌 설명만 쓰고 기사의 수치나 결과를 섞지 않는다. 종합 기사라면 이 사고에 해당하는 대목만 쓴다.
 - details: detail_fields 순서대로 같은 개수의 문자열을 쓴다. 각 문자열은 해당 필드의 guide에 맞춰 이 항목의 원문 내용으로 쓰고 label은 쓰지 않는다. 필드끼리, 그리고 facts와 같은 내용을 반복하지 않는다. 공식 예방대책 문장을 그대로 나열하지 말고 이 분야가 그 대책을 어디에 어떻게 반영할지 쓴다. 감독 결과는 지적된 설비·항목을 사내 유사 설비의 점검 대상으로 연결하고, 감독받은 업체명은 쓰지 않는다.
 - fact_sources·action_sources: facts와 details를 각각 뒷받침하는 sources의 source_id를 1~5개 고른다.
@@ -285,42 +283,6 @@ def _source_texts(record, domain):
     return {key: " ".join(value.split())[:1800] for key, value in values.items() if value and value.strip()}
 
 
-def _inspection_findings(sources):
-    """감독 결과의 연속 번호 목록에서 설비와 지적 사항을 원문 그대로 가져옵니다."""
-
-    findings, source_key = [], None
-
-    for key, text in sources.items():
-        heading = INSPECTION_HEADING.search(text)
-
-        if not heading:
-            continue
-
-        # 자료가 중간에서 잘린 경우 끝을 확인할 수 있는 목록을 사용합니다.
-        end = re.search(r"(?<!\d)\.(?!\d)", text[heading.end():])
-
-        if not end:
-            continue
-
-        body = text[heading.end():heading.end() + end.start()]
-        parts = re.split(f"([{INSPECTION_MARKERS}])", body)
-        markers = "".join(parts[1::2])
-
-        if not markers or not INSPECTION_MARKERS.startswith(markers):
-            continue
-
-        lines = [
-            re.sub(r"\(\s*→.*?\)", "", part).strip(" ,·")
-            for part in parts[2::2]
-        ]
-        lines[-1] = re.sub(r"\s*등(?:이었(?:다|습니다)|이다|입니다|을 확인했다)?$", "", lines[-1]).strip()
-
-        if all(lines) and len(lines) > len(findings):
-            findings, source_key = lines, key
-
-    return findings, source_key
-
-
 def _citations(source_ids, sources, item_id=None, field="sources"):
     """모델이 고른 근거 번호를 원문 인용으로 바꿉니다. 번호는 서로 다른 1~5개여야 합니다."""
 
@@ -500,12 +462,8 @@ def _validate_entry(entry, item):
     """
 
     item_id = entry.item_id
-    findings = item.get("inspection_findings", [])
 
     if entry.decision == "omit":
-        if findings and item["section"] == "primary":
-            raise ReportDraftError(f"{item_id}번 주 담당 감독 결과에는 원문 지적 사항이 있습니다.")
-
         return None
 
     labels = [field["label"] for field in item["detail_fields"]]
@@ -515,7 +473,7 @@ def _validate_entry(entry, item):
         # 검토 후보를 모델이 빈칸으로 돌려주면 근거 없는 검토 문장을 만들지 않고 제외합니다.
         return None
 
-    if not entry.title.strip() or (not findings and not entry.facts.strip()):
+    if not entry.title.strip() or not entry.facts.strip():
         raise ReportDraftError(f"{item_id}번 모델 응답에 필요한 본문이 빠졌습니다.")
 
     if len(details) != len(labels) or not all(details):
@@ -542,12 +500,7 @@ def _validate_entry(entry, item):
     sources = item["sources"]
     facts = entry.facts
 
-    if findings:
-        findings_source = item["inspection_source"]
-        fact_citations = [{"source": findings_source, "quote": sources[findings_source]}]
-        facts = "\n".join(findings)
-    else:
-        fact_citations = _citations(entry.fact_sources, sources, item_id, "fact_sources")
+    fact_citations = _citations(entry.fact_sources, sources, item_id, "fact_sources")
 
     if "representative_news" in sources:
         # 사이렌 설명(facts)과 대표 기사(news_fact)를 따로 받아 코드가 '보도에 따르면'으로 잇습니다.
@@ -598,9 +551,6 @@ def _validate_entry(entry, item):
         # 숫자만 맞고 집계 대상이 달라지는 오류를 막기 위해 집계 수치가 있는 문장은 원문 표현과 대조합니다.
         # 시행일·조문 번호 같은 숫자는 아래의 일반 수치 검사(인용 원문에 있는 숫자인지)만 적용합니다.
         for field, text, citations in (*fields, ("title", entry.title, fact_citations)):
-            if field == "facts" and findings:
-                continue
-
             for clause in re.split(r"[\n;]+|(?<!\d)\.(?!\d)|\.(?=\s)", text):
                 clause = " ".join(clause.strip().split())
 
@@ -731,7 +681,7 @@ def _request_batch(client, model, inputs, config):
         model_inputs.append({
             # default_action은 원문 발췌로 대체할 때만 씁니다. 모델에 주면 원문 대신 그 문장을 옮겨 써서 보내지 않습니다.
             **{key: value for key, value in item.items()
-               if key not in ("evidence_id", "inspection_source", "default_action", "ai_impact", "fallback_title")},
+               if key not in ("evidence_id", "default_action", "ai_impact", "fallback_title")},
             # AI가 추가한 참조는 배정 이유를 함께 줘서 그 업무 관점으로 쓰게 합니다.
             **({"assignment_reason": f"{item['ai_impact']['task']}: {item['ai_impact']['reason']}"}
                if item.get("ai_impact") else {}),
@@ -920,22 +870,13 @@ def generate_daily_reports(payload, *, client=None, model=DEFAULT_MODEL, impact=
             for assignment in getattr(raw, section):
                 record = bundle.evidence[assignment.evidence_id]
                 sources = _source_texts(record, domain)
-                findings, findings_source = [], None
-
-                if (
-                    domain == "M2"
-                    and record.feed == "MOEL_PRESS"
-                    and any(word in (record.title or "") for word in ("감독", "점검"))
-                ):
-                    findings, findings_source = _inspection_findings(sources)
-
                 inputs.append({
                     **assignment.model_dump(), "domain": domain, "section": section, "feed": record.feed,
                     "item_id": len(inputs) + 1,
                     "tasks": domain_spec["tasks"], "guidance": domain_spec["writing_guidance"],
                     "perspective": domain_spec["perspective"],
                     "detail_fields": _detail_fields(config, domain_spec, record.feed),
-                    "sources": sources, "inspection_findings": findings, "inspection_source": findings_source,
+                    "sources": sources,
                     "fallback_title": _siren_title(record),
                 })
 
