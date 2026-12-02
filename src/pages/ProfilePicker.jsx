@@ -6,6 +6,7 @@ import { defaultTeam } from "../features/mail.js";
 import { state } from "../features/session";
 import { setAgentMode } from "../features/mode";
 import { render } from "../features/workspace";
+import { switchWorkspace } from "../features/workspaceTransition.js";
 import "./picker.css";
 
 // 로그인 직후 보는 화면 선택. 1안은 지금 화면, 2안은 AX 위험 브리핑 화면, 3안은 준비 중.
@@ -104,8 +105,7 @@ function choose(choice) {
   }
   state.pickerNotice = "";
   setAgentMode(choice.id === "ax");
-  state.page = choice.id === "ax" ? "ax" : "home";
-  render();
+  switchWorkspace(choice.id === "ax" ? "ax" : "home", { fromPicker: true });
 }
 
 export default function ProfilePicker() {
