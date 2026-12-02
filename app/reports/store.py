@@ -29,8 +29,8 @@ def analysis_summary(analysis):
                 "similar": [item["case"] for item in result.get("similar_cases", [])],
                 "trends": texts("trends"), "history": texts("history")}
 
-    if analysis["kind"] == "press":
-        return {"kind": "press", "findings": texts("findings"), "applies_to": texts("applies_to"),
+    if analysis["kind"] in ("press", "verdict"):
+        return {"kind": analysis["kind"], "findings": texts("findings"), "applies_to": texts("applies_to"),
                 "linked": texts("linked_cases"), "dates": texts("dates")}
 
     return {"kind": "law", "background": texts("background"),

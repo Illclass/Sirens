@@ -15,7 +15,7 @@ from app.agents.history import domain_flow
 from app.agents.incident import investigate_incident, investigate_news_incident
 from app.agents.law_impact import LAW_FEEDS, analyze_law_change
 from app.agents.llm import DEFAULT_MODEL, AgentModelError, make_client
-from app.agents.press_impact import PRESS_FEEDS, analyze_press_release
+from app.agents.press_impact import PRESS_FEEDS, VERDICT_FEED, analyze_press_release, analyze_verdict
 from app.reports.evidence import NEWS_FEEDS
 
 
@@ -25,7 +25,7 @@ ANALYZED_SECTIONS = ("primary", "references")
 
 def analysis_targets(payload):
     """분석할 근거 ID 목록. 본문(주 담당·참조)에 배정된 사이렌, 사이렌에 없는 독립 사고 기사, 법령·고시 개정 문서,
-    고용노동부 보도자료를 한 번씩, 배정 순서대로 고릅니다."""
+    고용노동부 보도자료, 판결 기사를 한 번씩, 배정 순서대로 고릅니다."""
 
     targets = []
 
@@ -35,7 +35,7 @@ def analysis_targets(payload):
                 key = assignment["evidence_id"]
                 record = payload["evidence"][key]
 
-                if key not in targets and record["feed"] in ("KOSHA_SIRENS", *NEWS_FEEDS, *LAW_FEEDS, *PRESS_FEEDS):
+                if key not in targets and record["feed"] in ("KOSHA_SIRENS", *NEWS_FEEDS, *LAW_FEEDS, *PRESS_FEEDS, VERDICT_FEED):
                     targets.append(key)
 
     return targets
@@ -60,6 +60,8 @@ def _run_one(key, record, database_url, model, runners, as_of):
             output = runners["news"](connection, int(key.removeprefix("document:")), model=model, as_of=as_of)
         elif record["feed"] in PRESS_FEEDS:
             output = runners["press"](connection, int(key.removeprefix("document:")), model=model, as_of=as_of)
+        elif record["feed"] == VERDICT_FEED:
+            output = runners["verdict"](connection, int(key.removeprefix("document:")), model=model, as_of=as_of)
         else:
             output = runners["law"](connection, int(key.removeprefix("document:")), model=model, as_of=as_of)
 
@@ -93,7 +95,7 @@ def run_daily_analyses(payload, *, database_url, model=DEFAULT_MODEL, workers=3,
     """일일 근거의 대상 항목마다 에이전트를 실행합니다.
 
     입력: payload(collect_evidence 일일 근거), database_url, model, workers(동시 실행 수), limit(최대 대상 수),
-          runners({"incident", "news", "law", "press"} 실행 함수, 테스트 대체용)
+          runners({"incident", "news", "law", "press", "verdict"} 실행 함수, 테스트 대체용)
     출력: {"model", "period", "targets", "analyses": {근거 ID: 에이전트 결과}, "errors": {근거 ID: 사유},
            "insights": {분야: 최근 동향}, "insight_errors": {분야: 사유}}
     flows=False이면 분야별 최근 동향을 만들지 않습니다.
@@ -101,7 +103,7 @@ def run_daily_analyses(payload, *, database_url, model=DEFAULT_MODEL, workers=3,
     """
 
     runners = {"incident": investigate_incident, "news": investigate_news_incident, "law": analyze_law_change,
-               "press": analyze_press_release, **(runners or {})}
+               "press": analyze_press_release, "verdict": analyze_verdict, **(runners or {})}
     targets = analysis_targets(payload)[:limit]
     analyses, errors = {}, {}
     raw_date = payload["period"].get("as_of")

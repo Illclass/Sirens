@@ -85,6 +85,25 @@ class TargetTests(unittest.TestCase):
         # 검토 후보(document:8)는 담당이 확정되지 않아 분석하지 않습니다.
         self.assertEqual(analysis_targets(payload()), [INCIDENT, LAW, "document:7"])
 
+    def test_verdict_article_goes_to_the_verdict_agent_and_attaches_as_verdict(self):
+        data = payload()
+        data["evidence"]["document:3810"] = {"feed": "NEWS_VERDICT", "document_id": 3810, "title": "판결"}
+        data["reports"]["M1"] = {"primary": [{"evidence_id": "document:3810"}], "references": [], "review": [],
+                                 "deadline_reminders": []}
+        verdict = {"agent": "verdict_impact", "model": "m", "subject": {"document_id": 3810, "press_kind": "판결"},
+                   "analysis": {"analysis": []}, "dropped": [], "trace": {"evidence": []}}
+        runners = {"incident": MagicMock(return_value=incident_output()), "law": MagicMock(return_value=law_output()),
+                   "press": MagicMock(return_value={"agent": "press_impact", "subject": {"document_id": 7}}),
+                   "verdict": MagicMock(return_value=verdict)}
+
+        self.assertIn("document:3810", analysis_targets(data))
+
+        with patch("app.agents.daily._connect", return_value=MagicMock()):
+            result = run_daily_analyses(data, database_url="postgresql://example.test/db", runners=runners, flows=False)
+
+        self.assertEqual(runners["verdict"].call_args.args[1], 3810)
+        self.assertEqual(compact_analysis(result["analyses"]["document:3810"])["kind"], "verdict")
+
     def test_press_release_goes_to_the_press_agent_and_attaches_as_press(self):
         press = {"agent": "press_impact", "model": "gpt-test", "subject": {"document_id": 7, "press_kind": "감독·적발"},
                  "analysis": {"findings": [{"text": "컨베이어 끼임 방지조치 미실시", "evidence_ids": ["doc:7"]}]},

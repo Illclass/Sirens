@@ -17,6 +17,10 @@ class GovernmentBudgetRoutingTests(unittest.TestCase):
         self.assertEqual(routes("2027년 산업안전보건 예산 집행 지침 개정"), ["LAW-BU"])
         self.assertEqual(routes("산업안전보건관리비 계상 기준 개정안"), ["LAW-BU"])
 
+    def test_safety_disclosure_guide_gets_a_primary_owner(self):
+        # 안전보건 현황 공시는 사업주 공시 의무라 검토 힌트가 아니라 ESG·리스크관리(M1 주 담당)로 배정합니다.
+        self.assertEqual(routes("「안전보건 현황 공시 가이드(안)」 행정예고"), ["ESG-RM"])
+
 
 class StatisticWordingTests(unittest.TestCase):
     QUOTE = [{"quote": "산재보험 적용 대상자 중 월평균보수가 300만 원 미만인 저소득 노동자(유족)가 지원대상이다. "

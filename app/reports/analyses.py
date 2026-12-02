@@ -18,7 +18,7 @@ def _subject_matches(key, record, output):
 
         return record.get("feed") == "KOSHA_SIRENS" and key == f"siren:{subject.get('siren_id')}"
 
-    if output.get("agent") in ("law_impact", "press_impact"):
+    if output.get("agent") in ("law_impact", "press_impact", "verdict_impact"):
         return key == f"document:{subject.get('document_id')}"
 
     return False
@@ -44,14 +44,14 @@ def compact_analysis(output):
 
     incident = output["agent"] == "incident_investigation"
     result = output["briefing"] if incident else output["analysis"]
-    kind = "incident" if incident else "press" if output["agent"] == "press_impact" else "law"
+    kind = "incident" if incident else {"press_impact": "press", "verdict_impact": "verdict"}.get(output["agent"], "law")
     compact = {
         "kind": kind, "model": output.get("model"), "result": result,
         "sources": _cited_sources(result, output["trace"]["evidence"]),
         "dropped": len(output.get("dropped", [])), "stop_reason": output.get("stop_reason"),
     }
 
-    if kind == "press":
+    if kind in ("press", "verdict"):
         compact["press_kind"] = (output.get("subject") or {}).get("press_kind")
     elif not incident:
         compact["comparison_basis"] = output.get("comparison_basis")

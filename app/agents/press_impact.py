@@ -35,8 +35,10 @@ PRESS_KINDS = (
     ("지침·안내", r"지침|안내|가이드|매뉴얼|고시"),
     ("통계", r"통계|현황|동향"),
 )
-SUBJECT_KINDS = {"press_document", "subject_chunk"}
-CASE_KINDS = {"siren_match", "siren_count", "investigation_case"}
+SUBJECT_KINDS = {"press_document", "subject_chunk", "verdict_document", "verdict_record"}
+CASE_KINDS = {"siren_match", "siren_count", "investigation_case", "verdict_history", "verdict_record"}
+# 판결 기사(뉴스 중 판결 메타데이터가 있는 것)는 근거에서 이 피드 이름으로 들어옵니다.
+VERDICT_FEED = "NEWS_VERDICT"
 RULE_KINDS = {"law_article", "document_chunk:statute"}
 # 보도자료 홍보 문구를 옮긴 문장입니다. 담당자에게 새 정보가 아닙니다.
 PROMOTION = re.compile(r"기대(?:된다|한다|됩니다|합니다)|기여할|밝혔다|강조했다|당부했다|말했다|계획이다|방침이다")
@@ -209,7 +211,7 @@ def _press_check(domains, kind):
         if field in ("summary", "findings") and not kinds & SUBJECT_KINDS:
             return "발표 내용은 보도자료 본문이나 첨부 근거를 인용해야 합니다."
 
-        if field == "findings" and kind != "감독·적발" and "적발" in text:
+        if field == "findings" and kind not in ("감독·적발", "판결") and "적발" in text:
             return "감독 결과 보도자료가 아닙니다. '적발'이 아니라 핵심 조치·기준으로 쓰세요."
 
         if field == "linked_cases" and not kinds & CASE_KINDS:
@@ -258,6 +260,173 @@ def analyze_press_release(connection, document_id, *, client=None, model=DEFAULT
     analysis, dropped = state["result"]
     return {
         "agent": "press_impact", "model": model,
+        "subject": {key: value for key, value in subject.items() if key != "company_domains"},
+        "analysis": analysis.model_dump(), "dropped": dropped,
+        "stop_reason": state.get("stop_reason"), "assessments": state.get("assessments", []),
+        "trace": {"calls": [call.model_dump() for call in state["trace"].calls],
+                  "evidence": [item.model_dump() for item in state["trace"].evidence.values()]},
+    }
+
+
+# ---- 판결 기사 ----------------------------------------------------------------------------------------------------
+# 같은 프로필(조사 루프·도구·검사·결과 칸)을 판결 기사에도 씁니다. 형량만 옮기지 않고 무엇이 유죄·무죄를 갈랐는지,
+# 같은 혐의 판결의 흐름과 비교해 이 판결이 경영책임자 의무 이행에 무엇을 뜻하는지를 씁니다.
+VERDICT_KIND = "판결"
+VERDICT_WINDOW_DAYS = 365
+VERDICT_OUTCOMES = (("무죄", r"무죄"), ("집행유예", r"집행유예"), ("실형", r"징역|금고"), ("벌금", r"벌금"))
+
+VERDICT_PLAN_GOAL = """이 판결 기사(subject)가 회사의 경영책임자·안전보건 담당자에게 무엇을 뜻하는지 판단할 만큼 조사한다.
+근거의 verdict_record에 법원·심급·혐의·피고인별 형량·원래 사고가 정리돼 있다.
+- 판결 본문(read_subject_document)에서 유죄·무죄를 가른 쟁점(경영책임자가 무엇을 하지 않았다고 봤는지, 안전보건관리체계
+  구축·이행 의무 중 어떤 항목이 문제였는지, 예견 가능성·인과관계 판단)을 찾는다(예: "안전보건관리체계", "위험성평가", "무죄").
+- 적용 조문(중대재해처벌법 제4조·제6조, 같은 법 시행령 제4조, 산업안전보건법 조문)은 search_law_articles로 확인한다.
+- 같은 혐의 판결의 흐름은 compare_verdicts(혐의 단어 예: 중대재해처벌법)로 본다(최근 1년 판결 수와 형량 구분, 코드 집계).
+- 원래 사고와 같은 작업·설비의 사고가 최근에도 있었는지는 find_violation_accidents로 볼 수 있다."""
+VERDICT_WRITE_GOAL = """판결 업무 영향 분석을 쓴다. 형량을 옮겨 적는 데서 멈추지 말고, 무엇이 유죄·무죄를 갈랐고 그것이 회사의
+경영책임자 의무 이행에 무엇을 뜻하는지 쓴다. 근거가 없는 칸은 빈 배열로 둔다.
+- summary: 어느 회사의 어떤 사고에 대한 몇 심 판결인지와 핵심 형량 1개(1~2문장). 피고인이 여럿이면 경영책임자와 법인만 쓴다.
+- analysis: 담당자가 화면에서 읽는 본문 분석 2~3문단(항목 하나가 한 문단, 문단마다 3~4문장).
+  1문단: 어떤 사고(작업·피해)였고 법원이 무엇을 근거로 유죄·무죄를 판단했는지(지켜지지 않은 의무, 쟁점).
+  2문단: 같은 혐의 판결 흐름(compare_verdicts의 건수·형량 구분)과 비교해 이 판결이 어떤 위치인지(예: 무죄가 뒤집힌 항소심,
+  드문 실형), 적용 조문이 정한 의무와 이어서.
+  3문단(있을 때만): 원래 사고와 같은 작업·설비 사고가 최근에도 있었는지, 회사 의무 이행 증적에 주는 의미.
+  당부·할 일은 쓰지 않는다. 앞 문단의 뜻을 받아 다음 문단을 이어 하나의 글로 읽히게 쓴다.
+- findings: 판결 쟁점 1~3개(무엇을 이행하지 않았다고 봤는지, 무죄면 무엇이 인정됐는지). 판결 본문을 인용한다.
+- applies_to: 피고인·혐의 0~2개(경영책임자·법인 중심).
+- dates: 선고일 0~1개.
+- linked_cases: 원래 사고, 같은 혐의 판결 흐름, 같은 작업 최근 사고 0~2개(verdict_history·사이렌 근거 필수).
+- related_rules: 적용 조문 0~2개. 법령 조문 근거를 인용한다.
+- domain_impacts: company_domains 중 업무가 실제로 달라지는 분야만(경영책임자 의무 이행 점검·경영진 보고는 M1). domain은 코드,
+  task는 그 분야 tasks 중 하나 그대로, impact에 그 분야 업무에서 무엇을 다시 봐야 하는지, action에 어떤 증적·기록을 무엇과
+  대조하는지 쓴다(예: 안전보건관리체계 이행 점검표의 반기 점검 기록, 위험성평가 결과 보고 기록). 사내 현황을 단정하지 않는다.
+- '~라고 밝혔다', '~고 말했다' 같은 기사 문구와 발언 인용은 쓰지 않는다. 사실 칸에는 '~해야 한다' 같은 당부를 쓰지 않는다.
+- 문장은 '~다'로 끝낸다."""
+
+
+def _verdict_text(verdict):
+    """판결 메타데이터를 근거 문장으로 펼칩니다(코드 정리, 모델 없음)."""
+
+    lines = [" · ".join(filter(None, (verdict.get("court"), verdict.get("stage"), verdict.get("company")))),
+             "혐의: " + ", ".join(verdict.get("charges") or []) if verdict.get("charges") else "",
+             "선고일: " + verdict["decision_date"] if verdict.get("decision_date") else ""]
+    lines += [f"{item.get('role')}: {item.get('outcome')}" for item in verdict.get("defendants") or [] if item.get("outcome")]
+    lines += ["원래 사고: " + " ".join(filter(None, (item.get("accident_month"), item.get("province"), item.get("municipality"),
+                                                   item.get("kind"), item.get("casualties"))))
+              for item in verdict.get("accidents") or [] if any(item.values())]
+    return "\n".join(line for line in lines if line)
+
+
+def load_verdict_document(connection, document_id):
+    """판결 기사 한 건(판결 메타데이터가 있는 뉴스)을 조사 대상과 시작 근거로 읽습니다. 출력: (subject, seed)"""
+
+    row = connection.execute(
+        """
+        SELECT d.document_id, d.title, d.source_url, d.published_date, d.body_text, d.metadata->'verdict_news'
+        FROM public.source_document d WHERE d.document_id = %s
+        """,
+        (document_id,),
+    ).fetchone()
+
+    if row is None:
+        raise ValueError(f"문서를 찾을 수 없습니다: {document_id}")
+
+    document_id, title, url, published, body, verdict = row
+
+    if not verdict:
+        raise ValueError(f"판결 기사가 아닙니다: {document_id}")
+
+    seed = [Evidence(evidence_id=f"doc:{document_id}", kind="verdict_document", title=f"{title} · 판결 기사 본문",
+                     text=clip(body or title or "", 3000), source_url=url, metadata={"published_date": _date(published)}),
+            Evidence(evidence_id=f"verdict:{document_id}", kind="verdict_record", title=f"{title} · 판결 정리(코드)",
+                     text=_verdict_text(verdict), source_url=url,
+                     metadata={"stage": verdict.get("stage"), "company": verdict.get("company")})]
+    subject = {"document_id": document_id, "feed": VERDICT_FEED, "title": title, "published_date": _date(published),
+               "source_url": url, "press_kind": VERDICT_KIND, "company": verdict.get("company"),
+               "stage": verdict.get("stage"), "charges": verdict.get("charges") or []}
+    return subject, seed
+
+
+class VerdictCompareArguments(BaseModel):
+    charge: str = Field(min_length=2, max_length=30, description="혐의 단어(예: 중대재해처벌법, 업무상과실치사)")
+
+
+def _outcome(text):
+    return next((name for name, pattern in VERDICT_OUTCOMES if re.search(pattern, text or "")), None)
+
+
+def verdict_history_tool():
+    """같은 혐의의 최근 1년 판결을 코드로 셉니다: 판결 수, 경영책임자(대표)·법인 형량 구분, 최근 사례 3건."""
+
+    def run(arguments, context):
+        until = context.cutoff_date() or date.today()
+        rows = context.connection.execute(
+            """
+            SELECT d.document_id, d.title, d.source_url, d.metadata->'verdict_news'
+            FROM public.source_document d
+            WHERE d.metadata ? 'verdict_news' AND d.published_date >= %s AND d.published_date <= %s
+              AND d.document_id <> %s
+              AND EXISTS (SELECT 1 FROM jsonb_array_elements_text(d.metadata->'verdict_news'->'charges') c
+                          WHERE strpos(c, %s) > 0)
+            ORDER BY d.published_date DESC, d.document_id
+            """,
+            (until - timedelta(days=VERDICT_WINDOW_DAYS), until, context.extra.get("subject_document_id") or 0,
+             arguments.charge),
+        ).fetchall()
+        leaders = {}
+
+        for _, _, _, verdict in rows:
+            for item in verdict.get("defendants") or []:
+                if re.search(r"대표|경영책임자|사장|회장", item.get("role") or "") and (kind := _outcome(item.get("outcome"))):
+                    leaders[kind] = leaders.get(kind, 0) + 1
+
+        summary = ", ".join(f"{name} {leaders[name]}명" for name, _ in VERDICT_OUTCOMES if leaders.get(name))
+        found = [Evidence(
+            evidence_id=f"verdicts:{arguments.charge}", kind="verdict_history",
+            title=f"최근 1년 '{arguments.charge}' 판결(코드 집계)",
+            text=f"최근 1년 판결 기사 중 '{arguments.charge}' 혐의 판결 {len(rows)}건" +
+                 (f". 대표·경영책임자 형량: {summary}" if summary else ""),
+            metadata={"count": len(rows), "leaders": leaders})]
+
+        for document_id, title, url, verdict in rows[:MAX_MATCHES]:
+            found.append(Evidence(evidence_id=f"verdict:{document_id}", kind="verdict_history", title=title,
+                                  text=_verdict_text(verdict), source_url=url))
+
+        return found
+
+    return Tool("compare_verdicts", "같은 혐의(예: 중대재해처벌법)의 최근 1년 판결 수와 대표·경영책임자 형량 구분(무죄·집행유예·실형·벌금), "
+                                    "최근 판결 3건을 본다(코드 집계).", VerdictCompareArguments, run)
+
+
+def verdict_impact_toolbox(*, law_search=None, embed=embed_texts):
+    return ToolBox([
+        subject_document_tool(), verdict_history_tool(), violation_accidents_tool(),
+        law_search_tool(search=law_search, embed=embed), past_reports_tool(),
+    ])
+
+
+def analyze_verdict(connection, document_id, *, client=None, model=DEFAULT_MODEL,
+                    limits=Limits(max_steps=4, max_calls_per_step=4, max_calls=12),
+                    law_search=None, embed=embed_texts, routing=None, as_of=None):
+    """판결 기사 한 건의 업무 영향을 분석합니다. 출력 모양은 analyze_press_release와 같고 agent만 'verdict_impact'입니다."""
+
+    subject, seed = load_verdict_document(connection, document_id)
+    config = routing or load_routing()
+    domains = {code: {"name": spec["name"], "tasks": spec["tasks"]} for code, spec in config["domains"].items()}
+    subject = {**subject, "company_domains": domains}
+    context = ToolContext(connection=connection, as_of=as_of,
+                          extra={"subject": subject, "subject_document_id": document_id})
+
+    with nullcontext(client) if client else make_client(model) as active:
+        def writer(state):
+            return write_with_evidence(active, model, VERDICT_WRITE_GOAL, state, PressImpactAnalysis,
+                                       extra_check=_press_check(domains, VERDICT_KIND))
+
+        state = run_research(subject, planner=llm_planner(active, model, VERDICT_PLAN_GOAL), writer=writer,
+                             toolbox=verdict_impact_toolbox(law_search=law_search, embed=embed), context=context,
+                             limits=limits, seed=seed)
+    analysis, dropped = state["result"]
+    return {
+        "agent": "verdict_impact", "model": model,
         "subject": {key: value for key, value in subject.items() if key != "company_domains"},
         "analysis": analysis.model_dump(), "dropped": dropped,
         "stop_reason": state.get("stop_reason"), "assessments": state.get("assessments", []),

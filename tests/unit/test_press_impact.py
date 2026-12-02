@@ -4,7 +4,8 @@ from types import SimpleNamespace
 from unittest.mock import MagicMock
 
 from app.agents.law_impact import DomainImpact, Finding
-from app.agents.press_impact import _press_check, press_kind, violation_accidents_tool
+from app.agents.press_impact import (_press_check, _verdict_text, press_kind, verdict_history_tool,
+                                     violation_accidents_tool)
 from app.agents.tools import ToolContext
 
 
@@ -78,6 +79,49 @@ class PressAdviceTests(unittest.TestCase):
         impact = DomainImpact(domain="M6", task="현장 점검", impact="컨베이어 검사 상태", action="검사 대상 목록과 대조해야 한다",
                               evidence_ids=["doc:7"])
         self.assertIsNone(check("domain_impacts", impact, evidence))
+
+
+VERDICT = {"court": "전주지법 군산지원", "stage": "1심", "charges": ["중대재해처벌법", "산업안전보건법"], "company": "세아베스틸",
+           "decision_date": "2026-11-24",
+           "defendants": [{"role": "전 대표이사", "outcome": "징역 2년에 집행유예 3년"}, {"role": "법인", "outcome": "벌금 2억5000만 원"}],
+           "accidents": [{"kind": "끼임", "province": "전북", "municipality": "군산", "casualties": "노동자 1명 사망",
+                          "accident_date": None, "accident_month": "2022-09"},
+                         {"kind": None, "province": None, "municipality": None, "casualties": None,
+                          "accident_date": None, "accident_month": None}]}
+
+
+class VerdictTests(unittest.TestCase):
+    def test_verdict_record_lists_court_charges_defendants_and_the_original_accident(self):
+        text = _verdict_text(VERDICT)
+
+        self.assertEqual(text.splitlines(), [
+            "전주지법 군산지원 · 1심 · 세아베스틸", "혐의: 중대재해처벌법, 산업안전보건법", "선고일: 2026-11-24",
+            "전 대표이사: 징역 2년에 집행유예 3년", "법인: 벌금 2억5000만 원", "원래 사고: 2022-09 전북 군산 끼임 노동자 1명 사망"])
+
+    def test_compare_verdicts_counts_leader_outcomes_for_the_same_charge(self):
+        connection = MagicMock()
+        rows = [(1, "가", "u1", {**VERDICT, "defendants": [{"role": "대표", "outcome": "징역 1년에 집행유예 2년"}]}),
+                (2, "나", "u2", {**VERDICT, "defendants": [{"role": "전 대표이사", "outcome": "무죄"}]}),
+                (3, "다", "u3", {**VERDICT, "defendants": [{"role": "경영책임자", "outcome": "징역 1년"},
+                                                         {"role": "법인", "outcome": "벌금 1억 원"}]})]
+        connection.execute.return_value.fetchall.return_value = rows
+        tool = verdict_history_tool()
+        context = ToolContext(connection=connection, as_of=date(2026, 11, 27), extra={"subject": {}, "subject_document_id": 9})
+
+        found = tool.run(tool.arguments(charge="중대재해처벌법"), context)
+
+        self.assertEqual(found[0].text, "최근 1년 판결 기사 중 '중대재해처벌법' 혐의 판결 3건. 대표·경영책임자 형량: 무죄 1명, 집행유예 1명, 실형 1명")
+        self.assertEqual([item.evidence_id for item in found[1:]], ["verdict:1", "verdict:2", "verdict:3"])
+        # 지금 분석하는 판결 자신은 비교 대상에서 뺍니다.
+        self.assertEqual(connection.execute.call_args.args[1][2], 9)
+
+    def test_verdict_findings_may_name_violations_but_not_quote_reporters(self):
+        check = _press_check(DOMAINS, "판결")
+        evidence = trace(**{"doc:9": "verdict_document"})
+
+        self.assertIsNone(check("findings", Finding(text="법원은 위험성평가 절차를 마련하지 않은 점을 유죄 근거로 봤다.",
+                                                    evidence_ids=["doc:9"]), evidence))
+        self.assertIn("홍보 문구", check("summary", Finding(text="재판부는 이같이 밝혔다.", evidence_ids=["doc:9"]), evidence))
 
 
 if __name__ == "__main__":

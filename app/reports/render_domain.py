@@ -346,8 +346,8 @@ def _analysis_rows(analysis, domain, ai_tag, detail="standard", record=None, sim
             ]),
         ]
         merged_similar = bool(similar)
-    elif analysis["kind"] == "press":
-        # 보도자료 업무 영향: 작은 제목 없이 '분석'(문단)과 '확인할 것' 두 행만 둡니다. 적발 항목·대상·일정·조문 목록은
+    elif analysis["kind"] in ("press", "verdict"):
+        # 보도자료·판결 업무 영향: 작은 제목 없이 '분석'(문단)과 '확인할 것' 두 행만 둡니다. 적발 항목·대상·일정·조문 목록은
         # 분석 문단에 엮여 있고, 목록 자체는 reports.json·DB(analyses)에 남깁니다.
         impacts = [item for item in result.get("domain_impacts", []) if item["domain"] == domain]
         paragraphs = [escape(item["text"]) for item in result.get("analysis", [])] or \
