@@ -839,7 +839,7 @@ def _render_domain(bundle, domain, siren_url, details, compact_others):
     evidence = bundle["evidence"]
     period = bundle["period"]
     layout = _domain_layout(report, evidence, period["as_of"])
-    entries, anchors, deadlines = layout["entries"], layout["anchors"], layout["deadlines"]
+    entries, anchors = layout["entries"], layout["anchors"]
     bodies = {}
 
     for code, bucket in layout["buckets"].items():

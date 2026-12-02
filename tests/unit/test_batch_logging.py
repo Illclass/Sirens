@@ -16,7 +16,6 @@ from openai import APIStatusError
 from app.logging_config import (
     compact_daily_report_steps,
     compact_moel_summary,
-    compact_siren_summary,
     log_event,
     quiet_stdio,
     run_daily_report_batch,

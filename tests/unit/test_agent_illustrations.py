@@ -1,6 +1,5 @@
 """사고 그림 고르기(기인물 → 작업 단어 → 재해유형 → 일반)와 주소 만들기를 확인합니다."""
 import unittest
-from pathlib import Path
 
 from app.reports.agent_illustrations import (ILLUSTRATIONS, TYPE_DEFAULTS, choose_illustration, illustration_fields,
                                              illustration_for, refresh_illustration)
