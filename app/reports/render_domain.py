@@ -346,6 +346,22 @@ def _analysis_rows(analysis, domain, ai_tag, detail="standard", record=None, sim
             ]),
         ]
         merged_similar = bool(similar)
+    elif analysis["kind"] == "press":
+        # 보도자료 업무 영향: 발표 내용(적발 항목·핵심 조치, 대상, 일정), 같은 위반·작업 사고, 이 분야에서 대조할 것, 근거 조문.
+        def texts(key):
+            return [escape(item["text"]) for item in result.get(key, [])]
+
+        found = "적발 항목" if analysis.get("press_kind") == "감독·적발" else "핵심 조치"
+        impacts = [_lines(escape(item["task"]), ("영향", escape(item["impact"])), ("대조할 것", escape(item["action"])))
+                   for item in result.get("domain_impacts", []) if item["domain"] == domain]
+        rows = [
+            ("발표 내용", [_labeled(found, texts("findings")), _labeled("적용 대상", texts("applies_to")),
+                         _labeled("일정", texts("dates"))]),
+            ("사고와 연결", texts("linked_cases")),
+            ("내 업무 영향", impacts),
+            # 아래 '관련 법령'(연결 조문 링크)과 겹치지 않게 조문이 정한 내용은 '근거 조문'으로 둡니다.
+            ("근거 조문", texts("related_rules")),
+        ]
     else:
 
         def texts(key):

@@ -9,7 +9,7 @@ from unittest.mock import MagicMock, patch
 
 from app.agents.daily import analysis_targets, run_daily_analyses, run_domain_flows
 from app.reports.allocation import analysis_order, casualties
-from app.reports.analyses import add_impact_references, attach_analyses
+from app.reports.analyses import add_impact_references, attach_analyses, compact_analysis
 from app.reports.drafting import generate_daily_reports
 from app.reports.evidence import load_routing
 from app.reports.pages import estimate_pages
@@ -81,8 +81,26 @@ def bundle_with(analyses):
 
 
 class TargetTests(unittest.TestCase):
-    def test_only_assigned_sirens_and_law_changes_are_analyzed_once(self):
-        self.assertEqual(analysis_targets(payload()), [INCIDENT, LAW])
+    def test_only_assigned_sirens_law_changes_and_press_releases_are_analyzed_once(self):
+        # 검토 후보(document:8)는 담당이 확정되지 않아 분석하지 않습니다.
+        self.assertEqual(analysis_targets(payload()), [INCIDENT, LAW, "document:7"])
+
+    def test_press_release_goes_to_the_press_agent_and_attaches_as_press(self):
+        press = {"agent": "press_impact", "model": "gpt-test", "subject": {"document_id": 7, "press_kind": "감독·적발"},
+                 "analysis": {"findings": [{"text": "컨베이어 끼임 방지조치 미실시", "evidence_ids": ["doc:7"]}]},
+                 "dropped": [], "trace": {"evidence": [{"evidence_id": "doc:7", "title": "보도자료", "kind": "press_document",
+                                                         "source_url": None}]}}
+        runners = {"incident": MagicMock(return_value=incident_output()), "law": MagicMock(return_value=law_output()),
+                   "press": MagicMock(return_value=press)}
+
+        with patch("app.agents.daily._connect", return_value=MagicMock()):
+            result = run_daily_analyses(payload(), database_url="postgresql://example.test/db", runners=runners,
+                                        flows=False)
+
+        self.assertEqual(runners["press"].call_args.args[1], 7)
+        compact = compact_analysis(result["analyses"]["document:7"])
+        self.assertEqual((compact["kind"], compact["press_kind"]), ("press", "감독·적발"))
+        self.assertIn("doc:7", compact["sources"])
 
     def test_standalone_accident_article_is_analyzed_by_document_id(self):
         data = payload()
@@ -102,13 +120,14 @@ class TargetTests(unittest.TestCase):
 
     def test_one_failed_item_does_not_stop_the_others(self):
         runners = {"incident": MagicMock(return_value=incident_output()),
-                   "law": MagicMock(side_effect=ValueError("문서를 찾을 수 없습니다: 1105"))}
+                   "law": MagicMock(side_effect=ValueError("문서를 찾을 수 없습니다: 1105")),
+                   "press": MagicMock(return_value={"agent": "press_impact", "subject": {"document_id": 7}})}
 
         with patch("app.agents.daily._connect", return_value=MagicMock()):
             result = run_daily_analyses(payload(), database_url="postgresql://example.test/db", runners=runners,
                                         flows=False)
 
-        self.assertEqual(list(result["analyses"]), [INCIDENT])
+        self.assertEqual(list(result["analyses"]), [INCIDENT, "document:7"])
         self.assertEqual(result["errors"], {LAW: "ValueError: 문서를 찾을 수 없습니다: 1105"})
         self.assertEqual(runners["incident"].call_args.args[1], SIREN_ID)
         as_of = date.fromisoformat(payload()["period"]["as_of"])
@@ -521,3 +540,29 @@ class CaseNameTests(unittest.TestCase):
                          "재해조사보고서(2023. 3. 24. 기타 업종 이상온도 접촉 사고)")
         self.assertEqual(_case_name("재해조사보고서 2023-05-08 맞음 제조업: 경판 이탈"),
                          "재해조사보고서(2023. 5. 8. 제조업 맞음 사고): 경판 이탈")
+
+
+class PressAnalysisRenderTests(unittest.TestCase):
+    def test_press_analysis_shows_findings_linked_accidents_and_this_domain_impact_only(self):
+        bundle, _ = bundle_with({})
+        result = {
+            "summary": [{"text": "아워홈 합동 감독 결과", "evidence_ids": ["doc:7"]}],
+            "findings": [{"text": "컨베이어 벨트 사이 끼임 방지조치 미실시", "evidence_ids": ["doc:7"]}],
+            "applies_to": [], "dates": [],
+            "linked_cases": [{"text": "최근 1년 공개 사이렌 중 '컨베이어'·'끼임' 사고 4건", "evidence_ids": ["sirencount:a"]}],
+            "related_rules": [],
+            "domain_impacts": [
+                {"domain": "M6", "task": "현장 점검", "impact": "컨베이어 방호 점검 항목", "action": "점검표의 비상정지 항목을 대조합니다",
+                 "evidence_ids": ["doc:7"]},
+                {"domain": "M3", "task": "협력사 관리", "impact": "다른 분야 영향", "action": "다른 분야 할 일", "evidence_ids": ["doc:7"]}],
+            "gaps": []}
+        bundle["analyses"] = {INCIDENT: {"kind": "press", "press_kind": "감독·적발", "result": result, "sources": {}}}
+
+        markup = render_daily_report(bundle, "M6")
+
+        self.assertIn(f'<dt>발표 내용{MARK["AI 조사"]}</dt>', markup)
+        self.assertIn('<span class="report-sub-label">적발 항목</span>', markup)
+        self.assertIn("<dt>사고와 연결</dt>", markup)
+        self.assertIn("점검표의 비상정지 항목을 대조합니다", markup)
+        self.assertNotIn("다른 분야 할 일", markup)
+        self.assertNotIn("<dt>근거 조문</dt>", markup)
