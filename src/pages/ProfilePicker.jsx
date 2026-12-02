@@ -6,6 +6,7 @@ import { defaultTeam } from "../features/mail.js";
 import { state } from "../features/session";
 import { setAgentMode } from "../features/mode";
 import { render } from "../features/workspace";
+import { switchWorkspace } from "../features/workspaceTransition.js";
 import "./picker.css";
 
 // 로그인 직후 보는 화면 선택. 1안은 지금 화면, 2안은 AX 위험 브리핑 화면, 3안은 준비 중.
@@ -36,7 +37,6 @@ const icon = {
 const choices = [
   { id: "work", no: "1안", title: "현직자의 하루", desc: "안전보건실의 업무 흐름 그대로", icon: icon.work },
   { id: "ax", no: "2안", title: "AI가 먼저 봤습니다", desc: "에이전트가 위험 신호를 읽고 사고를 비교합니다", icon: icon.ax },
-  { id: "module", no: "3안", title: "올인원", desc: "두 화면을 모듈로 합친 버전", icon: icon.module, soon: true },
 ];
 
 // 알림 종: 받은 메일을 팝업으로 보여 준다(화면을 옮기지 않는다).
@@ -104,8 +104,7 @@ function choose(choice) {
   }
   state.pickerNotice = "";
   setAgentMode(choice.id === "ax");
-  state.page = choice.id === "ax" ? "ax" : "home";
-  render();
+  switchWorkspace(choice.id === "ax" ? "ax" : "home", { fromPicker: true });
 }
 
 export default function ProfilePicker() {

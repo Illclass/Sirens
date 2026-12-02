@@ -34,7 +34,8 @@ function reportContent(section) {
 }
 
 export async function downloadBriefingPdf(timeline, date, team) {
-  const sections = Array.from(timeline.children, reportContent);
+  // 열지 않은 단계(예: 3.1 데일리 상세 분석)는 제목만 남아 빈 쪽이 되므로 뺀다.
+  const sections = Array.from(timeline.children, reportContent).filter(section => section.lines.length);
   const doc = new jsPDF({compress:true, putOnlyUsedFonts:true});
   await loadFont(doc);
   doc.setProperties({title:"Sirens Agent 브리핑 " + date});
