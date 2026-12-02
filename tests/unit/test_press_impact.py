@@ -112,8 +112,21 @@ class VerdictTests(unittest.TestCase):
 
         self.assertEqual(found[0].text, "최근 1년 판결 기사 중 '중대재해처벌법' 혐의 판결 3건. 대표·경영책임자 형량: 무죄 1명, 집행유예 1명, 실형 1명")
         self.assertEqual([item.evidence_id for item in found[1:]], ["verdict:1", "verdict:2", "verdict:3"])
-        # 지금 분석하는 판결 자신은 비교 대상에서 뺍니다.
-        self.assertEqual(connection.execute.call_args.args[1][2], 9)
+        # 지금 분석하는 판결 자신은 비교 대상에서 빼고, 송치·기소·구형 기사는 법원 선고 단계 필터로 뺍니다.
+        params = connection.execute.call_args.args[1]
+        self.assertEqual((params[2], params[3]), (9, ["1심", "항소심", "상고심"]))
+        self.assertIn("->>'stage' = ANY(%s)", connection.execute.call_args.args[0])
+
+    def test_prosecutor_demand_is_not_counted_as_a_prison_sentence(self):
+        connection = MagicMock()
+        connection.execute.return_value.fetchall.return_value = [
+            (1, "가", "u1", {**VERDICT, "defendants": [{"role": "대표", "outcome": "징역 1년6개월 구형"}]})]
+        tool = verdict_history_tool()
+        context = ToolContext(connection=connection, as_of=date(2026, 11, 27), extra={"subject": {}})
+
+        found = tool.run(tool.arguments(charge="중대재해처벌법"), context)
+
+        self.assertEqual(found[0].text, "최근 1년 판결 기사 중 '중대재해처벌법' 혐의 판결 1건")
 
     def test_verdict_findings_may_name_violations_but_not_quote_reporters(self):
         check = _press_check(DOMAINS, "판결")

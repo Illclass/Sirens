@@ -23,6 +23,7 @@ from app.agents.loop import Limits, llm_planner, run_research
 from app.agents.tools import Tool, ToolBox, ToolContext, clip
 from app.agents.writing import write_with_evidence
 from app.embeddings import embed_texts
+from app.news.verdicts import COURT_STAGES
 from app.reports.evidence import load_routing
 
 
@@ -351,11 +352,17 @@ class VerdictCompareArguments(BaseModel):
 
 
 def _outcome(text):
+    # 검찰 구형('징역 2년 구형')은 선고가 아니므로 형량으로 세지 않습니다(단계 필터와 함께 이중으로 막음).
+    if re.search(r"구형", text or ""):
+        return None
     return next((name for name, pattern in VERDICT_OUTCOMES if re.search(pattern, text or "")), None)
 
 
 def verdict_history_tool():
-    """같은 혐의의 최근 1년 판결을 코드로 셉니다: 판결 수, 경영책임자(대표)·법인 형량 구분, 최근 사례 3건."""
+    """같은 혐의의 최근 1년 판결을 코드로 셉니다: 판결 수, 경영책임자(대표)·법인 형량 구분, 최근 사례 3건.
+
+    판결 메타데이터에는 송치·기소·구형 기사도 함께 있어, 법원 선고 단계(1심·항소심·상고심)만 셉니다.
+    """
 
     def run(arguments, context):
         until = context.cutoff_date() or date.today()
@@ -365,12 +372,14 @@ def verdict_history_tool():
             FROM public.source_document d
             WHERE d.metadata ? 'verdict_news' AND d.published_date >= %s AND d.published_date <= %s
               AND d.document_id <> %s
+              AND d.metadata->'verdict_news'->>'stage' = ANY(%s)
+              AND jsonb_typeof(d.metadata->'verdict_news'->'charges') = 'array'
               AND EXISTS (SELECT 1 FROM jsonb_array_elements_text(d.metadata->'verdict_news'->'charges') c
                           WHERE strpos(c, %s) > 0)
             ORDER BY d.published_date DESC, d.document_id
             """,
             (until - timedelta(days=VERDICT_WINDOW_DAYS), until, context.extra.get("subject_document_id") or 0,
-             arguments.charge),
+             list(COURT_STAGES), arguments.charge),
         ).fetchall()
         leaders = {}
 
