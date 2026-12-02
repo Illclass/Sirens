@@ -3,6 +3,7 @@ import { isServerNews } from "./newsApi.js";
 import { state } from "./session.js";
 import { render } from "./workspace.js";
 import { briefingBusy } from "./briefingBusy.js";
+import { arrows } from "../ax/agentAdapters.js";
 
 // 재해 통계 (명세서 STATS-01, GET /stats/fatal-accidents)
 // 서버 모드에서만 호출하고, 샘플 모드(VITE_DEMO_LOGIN=true)는 내장 데이터(data/statistics.js)를 씁니다.
@@ -66,6 +67,21 @@ const rows = (list) =>
     num(r?.prevCount),
   ]);
 
+// 통계 AI 요약(ai)과 날씨(weather). 없으면 null이라 화면에서 해당 영역을 숨긴다.
+function toAi(ai) {
+  const flow = (Array.isArray(ai?.flow) ? ai.flow : []).map((t) => arrows(t)).filter(Boolean);
+  const notable = (Array.isArray(ai?.notable) ? ai.notable : [])
+    .filter((n) => n?.text)
+    .map((n) => ({ category: String(n.category || "").replace(/^target:\d+\s*/, ""), text: arrows(n.text) }));
+  return flow.length || notable.length ? { flow, notable } : null;
+}
+function toWeather(weather) {
+  const items = (Array.isArray(weather?.items) ? weather.items : [])
+    .filter((i) => i?.name)
+    .map((i) => ({ code: String(i.code || ""), name: String(i.name), risk: String(i.risk || "") }));
+  return items.length ? { month: num(weather.month), items } : null;
+}
+
 // 서버 응답을 기존 통계 화면이 쓰는 모양([이름, 올해, 전년] 배열)으로 바꿉니다
 function toView(d) {
   const s = d.summary || {};
@@ -83,6 +99,8 @@ function toView(d) {
     규모: rows(b.sizeManufacturing),
     "건설업(공사금액)": rows(b.sizeConstruction),
     "기타 업종": rows(b.sizeOther),
+    ai: toAi(d.ai),
+    weather: toWeather(d.weather),
   };
 }
 
