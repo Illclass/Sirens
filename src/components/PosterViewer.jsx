@@ -5,12 +5,26 @@ const MIN_ZOOM = 1;
 const MAX_ZOOM = 3;
 const ZOOM_STEP = 0.5;
 
-// 화면 안에 포스터가 꼭 맞게 들어가는 크기(확대해도 창 크기는 이 값으로 고정)
+// 화면 안에 포스터가 꼭 맞게 들어가는 크기(확대의 기준 크기)
 function fitSize(natural) {
   const maxW = Math.min(window.innerWidth * 0.94, 520) - 32;
   const maxH = window.innerHeight * 0.92 - 96;
   const scale = Math.min(maxW / natural.w, maxH / natural.h);
   return { w: Math.floor(natural.w * scale), h: Math.floor(natural.h * scale) };
+}
+
+// 확대하면 창도 함께 커진다(화면에 닿을 때까지). 그보다 큰 부분은 끌어서 본다.
+function stageSize(box, zoom) {
+  const maxW = window.innerWidth * 0.94 - 32;
+  const maxH = window.innerHeight * 0.92 - 96;
+  return { width: Math.min(box.w * zoom, maxW), height: Math.min(box.h * zoom, maxH) };
+}
+
+// 확대한 포스터가 창보다 클 때만 끌어서 이동할 수 있다.
+function canPan(box, zoom) {
+  const maxW = window.innerWidth * 0.94 - 32;
+  const maxH = window.innerHeight * 0.92 - 96;
+  return box.w * zoom > maxW || box.h * zoom > maxH;
 }
 
 // Both the React report and the news detail use the same data-poster index.
@@ -52,7 +66,7 @@ export default function PosterViewer() {
   const box = natural ? fitSize(natural) : null;
   // 확대한 상태에서 마우스로 끌어 이동
   const startDrag = (e) => {
-    if (fit || e.pointerType !== "mouse" || e.button !== 0) return;
+    if (fit || !box || !canPan(box, zoom) || e.pointerType !== "mouse" || e.button !== 0) return;
     const el = stage.current;
     drag.current = {
       x: e.clientX,
@@ -125,7 +139,7 @@ export default function PosterViewer() {
       <div
         ref={stage}
         className="poster-stage"
-        style={box ? { width: box.w, height: box.h } : undefined}
+        style={box ? stageSize(box, zoom) : undefined}
         onPointerDown={startDrag}
         onPointerMove={moveDrag}
         onPointerUp={endDrag}
@@ -143,7 +157,7 @@ export default function PosterViewer() {
           draggable={false}
           style={{
             userSelect: "none",
-            cursor: fit ? "zoom-in" : dragging ? "grabbing" : "grab",
+            cursor: fit ? "zoom-in" : box && canPan(box, zoom) ? (dragging ? "grabbing" : "grab") : "default",
             ...(box && {
               width: box.w * zoom,
               height: "auto",

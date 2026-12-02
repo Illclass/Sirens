@@ -76,13 +76,16 @@ const sceneRows = [
 
 // 이맘때의 날씨 위험. 분류·제목·문장은 받은 그대로 보여 주고, 날씨 항목이 없으면 그리지 않는다.
 function WeatherRisk({ date, weather }) {
-  if (!weather?.title) return null;
+  const items = [].concat(weather || []).filter(item => item?.title);
+  if (!items.length) return null;
   const month = Number(String(date).split(".")[1]);
   return <section className="weather-risk" aria-label="이맘때의 날씨 위험" style={{ padding: "28px 0 8px", wordBreak: "keep-all", overflowWrap: "break-word" }}>
     <h3 style={{ margin: "0 0 14px", fontSize: 16 }}>이맘때의 날씨 위험{month > 0 && <small className="stream-meta" style={{ marginLeft: 8, fontWeight: 700 }}>{month}월 계절 항목</small>}</h3>
-    {weather.category && <p style={{ margin: "0 0 10px", color: "#3a12c4", fontSize: 15, fontWeight: 700 }}>{weather.category}</p>}
-    <strong style={{ display: "block", margin: "0 0 12px", fontSize: 19, lineHeight: 1.5 }}>{weather.title}</strong>
-    {weather.text && <p style={{ margin: 0, lineHeight: 1.75, color: "#424242", textWrap: "pretty" }}>{weather.text}</p>}
+    {items.map((item, i) => <div key={i} style={{ margin: i ? "22px 0 0" : 0 }}>
+      {item.category && <p style={{ margin: "0 0 10px", color: "#3a12c4", fontSize: 15, fontWeight: 700 }}>{item.category}</p>}
+      <strong style={{ display: "block", margin: "0 0 12px", fontSize: 19, lineHeight: 1.5 }}>{item.title}</strong>
+      {item.text && <p style={{ margin: 0, lineHeight: 1.75, color: "#424242", textWrap: "pretty" }}>{item.text}</p>}
+    </div>)}
   </section>;
 }
 
@@ -102,6 +105,11 @@ export function AxIssueBody({ mode, summary = todaySummarySample }) {
     .sort((a, b) => b.count - a.count);
   const comparison = compareScenes(cases);
   const [selectedKind, setSelectedKind] = useState(null);
+  // 서버 응답(home.counts)이 있으면 그 건수로 도넛·범례를 그리고, 없으면 선택한 날짜의 수집 소식으로 계산한다.
+  const donutSectors = kindOrder.map(kind => summary.counts?.length
+    ? { kind, color: sourceColors[kind], articles: [], count: summary.counts.find(c => c.kind === kind)?.count ?? 0 }
+    : sectors.find(group => group.kind === kind));
+  const donutTotal = summary.counts?.length ? (summary.total ?? donutSectors.reduce((sum, g) => sum + g.count, 0)) : daily.length;
   function openKind(kind) {
     const heading = document.getElementById("digest-kind-" + kind);
     if (!heading) return;
@@ -195,14 +203,14 @@ export function AxIssueBody({ mode, summary = todaySummarySample }) {
             <div className="digest-intro">
               <div className="digest-byline"><h3 className="digest-section-title">{summary.title}</h3><small>{dateLabel(day)}</small></div>
               <strong className="digest-lead">{summary.headline || daily[0]?.title || (monthStatus() === "ok" ? "수집된 소식이 없습니다." : "수집 자료를 확인할 수 없습니다.")}</strong>
-              {summary.issue?.text && <p className="stream-insight" style={{ marginTop: 16, wordBreak: "keep-all", overflowWrap: "break-word" }}><b>{summary.issue.label}</b>{summary.issue.text}</p>}
+              {(summary.issues || []).map((issue, i) => issue.text && <p key={i} className="stream-insight" style={{ marginTop: 16, wordBreak: "keep-all", overflowWrap: "break-word" }}><b>{issue.label}</b>{issue.text}</p>)}
               {summary.background && <details className="digest-context"><summary>핵심 판단의 배경</summary><p>{summary.background}</p></details>}
             </div>
             <figure className="digest-distribution">
               <figcaption>수집 소식 구성</figcaption>
-              <CollectionDonut showTotal sectors={kindOrder.map(kind => sectors.find(group => group.kind === kind))} total={daily.length}
+              <CollectionDonut showTotal sectors={donutSectors} total={donutTotal}
                 selectedKind={selectedKind} goToKind={openKind} headingPrefix="digest-kind-" />
-              <p className="stream-meta" style={{ display: "flex", flexWrap: "wrap", justifyContent: "center", gap: "2px 12px", margin: "10px 0 0" }}>{kindOrder.map(kind => <span key={kind}><i aria-hidden="true" style={{ display: "inline-block", width: 8, height: 8, borderRadius: "50%", marginRight: 5, background: sourceColors[kind] }}/>{kindLabel[kind] || kind} {sectors.find(group => group.kind === kind)?.count ?? 0}</span>)}</p>
+              <p className="stream-meta" style={{ display: "flex", flexWrap: "wrap", justifyContent: "center", gap: "2px 12px", margin: "10px 0 0" }}>{kindOrder.map(kind => <span key={kind}><i aria-hidden="true" style={{ display: "inline-block", width: 8, height: 8, borderRadius: "50%", marginRight: 5, background: sourceColors[kind] }}/>{summary.counts?.find(c => c.kind === kind)?.label || kindLabel[kind] || kind} {donutSectors.find(group => group.kind === kind)?.count ?? 0}</span>)}</p>
             </figure>
           </div>
           <WeatherRisk date={dateLabel(day)} weather={summary.weather}/>

@@ -1,0 +1,121 @@
+// /api/home/agent 응답을 화면이 쓰는 모양(시안 파일의 모양)으로 바꿉니다.
+// 문장은 가공하지 않고 그대로 넘기며, 증감 부호(+18명, -54명)만 ▲/▼로 바꿔 색 화살표로 그리게 합니다.
+const KIND = { news: "뉴스", siren: "사이렌", law: "법령", moel: "고용노동부" };
+const INDUSTRY = { construction: "건설업", manufacturing: "제조업", other: "기타" };
+
+export function arrows(text) {
+  return String(text ?? "").replace(/(?<![\d.])([+\-−])\s?(\d[\d.,]*\s?(?:%p|%|명|건))/g, (_, sign, rest) => (sign === "+" ? "▲" : "▼") + rest);
+}
+const texts = list => (Array.isArray(list) ? list.map(item => item?.text).filter(Boolean) : []);
+
+// 계절 위험: weather.season에 든 위험만 골라 이름·위험·대응 문장을 그대로 보여 준다.
+function toWeatherItems(weather) {
+  const byCode = new Map((weather?.hazards || []).map(h => [h.code, h]));
+  return (weather?.season || []).map(code => byCode.get(code)).filter(Boolean).map(h => ({
+    category: h.name,
+    title: (h.risks || []).join(" · "),
+    text: (h.advice || []).join(" "),
+  }));
+}
+
+// Step 3.1 오늘 소식 요약
+export function toTodaySummary(data) {
+  const home = data?.home;
+  const summary = { title: "오늘 소식 요약", weather: toWeatherItems(data?.weather) };
+  if (!home) return summary;
+  summary.headline = home.insight?.text || "";
+  summary.issues = [...(home.issues || [])].sort((a, b) => (a.rank ?? 99) - (b.rank ?? 99)).map(issue => ({
+    label: ["오늘의 이슈", issue.highlight].filter(Boolean).join(" · "),
+    text: [issue.title, issue.summary].filter(Boolean).join(" — "),
+  }));
+  summary.counts = (home.counts || []).filter(c => KIND[c.key]).map(c => ({ kind: KIND[c.key], label: c.label, count: c.count }));
+  summary.total = home.total;
+  return summary;
+}
+
+const firstFatalities = (list, year, quarter) => list.find(q => q.year === year && q.quarter === quarter)?.fatalities;
+
+// Step 2(같은 분기 통계 대조)와 Step 2.1(재해 통계와 전망). overview가 없으면 둘 다 null.
+export function toStatsReports(overview) {
+  const d = overview?.data;
+  const none = { contrast: null, outlook: null };
+  if (!d?.overall) return none;
+  const [year, quarter] = String(overview.quarter || "").split("-Q").map(Number);
+  if (!year || !quarter) return none;
+  const basis = d.basis || {};
+  const months = p => `${Number(p.start.slice(5, 7))}~${Number(p.end.slice(5, 7))}월`;
+  const period = basis.period?.start && basis.period?.end ? `${basis.period.start.slice(0, 4)}년 ${months(basis.period)} ${basis.kind === "provisional" ? "잠정" : "확정"}` : "";
+  const evidence = overview.evidence || {};
+  const analysis = overview.analysis || {};
+
+  // Step 2: 목표 유형(없으면 전체)의 같은 분기 사고사망을 최근 3년 비교
+  const target = (overview.targets || []).find(t => t.kind === "type");
+  const entity = target ? (d.accident_types?.all || []).find(t => t.name === target.label) : null;
+  const years = (entity || d.overall).quarterly?.filter(q => q.quarter === quarter && q.year < year && Number.isFinite(q.fatalities))
+    .sort((a, b) => a.year - b.year).slice(-3).map(q => ({ year: q.year, value: q.fatalities })) || [];
+  let contrast = null;
+  if (years.length) {
+    const subject = entity ? `${target.label} ` : "";
+    const last = years.at(-1);
+    let trend = "";
+    if (years.length >= 2) {
+      const prev = years.at(-2).value;
+      if (prev > 0 && last.value !== prev) {
+        trend = `${last.value < prev ? "▼" : "▲"} ${Math.round(Math.abs(last.value - prev) / prev * 100)}%`;
+        if (years.length >= 3 && last.value < prev && last.value === Math.min(...years.map(y => y.value))) trend += " · 최근 3년 중 최저";
+      }
+    }
+    contrast = {
+      title: `${quarter}분기의 ${subject}사고사망`,
+      source: [basis.source, `${years[0].year}–${last.year}년 ${quarter}분기(${(quarter - 1) * 3 + 1}~${quarter * 3}월)`].filter(Boolean).join(" · "),
+      latestLabel: `${last.year}년 ${quarter}분기 ${subject}사고사망`,
+      legend: `${subject}사고사망`,
+      unit: "명",
+      years,
+      trend,
+      basis: String(evidence.outlook?.text || "").split("\n").filter(line => line && !line.startsWith("초안")).join(" ") || undefined,
+    };
+  }
+
+  // Step 2.1: 분기별 꺾은선, 올해 흐름 막대, 흐름·눈에 띄는 변화·대비·전망 문장
+  const all = d.overall.quarterly || [];
+  // 통계 기준 연도(basis.year)가 발행 연도와 다르면(연초 발행) 기준 연도를 쓴다.
+  const statsYear = Number(basis.year) || year;
+  const previous = [1, 2, 3, 4].map(q => firstFatalities(all, statsYear - 1, q)).filter(Number.isFinite);
+  const current = [];
+  for (let q = 1; q <= 4; q++) {
+    const v = firstFatalities(all, statsYear, q);
+    if (!Number.isFinite(v)) break;
+    current.push(v);
+  }
+  const f = d.overall.forecast?.this_year;
+  // 연간 전망에서 누적을 뺀 값은 남은 분기 합계라, 4분기만 남은 3분기 실적 시점에서만 4분기 전망으로 쓴다.
+  const forecast = current.length === 3 && f && Number.isFinite(f.low) && Number.isFinite(f.high) && Number.isFinite(f.year_to_date) ? { low: f.low - f.year_to_date, high: f.high - f.year_to_date } : null;
+  const items = Object.entries(INDUSTRY).filter(([key]) => key !== "other").flatMap(([key, industry]) => (d.accident_types?.[key] || []).map(t => ({ label: `${industry} ${t.name}`, value: t.year_to_date?.change })))
+    .filter(item => Number.isFinite(item.value) && item.value !== 0)
+    .sort((a, b) => Math.abs(b.value) - Math.abs(a.value)).slice(0, 4);
+  const outlook = {
+    source: [basis.source, period].filter(Boolean).join(" · "),
+    trend: previous.length && current.length ? {
+      title: "분기별 사고사망자",
+      subtitle: `${statsYear - 1}년과 ${statsYear}년 분기별 비교${forecast ? " · 점선과 띠는 전망 범위" : ""}`,
+      unit: "명",
+      labels: ["1분기", "2분기", "3분기", "4분기"],
+      previous: { label: `${statsYear - 1}년`, values: previous },
+      current: { label: `${statsYear}년`, values: current },
+      forecast,
+    } : null,
+    changes: items.length ? {
+      title: "올해 흐름",
+      subtitle: `${period.replace(/ (잠정|확정)$/, "")} · 전년 같은 기간 대비 사고사망 증감`,
+      unit: "명",
+      items,
+    } : null,
+    flow: arrows(texts(analysis.flow).join(" ")),
+    notable: (analysis.notable || []).map(n => ({ category: String(n.category || "").replace(/^target:\d+\s*/, ""), text: arrows(n.text) })),
+    prepare: arrows(texts(analysis.prepare).join(" ")),
+    outlook: arrows(texts(analysis.outlook).join(" ")),
+  };
+  const empty = !outlook.trend && !outlook.changes && !outlook.flow && !outlook.notable.length && !outlook.prepare && !outlook.outlook;
+  return { contrast, outlook: empty ? null : outlook };
+}
