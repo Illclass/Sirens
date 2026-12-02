@@ -73,10 +73,11 @@ case:<번호>(대표 재해조사보고서 원문: 재해발생 과정·원인·
 - prevention: 예방 조치 2~3개. 재해조사보고서 예방대책에서 반복된 조치를 우선하고, 이번 작업에 맞게 한 문장씩 쓴다.
 - legal: 적용 법령과 책임 1~2개. 이 작업에 적용되는 법령 조문의 의무(누가, 어떤 작업에서, 무엇을)를 조문 번호와 함께 쓰고,
   비슷한 사고의 판결 근거가 있으면 처벌 수준(형량·벌금)을 근거에 적힌 그대로 덧붙인다.
-- statistics_insight: 통계로 본 이번 사고 1~2문장. stat:type 근거(공식 사고사망 통계의 이 유형 비중·순위, 사고 업종의 증감,
-  같은 분기 최근 3년 값, 분기별 비중과 그 판정, 올해 남은 기간 전망)를 이번 사고의 업종·발생 시기·작업과 연결해
-  담당자가 새로 알게 되는 의미를 쓴다. 예: "떨어짐은 올해 사고사망의 34%로 가장 많지만 제조업에서는 전년보다 27.6% 줄었습니다.
-  이번 거제 사고는 그 감소 흐름 속에 난 제조업 비계 추락이라, 비계 위험이 건설업에만 있지 않다는 점을 보여줍니다."
+- statistics_insight: 통계로 본 이번 사고 1~2문장. stat:type 근거의 '이을 뜻' 줄(코드가 고른, 이번 사고와 이어지는 통계 비교)
+  하나를 골라(많으면 둘까지) 그 줄의 숫자와 함께, 이번 사고의 업종·발생 시기·작업에 대해 그 뜻을 쓴다.
+  근거가 '이을 뜻: 없음'이면 빈 배열로 둔다. '이을 뜻'에 없는 해석(감소 흐름 속에 났다, 감소가 위험 감소를 뜻하지 않는다 등)을
+  새로 만들지 않는다. 예: "떨어짐 사고사망 124명 중 제조업은 17명(14%)뿐입니다. 이번 거제 사고는 이 유형이 드문 제조업에서 난
+  비계 추락이라, 비계 위험을 건설 현장 일로만 여기기 쉬운 업종의 사고입니다."
   그래프에 보이는 숫자 하나를 그대로 읽어 주는 문장("4분기에 25.1%가 발생했습니다")은 쓰지 않는다. 숫자를 쓰면 무엇과 비교해
   어떤지(평균·전년·다른 업종)를 함께 쓴다. 분기별 비중 판정이 '몰림 없음'이면 특정 계절이 위험하다고 쓰지 않는다.
   통계와 이번 사고를 잇는 문장은 '이번 사고도 그 업종(유형)입니다', '같은 흐름에서 발생했습니다', '~에 해당합니다'처럼
@@ -87,7 +88,7 @@ case:<번호>(대표 재해조사보고서 원문: 재해발생 과정·원인·
   마지막 문장은 '이번 사고'를 주어로 쓰고, '~시기에 발생했습니다', '~흐름 속에서 발생했습니다', '~사례입니다'로 끝내지 않는다.
   통계 비교가 이번 사고에 대해 알려 주는 것으로 끝낸다. 좋은 끝맺음 예:
   "이번 영암 사고는 사망이 늘어나는 건설업 부딪힘의 한 건이라, 장비 후진 사고가 올해 증가분의 일부임을 보여줍니다."
-  "이번 사고는 예년 사망이 적은 4분기에 났지만 같은 분기 사망이 2년 연속 줄던 흐름과 달라, 계절보다 작업 조건에서 원인을 찾을 사고입니다."
+  "이번 사고는 떨어짐 사망의 66%가 나오는 건설업의 비계 해체 사고라, 이 유형 사망이 가장 많이 나오는 작업 현장의 사고입니다."
   통계 사실만 있고 이번 사고와 잇는 뜻이 없으면 쓰지 말고 빈 배열로 둔다(화면은 코드가 만든 통계 문장을 대신 보여 준다).
   '~해야 합니다' 같은 당부는 쓰지 않는다(할 일은 checklist). stat:type 근거가 없으면 빈 배열로 둔다.
 - checklist: 안전 담당자가 이번 주에 챙길 일 3개. headline_mode가 severe이면 그중 1개는 비상조치·구조 절차
@@ -133,6 +134,11 @@ SECTIONS = ("headline", "summary", "findings", "causes", "prevention", "legal", 
 QUARTER_LABELS = {1: "1분기(1~3월)", 2: "2분기(4~6월)", 3: "3분기(7~9월)", 4: "4분기(10~12월)"}
 # 분기별 비중이 네 분기 평균(25%)보다 이만큼 높아야 '몰림'으로 봅니다.
 SEASON_GAP = 5.0
+# 이을 뜻: 이 유형 사망 중 이 업종이 이만큼 이상이면 '주된 업종', 이하면 '드문 업종'입니다. 사망자가 적으면 고르지 않습니다.
+MAIN_SHARE, MINOR_SHARE = 50, 20
+MIN_ANGLE_COUNT, MIN_ANGLE_TOTAL = 5, 20
+# type_section이 이을 뜻을 고르려고 더한 값입니다. 화면 블록(statistics)에는 싣지 않습니다.
+ANGLE_ONLY_KEYS = ("average", "type_total", "change", "scope_share")
 JUDGMENT_WORDS = ("판정", "드묾", "흔함")
 # 근거의 판정 줄을 본문에 옮긴 말투입니다('반복되는 유형으로 분류됐다').
 JUDGMENT_PHRASE = re.compile(r"(?:유형|사고|원인)으로\s*분류|반복\s*원인으로\s*볼\s*수|반복으로\s*보지")
@@ -244,6 +250,16 @@ def _judgment_check(field, item, trace):
         if STATISTICS_EVIDENCE not in item.evidence_ids:
             return "통계 해석은 공식 사고사망 통계 근거(stat:type)를 인용해 그 통계로만 쓰세요."
 
+        # 이을 뜻은 코드가 고릅니다. 고른 뜻이 없으면 쓰지 않고, 있으면 그 뜻의 숫자가 해석에 들어가야 합니다.
+        angles = (getattr(trace.evidence[STATISTICS_EVIDENCE], "metadata", None) or {}).get("angles")
+
+        if angles is not None:
+            if not angles:
+                return "이번 사고와 이을 통계 비교가 없습니다(근거의 '이을 뜻: 없음'). statistics_insight는 빈 배열로 두세요."
+            if not any(angle["anchor"] in text for angle in angles):
+                return ("통계 해석이 근거의 '이을 뜻' 줄을 쓰지 않았습니다. 그 줄 하나를 골라 숫자("
+                        + "·".join(angle["anchor"] for angle in angles) + ")와 함께 이번 사고에 갖는 뜻을 쓰세요.")
+
         # 그래프 숫자를 읽기만 하는 문장(비교 대상 없이 숫자만)은 해석이 아니라 다시 쓰게 합니다.
         bare = next((sentence for sentence in SENTENCE_END.split(text.strip())
                      if re.search(r"\d", sentence) and not STAT_COMPARE.search(sentence)), None)
@@ -316,6 +332,55 @@ def _judgment_check(field, item, trace):
     return None
 
 
+def insight_angles(section, quarter):
+    """통계 해석이 이번 사고와 이을 뜻을 코드가 고릅니다. 모델은 여기서 고른 뜻으로만 씁니다.
+
+    줄어드는 흐름과 몰림 없는 분기는 이을 뜻이 아니라서 고르지 않습니다('줄었지만 사고가 났다'는 어느 사고에나 붙음).
+    출력: [{"code", "line"(근거 문장), "anchor"(해석에 들어가야 할 숫자)}]. 없으면 빈 목록(해석은 빈 배열).
+    """
+
+    name, scope_label, angles = section["name"], section.get("scope_label"), []
+    severity, average = section.get("severity"), section.get("average")
+
+    if section.get("severe") and severity and average:
+        ratio = round(severity["per_accident"] / average["per_accident"], 1)
+        angles.append({"code": "severe", "anchor": f"{ratio}배",
+                       "line": f"한 번 나면 큰 유형: {name}은 사고 1건당 {severity['per_accident']}명이 사망해 전체 평균의 "
+                               f"{ratio}배입니다. → 이번 사고도 피해가 여러 명으로 커질 수 있는 유형이라는 뜻"})
+
+    change = section.get("change")
+
+    if change and change["change"] > 0 and change["current"] >= MIN_ANGLE_COUNT:
+        angles.append({"code": "rising", "anchor": f"{change['change']}명",
+                       "line": f"늘어나는 흐름: {scope_label}의 {name} 사고사망이 전년 같은 기간 {change['previous']}명에서 "
+                               f"{change['current']}명으로 {change['change']}명 늘었습니다. → 이번 사고는 늘어나는 흐름의 한 건이라는 뜻"})
+
+    share, total = section.get("scope_share"), section.get("type_total") or 0
+
+    if share is not None and change and total >= MIN_ANGLE_TOTAL and section.get("scope") != "other":
+        if share >= MAIN_SHARE:
+            angles.append({"code": "main_industry", "anchor": f"{share}%",
+                           "line": f"주된 업종: {name} 사고사망 {total}명 중 {scope_label}이 {change['current']}명({share}%)입니다. "
+                                   f"→ 이번 사고는 이 유형 사망의 절반 이상이 나오는 업종의 사고라는 뜻"})
+        elif share <= MINOR_SHARE:
+            angles.append({"code": "minor_industry", "anchor": f"{share}%",
+                           "line": f"드문 업종: {name} 사고사망 {total}명 중 {scope_label}은 {change['current']}명({share}%)뿐입니다. "
+                                   f"→ 이번 사고는 이 유형이 드문 업종에서 나, 그 업종에서는 놓치기 쉬운 위험이라는 뜻"})
+
+    seasonality = section["chart"].get("seasonality")
+
+    if seasonality and quarter:
+        shares = seasonality["shares"]
+        peak = max(range(4), key=lambda index: shares[index])
+
+        if peak == quarter - 1 and shares[peak] - 25 >= SEASON_GAP:
+            angles.append({"code": "peak_quarter", "anchor": f"{shares[peak]}%",
+                           "line": f"몰리는 분기: 이번 사고가 난 {QUARTER_LABELS[quarter]}는 예년 {name} 연간 사망의 {shares[peak]}%가 "
+                                   f"발생한 분기로, 네 분기 평균 25%보다 높습니다. → 이번 사고는 사망이 몰리는 시기의 사고라는 뜻"})
+
+    return angles
+
+
 def statistics_evidence(section, as_of, accident_date=None):
     """'통계로 본 이번 사고'의 근거입니다. 코드가 계산한 통계 문장에 같은 분기 최근 3년 값과 분기별 비중 판정을 더합니다."""
 
@@ -325,10 +390,13 @@ def statistics_evidence(section, as_of, accident_date=None):
     name, quarter = section["name"], (as_of.month - 1) // 3 + 1
     lines = list(section["lines"])
 
+    accident_quarter = quarter
+
     # 해석은 이번 사고의 시기와 잇는 것이라, 사고 날짜를 근거에 두어 '11월에 발생' 같은 숫자가 근거로 인정되게 합니다.
     if accident_date:
         day = accident_date if isinstance(accident_date, date) else date.fromisoformat(str(accident_date)[:10])
-        lines.insert(0, f"이번 사고: {day.year}년 {day.month}월 {day.day}일({(day.month - 1) // 3 + 1}분기)")
+        accident_quarter = (day.month - 1) // 3 + 1
+        lines.insert(0, f"이번 사고: {day.year}년 {day.month}월 {day.day}일({accident_quarter}분기)")
     same = sorted((point for point in section["chart"]["all"] if point["quarter"] == quarter),
                   key=lambda point: point["year"])[-3:]
 
@@ -346,8 +414,13 @@ def statistics_evidence(section, as_of, accident_date=None):
         lines.append("판정: " + (f"{peak + 1}분기에 몰림(네 분기 평균 25%보다 {round(shares[peak] - 25, 1)}%p 높음)" if crowded
                                  else "특정 분기 몰림 없음(네 분기 모두 평균 25% 안팎)"))
 
+    angles = insight_angles(section, accident_quarter)
+    lines += ([f"이을 뜻({index}) {angle['line']}" for index, angle in enumerate(angles, 1)] if angles
+              else ["이을 뜻: 없음(이번 사고와 이을 통계 비교가 없어 statistics_insight는 빈 배열)"])
+
     return Evidence(evidence_id=STATISTICS_EVIDENCE, kind="statistics",
-                    title=f"고용노동부 사고사망 통계 · {name}({section['scope_label'] or '전체 업종'})", text="\n".join(lines))
+                    title=f"고용노동부 사고사망 통계 · {name}({section['scope_label'] or '전체 업종'})", text="\n".join(lines),
+                    metadata={"angles": [{key: angle[key] for key in ("code", "anchor")} for angle in angles]})
 
 
 def _title_check(report):
@@ -425,7 +498,7 @@ def write_case_report(investigation, statistics=None, official_type=None, patter
 
     cited = {key for name in SECTIONS for item in getattr(report, name) for key in item.evidence_ids}
     return {"report": report.model_dump(), "dropped": dropped, "headline_mode": headline_mode,
-            "statistics": section,
+            "statistics": section and {key: value for key, value in section.items() if key not in ANGLE_ONLY_KEYS},
             "evidence": {key: trace.evidence[key].model_dump() for key in sorted(cited) if key in trace.evidence}}
 
 

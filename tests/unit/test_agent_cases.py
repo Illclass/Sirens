@@ -5,7 +5,7 @@ from types import SimpleNamespace
 from unittest.mock import MagicMock
 
 from app.reports.agent_cases import OFFICIAL_TYPES, official_type, order_cases
-from app.reports.agent_generation import (AgentCaseReport, HeadlineOnly, _judgment_check, statistics_evidence,
+from app.reports.agent_generation import (AgentCaseReport, HeadlineOnly, _judgment_check, insight_angles, statistics_evidence,
                                           write_case_report)
 from tests.unit.test_agent_statistics import cumulative, dataset
 from app.reports.agent_patterns import pattern_evidence, weak_pattern
@@ -386,6 +386,43 @@ class StatisticsInsightTests(unittest.TestCase):
         self.assertTrue(with_date.startswith("이번 사고: 2026년 11월 13일(4분기)\n"))
         self.assertTrue(statistics_evidence(self.section([23.1, 25.0, 26.8, 25.1]), date(2026, 11, 18), "2026-11-13")
                         .text.startswith("이번 사고: 2026년 11월 13일(4분기)"))
+
+    def angled(self, scope, current, previous, total=124, shares=(23.1, 25.0, 26.8, 25.1), severe=False):
+        section = self.section(list(shares))
+        label = {"construction": "건설업", "manufacturing": "제조업", "other": "건설·제조 외 업종"}[scope]
+        return {**section, "scope": scope, "scope_label": label, "type_total": total, "severe": severe,
+                "severity": {"per_accident": 2.0}, "average": {"per_accident": 1.1},
+                "change": {"current": current, "previous": previous, "change": current - previous},
+                "scope_share": round(current / total * 100)}
+
+    def test_code_picks_the_link_between_statistics_and_this_accident(self):
+        def codes(section, quarter=4):
+            return [angle["code"] for angle in insight_angles(section, quarter)]
+
+        # 줄어드는 업종·몰림 없는 분기는 이을 뜻이 아닙니다('줄었지만 사고가 났다'를 막음).
+        self.assertEqual(codes(self.angled("other", 21, 34)), [])
+        self.assertEqual(codes(self.angled("construction", 82, 136)), ["main_industry"])
+        self.assertEqual(codes(self.angled("manufacturing", 17, 20)), ["minor_industry"])
+        self.assertEqual(codes(self.angled("manufacturing", 40, 30)), ["rising"])
+        self.assertEqual(codes(self.angled("other", 21, 34, shares=(20.0, 22.0, 33.0, 25.0)), 3), ["peak_quarter"])
+        self.assertEqual(codes(self.angled("other", 21, 34, shares=(20.0, 22.0, 33.0, 25.0)), 4), [])
+        self.assertEqual(codes(self.angled("other", 21, 34, severe=True)), ["severe"])
+
+        evidence = statistics_evidence(self.angled("construction", 82, 136), date(2026, 11, 18))
+        self.assertIn("이을 뜻(1) 주된 업종: 떨어짐 사고사망 124명 중 건설업이 82명(66%)입니다.", evidence.text)
+        self.assertEqual(evidence.metadata["angles"], [{"code": "main_industry", "anchor": "66%"}])
+        self.assertIn("이을 뜻: 없음", statistics_evidence(self.angled("other", 21, 34), date(2026, 11, 18)).text)
+
+    def test_insight_must_use_a_link_the_code_picked(self):
+        def reason(text, angles):
+            trace = SimpleNamespace(evidence={"stat:type": SimpleNamespace(title="", text="", metadata={"angles": angles})})
+            return _judgment_check("statistics_insight", SimpleNamespace(text=text, evidence_ids=["stat:type"]), trace)
+
+        made_up = "이번 사고는 감소 흐름과 별도로 해체 작업의 추락방호 조건이 주요 위험 지점임을 보여줍니다."
+        self.assertIn("빈 배열", reason(made_up, []))
+        self.assertIn("이을 뜻", reason(made_up, [{"code": "main_industry", "anchor": "66%"}]))
+        self.assertIsNone(reason("떨어짐 사고사망 124명 중 66%가 건설업입니다. 이번 사고는 이 유형 사망이 가장 많이 나오는 업종의 비계 해체 사고입니다.",
+                                 [{"code": "main_industry", "anchor": "66%"}]))
 
     def test_insight_must_compare_and_must_not_advise(self):
         trace = SimpleNamespace(evidence={"stat:type": SimpleNamespace(title="", text="")})

@@ -450,8 +450,13 @@ def type_section(statistics, official_type, industry=None, as_of=None):
         lines.append(f"지금({QUARTER_MONTHS[now_quarter]})은 예년 {official_type} 연간 사망의 "
                      f"{seasonality['shares'][now_quarter - 1]}%가 발생한 시기입니다.")
 
+    # 통계 해석이 이번 사고와 이을 뜻(늘어나는 흐름, 이 유형 사망 중 이 업종의 몫)을 코드가 고를 때 씁니다.
+    change = scoped["year_to_date"] if scoped and scoped["year_to_date"] else None
+    scope_share = round(change["current"] / current * 100) if change and current else None
+
     return {"name": official_type, "scope": scope, "scope_label": scope_label, "source": basis["source"],
-            "severe": severe, "severity": severity,
+            "severe": severe, "severity": severity, "average": average, "type_total": current,
+            "change": change, "scope_share": scope_share,
             "basis": {"year": basis["year"], "quarter": basis["quarter"], "kind": basis["kind"]},
             "lines": lines,
             "chart": {"all": item["quarterly"], "scope": scoped["quarterly"] if scoped else [],
