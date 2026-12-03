@@ -51,12 +51,20 @@ public class SecurityConfig {
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS)) // 세션 미사용
                 .authorizeHttpRequests(auth -> auth
                         // 문서·헬스체크는 누구나
+                        // 문서는 누구나
                         .requestMatchers(
                                 "/api/swagger-ui/**",
                                 "/api/swagger-ui.html",
-                                "/api/v3/api-docs/**",
-                                "/actuator/**")
+                                "/api/v3/api-docs/**")
                         .permitAll()
+                        // Actuator 는 쿠버네티스 헬스체크(health)·프로메테우스 수집(prometheus)만 열어 둠
+                        .requestMatchers(
+                                "/actuator/health",
+                                "/actuator/health/**",
+                                "/actuator/prometheus")
+                        .permitAll()
+                        // 그 밖의 Actuator 는 전부 차단 (나중에 env·heapdump 등이 실수로 노출 설정돼도 열리지 않게)
+                        .requestMatchers("/actuator/**").denyAll()
                         // 로그인·토큰 재발급·로그아웃은 Access 토큰 없이 호출 가능 (로그아웃은 Refresh 쿠키로 처리)
                         .requestMatchers("/api/auth/login", "/api/auth/refresh", "/api/auth/logout").permitAll()
                         // 기획담당자 전용 API
