@@ -295,9 +295,9 @@ function QuarterlyTrendChart({ data }) {
       </g>}
       <polyline fill="none" stroke="#968fa4" strokeWidth="2" points={line(previous.values)}/>
       <polyline fill="none" stroke="#3617ce" strokeWidth="3" points={line(current.values)}/>
-      {previous.values.map((v, i) => <g key={i}><circle cx={x(i)} cy={y(v)} r="2.5" fill="#968fa4"/><text x={x(i)} y={y(v) - 7} fontSize="12" fill="#645e71" textAnchor="middle">{v}</text></g>)}
-      {current.values.map((v, i) => <g key={i}><circle cx={x(i)} cy={y(v)} r="4.5" fill="white" stroke="#3617ce" strokeWidth="2.5"/><text x={x(i)} y={y(v) + 16} fontSize="13" fontWeight="700" fill="#3617ce" textAnchor="middle">{v}</text></g>)}
-      {showForecast && <text x={x(next)} y={forecastY + 16} fontSize="13" fontWeight="700" fill="#3617ce" textAnchor="middle">{forecast.low}~{forecast.high}</text>}
+      {previous.values.map((v, i) => <g key={i}><circle cx={x(i)} cy={y(v)} r="2.5" fill="#968fa4"/><text x={x(i)} y={y(v) - 8} fontSize="12" fill="#645e71" textAnchor="middle" stroke="#fff" strokeWidth="3" paintOrder="stroke" strokeLinejoin="round">{v}</text></g>)}
+      {current.values.map((v, i) => <g key={i}><circle cx={x(i)} cy={y(v)} r="4.5" fill="white" stroke="#3617ce" strokeWidth="2.5"/><text x={x(i)} y={y(v) + 18} fontSize="13" fontWeight="700" fill="#3617ce" textAnchor="middle" stroke="#fff" strokeWidth="3" paintOrder="stroke" strokeLinejoin="round">{v}</text></g>)}
+      {showForecast && <text x={x(next)} y={forecastY + 18} fontSize="13" fontWeight="700" fill="#3617ce" textAnchor="middle" stroke="#fff" strokeWidth="3" paintOrder="stroke" strokeLinejoin="round">{forecast.low}~{forecast.high}</text>}
       {labels.map((label, i) => <text key={label} x={x(i)} y={H - 8} fontSize="13" fill="#555" textAnchor="middle">{label}</text>)}
     </svg>
   </figure>;
@@ -522,6 +522,9 @@ export default function AxHome() {
     start();
     return () => { active = false; clearTimeout(pause); cancelAnimationFrame(frame); };
   }, [firstReady, secondReady, arrived, runKey, status]);
+  // 의존성 배열을 일부러 두지 않는다: 단계(Step 2.1, 3.1 등)가 펼쳐질 때마다 새로 생기는 [data-gen="wait"] 요소를
+  // 다시 찾아 관찰해야 해서 매 렌더 뒤에 실행한다. 배열을 넣으면 요소를 만드는 상태를 모두 나열해야 하고,
+  // 하나라도 빠지면 그 단계가 "wait" 상태로 남아 화면에 나타나지 않는다.
   useEffect(() => {
     if (!typing) return;
     const targets = [...document.querySelectorAll('.briefing-timeline [data-gen="wait"]')];
@@ -544,7 +547,7 @@ export default function AxHome() {
         <strong>Sirens Agent 실시간 브리핑</strong>
       </div>
       <div className="hub-status-group">
-        <p>{team} · 통신 설비 유지보수 <time dateTime={date.replaceAll(".", "-")}>분석 기준일 {date}</time></p>
+        <p>{live ? team : `${team} · 통신 설비 유지보수`} <time dateTime={date.replaceAll(".", "-")}>분석 기준일 {date}</time></p>
       {!typing ? <span className="briefing-status" role="status">브리핑 자료 분석 중…</span> : status === "ok" ? <span className="briefing-status" role="status">{[
         "브리핑 준비 중", `수집 소식 ${items.length}건 분석 중`, "사내 공정과 대조 중", "브리핑 구성 중", `수집 소식 ${items.length}건 분석 완료`
       ][phase]}</span> : <p role="status">{status === "loading" ? "선택한 날짜의 자료를 불러오는 중입니다." : "선택한 날짜의 수집 자료를 불러오지 못했습니다."}</p>}
