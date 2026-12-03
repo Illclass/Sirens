@@ -3,6 +3,7 @@ import { suggestedShareReason } from "./mail.js";
 import { render } from "./workspace.js";
 import { contentFromHash, followHash, openContentLink, pageFromHash, takePendingContent, takePendingInbox } from "./router.js";
 import { setAgentMode } from "./mode.js";
+import { resetViewMonth } from "../briefing/monthData";
 const mappings = [
   {
     id: "M1",
@@ -452,6 +453,7 @@ function loginDemo(id) {
       person: state.demoUser.person,
     });
   state.role = "planner";
+  resetViewMonth(); // 이전 로그인에서 고른 날짜가 아니라 최신 날짜로 시작한다
   state.loginStamp = Date.now(); // 로그아웃 뒤 재로그인하면 인사 연출을 다시 보여 주기 위한 구분값
   state.pickerNotice = "";
   state.page = "pick"; // 로그인하면 먼저 어떤 화면으로 볼지 고른다
@@ -492,10 +494,9 @@ export function loginFromServer(me) {
 // 네트워크 오류처럼 판단할 수 없는 경우에는 로그인 상태를 그대로 둔다.
 function endSession() {
   localStorage.removeItem("accessToken");
-  setAgentMode(false); // 다음 로그인에 이전 계정의 에이전트 모드가 남지 않게 한다
-  state.demoUser = null;
-  state.page = "home";
-  render();
+  state.search = "";
+  // auth-expired를 받는 쪽(캐시·선택한 달 정리, 화면 전환)을 수동 로그아웃과 토큰 만료가 함께 쓴다
+  window.dispatchEvent(new Event("auth-expired"));
 }
 export async function refreshSession({ onlyIfChanged = false } = {}) {
   if (!state.demoUser) return;
@@ -566,7 +567,9 @@ export function initSession() {
       Object.assign(assignmentReviews, saved.reviews);
       state.runState = "idle";
     }
-  } catch {}
+  } catch {
+    // 저장된 작업 공간이 깨져 있으면 무시하고 기본값으로 시작한다
+  }
   if (state.informationVersion !== 1) {
     state.informationVersion = 1;
     state.mailQueue = [
@@ -711,10 +714,7 @@ export function initSession() {
         localStorage.removeItem("accessToken");
         takePendingInbox(); // 직접 로그아웃하면 남은 메일 주소는 버린다
         takePendingContent();
-        setAgentMode(false);
-        state.demoUser = null;
-        state.page = "home";
-        render();
+        endSession(); // 캐시·선택한 달·검색어 정리와 화면 전환은 한 곳에서 한다
       }
     });
     window.addEventListener("hashchange", () => followHash(render));

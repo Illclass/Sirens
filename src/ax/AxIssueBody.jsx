@@ -224,7 +224,7 @@ export function AxIssueBody({ mode, summary = todaySummarySample }) {
         
         <div className="rank-list">
           <div className="digest-opening">
-            <div className="digest-byline"><h3 className="digest-section-title" tabIndex={-1}>{summary.title}</h3><small>{dateLabel(day)}</small></div>
+            <div className="digest-byline"><h3 className="digest-section-title" tabIndex={-1}>{summary.title}</h3><small>{summary.countsDate || dateLabel(day)}</small></div>
             <div className="digest-intro">
               <strong className="digest-lead">{summary.headline || daily[0]?.title || (monthStatus() === "ok" ? "수집된 소식이 없습니다." : "수집 자료를 확인할 수 없습니다.")}</strong>
               {(summary.issues || []).map((issue, i) => (issue.title || issue.text) && <div key={i} className="stream-insight digest-issue">

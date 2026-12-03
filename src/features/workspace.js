@@ -101,7 +101,7 @@ function watchReadingBlocks(view) {
   });
   el("app")
     .querySelectorAll(blocks)
-    .forEach((node, index) => {
+    .forEach((node) => {
       const key = "widget-" + node.dataset.contentCard;
       if (seenReadingBlocks.has(key)) return;
       if (node.getBoundingClientRect().top < innerHeight) {

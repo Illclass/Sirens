@@ -1,5 +1,6 @@
 import { issueDate } from "../briefing/issue";
 import { isServerNews } from "./newsApi.js";
+import { seoulToday } from "./seoulTime.js";
 
 // 소식(전체 아카이빙) 화면의 기간 설정. 처음에는 이번 달 1일부터 오늘까지의 누적을 보여 준다.
 export const PERIOD_PRESETS = [
@@ -12,7 +13,11 @@ export const PERIOD_PRESETS = [
 const pad = (n) => String(n).padStart(2, "0");
 const ymd = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 // 샘플 모드는 샘플 소식이 쌓인 기준일을 오늘로 본다(홈 화면과 같은 날짜)
-export const todayKey = () => (isServerNews() ? ymd(new Date()) : issueDate);
+export const todayKey = () => {
+  if (!isServerNews()) return issueDate;
+  const t = seoulToday();
+  return `${t.year}-${pad(t.month)}-${pad(t.day)}`;
+};
 const todayDate = () => {
   const [y, m, d] = todayKey().split("-").map(Number);
   return new Date(y, m - 1, d);

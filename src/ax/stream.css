@@ -180,6 +180,10 @@
 @media(max-width:760px){
  .indexed-body > nav {right:2px;width:18px;}
  .indexed-body > nav [aria-hidden]:first-of-type {max-width:16px;}
+ /* 오른쪽에 고정된 목차 막대가 본문 테두리·버튼을 가리지 않게 본문을 안쪽으로 둔다 */
+ .indexed-body {padding-right:24px;overflow-x:clip;}
+ /* 사고 비교표처럼 폭이 넓은 표는 페이지 대신 표 안에서 가로로 스크롤한다 */
+ #app .indexed-body .condition-map {max-width:100%;overflow-x:auto;}
 }
 
 .sirens-stream .briefing-step-label {display:flex;gap:9px;align-items:baseline;color:#514575;margin:18px 0 4px;font-size:.9375rem;font-weight:650;}
