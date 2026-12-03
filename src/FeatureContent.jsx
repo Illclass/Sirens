@@ -10,6 +10,15 @@ const reactAttributeNames = {
   rowspan: "rowSpan",
   srcset: "srcSet",
   viewbox: "viewBox",
+  // 통계·구독 화면의 SVG 아이콘이 쓰는 속성. React는 camelCase만 받는다.
+  "stroke-width": "strokeWidth",
+  "stroke-linecap": "strokeLinecap",
+  "stroke-linejoin": "strokeLinejoin",
+  "fill-rule": "fillRule",
+  "clip-rule": "clipRule",
+  "stroke-dasharray": "strokeDasharray",
+  "stroke-opacity": "strokeOpacity",
+  "fill-opacity": "fillOpacity",
 };
 const booleanAttributes = new Set([
   "hidden",

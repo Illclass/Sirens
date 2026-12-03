@@ -356,7 +356,7 @@ function ServerDispatch() {
   // ADMIN-03: 수신자에게 간 분야별 리포트를 팝업으로 연다
   async function openReport(report) {
     const mine = ++reportTicket.current;
-    const base = { code: report.domainCode, title: report.title };
+    const base = { code: report.domainCode, title: report.title, reportId: report.reportId };
     setOpened({ ...base, status: "loading" });
     if (!reportDialog.current?.open) reportDialog.current?.showModal();
     try {
@@ -368,15 +368,40 @@ function ServerDispatch() {
         view: serverReportView(data),
         pdfUrl: data.pdfUrl || null,
         pdfDownloadUrl: data.pdfDownloadUrl || null,
+        expiresIn: data.pdfExpiresIn || 600,
+        at: Date.now(),
       });
     } catch (error) {
       if (mine !== reportTicket.current) return;
       setOpened({ ...base, status: "error", message: popupErrorText(error, "리포트를 불러오지 못했습니다.") });
     }
   }
-  function downloadReport() {
-    const url = opened?.pdfDownloadUrl || opened?.pdfUrl;
-    if (url && /^https?:\/\//i.test(url)) window.open(url, "_blank", "noopener");
+  // PDF 주소는 10분 정도만 유효해서, 오래 열어 둔 팝업이면 새 주소를 받아 연다
+  async function downloadReport() {
+    if (!opened || opened.status !== "ok") return;
+    // 비동기 호출 뒤에는 팝업이 막힐 수 있어서 창을 먼저 열어 둔다
+    const win = window.open("", "_blank");
+    if (!win) return;
+    try {
+      let url = opened.pdfDownloadUrl || opened.pdfUrl;
+      if (Date.now() - (opened.at || 0) >= ((opened.expiresIn || 600) - 30) * 1000) {
+        const data = await fetchAdminReport(opened.reportId);
+        url = data.pdfDownloadUrl || data.pdfUrl;
+        setOpened((prev) =>
+          prev && prev.reportId === opened.reportId
+            ? { ...prev, pdfUrl: data.pdfUrl || null, pdfDownloadUrl: data.pdfDownloadUrl || null, expiresIn: data.pdfExpiresIn || 600, at: Date.now() }
+            : prev,
+        );
+      }
+      if (url && /^https?:\/\//i.test(url)) {
+        win.opener = null;
+        win.location.href = url;
+        return;
+      }
+      win.close();
+    } catch {
+      win.close();
+    }
   }
 
   const reports = load.status === "ok" ? load.reports : [];

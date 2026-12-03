@@ -256,7 +256,7 @@ export default function ReportInbox() {
             // 서버가 본문 텍스트 없이 PDF 주소만 주면 PDF를 화면 안에서 바로 보여 준다
             <iframe title="리포트 PDF" src={detail.pdfUrl} style={{ display: "block", width: "100%", height: "78vh", border: 0 }} />
           ))}
-          {!selected && list.status === "ok" && <Notice title="받은 소식이 없습니다">새 리포트가 발송되면 여기에서 볼 수 있어요.</Notice>}
+          {!selected && list.status === "ok" && list.total > 0 && <Notice title="받은 소식이 없습니다">새 리포트가 발송되면 여기에서 볼 수 있어요.</Notice>}
           {detail?.status === "loading" && <Notice title="리포트를 불러오는 중입니다" />}
           {selected && selected.kind !== "wip" && !detail && <Notice title="리포트를 불러오는 중입니다" />}
           {detail?.status === "error" && (

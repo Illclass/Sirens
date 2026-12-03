@@ -155,7 +155,9 @@ export async function loadMoreList() {
     const added = (data.items || [])
       .filter((m) => !have.has(m.notificationId))
       .map((m) => (readIds.has(m.notificationId) ? { ...m, isRead: true } : m));
-    set({ list: { ...snap.list, items: [...snap.list.items, ...added], page: next, loadingMore: false } });
+    // 서버가 새 메일 없이 빈 쪽을 주면 더 받을 게 없는 것이니 "더 보기"가 남지 않게 총수를 현재 개수로 맞춘다
+    const items = [...snap.list.items, ...added];
+    set({ list: { ...snap.list, items, page: next, loadingMore: false, ...(added.length ? {} : { total: items.length }) } });
   } catch {
     if (mine !== token) return;
     set({ list: { ...snap.list, loadingMore: false, moreFailed: true } });
