@@ -1,27 +1,40 @@
 package com.safesiren.backend.auth.service;
 
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 
+import com.safesiren.backend.auth.dto.LoginRequest;
+import com.safesiren.backend.auth.service.RefreshTokenStore.RotateResult;
+import com.safesiren.backend.global.exception.BusinessException;
+import com.safesiren.backend.global.exception.ErrorCode;
 import com.safesiren.backend.global.security.JwtProvider;
+import com.safesiren.backend.user.entity.User;
+import com.safesiren.backend.user.entity.UserStatus;
 import com.safesiren.backend.user.repository.UserRepository;
 import io.jsonwebtoken.Claims;
 import io.jsonwebtoken.JwtException;
+import java.util.Optional;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.NullAndEmptySource;
+import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.test.util.ReflectionTestUtils;
 
-/** AUTH-03 로그아웃 서비스 테스트 (Redis·DB 없이 가짜 객체로) */
+/** AUTH-01 로그인·AUTH-02 재발급·AUTH-03 로그아웃 서비스 테스트 (Redis·DB 없이 가짜 객체로) */
 @ExtendWith(MockitoExtension.class)
 class AuthServiceTest {
 
@@ -39,6 +52,87 @@ class AuthServiceTest {
 
     @InjectMocks
     private AuthService authService;
+
+    // ===== 로그인 (AUTH-01) =====
+
+    @Test
+    void 로그인하면_새_세션_번호로_Refresh_를_저장() {
+        User user = activeUser();
+        ReflectionTestUtils.setField(user, "id", 7L);
+        given(userRepository.findByEmailAndDeletedAtIsNull("a@test.com")).willReturn(Optional.of(user));
+        given(passwordEncoder.matches("pw", "hash")).willReturn(true);
+        given(jwtProvider.createRefreshToken(eq(7L), eq("USER"), anyString())).willReturn("refresh");
+
+        var result = authService.login(new LoginRequest("a@test.com", "pw"));
+
+        ArgumentCaptor<String> sid = ArgumentCaptor.forClass(String.class);
+        verify(jwtProvider).createRefreshToken(eq(7L), eq("USER"), sid.capture());
+        verify(refreshTokenStore).save(eq(7L), eq(sid.getValue()), eq("refresh"), anyLong()); // 토큰과 같은 세션 칸
+        assertThat(sid.getValue()).isNotBlank();
+        assertThat(result.refreshToken()).isEqualTo("refresh");
+    }
+
+    // ===== 재발급 (AUTH-02) =====
+
+    @Test
+    void 쿠키가_없으면_재발급_거부() {
+        assertRefreshExpired(null);
+        verifyNoInteractions(refreshTokenStore);
+    }
+
+    @Test
+    void 세션_번호가_없는_옛_토큰이면_다시_로그인() {
+        givenClaims("legacy", JwtProvider.TYPE_REFRESH, "7", null);
+
+        assertRefreshExpired("legacy");
+        verifyNoInteractions(refreshTokenStore, userRepository);
+    }
+
+    @Test
+    void 정지된_계정이면_그_세션만_지우고_거부() {
+        givenClaims("t1", JwtProvider.TYPE_REFRESH, "7", "sid-a");
+        User user = activeUser();
+        ReflectionTestUtils.setField(user, "status", UserStatus.SUSPENDED);
+        given(userRepository.findById(7L)).willReturn(Optional.of(user));
+
+        assertRefreshExpired("t1");
+        verify(refreshTokenStore).delete(7L, "sid-a");
+    }
+
+    @Test
+    void 최신_토큰이면_교체하고_새_Refresh_를_쿠키로() {
+        givenActiveRefresh("t1");
+        given(refreshTokenStore.rotate(7L, "sid-a", "t1", "t2", 1_209_600_000L)).willReturn(RotateResult.ROTATED);
+
+        var result = authService.refresh("t1");
+
+        assertThat(result.body().accessToken()).isEqualTo("access");
+        assertThat(result.refreshToken()).isEqualTo("t2");
+    }
+
+    @Test
+    void 다른_탭이_방금_교체했으면_Access_만_주고_쿠키는_그대로() {
+        givenActiveRefresh("t1");
+        given(refreshTokenStore.rotate(7L, "sid-a", "t1", "t2", 1_209_600_000L))
+                .willReturn(RotateResult.RECENTLY_ROTATED);
+
+        var result = authService.refresh("t1");
+
+        assertThat(result.body().accessToken()).isEqualTo("access");
+        assertThat(result.refreshToken()).isNull(); // 컨트롤러가 Set-Cookie 를 안 보냄
+        verify(refreshTokenStore, never()).delete(any(), any());
+    }
+
+    @Test
+    void 오래된_토큰이면_탈취_의심으로_그_세션만_삭제() {
+        givenActiveRefresh("t1");
+        given(refreshTokenStore.rotate(7L, "sid-a", "t1", "t2", 1_209_600_000L)).willReturn(RotateResult.MISMATCH);
+
+        assertRefreshExpired("t1");
+        verify(refreshTokenStore).delete(7L, "sid-a"); // 다른 기기(다른 sid)는 그대로
+    }
+
+    // ===== 로그아웃 (AUTH-03) =====
 
     @ParameterizedTest
     @NullAndEmptySource
@@ -59,7 +153,7 @@ class AuthServiceTest {
 
     @Test
     void Access_토큰이면_Redis_를_건드리지_않음() {
-        givenClaims("access", JwtProvider.TYPE_ACCESS, null);
+        givenClaims("access", JwtProvider.TYPE_ACCESS, null, null);
 
         authService.logout("access");
 
@@ -67,35 +161,68 @@ class AuthServiceTest {
     }
 
     @Test
-    void 저장된_최신_Refresh_토큰이면_삭제() {
-        givenClaims("latest", JwtProvider.TYPE_REFRESH, "7");
-        given(refreshTokenStore.matches(7L, "latest")).willReturn(true);
+    void 세션_번호가_없는_옛_토큰이면_Redis_를_건드리지_않음() {
+        givenClaims("legacy", JwtProvider.TYPE_REFRESH, "7", null);
+
+        authService.logout("legacy");
+
+        verifyNoInteractions(refreshTokenStore);
+    }
+
+    @Test
+    void 저장된_최신_Refresh_토큰이면_그_세션만_삭제() {
+        givenClaims("latest", JwtProvider.TYPE_REFRESH, "7", "sid-a");
+        given(refreshTokenStore.matches(7L, "sid-a", "latest")).willReturn(true);
         given(jwtProvider.getAccessExpirationMs()).willReturn(1_800_000L);
 
         authService.logout("latest");
 
-        verify(refreshTokenStore).delete(7L);
+        verify(refreshTokenStore).delete(7L, "sid-a");
         verify(refreshTokenStore).markLoggedOut(7L, 1_800_000L); // 남은 Access 토큰도 막음
     }
 
     @Test
     void 이미_교체된_옛_토큰이면_지금_세션을_지우지_않음() {
-        givenClaims("old", JwtProvider.TYPE_REFRESH, "7");
-        given(refreshTokenStore.matches(7L, "old")).willReturn(false);
+        givenClaims("old", JwtProvider.TYPE_REFRESH, "7", "sid-a");
+        given(refreshTokenStore.matches(7L, "sid-a", "old")).willReturn(false);
 
         authService.logout("old");
 
-        verify(refreshTokenStore, never()).delete(any());
+        verify(refreshTokenStore, never()).delete(any(), any());
         verify(refreshTokenStore, never()).markLoggedOut(any(), anyLong());
     }
 
-    /** 토큰을 해석하면 이 type·subject 가 나오도록 설정 */
-    private void givenClaims(String token, String type, String subject) {
+    // ===== 도우미 =====
+
+    /** 토큰을 해석하면 이 type·subject·sid 가 나오도록 설정 */
+    private void givenClaims(String token, String type, String subject, String sessionId) {
         Claims claims = mock(Claims.class);
         given(claims.get("type", String.class)).willReturn(type);
         if (subject != null) {
             given(claims.getSubject()).willReturn(subject);
         }
+        if (JwtProvider.TYPE_REFRESH.equals(type)) {
+            given(claims.get(JwtProvider.CLAIM_SESSION_ID, String.class)).willReturn(sessionId);
+        }
         given(jwtProvider.parse(token)).willReturn(claims);
+    }
+
+    /** 활성 사용자 7번의 세션 sid-a Refresh 토큰. 새로 만들 토큰은 access / t2 */
+    private void givenActiveRefresh(String token) {
+        givenClaims(token, JwtProvider.TYPE_REFRESH, "7", "sid-a");
+        given(userRepository.findById(7L)).willReturn(Optional.of(activeUser()));
+        given(jwtProvider.createAccessToken(7L, "USER")).willReturn("access");
+        given(jwtProvider.createRefreshToken(7L, "USER", "sid-a")).willReturn("t2");
+        given(jwtProvider.getRefreshExpirationMs()).willReturn(1_209_600_000L);
+    }
+
+    private User activeUser() {
+        return User.builder().email("a@test.com").passwordHash("hash").name("테스트").build();
+    }
+
+    private void assertRefreshExpired(String token) {
+        assertThatThrownBy(() -> authService.refresh(token))
+                .isInstanceOf(BusinessException.class)
+                .extracting("errorCode").isEqualTo(ErrorCode.AUTH_REFRESH_EXPIRED);
     }
 }

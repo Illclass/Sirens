@@ -10,6 +10,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 
+import com.safesiren.backend.auth.dto.TokenResponse;
 import com.safesiren.backend.auth.service.AuthService;
 import com.safesiren.backend.global.config.SecurityConfig;
 import com.safesiren.backend.global.security.AccessTokenChecker;
@@ -25,8 +26,7 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
 
-
-/** AUTH-03 로그아웃 컨트롤러 테스트 (실제 보안 규칙 적용) */
+/** AUTH-02 재발급·AUTH-03 로그아웃 컨트롤러 테스트 (실제 보안 규칙 적용) */
 @WebMvcTest(AuthController.class)
 @Import(SecurityConfig.class)
 @ActiveProfiles("test")
@@ -83,6 +83,30 @@ class AuthControllerTest {
                 .andExpect(status().isMethodNotAllowed())
                 .andExpect(jsonPath("$.error.code").value("COMMON_METHOD_NOT_ALLOWED"))
                 .andExpect(header().string(HttpHeaders.ALLOW, containsString("POST")));
+    }
+
+    /** AUTH-02: 교체했으면 새 Refresh 를 쿠키로 내려줌 */
+    @Test
+    void 재발급하면_새_Access_를_본문에_새_Refresh_를_쿠키로() throws Exception {
+        given(authService.refresh("t1")).willReturn(
+                new AuthService.RefreshResult(new TokenResponse("access", 1800), "t2"));
+
+        mockMvc.perform(post("/api/auth/refresh").cookie(new Cookie("refreshToken", "t1")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.accessToken").value("access"))
+                .andExpect(header().string(HttpHeaders.SET_COOKIE, containsString("refreshToken=t2")));
+    }
+
+    /** AUTH-02: 다른 탭이 방금 교체했으면 쿠키는 건드리지 않음 (그 탭이 받은 새 쿠키를 덮어쓰지 않게) */
+    @Test
+    void 다른_탭이_방금_교체했으면_Set_Cookie_없이_Access_만() throws Exception {
+        given(authService.refresh("t1")).willReturn(
+                new AuthService.RefreshResult(new TokenResponse("access", 1800), null));
+
+        mockMvc.perform(post("/api/auth/refresh").cookie(new Cookie("refreshToken", "t1")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.accessToken").value("access"))
+                .andExpect(header().doesNotExist(HttpHeaders.SET_COOKIE));
     }
 
 }

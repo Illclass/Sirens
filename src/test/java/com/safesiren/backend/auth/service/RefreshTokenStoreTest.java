@@ -1,0 +1,73 @@
+package com.safesiren.backend.auth.service;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyList;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.BDDMockito.given;
+import static org.mockito.Mockito.verify;
+
+import com.safesiren.backend.auth.service.RefreshTokenStore.RotateResult;
+import java.time.Duration;
+import java.util.List;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.mockito.InjectMocks;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.data.redis.core.ValueOperations;
+import org.springframework.data.redis.core.script.RedisScript;
+
+/**
+ * Refresh 저장소 테스트: 세션별 키 이름과 Lua 결과 해석만 확인 (Redis 없이 가짜 객체로)
+ * Lua 스크립트 자체는 로컬 Redis 에서 직접 실행해 1/2/0 결과를 확인함
+ */
+@ExtendWith(MockitoExtension.class)
+class RefreshTokenStoreTest {
+
+    @Mock
+    private StringRedisTemplate redis;
+
+    @Mock
+    private ValueOperations<String, String> values;
+
+    @InjectMocks
+    private RefreshTokenStore store;
+
+    @Test
+    void 로그인하면_세션별_칸에_해시로_저장() {
+        given(redis.opsForValue()).willReturn(values);
+
+        store.save(7L, "sid-a", "token", 1000L);
+
+        verify(values).set(eq("refresh:7:sid-a"), anyString(), eq(Duration.ofMillis(1000L)));
+    }
+
+    @Test
+    void 삭제는_그_세션의_최신_직전_칸만() {
+        store.delete(7L, "sid-a");
+
+        verify(redis).delete(List.of("refresh:7:sid-a", "refresh-prev:7:sid-a"));
+    }
+
+    @ParameterizedTest
+    @CsvSource({"1, ROTATED", "2, RECENTLY_ROTATED", "0, MISMATCH"})
+    void Lua_결과를_재발급_결과로_바꿈(long luaResult, RotateResult expected) {
+        given(redis.execute(any(RedisScript.class), anyList(), any(Object[].class))).willReturn(luaResult);
+
+        assertThat(store.rotate(7L, "sid-a", "old", "new", 1000L)).isEqualTo(expected);
+        verify(redis).execute(any(RedisScript.class),
+                eq(List.of("refresh:7:sid-a", "refresh-prev:7:sid-a")), any(Object[].class));
+    }
+
+    @Test
+    void Redis_가_null_을_주면_불일치로_봄() {
+        given(redis.execute(any(RedisScript.class), anyList(), any(Object[].class))).willReturn(null);
+
+        assertThat(store.rotate(7L, "sid-a", "old", "new", 1000L)).isEqualTo(RotateResult.MISMATCH);
+    }
+}
