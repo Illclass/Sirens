@@ -14,7 +14,7 @@ cp .env.example .env
 ```
 
 ### 2) 로컬 개발 서버 실행 (권장 - 실시간 HMR 반영)
-개발 중에는 Vite 개발 서버로 실행합니다. `/api` 요청은 Spring Boot(`:8080`), `/ai` 요청은 FastAPI(`:8000`)로 프록시됩니다.
+개발 중에는 Vite 개발 서버로 실행합니다. `/api` 요청은 Spring Boot(`:8080`)로 프록시됩니다.
 
 ```bash
 npm install
