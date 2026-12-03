@@ -1855,6 +1855,7 @@ body
 /* 관련 법령은 사진·사고 개요 두 열 아래, 전체 폭으로 둔다 */
 #root #app .siren-poster-col { display: contents; }
 #root #app .siren-poster-col .poster-button { order: 1; }
+#root #app .synced-siren .poster-button img { aspect-ratio: 210 / 297; background: #f2f4f8; object-fit: contain; }
 #root #app .synced-siren .siren-context { order: 2; }
 #root #app .synced-siren .siren-related-laws { order: 3; grid-column: 1 / -1; margin-top: 4px; padding-top: 16px; border-top: 1px solid #d9dfe8; }
 #root #app .siren-related h3 { margin: 0 0 9px; font-size: var(--sir-reading-size); }
