@@ -246,7 +246,7 @@ export default function News() {
             </nav>
           )}
         </section>
-        {article && <ArticleDetail article={article} />}
+        {article && <ArticleDetail key={article.id} article={article} />}
       </div>
     </section>
   );

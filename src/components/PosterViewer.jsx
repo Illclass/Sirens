@@ -174,6 +174,7 @@ export default function PosterViewer() {
           </p>
         ) : (
         <img
+          key={poster.img}
           src={poster.img}
           alt={poster.title + " 원본"}
           onError={() => {

@@ -238,6 +238,8 @@ export function initActions() {
         setCurrentNewsPage(Number(d.newsPage));
         setMobileNewsDetail(false);
         render();
+        const rows = app.querySelector(".news-rows");
+        if (rows) rows.scrollTop = 0;
         app.querySelector('[data-news-page][aria-current="page"]')?.focus({
           preventScroll: true,
         });
