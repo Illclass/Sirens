@@ -1,4 +1,5 @@
 import unittest
+import unittest.mock
 from datetime import date
 from unittest.mock import MagicMock, patch
 
@@ -105,4 +106,43 @@ class SirenLawLinksTests(unittest.TestCase):
         self.assertEqual(keys, [("산업안전보건기준에 관한 규칙", "제179조")])
         self.assertEqual(find.call_args.kwargs, {"client": "client", "model": "model", "as_of": date(2026, 11, 29),
                                                  "top_k": 3})
+
+    def relink(self, apply, before, after):
+        connection = MagicMock()
+        reads = iter([before, after])
+        with patch.object(law_links, "law_link_schema_ready", return_value=True), \
+             patch.object(law_links, "queue_relink", return_value=[7, 8]) as queue, \
+             patch.object(law_links, "read_siren_law_links", side_effect=lambda cur, ids: next(reads)), \
+             patch.object(law_links, "process_law_link_batch", side_effect=[True, False]) as batch:
+            summary = law_links.relink_law_links(connection, pick="pick", apply=apply, limit=2)
+        return connection, queue, batch, summary
+
+    def test_relink_dry_run_rolls_back_and_lists_changed_articles(self):
+        old, new = ("산업안전보건법", "제38조"), ("산업안전보건기준에 관한 규칙", "제42조")
+        connection, queue, batch, summary = self.relink(False, {7: {old: "related_work"}, 8: {new: "related_work"}},
+                                                        {7: {new: "related_work"}, 8: {new: "related_work"}})
+
+        self.assertIn(unittest.mock.call(force_rollback=True), connection.transaction.call_args_list)
+        self.assertEqual(queue.call_args.args[1], 2)
+        self.assertEqual(batch.call_args.args[3], "pick")
+        self.assertEqual(batch.call_count, 2)
+        self.assertEqual((summary["mode"], summary["queued"], summary["changed"], summary["unchanged"]), ("dry_run", 2, 1, 1))
+        self.assertEqual(summary["changes"], [{"content_id": 7, "before": ["산업안전보건법 제38조"],
+                                               "after": ["산업안전보건기준에 관한 규칙 제42조"]}])
+
+    def test_relink_apply_commits_each_batch(self):
+        connection, _, _, summary = self.relink(True, {}, {})
+
+        self.assertNotIn(unittest.mock.call(force_rollback=True), connection.transaction.call_args_list)
+        self.assertEqual(summary["mode"], "apply")
+
+    def test_relink_queue_replaces_only_work_rule_articles(self):
+        cursor = MagicMock()
+        cursor.fetchall.return_value = [{"content_id": 7}]
+
+        self.assertEqual(law_links.queue_relink(cursor, 5), [7])
+        sql = cursor.execute.call_args.args[0]
+        self.assertIn("relation_basis = 'related_work'", sql)
+        self.assertIn("ON CONFLICT (siren_id) DO UPDATE", sql)
+        self.assertEqual(cursor.execute.call_args.args[1], (5,))
 

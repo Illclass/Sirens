@@ -1,6 +1,7 @@
 """적재가 끝난 사이렌의 직접 인용 조문과 예방 참고 조문을 연결합니다."""
 import os
 from collections import defaultdict
+from contextlib import nullcontext
 
 import psycopg
 from dotenv import load_dotenv
@@ -11,7 +12,7 @@ from app.agents.law_tools import find_applicable_articles
 from app.agents.llm import DEFAULT_MODEL, make_client
 from app.paths import ENV_FILE
 from app.reports.daily.evidence import load_routing
-from app.reports.daily.law_references import law_mentions, read_articles
+from app.reports.daily.law_references import law_mentions, read_articles, read_siren_law_links
 
 
 BATCH_SIZE = 100
@@ -109,6 +110,74 @@ def queue_missing_law_links(cur, limit):
         (limit,),
     )
     return cur.rowcount
+
+
+def queue_relink(cur, limit=None):
+    """이미 연결된 사이렌을 다시 연결하도록 등록합니다.
+
+    작업 기준(related_work) 조문을 교체 대상(managed_article_ids)으로 넘기고, 원문 인용(source_citation) 조문은 그대로 둡니다.
+    새로 고른 조문과 같은 조문은 남고, 고르지 않은 조문만 지워집니다.
+    """
+    cur.execute(
+        """
+        INSERT INTO public.siren_law_link_queue (siren_id, managed_article_ids)
+        SELECT s.id, ARRAY(SELECT l.law_article_id FROM public.content_law_article l
+                           WHERE l.content_id = s.content_id AND l.relation_basis = 'related_work'
+                           ORDER BY l.law_article_id)
+        FROM public.sirens s
+        WHERE s.content_id IS NOT NULL
+        ORDER BY s.id
+        LIMIT %s
+        ON CONFLICT (siren_id) DO UPDATE
+        SET managed_article_ids = ARRAY(SELECT DISTINCT unnest(siren_law_link_queue.managed_article_ids
+                                                                || EXCLUDED.managed_article_ids)),
+            attempts = 0, next_attempt_at = now()
+        RETURNING (SELECT content_id FROM public.sirens WHERE id = siren_id) AS content_id
+        """,
+        (limit,),
+    )
+    return [row["content_id"] for row in cur.fetchall()]
+
+
+def relink_law_links(connection, *, pick, apply=False, limit=None):
+    """기존 사이렌의 조문 연결을 현재 방식(원문 인용 → 적용 조문 → 작업 규칙)으로 다시 만듭니다.
+
+    apply=False면 같은 처리를 한 트랜잭션 안에서 해 보고 되돌려, 바뀌는 조문만 보여 줍니다(DB 변경 없음).
+    apply=True면 대기열 등록을 먼저 확정하고 100건씩 따로 반영합니다. 중간에 멈추면 남은 대기열은 다음 사이렌 배치가 이어서 처리합니다.
+    출력: 요약(등록·변경·유지 건수와 바뀐 조문 목록)
+    """
+    policy = load_routing()["law_reference_policy"]
+    policy["topics"].extend(policy["siren_topics"])
+    summary = {"status": "success", "mode": "apply" if apply else "dry_run", "completed": 0, "deferred": 0,
+               "exhausted": 0, "source_citation": 0, "related_work": 0, "applicable": 0, "applicable_failed": 0}
+
+    # 확인 실행은 전체를 한 트랜잭션으로 묶어 되돌리고, 반영은 등록과 100건 단위가 각각 확정됩니다.
+    with nullcontext() if apply else connection.transaction(force_rollback=True):
+        with connection.transaction(), connection.cursor(row_factory=dict_row) as cur:
+            if not law_link_schema_ready(cur):
+                return {**summary, "status": "schema_missing", "migration": "app/db/sirens/law_links.sql"}
+
+            content_ids = queue_relink(cur, limit)
+            before = read_siren_law_links(cur, content_ids)
+
+        summary["queued"] = len(content_ids)
+
+        while process_law_link_batch(connection, policy, summary, pick):
+            pass
+
+        with connection.cursor(row_factory=dict_row) as cur:
+            after = read_siren_law_links(cur, content_ids)
+
+    changes = []
+
+    for content_id in content_ids:
+        old, new = list(before.get(content_id, {})), list(after.get(content_id, {}))
+
+        if set(old) != set(new):
+            changes.append({"content_id": content_id, "before": [" ".join(key) for key in old],
+                            "after": [" ".join(key) for key in new]})
+
+    return {**summary, "changed": len(changes), "unchanged": len(content_ids) - len(changes), "changes": changes}
 
 
 def process_pending_law_links(connection=None, *, backfill=False, pick=None):
