@@ -12,6 +12,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.safesiren.backend.auth.service.AuthService;
 import com.safesiren.backend.global.config.SecurityConfig;
+import com.safesiren.backend.global.security.AccessTokenChecker;
 import com.safesiren.backend.global.security.JwtProvider;
 import io.jsonwebtoken.JwtException;
 import jakarta.servlet.http.Cookie;
@@ -41,6 +42,8 @@ class AuthControllerTest {
 
     @MockBean
     private JwtProvider jwtProvider; // 컨트롤러·JwtAuthenticationFilter 가 필요로 함
+
+    @MockBean private AccessTokenChecker accessTokenChecker; // JwtAuthenticationFilter 가 필요로 함
 
     @Test
     void 토큰도_쿠키도_없어도_204_이고_쿠키를_만료시킴() throws Exception {

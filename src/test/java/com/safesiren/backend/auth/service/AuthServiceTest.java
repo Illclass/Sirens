@@ -1,6 +1,7 @@
 package com.safesiren.backend.auth.service;
 
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -69,10 +70,12 @@ class AuthServiceTest {
     void 저장된_최신_Refresh_토큰이면_삭제() {
         givenClaims("latest", JwtProvider.TYPE_REFRESH, "7");
         given(refreshTokenStore.matches(7L, "latest")).willReturn(true);
+        given(jwtProvider.getAccessExpirationMs()).willReturn(1_800_000L);
 
         authService.logout("latest");
 
         verify(refreshTokenStore).delete(7L);
+        verify(refreshTokenStore).markLoggedOut(7L, 1_800_000L); // 남은 Access 토큰도 막음
     }
 
     @Test
@@ -83,6 +86,7 @@ class AuthServiceTest {
         authService.logout("old");
 
         verify(refreshTokenStore, never()).delete(any());
+        verify(refreshTokenStore, never()).markLoggedOut(any(), anyLong());
     }
 
     /** 토큰을 해석하면 이 type·subject 가 나오도록 설정 */
