@@ -8,7 +8,7 @@ import lombok.NoArgsConstructor;
 import org.springframework.data.annotation.CreatedDate;
 import org.springframework.data.jpa.domain.support.AuditingEntityListener;
 
-/** 수신자별 받은 메일함 · 알림함 (notification 테이블) */
+/** 수신자별 리포트 메일 발송·열람 기록 (notification 테이블, 알림 종류는 REPORT 하나) */
 @Entity
 @Table(name = "notification")
 @Getter
@@ -27,13 +27,7 @@ public class Notification {
     @Column(name = "notification_type", nullable = false, length = 50)
     private String notificationType;
 
-    @Column(name = "content_id")
-    private Long contentId;
-
-    @Column(name = "dispatch_id")
-    private Long dispatchId;
-
-    @Column(name = "report_id")
+    @Column(name = "report_id", nullable = false)
     private Long reportId;
 
     @Column(name = "read_at")
