@@ -4,8 +4,11 @@ from collections import defaultdict
 
 import psycopg
 from dotenv import load_dotenv
+from openai import OpenAIError
 from psycopg.rows import dict_row
 
+from app.agents.law_tools import find_applicable_articles
+from app.agents.llm import DEFAULT_MODEL, make_client
 from app.paths import ENV_FILE
 from app.reports.daily.evidence import load_routing
 from app.reports.daily.law_references import law_mentions, read_articles
@@ -13,6 +16,17 @@ from app.reports.daily.law_references import law_mentions, read_articles
 
 BATCH_SIZE = 100
 MAX_ATTEMPTS = 3
+
+
+def applicable_picker(client, model=DEFAULT_MODEL):
+    """사고 내용에 직접 적용되는 사업주 의무 조문을 고르는 함수를 만듭니다(NFR-01 05 적용 조문 평가와 같은 방식)."""
+
+    def pick(connection, row, limit):
+        rows = find_applicable_articles(connection, row["description"], client=client, model=model,
+                                        as_of=row["reference_date"], top_k=limit)
+        return [(item["law_name"], item["article_number"]) for item in rows]
+
+    return pick
 
 
 def update_law_links(cur, row, mentions, references, limit, summary):
@@ -97,8 +111,12 @@ def queue_missing_law_links(cur, limit):
     return cur.rowcount
 
 
-def process_pending_law_links(connection=None, *, backfill=False):
-    """사이렌 적재와 별도 트랜잭션에서 대기 중인 조문 연결을 처리합니다."""
+def process_pending_law_links(connection=None, *, backfill=False, pick=None):
+    """사이렌 적재와 별도 트랜잭션에서 대기 중인 조문 연결을 처리합니다.
+
+    pick: 사고 내용으로 적용 조문을 고르는 함수(applicable_picker). 없으면 게시글 인용·작업 단서 규칙으로만 연결합니다.
+    배치 실행(connection 없이 호출)에서는 OPENAI_API_KEY가 있으면 자동으로 만듭니다.
+    """
     if connection is None:
         load_dotenv(ENV_FILE)
         database_url = os.getenv("DATABASE_URL")
@@ -106,11 +124,15 @@ def process_pending_law_links(connection=None, *, backfill=False):
         if not database_url:
             raise ValueError("DATABASE_URL이 설정되지 않았습니다.")
 
+        if pick is None and os.getenv("OPENAI_API_KEY"):
+            with make_client(DEFAULT_MODEL) as client:
+                return process_pending_law_links(backfill=backfill, pick=applicable_picker(client))
+
         with psycopg.connect(database_url, connect_timeout=5, autocommit=True) as active:
-            return process_pending_law_links(active, backfill=backfill)
+            return process_pending_law_links(active, backfill=backfill, pick=pick)
 
     summary = {"status": "success", "completed": 0, "deferred": 0, "exhausted": 0,
-               "source_citation": 0, "related_work": 0}
+               "source_citation": 0, "related_work": 0, "applicable": 0, "applicable_failed": 0}
     policy = load_routing()["law_reference_policy"]
     policy["topics"].extend(policy["siren_topics"])
 
@@ -121,7 +143,7 @@ def process_pending_law_links(connection=None, *, backfill=False):
         if backfill:
             summary["queued"] = queue_missing_law_links(cur, policy["max_items"])
 
-    while process_law_link_batch(connection, policy, summary) and backfill:
+    while process_law_link_batch(connection, policy, summary, pick) and backfill:
         pass
 
     return summary
@@ -144,7 +166,7 @@ def law_link_schema_ready(cur):
     return cur.fetchone()["ready"]
 
 
-def process_law_link_batch(connection, policy, summary):
+def process_law_link_batch(connection, policy, summary, pick=None):
     fallback_policy = {"names": {}, "topics": policy["siren_fallback_topics"]}
 
     with connection.transaction(), connection.cursor(row_factory=dict_row) as cur:
@@ -197,6 +219,19 @@ def process_law_link_batch(connection, policy, summary):
         for row in rows:
             chunks = [{"chunk_text": text} for text in (*row["chunks"], *row["attachment_texts"])]
             mentions = law_mentions(row, chunks, policy)
+
+            # 게시글이 직접 인용한 조문을 먼저 두고, 사고 내용에 적용되는 의무 조문을 그다음, 작업 단서 규칙 조문을 마지막에 둡니다.
+            # 모델 호출이 실패하면 규칙 연결만 씁니다.
+            if pick and row.get("description"):
+                try:
+                    chosen = pick(connection, row, policy["max_items"])
+                except (OpenAIError, ValueError):
+                    summary["applicable_failed"] += 1
+                else:
+                    summary["applicable"] += 1
+                    cited = {key: basis for key, basis in mentions.items() if basis == "source_citation"}
+                    mentions = {**cited, **{key: "related_work" for key in chosen if key not in cited},
+                                **{key: basis for key, basis in mentions.items() if key not in cited}}
 
             if not mentions and row["unlinked"]:
                 mentions = law_mentions(row, chunks, fallback_policy)

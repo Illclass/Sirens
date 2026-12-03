@@ -136,6 +136,21 @@ def find_applicable_articles(connection, text, *, client, model=DEFAULT_MODEL, a
     return [pool[key] for key in chosen[:top_k]]
 
 
+def law_evidence(row):
+    """조문 검색 결과 한 행을 에이전트 근거로 바꿉니다. evidence_id "law:<청크 ID>", kind "law_article"."""
+
+    heading = " ".join(part for part in (row.get("law_name"), row.get("article_number")) if part)
+    title = f"{heading}({row['article_title']})" if row.get("article_title") else heading
+    return Evidence(
+        evidence_id=f"law:{row.get('chunk_id') or row['id'][:16]}",
+        kind="law_article", title=title or "법령 조문",
+        text=clip(row.get("content")),
+        source_url=row.get("source_url"),
+        metadata={key: row.get(key) for key in ("law_name", "article_number", "effective_date")}
+        | {"score": round(float(row.get("score", 0)), 4)},
+    )
+
+
 def law_search_tool(search=None, *, embed=embed_texts):
     """법령 조문 검색 도구를 만듭니다. search는 테스트에서 가짜 검색 함수로 바꿔 끼웁니다.
 
@@ -144,27 +159,13 @@ def law_search_tool(search=None, *, embed=embed_texts):
     """
 
     def run(arguments, context):
-        found = []
-
         if search is None:
             rows = search_law_articles(context.connection, arguments.query, arguments.top_k,
                                        as_of=context.cutoff_date(), embed=embed)
         else:
             rows = search(arguments.query, top_k=arguments.top_k)
 
-        for row in rows:
-            heading = " ".join(part for part in (row.get("law_name"), row.get("article_number")) if part)
-            title = f"{heading}({row['article_title']})" if row.get("article_title") else heading
-            found.append(Evidence(
-                evidence_id=f"law:{row.get('chunk_id') or row['id'][:16]}",
-                kind="law_article", title=title or "법령 조문",
-                text=clip(row.get("content")),
-                source_url=row.get("source_url"),
-                metadata={key: row.get(key) for key in ("law_name", "article_number", "effective_date")}
-                | {"score": round(float(row.get("score", 0)), 4)},
-            ))
-
-        return found
+        return [law_evidence(row) for row in rows]
 
     return Tool(
         name="search_law_articles",

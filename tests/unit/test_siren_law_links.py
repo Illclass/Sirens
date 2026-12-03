@@ -56,3 +56,53 @@ class SirenLawLinksTests(unittest.TestCase):
 
         read.assert_called_once_with(cursor, {general}, date(2026, 11, 29))
         self.assertEqual([call.args[2] for call in update.call_args_list], [[(general, "related_work")], [], []])
+
+    def batch_with_pick(self, pick):
+        connection = MagicMock()
+        cursor = connection.cursor.return_value.__enter__.return_value
+        cursor.fetchone.return_value = {"ready": True}
+        cursor.fetchall.return_value = [{
+            "siren_id": "siren", "reference_date": date(2026, 11, 29), "attempts": 0, "content_id": 7,
+            "description": "지게차가 후진 중 근로자와 충돌했다.", "chunks": [],
+            "attachment_texts": ["「산업안전보건법」 제38조"],
+        }]
+        with patch.object(law_links, "read_articles", return_value={}), \
+             patch.object(law_links, "update_law_links", return_value=(False, [])) as update:
+            summary = law_links.process_pending_law_links(connection, pick=pick)
+        return update.call_args.args[2], summary
+
+    def test_applicable_articles_come_after_citations_and_before_work_rules(self):
+        cited, rule = ("산업안전보건법", "제38조"), ("산업안전보건기준에 관한 규칙", "제172조")
+        duty = ("산업안전보건기준에 관한 규칙", "제179조")
+        calls = []
+
+        def pick(connection, row, limit):
+            calls.append((row["description"], row["reference_date"], limit))
+            return [duty, rule, cited]
+
+        mentions, summary = self.batch_with_pick(pick)
+
+        self.assertEqual(mentions, [(cited, "source_citation"), (duty, "related_work"), (rule, "related_work")])
+        self.assertEqual(calls, [("지게차가 후진 중 근로자와 충돌했다.", date(2026, 11, 29), 3)])
+        self.assertEqual(summary["applicable"], 1)
+
+    def test_model_failure_keeps_rule_links(self):
+        def pick(connection, row, limit):
+            raise ValueError("모델 응답 형식 오류")
+
+        mentions, summary = self.batch_with_pick(pick)
+
+        self.assertEqual(mentions, [(("산업안전보건법", "제38조"), "source_citation"),
+                                    (("산업안전보건기준에 관한 규칙", "제172조"), "related_work")])
+        self.assertEqual(summary["applicable_failed"], 1)
+
+    def test_picker_returns_law_keys_from_applicable_articles(self):
+        row = {"description": "지게차 충돌", "reference_date": date(2026, 11, 29)}
+        found = [{"law_name": "산업안전보건기준에 관한 규칙", "article_number": "제179조"}]
+        with patch.object(law_links, "find_applicable_articles", return_value=found) as find:
+            keys = law_links.applicable_picker("client", "model")("connection", row, 3)
+
+        self.assertEqual(keys, [("산업안전보건기준에 관한 규칙", "제179조")])
+        self.assertEqual(find.call_args.kwargs, {"client": "client", "model": "model", "as_of": date(2026, 11, 29),
+                                                 "top_k": 3})
+
