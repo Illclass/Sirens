@@ -56,7 +56,7 @@ GitHub(main 푸시) ─▶ GitHub Actions
 
 | 항목 | 내용 |
 |---|---|
-| 일일 리포트 CronJob | 매일 사이렌·MOEL 배치 이후(05:15 이후 권장, 기상청 05시 예보 반영), `run_daily --report-date <오늘> --store`, `DATABASE_URL`·`OPENAI_API_KEY`·`KMA_SERVICE_KEY`·`ILLUSTRATION_BASE_URL` |
+| 일일 리포트 CronJob | 매일 사이렌·MOEL 배치 이후(05:15 이후 권장, 기상청 05시 예보 반영), `run_daily --report-date <오늘> --store`(끝나면 7일 넘게 지난 적재 완료 날짜 폴더 삭제, `--keep-days`로 조정), `DATABASE_URL`·`OPENAI_API_KEY`·`KMA_SERVICE_KEY`·`ILLUSTRATION_BASE_URL` |
 | 지난 날짜 재실행 | 같은 명령을 `--report-date`만 바꿔 날짜 순서대로 한 번씩(같은 날짜는 갱신). 반복문 한 번으로 여러 날을 이어 돌릴 수 있음. 지난 날짜는 오늘 예보 없이 계절 카드만 |
 | PDF 출력(선택) | 이미지에 chromium 설치 또는 `REPORT_CHROME_PATH` 지정. 없으면 PDF 단계만 건너뜀 |
 | 비용·시간 | 사이렌 배치에 판결 뉴스 수집이 추가돼 네이버 검색 약 10회와 판결 기사당 모델 호출 1회가 늘어남 |

@@ -458,5 +458,58 @@ class RunDailyTests(unittest.TestCase):
                                                             "analyses": 1})
 
 
+class RemoveOldReportsTests(unittest.TestCase):
+    def setUp(self):
+        self.root = Path(tempfile.mkdtemp())
+        self.addCleanup(__import__("shutil").rmtree, self.root, True)
+
+    def day(self, name, store=None, files=("report/index.html", "pdf/m1.pdf")):
+        folder = self.root / name
+        for relative in files:
+            (folder / relative).parent.mkdir(parents=True, exist_ok=True)
+            (folder / relative).write_text("x", encoding="utf-8")
+        if store is not None:
+            (folder / "run.json").write_text(json.dumps({"steps": {"store": {"status": store}}}), encoding="utf-8")
+        return folder
+
+    def test_removes_only_stored_folders_older_than_keep_days(self):
+        for name in ("2026-11-01", "2026-11-05", "2026-11-06"):
+            self.day(name, "stored")
+        self.day("2026-11-02", "updated")
+        self.day("2026-11-03", "exists")
+        self.day("2026-11-04", "deferred")   # 적재 보류: 다시 실행할 수 있게 남김
+        self.day("2026-10-30", "failed")
+        self.day("2026-10-29", "skipped")    # --store 없이 만든 폴더
+        self.day("2026-10-28")               # 실행 기록 없음
+        (self.root / "notes").mkdir()        # 날짜가 아닌 폴더
+
+        removed = run_daily.remove_old_reports(self.root, run_daily.date(2026, 11, 13), keep_days=7)
+
+        self.assertEqual(removed, ["2026-11-01", "2026-11-02", "2026-11-03", "2026-11-05"])
+        self.assertEqual(sorted(path.name for path in self.root.iterdir()),
+                         ["2026-10-28", "2026-10-29", "2026-10-30", "2026-11-04", "2026-11-06", "notes"])
+
+    def test_keeps_folder_that_another_run_is_using(self):
+        folder = self.day("2026-11-01", "stored")
+        with (folder / ".run.lock").open("a") as lock:
+            run_daily.fcntl.flock(lock, run_daily.fcntl.LOCK_EX | run_daily.fcntl.LOCK_NB)
+            with patch("sys.stderr"):
+                removed = run_daily.remove_old_reports(self.root, run_daily.date(2026, 11, 13))
+        self.assertEqual(removed, [])
+        self.assertTrue(folder.exists())
+
+    def test_missing_root_removes_nothing(self):
+        self.assertEqual(run_daily.remove_old_reports(self.root / "none", run_daily.date(2026, 11, 13)), [])
+
+    def test_daily_run_cleans_old_stored_folders(self):
+        self.day("2026-11-01", "stored")
+        self.day("2026-11-10", "stored")
+        with patch("builtins.print"):
+            FakeSteps().run(self.root)
+        self.assertFalse((self.root / "2026-11-01").exists())
+        self.assertTrue((self.root / "2026-11-10").exists())
+        self.assertTrue((self.root / "2026-11-13").exists())
+
+
 if __name__ == "__main__":
     unittest.main()
