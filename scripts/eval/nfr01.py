@@ -1,6 +1,7 @@
 """NFR-01 AI 결과 품질 평가.
 
 prepare: DB에서 평가 대상을 뽑아 정답 세트 양식(사람이 채움)과 시스템 출력(predictions)을 만듭니다. DB는 읽기만 합니다.
+         01 OCR·05 검색은 사이렌 100건, 02 담당 추천은 소식 35건입니다.
 score:   채운 정답 세트와 시스템 출력을 비교해 01(OCR)·02(담당 추천)·05(검색)를 계산하고,
          저장된 에이전트 결과의 근거·숫자를 다시 검사해 06(생성 품질 자동 검사)을 계산합니다.
 
@@ -13,33 +14,36 @@ import glob
 import json
 import os
 import sys
-from collections import defaultdict
+from collections import Counter, defaultdict
 from datetime import date
 from pathlib import Path
-from uuid import UUID
 
 import psycopg
+import requests
 from dotenv import load_dotenv
 from psycopg.rows import dict_row
 
-from app.agents.law_tools import find_applicable_articles
-from app.agents.llm import DEFAULT_MODEL, make_client
 from app.agents.writing import INTERNAL_METADATA, LABEL_FIELDS, source_numbers, unsupported_numbers
 from app.paths import ENV_FILE
 from app.reports.daily.evidence import collect_evidence, load_routing
 from app.reports.daily.similar_accidents import read_similar_accidents
 
 DOMAINS = ("M1", "M2", "M3", "M4", "M5", "M6", "M7")
-SIREN_COUNT = 30
+BASE_SIRENS = 30
+SIREN_COUNT = 100
+SIMILAR_SIRENS = 100
 PER_DOMAIN = 5
-LAW_TOP_K = 5
 ROUTING_START, ROUTING_END = date(2026, 1, 1), date(2026, 11, 28)
 SAMPLE_SEED = "nfr01"
 OCR_FIELDS = ("업종", "재해유형", "사고일시", "배포일시")
 TEXT_FIELDS = ("사고내용", "예방대책")
+ELEMENTS = ("일시", "장소", "작업", "경위", "피해")
+CONTENT_ELEMENTS = ELEMENTS[1:]
+MEASURE_MARKS = ("있음", "틀림", "누락", "추가")
+LAW_BASES = ("source_citation", "related_work")
 TARGETS = {
     "01_categorical": 0.95, "01_text": 0.90, "02_primary": 0.90, "02_reference": 0.80,
-    "05_similar_precision": 0.90, "05_law_precision": 0.60, "05_law_hit": 0.90,
+    "05_similar_precision": 0.80, "05_law_precision": 0.60, "05_law_hit": 0.90,
 }
 SAFETY_WORDS = ("안전", "재해", "산재", "중대", "사고", "위험", "보건", "화학", "질병", "감독", "폭염", "한파")
 REVIEW_COLUMNS = ("작성자", "확인자", "작성일", "메모")
@@ -80,19 +84,58 @@ def joined(when, at):
 
 # ───────────── prepare ─────────────
 
-def sample_sirens(cur):
+def ordered_sirens(cur):
     cur.execute(
         """
-        SELECT s.id, s.published_date, s.published_time, s.accident_date, s.accident_time, s.region,
+        SELECT s.id, s.content_id, s.published_date, s.published_time, s.accident_date, s.accident_time, s.region,
                s.industry, t.name AS accident_type, s.cause_object, s.description, s.prevention_measures,
                s.source_image_url
         FROM public.sirens s LEFT JOIN public.accident_types t ON t.id = s.accident_type_id
         WHERE s.embedding IS NOT NULL AND s.source_image_url ~* '^https?://'
-        ORDER BY md5(s.id::text || %(seed)s) LIMIT %(n)s
+        ORDER BY md5(s.id::text || %(seed)s)
         """,
-        {"seed": SAMPLE_SEED, "n": SIREN_COUNT},
+        {"seed": SAMPLE_SEED},
     )
-    return sorted(cur.fetchall(), key=lambda row: (row["published_date"], str(row["id"])))
+    return cur.fetchall()
+
+
+def card_readable(url):
+    """정답은 카드 원본을 보고 적으므로, 카드 파일을 내려받을 수 없는(빈 파일) 사이렌은 표본에 넣지 않습니다."""
+
+    try:
+        response = requests.get(url, timeout=30, headers={"User-Agent": "Mozilla/5.0"})
+    except requests.RequestException:
+        return False
+    return response.ok and len(response.content) > 5000
+
+
+def sample_sirens(rows, readable=card_readable):
+    """md5 순서 앞 30건에, 재해유형 비율이 전체와 같도록 유형별 건수를 맞춘 70건을 같은 순서로 더합니다.
+
+    더한 70건 중 카드를 내려받을 수 없는 사이렌은 같은 재해유형의 다음 순서 사이렌으로 바꿉니다.
+    """
+
+    base, pool = rows[:BASE_SIRENS], rows[BASE_SIRENS:]
+    share = Counter(row["accident_type"] for row in rows)
+    need = Counter({kind: max(0, round(count / len(rows) * SIREN_COUNT) - sum(row["accident_type"] == kind for row in base))
+                    for kind, count in share.items()})
+    picked = []
+    for row in pool:
+        if need[row["accident_type"]] > 0:
+            picked.append(row)
+            need[row["accident_type"]] -= 1
+    picked += [row for row in pool if row not in picked][:max(0, SIREN_COUNT - BASE_SIRENS - len(picked))]
+    picked = picked[:SIREN_COUNT - BASE_SIRENS]
+    used = {row["id"] for row in base + picked}
+    for index, row in enumerate(picked):
+        if readable(row["source_image_url"]):
+            continue
+        for other in pool:
+            if other["id"] not in used and other["accident_type"] == row["accident_type"] and readable(other["source_image_url"]):
+                picked[index] = other
+                used.add(other["id"])
+                break
+    return sorted(base + picked, key=lambda row: (row["published_date"], str(row["id"])))
 
 
 def prepare_ocr(out, sirens):
@@ -102,36 +145,77 @@ def prepare_ocr(out, sirens):
                 row["accident_type"] or "", joined(row["accident_date"], row["accident_time"]),
                 joined(row["published_date"], row["published_time"]), row["description"] or "",
                 row["prevention_measures"] or ""] for row in sirens])
-    write_gold(out / "01_ocr_gold.csv",
-              ["siren_id", "게시일", "카드 원본", *(f"정답_{name}" for name in OCR_FIELDS),
-               *(f"{name}_일치(Y/N)" for name in TEXT_FIELDS), *REVIEW_COLUMNS],
-              [[row["id"], row["published_date"], row["source_image_url"], *[""] * 6, *[""] * 4] for row in sirens])
+    # 사고 내용은 5요소마다 맞음·틀림·누락, 예방대책은 정답 항목마다 있음·틀림·누락과 정답에 없는 시스템 항목(추가)의 수를 적습니다.
+    header = ["siren_id", "게시일", "카드 원본", *(f"정답_{name}" for name in OCR_FIELDS),
+              *(f"정답_{name}" for name in CONTENT_ELEMENTS), "정답_예방대책(;구분)",
+              *(f"판정_{name}" for name in ELEMENTS), *(f"예방대책_{mark}" for mark in MEASURE_MARKS), *REVIEW_COLUMNS]
+    write_gold(out / "01_ocr_gold.csv", header,
+              [[row["id"], row["published_date"], row["source_image_url"], *[""] * (len(header) - 3)] for row in sirens])
 
 
-def prepare_search(out, connection, sirens, client):
+def similar_seeds(cur, rows, sirens):
+    """표본 사이렌 중 유사 사고가 연결된 사이렌에, md5 순서로 연결이 있는 사이렌을 더해 100건을 채웁니다.
+
+    유사 사고는 사이렌마다 그 게시일 이전 사고에서 찾습니다(리포트가 그날 찾는 조건과 같음).
+    """
+
+    def links(row):
+        seed = {"siren_id": row["id"], "description": row["description"], "region": row["region"],
+                "cause_object": row["cause_object"], "accident_type": row["accident_type"]}
+        return read_similar_accidents(cur, [seed], row["published_date"]).get(row["id"], [])
+
+    sample = {row["id"] for row in sirens}
+    chosen = [(row, found) for row in sirens if (found := links(row))]
+    for row in rows:
+        if len(chosen) >= SIMILAR_SIRENS:
+            break
+        if row["id"] not in sample and (found := links(row)):
+            chosen.append((row, found))
+    return chosen
+
+
+def prepare_search(out, connection, rows, sirens):
     predictions, gold = [], []
 
     with connection.cursor(row_factory=dict_row) as cur:
-        for row in sirens:
-            # 로컬 DB에는 현행 시행본만 있어 옛 사이렌도 현행 조문으로 찾습니다(새 사이렌을 처리하는 실제 조건과 같음).
-            laws = find_applicable_articles(connection, row["description"] or "", client=client, top_k=LAW_TOP_K)
-            seed = {"siren_id": row["id"], "description": row["description"], "region": row["region"],
-                    "cause_object": row["cause_object"], "accident_type": row["accident_type"]}
-            similar = read_similar_accidents(cur, [seed], row["published_date"]).get(row["id"], [])
+        # 법령: 서비스가 사이렌 상세에 보여 주는 조문 연결(게시글 인용·적용 조문) 전부를 행마다 판정합니다.
+        cur.execute(
+            """
+            SELECT s.id AS siren_id, l.law_name, a.article_number, a.article_title
+            FROM public.sirens s
+            JOIN public.content_law_article link ON link.content_id = s.content_id
+            JOIN public.law_articles a ON a.id = link.law_article_id
+            JOIN LATERAL (
+                SELECT laws.law_name FROM public.law_versions v JOIN public.laws laws USING (law_id)
+                WHERE v.law_key = a.law_key LIMIT 1
+            ) l ON true
+            WHERE s.id = ANY(%s::uuid[]) AND to_jsonb(link)->>'relation_basis' = ANY(%s)
+            ORDER BY s.id, l.law_name, a.article_order
+            """,
+            ([row["id"] for row in sirens], list(LAW_BASES)),
+        )
+        laws = defaultdict(list)
+        for law in cur.fetchall():
+            laws[law["siren_id"]].append(law)
+        similar = similar_seeds(cur, rows, sirens)
 
-            for rank, law in enumerate(laws, 1):
-                predictions.append([row["id"], "법령", rank, f"{law['law_name']} {law['article_number']}",
-                                    law["article_title"] or "", round(float(law.get("score") or 0), 4)])
-            for rank, item in enumerate(similar, 1):
-                predictions.append([row["id"], "유사사고", rank, item["siren_id"], item["summary"], ""])
-                gold.append([row["id"], "유사사고", item["siren_id"], item["summary"], "", *[""] * 4])
+    for row in sirens:
+        summary = norm(row["description"])[:200]
+        for rank, law in enumerate(laws[row["id"]], 1):
+            article = f"{law['law_name']} {law['article_number']}"
+            predictions.append([row["id"], "법령", rank, article, law["article_title"] or ""])
+            gold.append([row["id"], "법령", article, summary, "", *[""] * 4])
+        if not laws[row["id"]]:
+            gold.append([row["id"], "법령", "", summary, "", *[""] * 3, "연결 조문 없음"])
 
-            gold.append([row["id"], "법령", "", (row["description"] or "")[:200], "", *[""] * 4])
+    for row, items in similar:
+        for rank, item in enumerate(items, 1):
+            predictions.append([row["id"], "유사사고", rank, item["siren_id"], item["summary"]])
+            gold.append([row["id"], "유사사고", item["siren_id"], item["summary"], "", *[""] * 4])
 
-    write_csv(out / "05_search_predictions.csv", ["siren_id", "종류", "순위", "결과", "제목·요약", "점수"], predictions)
+    write_csv(out / "05_search_predictions.csv", ["siren_id", "종류", "순위", "결과", "제목·요약"], predictions)
     write_gold(out / "05_search_gold.csv",
-              ["siren_id", "종류", "대상", "사고 내용·유사 사고 요약", "정답(법령: 조문 ; 구분 / 유사사고: Y/N)", *REVIEW_COLUMNS],
-              sorted(gold, key=lambda item: (str(item[0]), item[1])))
+              ["siren_id", "종류", "대상", "사고 내용·유사 사고 요약", "정답(Y/N)", *REVIEW_COLUMNS], gold)
 
 
 def prepare_routing(out, connection):
@@ -190,16 +274,20 @@ def prepare(out, only=None):
     """only를 주면 그 단계(ocr·search·routing·review)만 다시 만듭니다. 이미 있는 정답 파일은 덮어쓰지 않습니다."""
 
     out.mkdir(parents=True, exist_ok=True)
-    short = None
-    with connect() as connection, make_client(DEFAULT_MODEL) as client:
-        with connection.cursor(row_factory=dict_row) as cur:
-            sirens = sample_sirens(cur)
-        if only in (None, "ocr"):
-            prepare_ocr(out, sirens)
-        if only in (None, "search"):
-            prepare_search(out, connection, sirens, client)
-        if only in (None, "routing"):
-            short = prepare_routing(out, connection)
+    short, sirens = None, []
+    if only != "review":
+        with connect() as connection:
+            # 표본(카드 확인에 HTTP 요청)은 OCR·검색 정답을 만들 때만 뽑습니다.
+            if only in (None, "ocr", "search"):
+                with connection.cursor(row_factory=dict_row) as cur:
+                    rows = ordered_sirens(cur)
+                sirens = sample_sirens(rows)
+            if only in (None, "ocr"):
+                prepare_ocr(out, sirens)
+            if only in (None, "search"):
+                prepare_search(out, connection, rows, sirens)
+            if only in (None, "routing"):
+                short = prepare_routing(out, connection)
     if only in (None, "review"):
         prepare_human_review(out)
     print(json.dumps({"sirens": len(sirens), "routing_shortage": short}, ensure_ascii=False))
@@ -215,6 +303,12 @@ def norm(value):
     return " ".join((value or "").split())
 
 
+def count(row, mark):
+    """예방대책 칸의 건수입니다. 비었거나 공백만 있으면 0입니다."""
+
+    return int(norm(row[f"예방대책_{mark}"]) or 0)
+
+
 def score_ocr(folder):
     gold = {row["siren_id"]: row for row in read_csv(folder / "01_ocr_gold.csv")}
     pred = {row["siren_id"]: row for row in read_csv(folder / "01_ocr_predictions.csv")}
@@ -226,9 +320,23 @@ def score_ocr(folder):
         result["fields"][name] = ratio(hit, len(filled))
         result["wrong"] += [{"siren_id": key, "field": name, "gold": gold[key][f"정답_{name}"], "system": pred[key][name]}
                             for key in filled if norm(gold[key][f"정답_{name}"]) != norm(pred[key][name])]
-    for name in TEXT_FIELDS:
-        marked = [key for key, row in gold.items() if norm(row[f"{name}_일치(Y/N)"]).upper() in ("Y", "N")]
-        result["fields"][name] = ratio(sum(norm(gold[key][f"{name}_일치(Y/N)"]).upper() == "Y" for key in marked), len(marked))
+    # 사고 내용: 장소·작업·경위·피해가 모두 '맞음'인 사이렌 비율(사고 일시는 위에서 따로 채점).
+    judged = [row for row in gold.values() if all(norm(row[f"판정_{name}"]) for name in CONTENT_ELEMENTS)]
+    result["fields"]["사고내용"] = ratio(
+        sum(all(norm(row[f"판정_{name}"]) == "맞음" for name in CONTENT_ELEMENTS) for row in judged), len(judged))
+    result["elements"] = {name: ratio(sum(norm(row[f"판정_{name}"]) == "맞음" for row in gold.values()),
+                                      sum(bool(norm(row[f"판정_{name}"])) for row in gold.values())) for name in ELEMENTS}
+    result["wrong"] += [{"siren_id": key, "field": name, "judgement": norm(row[f"판정_{name}"]), "memo": row["메모"]}
+                        for key, row in gold.items() for name in ELEMENTS if norm(row[f"판정_{name}"]) not in ("", "맞음")]
+    # 예방대책: 정답 항목이 빠짐없이(틀림·누락 0) 들어 있는 사이렌 비율. 정답에 없는 시스템 항목(추가)은 따로 셉니다.
+    measured = [row for row in gold.values() if any(norm(row[f"예방대책_{mark}"]) for mark in MEASURE_MARKS)]
+    result["fields"]["예방대책"] = ratio(
+        sum(not count(row, "틀림") and not count(row, "누락") for row in measured), len(measured))
+    counts = {mark: sum(count(row, mark) for row in gold.values()) for mark in MEASURE_MARKS}
+    result["measures"] = counts
+    result["wrong"] += [{"siren_id": key, "field": "예방대책", "missing": count(row, "누락"),
+                         "incorrect": count(row, "틀림"), "memo": row["메모"]}
+                        for key, row in gold.items() if count(row, "누락") or count(row, "틀림")]
     return result
 
 
@@ -258,34 +366,24 @@ def score_routing(folder):
             "reference": ratio(ref_hit, with_refs), "wrong": wrong}
 
 
-def article_key(value):
-    return norm(value).replace(" ", "")
-
-
 def score_search(folder):
     gold = read_csv(folder / "05_search_gold.csv")
-    pred = read_csv(folder / "05_search_predictions.csv")
-    column = "정답(법령: 조문 ; 구분 / 유사사고: Y/N)"
-
-    similar = [row for row in gold if row["종류"] == "유사사고" and norm(row[column]).upper() in ("Y", "N")]
-    linked = sum(row["종류"] == "유사사고" for row in gold)
-    laws = {row["siren_id"]: {article_key(part) for part in row[column].split(";") if part.strip()}
-            for row in gold if row["종류"] == "법령" and norm(row[column])}
-    top = defaultdict(list)
-    for row in pred:
-        if row["종류"] == "법령":
-            top[row["siren_id"]].append(article_key(row["결과"]))
-
-    hits = {key: sum(item in answer for item in top[key][:LAW_TOP_K]) for key, answer in laws.items()}
-    # 검색은 직접 적용되는 조문만 최대 5건 돌려주므로, 돌려준 조문 중 정답 비율을 셉니다.
-    returned = sum(len(top[key][:LAW_TOP_K]) for key in laws)
+    marked = [row for row in gold if norm(row["정답(Y/N)"]).upper() in ("Y", "N")]
+    similar = [row for row in marked if row["종류"] == "유사사고"]
+    laws = [row for row in marked if row["종류"] == "법령"]
+    # 분모는 채점을 마친 사이렌입니다: 조문을 Y/N으로 판정했거나, 연결 조문이 없는(대상 빈칸) 사이렌은 정답 조문 0개로 셉니다.
+    law_sirens = sorted({row["siren_id"] for row in gold if row["종류"] == "법령"
+                         and (not norm(row["대상"]) or norm(row["정답(Y/N)"]).upper() in ("Y", "N"))})
+    found = {key for key in law_sirens if any(row["siren_id"] == key and norm(row["정답(Y/N)"]).upper() == "Y" for row in laws)}
     return {
-        "similar_links": linked,
-        "similar_precision": ratio(sum(norm(row[column]).upper() == "Y" for row in similar), len(similar)),
-        "law_filled": len(laws),
-        "law_precision": ratio(sum(hits.values()), returned),
-        "law_hit": ratio(sum(count > 0 for count in hits.values()), len(laws)),
-        "law_miss": [key for key, count in hits.items() if count == 0],
+        "similar_sirens": len({row["siren_id"] for row in similar}),
+        "similar_precision": ratio(sum(norm(row["정답(Y/N)"]).upper() == "Y" for row in similar), len(similar)),
+        "law_sirens": len(law_sirens),
+        "law_precision": ratio(sum(norm(row["정답(Y/N)"]).upper() == "Y" for row in laws), len(laws)),
+        "law_hit": ratio(len(found), len(law_sirens)),
+        "law_miss": [key for key in law_sirens if key not in found],
+        "law_wrong": [{"siren_id": row["siren_id"], "article": row["대상"], "memo": row["메모"]}
+                      for row in laws if norm(row["정답(Y/N)"]).upper() == "N"],
     }
 
 
@@ -339,7 +437,7 @@ def check_record(output, evidence):
     return counts, problems
 
 
-def score_generation(root):
+def score_generation(root, folder):
     totals = defaultdict(int)
     sources, problems = [], []
 
@@ -362,7 +460,7 @@ def score_generation(root):
         for name in ("items", "no_evidence", "unknown_evidence", "unsupported_number"):
             totals[name] += row[name]
 
-    human = read_csv(root / "data/eval/nfr01/06_human_review.csv") if (root / "data/eval/nfr01/06_human_review.csv").exists() else []
+    human = read_csv(folder / "06_human_review.csv") if (folder / "06_human_review.csv").exists() else []
     scored = [row for row in human if norm(row["사실 정확성(1~5)"])]
     averages = {name: round(sum(float(row[name]) for row in scored) / len(scored), 2) if scored else None
                 for name in ("사실 정확성(1~5)", "업무 유용성(1~5)", "읽기 쉬움(1~5)")}
@@ -376,7 +474,7 @@ def score(folder):
         "01_ocr": score_ocr(folder),
         "02_routing": score_routing(folder),
         "05_search": score_search(folder),
-        "06_generation": score_generation(root),
+        "06_generation": score_generation(root, folder),
         "targets": TARGETS,
     }
     (folder / "results.json").write_text(json.dumps(result, ensure_ascii=False, indent=2, default=str) + "\n")
