@@ -32,6 +32,10 @@ NEWS_LEAD_CHARS = 800
 SENTENCE_MARKS = ("다.", ". ", "\n")
 REFERENCE_BASES = ("related_work", "siren_signal", "early_stage")
 FINDING_TERMS = ("주요 위반사항", "주요 지적사항", "산업안전 분야 감독 결과", "미수검", "미설치", "미접지", "미실시")
+# 띄어쓰기를 지우고 비교하므로 '산업안전 대응'·'안전대책'이 보호구 '안전대'로, '명예산업안전감독관'이 '예산'·'산업안전감독'으로
+# 잡힙니다. 키워드를 품은 다른 낱말은 먼저 지웁니다.
+LONGER_WORDS = {"안전대": ("안전대책", "안전대응", "안전대회", "안전대진단", "안전대상", "안전대비", "안전대표"),
+                "예산": ("명예산업",), "산업안전감독": ("명예산업안전감독관",)}
 NEWS_EVENT = re.compile(r"[①②③④⑤⑥⑦⑧⑨⑩]\s*(\d{1,2})\.(\d{1,2})\.\s*(\d{1,2}:\d{2})")
 
 
@@ -329,7 +333,12 @@ def _contains(text, term):
     if term.isascii():
         return re.search(rf"(?<![A-Za-z0-9]){re.escape(term)}(?![A-Za-z0-9])", text, re.IGNORECASE) is not None
 
-    return _compact(term) in _compact(text)
+    compact = _compact(text)
+
+    for word in LONGER_WORDS.get(term, ()):
+        compact = compact.replace(word, "")
+
+    return _compact(term) in compact
 
 
 def _related_matches(source, rules, codes):
@@ -420,6 +429,29 @@ def _match_routes(source, rules):
         # 산업안전 법령 제·개정은 M2에 기본 배정하고, 예고 상세의 주제(키워드 2개 이상)에 맞는 분야에도 배정합니다.
         by_detail = [match["code"] for match in matches if match["basis"] == "notice_details"]
         codes = base + codes + [code for code in by_detail if code not in codes]
+
+    if not codes and not by_title:
+        # 제목에서 업무가 잡히지 않은 정부 발표(고용노동부 보도자료 등)는 제목에 안전보건 단어가 있으면
+        # 정부·공단 동향 담당(feed_default 규칙)에 배정합니다. 제목에 여러 업무가 잡힌 검토 대상은 그대로 둡니다.
+        for code, rule in rules.items():
+            default = rule.get("feed_default")
+            hits = [term for term in (default or {}).get("title_terms", ()) if _contains(title, term)]
+
+            if default and source["feed"] in default["feeds"] and hits:
+                codes = [code]
+                matches.append({"code": code, "basis": "feed_default", "keywords": hits})
+                break
+
+    if codes:
+        # 다른 업무로 배정된 정부 점검·지도·입법예고 소식은 정책 동향 담당(reference_title_terms 규칙)을 참조로 붙입니다.
+        assigned = {rules[code]["primary"] for code in codes} | {domain for code in codes for domain in rules[code]["references"]}
+
+        for code, rule in rules.items():
+            hits = [term for term in rule.get("reference_title_terms", ()) if _contains(title, term)]
+
+            if hits and rule["primary"] not in assigned:
+                matches.append({"code": code, "basis": "related_work", "keywords": hits})
+                assigned.add(rule["primary"])
 
     return codes, matches + _related_matches(source, rules, codes)
 

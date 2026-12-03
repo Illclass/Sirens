@@ -380,5 +380,36 @@ class AgentCommandTests(unittest.TestCase):
         analyze.assert_not_called()
 
 
+class ApplicableArticlesSeedTests(unittest.TestCase):
+    SUBJECT = {"siren_id": SIREN_ID, "description": "지게차가 후진 중 근로자와 충돌", "published_date": "2026-11-17"}
+    ROW = {"id": "a" * 32, "law_name": "산업안전보건기준에 관한 규칙", "article_number": "제179조",
+           "article_title": "전조등 등의 설치", "content": "사업주는 지게차에 전조등과 후미등을 갖추어야 한다.", "score": 1.0}
+
+    def run_with(self, **options):
+        from app.agents import incident
+        state = {"result": (MagicMock(model_dump=lambda: {}), []), "trace": Trace()}
+        with patch.object(incident, "run_research", return_value=state) as research:
+            incident._investigate(MagicMock(), self.SUBJECT, [], siren=True, client=MagicMock(), **options)
+        return research.call_args.kwargs["seed"]
+
+    def test_applicable_articles_are_given_as_starting_evidence(self):
+        with patch("app.agents.incident.find_applicable_articles", return_value=[self.ROW]) as find:
+            seed = self.run_with()
+
+        self.assertEqual(find.call_args.args[1], "지게차가 후진 중 근로자와 충돌")
+        self.assertEqual(find.call_args.kwargs["as_of"], date(2026, 11, 17))
+        self.assertEqual([(item.kind, item.title) for item in seed],
+                         [("law_article", "산업안전보건기준에 관한 규칙 제179조(전조등 등의 설치)")])
+
+    def test_model_failure_leaves_law_search_to_the_planner(self):
+        with patch("app.agents.incident.find_applicable_articles", side_effect=ValueError("형식 오류")):
+            self.assertEqual(self.run_with(), [])
+
+    def test_fake_law_search_skips_applicable_articles(self):
+        with patch("app.agents.incident.find_applicable_articles") as find:
+            self.run_with(law_search=lambda query, top_k: [])
+        find.assert_not_called()
+
+
 if __name__ == "__main__":
     unittest.main()
