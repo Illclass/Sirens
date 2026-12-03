@@ -263,7 +263,6 @@ spec:
                     secretKeyRef:
                       name: app-secret
                       key: OPENAI_API_KEY
-                # 264~269행 REPORT_SIREN_URL_TEMPLATE 바로 아래에 추가
                 - name: KMA_SERVICE_KEY
                   valueFrom:
                     secretKeyRef:
