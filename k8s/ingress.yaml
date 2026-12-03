@@ -5,6 +5,31 @@ metadata:
   namespace: u2-3
   annotations:
     nginx.ingress.kubernetes.io/whitelist-source-range: "203.0.113.0/28,198.51.100.0/28"
+spec:
+  ingressClassName: nginx
+  tls:
+    - hosts:
+        - u2-3.skala-us.com
+      secretName: team-tls
+  rules:
+    - host: u2-3.skala-us.com
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: react-svc
+                port:
+                  number: 80
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: safe-api-ingress
+  namespace: u2-3
+  annotations:
+    nginx.ingress.kubernetes.io/whitelist-source-range: "203.0.113.0/28,198.51.100.0/28"
     nginx.ingress.kubernetes.io/limit-rps: "25"
     nginx.ingress.kubernetes.io/limit-burst-multiplier: "4"
     nginx.ingress.kubernetes.io/limit-connections: "40"
@@ -25,11 +50,3 @@ spec:
                 name: spring-svc
                 port:
                   number: 8080
-
-          - path: /
-            pathType: Prefix
-            backend:
-              service:
-                name: react-svc
-                port:
-                  number: 80
