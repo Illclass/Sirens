@@ -227,6 +227,12 @@ spec:
         spec:
           serviceAccountName: s3-access
           restartPolicy: Never
+          securityContext:
+            fsGroup: 1000
+          volumes:
+            - name: reports-data
+              persistentVolumeClaim:
+                claimName: reports-data-pvc
           containers:
             - name: daily-report
               image: 123456789012.dkr.ecr.ap-northeast-2.amazonaws.com/teams/u2-3/app:ai-7435d9708c77398f2f6f54ff9b1648dfc4fbb872
@@ -274,6 +280,9 @@ spec:
                     name: rds-credentials
                 - configMapRef:
                     name: s3-config
+              volumeMounts:
+                - name: reports-data
+                  mountPath: /app/data/reports
               resources:
                 requests:
                   cpu: "100m"
