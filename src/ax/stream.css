@@ -488,7 +488,7 @@ details[open] > .digest-category-toggle i {transform:rotate(180deg);}
   .briefing-timeline > :is(#risk-report, :has([data-step="2"]))::before {
     top: calc(var(--step-space) + .72rem);
     bottom: auto;
-    height: var(--link-height, 100%);
+    height: 100%;
     background: linear-gradient(#917acd, #917acd) top / 100% calc(var(--line-progress, 0) * 100%) no-repeat, #d7d0eb;
   }
 }
@@ -747,3 +747,7 @@ details[open] > .digest-category-toggle i {transform:rotate(180deg);}
 .category-stories strong { display: block; line-height: 1.5; }
 .restored-daily .category-stories p { margin: 4px 0 0; white-space: pre-line; }
 .category-stories summary { width: fit-content; margin-top: 4px; color: #514575; cursor: pointer; }
+
+.risk-analysis-flow [hidden], .stream-signal > .risk-evidence-row[hidden] { display: none; }
+.risk-stats-copy .stat-increase { color: #c42537; }
+.risk-stats-copy .stat-decrease { color: #3617ce; }

@@ -21,6 +21,7 @@ function Insight({ children, label = "Agent 인사이트" }) {
 
 // 글자가 차례로 써지는 효과. delay만큼 기다렸다가 시작하고, 모션 줄이기 설정이면 바로 전부 보여 준다.
 const TYPING_MS = 30;
+const MAX_PASSAGE_MS = 1700;
 
 function useTypedCount(total, started, delay = 0, onComplete) {
   const [count, setCount] = useState(0);
@@ -32,7 +33,7 @@ function useTypedCount(total, started, delay = 0, onComplete) {
     function begin() {
       const start = performance.now();
       function tick(now) {
-        const next = Math.min(total, Math.floor((now - start) / TYPING_MS));
+        const next = Math.min(total, Math.floor((now - start) / Math.min(TYPING_MS, MAX_PASSAGE_MS / Math.max(1, total))));
         setCount(next);
         if (next < total) frame = requestAnimationFrame(tick);
         else onComplete?.();
@@ -58,11 +59,10 @@ function StreamingFindings({ items, started, delay = 0, label = "Agent 핵심 �
   let left = length;
   const shown = items.map(text => { const part = text.slice(0, Math.max(0, left)); left -= text.length; return part; });
   const last = shown.reduce((index, part, i) => part ? i : index, -1);
-  if (!length) return null;
-  return <section className="risk-findings">
+  return <section className="risk-findings" hidden={!length}>
     <h3>{label}</h3>
-    {items.slice(0, last + 1).map((text, i) => (
-      <p key={i}>
+    {items.map((text, i) => (
+      <p key={i} hidden={i > last}>
         <span className="visually-hidden">{text}</span>
         <span aria-hidden="true">{shown[i]}{started && i === last && <i className="typing-cursor" data-done={length === total}>▍</i>}</span>
       </p>
@@ -87,7 +87,7 @@ function useAnalysisRun(run) {
       observer.disconnect();
       if (motion.matches) { setPhase(4); return; }
       setPhase(1);
-      [1800, 3000, 4800].forEach((delay, index) => {
+      [450, 1800, 3400].forEach((delay, index) => {
         timers.push(setTimeout(() => setPhase(index + 2), delay));
       });
     }
@@ -138,11 +138,11 @@ function RiskSignal({ started, onComplete, showStats, showEvidence, report = acc
       <div className="risk-analysis-flow">
         {report.overview && <StreamingDiagnosis started={started} text={report.overview} onComplete={report.findings?.length ? finishOverview : onComplete} delay={400} label="Agent 사고 개요"/>}
         {report.findings?.length > 0 && <StreamingFindings started={started && (!report.overview || completedOverview === report.overview)} items={report.findings} onComplete={onComplete} delay={report.overview ? 200 : 0}/>}
-        {showStats && report.statsInsight?.length > 0 && <aside className="risk-stats-note">
+        {report.statsInsight?.length > 0 && <aside hidden={!showStats} className="risk-stats-note">
           <h3>사고 통계</h3>
           <div className="risk-stats-copy">{report.statsInsight.map((sentence, index) => (
               <p key={index}>{sentence.split(/((?:[▲▼]\s*)?[\d,]+(?:\.\d+)?\s*(?:%p|%|명|건|배))/g).map((part, i) =>
-                i % 2 ? <strong key={i}>{part}</strong> : part
+                i % 2 ? <strong key={i} className={part.startsWith("▲") ? "stat-increase" : part.startsWith("▼") ? "stat-decrease" : undefined}>{part}</strong> : part
               )}</p>
             ))}</div>
         </aside>}
@@ -155,7 +155,7 @@ function RiskSignal({ started, onComplete, showStats, showEvidence, report = acc
       {figure.caption && <figcaption style={{ display: "block" }}><b>{figure.caption}</b></figcaption>}</figure>}
 
     </div>
-    {showEvidence && <div className="risk-evidence-row">
+    <div hidden={!showEvidence} className="risk-evidence-row">
       <div className="risk-evidence-group">
         {report.rules?.length > 0 && <Evidence title={`현장 수칙 ${report.rules.length}가지`}><ol>{report.rules.map((text, i) => <li key={i}>{text}</li>)}</ol></Evidence>}
         {report.legal?.length > 0 && <Evidence title={`관련 법령 ${report.legal.length}건`}><ol>{report.legal.map((text, i) => <li key={i}>{text}</li>)}</ol></Evidence>}
@@ -174,7 +174,7 @@ function RiskSignal({ started, onComplete, showStats, showEvidence, report = acc
       </Evidence>}
       {report.gaps?.length > 0 && <Evidence title="확인되지 않은 정보"><ul>{report.gaps.map((text, i) => <li key={i}>{text}</li>)}</ul></Evidence>}
       </div>
-    </div>}
+    </div>
   </section>;
 }
 
@@ -441,8 +441,7 @@ export default function AxHome() {
   }
   const phase = useAnalysisRun(date);
   // 2·3단계 블록은 화면에 들어올 때 에이전트가 생성하듯 나타난다.
-  // 1단계 글자가 다 써지기 전에는 본문 높이가 계속 변하므로, 그동안 2단계가 화면 안에 있다고 잘못 판단해
-  // 눈에 띄기 전에 먼저 생성되어 버린다. 타이핑이 끝난 뒤부터 화면 진입을 감시한다.
+  // 수동 탐색은 타이핑과 독립적으로 허용하고, 자동 스크롤만 앞 단계 완료를 기다린다.
   const lead = reports.length ? reports[caseIndex % reports.length] : null;
   const runKey = JSON.stringify([date, caseIndex, lead?.overview, lead?.findings]);
   const [finished, setFinished] = useState(null);
@@ -475,7 +474,7 @@ export default function AxHome() {
     }
     return () => controller.abort();
   }, [date]);
-  const firstReady = tailStage === 2 && Boolean(lead || noAccident) && !wait;
+  const firstReady = tailStage === 2 && Boolean(lead) && !wait;
   const secondReady = Boolean(noAccident ? stats.outlook : stats.contrast);
   const [arrived, setArrived] = useState(null);
   useEffect(() => {
@@ -513,8 +512,6 @@ export default function AxHome() {
       await Promise.allSettled(animations.map(a => a.finished));
       if (!active) return;
       pause = setTimeout(() => {
-        const distance = target.getBoundingClientRect().top - source.getBoundingClientRect().top;
-        source.style.setProperty("--link-height", `${distance}px`);
         const from = window.scrollY;
         const to = Math.max(from, from + target.querySelector("[data-step]").getBoundingClientRect().top - innerHeight * .24);
         frame = requestAnimationFrame(time => draw(time, time, from, to));
@@ -524,7 +521,7 @@ export default function AxHome() {
     return () => { active = false; clearTimeout(pause); cancelAnimationFrame(frame); };
   }, [firstReady, secondReady, arrived, runKey, status]);
   useEffect(() => {
-    if (lead ? tailStage < 2 : !genReady) return;
+    if (!typing) return;
     const targets = [...document.querySelectorAll('.briefing-timeline [data-gen="wait"]')];
     if (!targets.length) return;
     if (typeof IntersectionObserver === "undefined") { targets.forEach(el => { el.dataset.gen = "in"; }); return; }
@@ -532,7 +529,7 @@ export default function AxHome() {
       if (!entry.isIntersecting) return;
       entry.target.dataset.gen = "in";
       observer.unobserve(entry.target);
-    }), { threshold: 0.12, rootMargin: "0px 0px -6% 0px" });
+    }), { threshold: 0, rootMargin: "0px" });
     targets.forEach(el => observer.observe(el));
     return () => observer.disconnect();
   });
@@ -567,7 +564,7 @@ export default function AxHome() {
     <section data-gen="wait" className="base-report report-spread quarter-comparison"><header><StepLabel number={2}>같은 분기 통계 대조</StepLabel>{stats.contrast && <div className="quarter-heading"><h2>{stats.contrast.title}</h2><StatsGo/></div>}</header><div>
       {stats.contrast ? <QuarterContrast data={stats.contrast}/> : <p className="stream-meta">{wait || "이 날짜의 통계 분석이 아직 없습니다."}</p>}
       <div className="analysis-actions generation-actions">{stats.outlook && (
-        <GenerationButton label="전망 생성" busyLabel="생성 중…" busy={preparing.includes("stats-report")}
+        <GenerationButton label={opened.includes("stats-report") ? "전망으로 이동" : "전망 생성"} busyLabel="생성 중…" busy={preparing.includes("stats-report")}
           onClick={() => reveal("stats-report")}/>
       )}{!stats.contrast && <StatsGo/>}</div>
       {preparing.includes("stats-report") && <p className="outlook-progress" role="status">분기별 수치와 주요 변화를 정리하고 있어요…</p>}</div>
@@ -582,7 +579,7 @@ export default function AxHome() {
     </>}
     {status === "ok" && (noAccident || opened.includes("daily-report")) && <FollowUp id="daily-report" className={noAccident ? "" : "generated-daily"}><StepLabel number={noAccident ? 3 : "3.1"}>{noAccident ? "오늘 소식" : "데일리 상세 분석"}</StepLabel><div className="agent-briefing restored-daily">{wait ? <p className="stream-meta" style={{ margin: "16px 0" }}>{wait}</p> : <AxIssueBody mode="daily" summary={summary}/>}</div></FollowUp>}
     </div>
-    <PdfDownload timeline={timeline} date={date} team={team} ready={status === "ok"}/>
+    <PdfDownload timeline={timeline} date={date} team={team} ready={status === "ok" && !wait && typing}/>
     </ScrollIndex></div>}
   </article>;
 }

@@ -28,6 +28,7 @@ const MAX_FAILURES = 3; // 연속 실패 3번이면 자동 재시도를 멈춘�
 // ---------- 보고 있는 달 ----------
 // 서버 모드는 오늘이 속한 달로 시작하고 달력에서 다른 달을 고를 수 있다. 데모는 샘플이 있는 2026년 11월부터 시작한다.
 // 달력 컴포넌트는 화면이 다시 그려질 때마다 새로 만들어지므로, 고른 달은 여기에 보관한다.
+let viewOwner;
 let view = null; // { year, month }
 
 function today() {
@@ -53,9 +54,14 @@ export function selectBriefingDay(day) {
 }
 
 export function viewMonth() {
+  const owner = selectionKey();
+  if (owner !== viewOwner) {
+    view = null;
+    viewOwner = owner;
+  }
   if (!view) {
     try {
-      const saved = JSON.parse(sessionStorage.getItem(selectionKey()));
+      const saved = JSON.parse(sessionStorage.getItem(owner));
       if (saved && Number.isInteger(saved.year) && saved.year >= 1000 && saved.year <= 9999 &&
           Number.isInteger(saved.month) && saved.month >= 1 && saved.month <= 12 &&
           Number.isInteger(saved.day) && saved.day >= 1 && saved.day <= daysIn(saved.year, saved.month)) {
@@ -70,6 +76,7 @@ export function viewMonth() {
       setActiveReportDay(t.day);
     } else {
       view = { year: 2026, month: 11 };
+      setActiveReportDay(26);
     }
   }
   return view;
@@ -80,6 +87,7 @@ function isSampleMonth() {
 }
 // 달력에서 다른 달을 고르면: 이번 달은 오늘, 지난 달은 그 달의 마지막 날(한 달 누적이 다 보인다), 앞으로 올 달은 1일
 export function setViewMonth(year, month) {
+  viewOwner = selectionKey();
   view = { year, month };
   if (!isServerNews()) {
     selectBriefingDay(isSampleMonth() ? 26 : 1);

@@ -115,11 +115,14 @@ export function IssueBody() {
       if (dateTransition.current === transition) apply();
     });
     dateTransition.current = transition;
-    transition.finished.finally(() => {
+    // A skipped transition rejects ready; the update still settles separately.
+    transition.ready.catch(() => {});
+    const finish = () => {
       if (dateTransition.current !== transition) return;
       dateTransition.current = null;
       content.current?.removeAttribute("data-date-changing");
-    });
+    };
+    transition.finished.then(finish, finish);
   }
   const [selectedKind, setSelectedKind] = useState(null);
   const day = selectedDay();
