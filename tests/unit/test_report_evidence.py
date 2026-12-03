@@ -70,14 +70,19 @@ class ReportEvidenceTests(unittest.TestCase):
             "\"현장이 원하는 걸 물었다\" 종사자 설문 통해 「현장 안전 핸드북」 제작·배포": "EDU-SH",
             "산업재해예방시설자금 융자금 지원사업 및 클린사업장 조성지원사업 운영규정 일부 개정": "LAW-BU",
             "2026년 안전보건 우수사례 경진대회 시상": "GRP-SHE",
+            "산업안전보건업무 수수료 일부개정안 행정예고": "LAW-SH",
+            "명예산업안전감독관 운영규정 일부개정": "LAW-CO",
+            "「화학물질의 분류·표시 및 물질안전보건자료에 관한 기준」 (고시) 일부개정안 행정예고": "LAW-HL",
+            "「유해·위험작업의 취업 제한에 관한 규칙」 일부개정령안 입법예고": "LAW-HL",
+            "재해원인조사 및 재해조사보고서 운영에 관한 규정 제정안 행정예고": "EDU-SH",
+            "노사와 지역사회가 함께 만드는 안전문화": "GRP-SHE",
         }
 
         for title, code in cases.items():
             with self.subTest(title=title):
                 self.assertEqual(_match_routes({"feed": "MOEL_PRESS", "title": title}, self.rules)[0], [code])
 
-        for title in ("(2026년 사업주훈련 우수사례 경진대회) 대상 수상", "청년 노동자의 장시간 노동 기획감독 실시",
-                      "산업안전보건업무 수수료 일부개정안 행정예고"):
+        for title in ("(2026년 사업주훈련 우수사례 경진대회) 대상 수상", "청년 노동자의 장시간 노동 기획감독 실시"):
             with self.subTest(title=title):
                 self.assertEqual(_match_routes({"feed": "MOEL_PRESS", "title": title}, self.rules), ([], []))
 
@@ -122,6 +127,21 @@ class ReportEvidenceTests(unittest.TestCase):
 
         routine = [{"document_id": 2, "title": "공장서 끼임 사망", "lead": "노동부는 작업중지 명령을 내렸다. 경찰은 B씨를 입건했다."}]
         self.assertEqual(_siren_signals(siren, routine, self.rules, ["NEWS-SI"]), [])
+
+    def test_spacing_free_match_does_not_find_keywords_inside_longer_words(self):
+        # 띄어쓰기를 지우고 비교해도 '산업안전 대응'은 보호구 '안전대'가, '명예산업안전감독관'은 '예산'이 아닙니다.
+        self.assertEqual(_match_routes({"feed": "NEWS", "title": "산업안전 대응 강화 회의"}, self.rules)[0], [])
+        self.assertEqual(_match_routes({"feed": "NEWS", "title": "명예산업안전감독관 운영규정 일부개정"}, self.rules)[0],
+                         ["LAW-CO"])
+
+    def test_government_safety_press_defaults_to_m2_and_government_action_adds_m2_reference(self):
+        codes, matches = _match_routes({"feed": "MOEL_PRESS", "title": "노사발전재단, 배달 노동자 이륜차 안전 점검"}, self.rules)
+        self.assertEqual(codes, ["GOV-PO"])
+        self.assertEqual(_match_routes({"feed": "MOEL_PRESS", "title": "일하는 사람의 든든한 사회안전매트"}, self.rules)[0], [])
+
+        codes, matches = _match_routes({"feed": "MOEL_PRESS", "title": "겨울철 한랭질환 예방 집중점검"}, self.rules)
+        self.assertEqual(codes, ["LAW-HL"])
+        self.assertIn({"code": "GOV-PO", "basis": "related_work", "keywords": ["점검"]}, matches)
 
     def test_safety_budget_press_goes_to_m1_but_place_names_do_not(self):
         self.assertEqual(_match_routes({"feed": "MOEL_PRESS", "title": "2027년 산재예방 예산 1조 편성"}, self.rules)[0], ["LAW-BU"])

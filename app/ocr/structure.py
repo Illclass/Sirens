@@ -1,6 +1,7 @@
 
 import json
 import os
+import re
 from datetime import date, time
 from pathlib import Path
 
@@ -43,6 +44,9 @@ class SirenData(BaseModel):
             time.fromisoformat(value)
 
         return value
+
+
+STATED_TIME = re.compile(r"(\d{1,2}:\d{2})\s*경")
 
 
 class GroundedSirenData(SirenData):
@@ -196,6 +200,13 @@ def structure_ocr(raw: dict, *, accident_types: list[str] | None = None, model=C
 
     if result is None or not result.내용 or not result.예방대책:
         raise ValueError("사고경위 또는 예방대책 누락")
+
+    # 내용 첫머리의 사고 시각이 구조화한 사고시간과 다르면 다른 사고의 문장이 섞인 것이므로 저장하지 않습니다.
+    # 예: 장수군 12:50 사고 카드의 내용이 안양시 14:10 사고 문장으로 저장된 경우(2025-02-24 게시분)
+    stated = STATED_TIME.search(result.내용)
+
+    if stated and result.사고시간 and time.fromisoformat(stated[1].zfill(5)) != time.fromisoformat(result.사고시간):
+        raise ValueError(f"내용의 사고 시각({stated[1]})이 구조화 사고시간({result.사고시간})과 다릅니다")
 
     match_accident_type(result.재해유형, accident_types)
 

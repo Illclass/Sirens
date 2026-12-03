@@ -227,6 +227,19 @@ class OCRLayoutTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "사고시간"):
                 structure_ocr(raw, accident_types=["떨어짐"])
 
+    def test_description_time_must_match_structured_time(self):
+        raw = card()
+        parsed = SirenData(제목=None, 업종="건설업", 재해유형="떨어짐", 사고날짜="2024-02-29", 사고시간="09:15", 배포날짜="2024-03-01",
+                           배포시간="17:00", 내용="'24년 2월 29일(목) 9:15경 사고", 예방대책=["대책"])
+        client = Mock()
+        client.chat.completions.parse.return_value = Mock(choices=[Mock(message=Mock(parsed=parsed))])
+        with patch.dict("os.environ", {"OPENAI_API_KEY": "dummy"}), patch("app.ocr.structure.OpenAI", return_value=client):
+            self.assertEqual(structure_ocr(raw, accident_types=["떨어짐"]).사고시간, "09:15")
+            # 다른 사고 문장이 섞이면(내용 14:10, 카드 09:15) 저장하지 않습니다.
+            parsed.내용 = "'24년 2월 29일(목) 14:10경 다른 현장 사고"
+            with self.assertRaisesRegex(ValueError, "사고 시각"):
+                structure_ocr(raw, accident_types=["떨어짐"])
+
     def test_unsupported_layout_and_missing_dimensions_are_held(self):
         raw = card()
         self.assertFalse(prepare_document(raw, 1403, 992)["prepared"]["validation"]["valid"])
