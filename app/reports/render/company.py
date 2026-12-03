@@ -36,6 +36,8 @@ COMPANY_SECTION_FEEDS = {
     "MOEL_ACCIDENT_INVESTIGATION": "moel",
 }
 DEFAULT_ARCHIVE_URL = "https://u2-3.skala-us.com/#news"
+# 칸마다 서비스 수집 소식(content.content_type)의 종류입니다. 프론트는 '#news/종류/content_id'로 그 소식 상세를 엽니다.
+COMPANY_CONTENT_TYPES = {"news": "NEWS", "siren": "SIREN", "law": "LAW", "moel": "MOEL"}
 # 고용노동부 보도자료는 고용·직업훈련 소식이 대부분이라, 배정 규칙에 걸렸거나 제목이 안전보건 소식인 것만 싣습니다.
 SAFETY_TITLE = re.compile(r"(?<!사회)안전|산재|산업재해|재해|보건|건강(?!보험)|위험|사고|추락|질식|끼임|한파|폭염|한랭|온열"
                           r"|방지장치|방호장치|고소작업대|크레인|지게차|비계|밀폐공간|화학물질|유해물질|불시점검|패트롤")
@@ -139,11 +141,28 @@ def _company_law_kind(record):
     return "입법·행정예고"
 
 
+def _content_url(archive_url, code, record):
+    """소식 한 건을 여는 주소입니다.
+
+    입력: 수집 소식 주소(예: https://…/#news), 칸 코드(news·siren·law·moel), 근거 레코드
+    출력: content_id가 있으면 서비스 상세 주소('#news/LAW/123'), 없으면 원문 주소, 원문도 쓸 수 없으면 수집 소식 주소
+    수집 소식 주소만 주면 사용자가 마지막에 보던 탭이 열려 사람마다 다른 소식으로 가므로, 소식을 꼭 집어 엽니다.
+    """
+
+    content_id = record.get("content_id")
+
+    if isinstance(content_id, int) and not isinstance(content_id, bool) and content_id > 0:
+        return f"{archive_url.rstrip('/')}/{COMPANY_CONTENT_TYPES[code]}/{content_id}"
+
+    source_url = record.get("source_url")
+    return source_url if _safe_http_url(source_url) else archive_url
+
+
 def _company_panel(code, title, entries, scale, archive_url, siren_template):
     rows = []
 
     for key, (_, item, record) in entries:
-        url = archive_url
+        url = _content_url(archive_url, code, record)
         item_title = item["title"]
         facts = item.get("facts") or record.get("description") or record.get("major_changes") or record.get("body_excerpt") or ""
         kind = f'<span class="company-kind">{_company_law_kind(record)}</span>' if code == "law" else ""

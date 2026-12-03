@@ -144,6 +144,8 @@ class SimilarAccident(BaseModel):
 class EvidenceRecord(BaseModel):
     title: str | None = None
     feed: str
+    # 서비스 수집 소식 번호(content.content_id). 데일리 리포트 제목이 서비스의 그 소식 상세('#news/종류/번호')를 엽니다.
+    content_id: int | None = None
     source_url: str | None = None
     source_image_url: str | None = None
     selection: list[str]
