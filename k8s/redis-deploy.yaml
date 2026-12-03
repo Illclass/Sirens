@@ -9,7 +9,6 @@ metadata:
   labels:
     app: redis
 spec:
-  replicas: 1
   revisionHistoryLimit: 2
   # 단일 캐시 서버 중복 기동 방지
   strategy:
