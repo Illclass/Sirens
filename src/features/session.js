@@ -1,7 +1,7 @@
 import { apiClient } from "../api/client";
 import { suggestedShareReason } from "./mail.js";
 import { render } from "./workspace.js";
-import { followHash, pageFromHash, takePendingInbox } from "./router.js";
+import { contentFromHash, followHash, openContentLink, pageFromHash, takePendingContent, takePendingInbox } from "./router.js";
 import { setAgentMode } from "./mode.js";
 const mappings = [
   {
@@ -460,6 +460,10 @@ function loginDemo(id) {
   if (pendingMail) {
     state.page = "inbox";
     state.inboxSelected = pendingMail;
+  } else {
+    // 로그인 전에 소식 주소(#news/종류/번호)로 들어왔다면 로그인 뒤 그 소식을 연다
+    const pendingLink = takePendingContent();
+    if (pendingLink) openContentLink(pendingLink);
   }
   render();
 }
@@ -506,6 +510,7 @@ export async function refreshSession({ onlyIfChanged = false } = {}) {
     const before = JSON.stringify(state.demoUser);
     state.demoUser = { ...state.demoUser, ...account };
     takePendingInbox(); // 세션이 유효하면 더 기억해 둘 필요가 없다
+    takePendingContent();
     // 로그인 직후 보충 조회는 값이 바뀐 때만 다시 그린다(시작 화면 연출이 다시 재생되지 않게)
     if (!onlyIfChanged || JSON.stringify(state.demoUser) !== before) render();
   } catch (error) {
@@ -586,10 +591,16 @@ export function initSession() {
   // 주소에 화면 이름(#inbox 등)이 있으면 새로고침해도 그 화면을 연다
   const hashPage = pageFromHash();
   if (hashPage && state.demoUser) state.page = hashPage;
+  // 소식 주소(#news/종류/번호)면 저장된 마지막 탭이 아니라 그 소식의 탭을 연다
+  const hashContent = contentFromHash();
+  if (hashContent && state.demoUser) openContentLink(hashContent);
   // 토큰이 있으면 서버에서 로그인 상태를 확인(refreshSession)하기 전까지 메일 주소를 기억해 둔다.
   // 세션이 만료돼 로그인 화면으로 돌아와도, 다시 로그인하면 그 메일을 열 수 있다.
   // (실서버에서는 refreshSession이 서버 확인을 마친 뒤에만 비운다. 만료로 로그아웃돼도 재로그인 때 그 메일을 열 수 있게)
-  if (state.demoUser && import.meta.env.VITE_DEMO_LOGIN === "true") takePendingInbox();
+  if (state.demoUser && import.meta.env.VITE_DEMO_LOGIN === "true") {
+    takePendingInbox();
+    takePendingContent();
+  }
   state.savedNews ??= [];
   state.demoUser ??= null;
   state.loginError = "";
@@ -699,6 +710,7 @@ export function initSession() {
         await apiClient.post("/auth/logout").catch(() => {});
         localStorage.removeItem("accessToken");
         takePendingInbox(); // 직접 로그아웃하면 남은 메일 주소는 버린다
+        takePendingContent();
         setAgentMode(false);
         state.demoUser = null;
         state.page = "home";

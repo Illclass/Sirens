@@ -228,6 +228,14 @@ function serverDetail(n) {
 function articleUrl(n) {
   return n.server ? httpUrl(getDetail(n).data?.sourceUrl) : n.url;
 }
+// 상세 제목·날짜. 목록에 없는 소식(메일 링크 등으로 바로 연 경우)은 제목·날짜가 비어 있으므로 상세 응답 값으로 채운다
+function articleHeading(n) {
+  const d = n.server ? getDetail(n).data : null;
+  return {
+    title: n.title || d?.title || "",
+    date: n.date || String(d?.contentDate || "").slice(0, 10),
+  };
+}
 // 선택한 기간(이번 달·지난 7일·전체·직접 선택)에 수집된 소식 수. 서버에서 아직 못 받았으면 ""
 function newsCount(kind) {
   const range = periodRange();
@@ -359,6 +367,7 @@ export {
   getNewsSelection,
   articleAnalysis,
   articleUrl,
+  articleHeading,
   newsCount,
   newsDetail,
   currentNewsPage,
