@@ -1,0 +1,107 @@
+package com.safesiren.backend.notification.batch;
+
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.BDDMockito.given;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
+
+import com.safesiren.backend.global.mail.EmailService;
+import com.safesiren.backend.global.mail.EmailService.EmailSendResult;
+import com.safesiren.backend.global.s3.S3FileService;
+import com.safesiren.backend.notification.repository.NotificationRepository;
+import com.safesiren.backend.report.entity.ReportType;
+import java.time.LocalDate;
+import java.util.List;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
+
+/** 배치 B 메일 발송 테스트: 보내기 직전 확인(중복 발송·정지 수신자 방지) 위주 (DB·메일 서버 없이 가짜 객체로) */
+class MailSendServiceTest {
+
+    private final NotificationRepository notificationRepository = mock(NotificationRepository.class);
+    private final EmailService emailService = mock(EmailService.class);
+    private final S3FileService s3FileService = mock(S3FileService.class);
+    private final ReportMailTemplate template = mock(ReportMailTemplate.class);
+    private final MailBatchProperties properties = new MailBatchProperties(
+            "Asia/Seoul", 60, 50, 4, List.of(5, 15, 60), 15, "http://localhost:5173");
+    // 실제 TransactionTemplate 에 가짜 트랜잭션 매니저 → 안의 코드는 그대로 실행됨
+    private final TransactionTemplate transactionTemplate =
+            new TransactionTemplate(mock(PlatformTransactionManager.class));
+
+    private MailSendService service;
+
+    @BeforeEach
+    void setUp() {
+        service = new MailSendService(notificationRepository, emailService, s3FileService,
+                template, properties, transactionTemplate);
+        given(emailService.sendHtmlWithAttachment(anyString(), any(), any(), any(), any()))
+                .willReturn(EmailSendResult.ok("msg-1"));
+    }
+
+    @Test
+    void 보낼_메일이_없으면_아무것도_보내지_않음() {
+        given(notificationRepository.findSendableIdsForUpdate(anyInt(), anyInt())).willReturn(List.of());
+
+        service.sendPendingReportMails();
+
+        verify(notificationRepository, never()).markSending(any());
+        verifyNoInteractions(emailService);
+    }
+
+    @Test
+    void 보내기_직전_확인을_통과한_메일만_보냄() {
+        givenBatch(1L, 2L);
+        given(notificationRepository.claimForSend(1L)).willReturn(1);
+        given(notificationRepository.claimForSend(2L)).willReturn(0); // 다른 서버가 복구해 감
+        given(notificationRepository.skipInactiveRecipient(2L)).willReturn(0);
+
+        service.sendPendingReportMails();
+
+        verify(emailService, times(1)).sendHtmlWithAttachment(eq("user1@test.com"), any(), any(), any(), any());
+        verify(emailService, never()).sendHtmlWithAttachment(eq("user2@test.com"), any(), any(), any(), any());
+        verify(notificationRepository).findById(1L); // 1번만 결과 기록
+        verify(notificationRepository, never()).findById(2L);
+    }
+
+    @Test
+    void 받는_사람이_정지_탈퇴했으면_보내지_않고_NONE_으로() {
+        givenBatch(1L);
+        given(notificationRepository.claimForSend(1L)).willReturn(0);
+        given(notificationRepository.skipInactiveRecipient(1L)).willReturn(1);
+
+        service.sendPendingReportMails();
+
+        verify(notificationRepository).skipInactiveRecipient(1L);
+        verifyNoInteractions(emailService);
+        verify(notificationRepository, never()).findById(any());
+    }
+
+    @Test
+    void 확인을_통과하면_정지_탈퇴_처리는_하지_않음() {
+        givenBatch(1L);
+        given(notificationRepository.claimForSend(1L)).willReturn(1);
+
+        service.sendPendingReportMails();
+
+        verify(notificationRepository, never()).skipInactiveRecipient(any());
+        verify(emailService).sendHtmlWithAttachment(eq("user1@test.com"), any(), any(), any(), any());
+    }
+
+    /** 이번 배치에 잡힌 메일 번호들 (PDF 없음) */
+    private void givenBatch(Long... ids) {
+        List<Long> idList = List.of(ids);
+        given(notificationRepository.findSendableIdsForUpdate(anyInt(), anyInt())).willReturn(idList);
+        given(notificationRepository.findReportMailTargets(idList)).willReturn(idList.stream()
+                .map(id -> new ReportMailTarget(id, "user" + id + "@test.com", 10L, ReportType.DAILY,
+                        LocalDate.of(2026, 12, 3), null, null, "제목", "요약", null))
+                .toList());
+    }
+}
