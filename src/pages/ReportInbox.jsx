@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
 import { canSend, state } from "../features/session.js";
 import { inboxIdFromHash } from "../features/router.js";
-import { ensureDetail, ensureList, freshPdfUrl, mailKind, useMailStore } from "../features/inboxReports.js";
+import { ensureDetail, ensureList, freshPdfUrl, loadMoreList, mailKind, useMailStore } from "../features/inboxReports.js";
+import { todayKey } from "../features/period.js";
 import ReportView from "./ReportView";
 
 // 받은 소식: 내가 받은 정기 리포트 메일(MAIL-01 목록, MAIL-02 상세).
@@ -9,15 +10,16 @@ import ReportView from "./ReportView";
 // daily = 모두가 받는 일일 브리핑, 내 담당 = 담당자별 맞춤 리포트
 const chips = [
   ["all", "전체"],
-  ["daily", "daily"],
+  ["daily", "데일리"],
   ["mine", "내 담당"],
 ];
 const line = "1px solid #d9dfe8";
 const dotted = (iso) => String(iso || "").slice(0, 10).replaceAll("-", ".");
 
-// 서버는 발송에 성공한 메일만 준다. 같은 날 데일리는 있는데 내 담당이 없으면 "수정 중" 줄을 끼운다.
+// 서버는 발송에 성공한 메일만 준다. 오늘 데일리는 있는데 내 담당이 없으면 "수정 중" 줄을 끼운다(지난 날짜는 끼우지 않는다).
 // (담당 분야가 없는 계정은 내 담당 메일 자체가 없으므로 제외)
 function buildRows(items, withMine) {
+  const today = todayKey();
   const mineDates = new Set(items.filter((m) => m.reportType === "CUSTOM").map((m) => m.reportDate));
   return items.flatMap((m) => {
     const row = {
@@ -27,7 +29,7 @@ function buildRows(items, withMine) {
       title: m.subject,
       isRead: m.isRead,
     };
-    if (row.kind === "daily" && withMine && !mineDates.has(m.reportDate)) {
+    if (row.kind === "daily" && withMine && m.reportDate === today && !mineDates.has(m.reportDate)) {
       return [row, { id: "wip-" + m.reportDate, kind: "wip", date: m.reportDate, title: "내 담당 리포트 수정 중", isRead: true }];
     }
     return [row];
@@ -221,7 +223,7 @@ export default function ReportInbox() {
                         {unread(item) && <i aria-label="안 읽음" style={{ width: 7, height: 7, borderRadius: "50%", background: "var(--sir-accent)", alignSelf: "center" }} />}
                         <small style={{ color: "#536075" }}>{dotted(item.date)}</small>
                         <small style={{ color: item.kind === "daily" ? "#536075" : "var(--sir-accent)", fontWeight: 650 }}>
-                          {item.kind === "daily" ? "daily" : "내 담당"}
+                          {item.kind === "daily" ? "데일리" : "내 담당"}
                         </small>
                       </span>
                       <strong style={{ display: "block", marginTop: 3, fontSize: 15, lineHeight: 1.45, fontWeight: unread(item) ? 700 : 400 }}>
@@ -232,6 +234,14 @@ export default function ReportInbox() {
                 );
               })}
             </ul>
+            {list.status === "ok" && list.total > list.items.length && (
+              <div style={{ padding: "12px", textAlign: "center" }}>
+                {list.moreFailed && <p role="alert" style={{ margin: "0 0 8px", color: "#b42318", fontSize: 13 }}>더 불러오지 못했습니다.</p>}
+                <button type="button" className="button" disabled={list.loadingMore} onClick={loadMoreList}>
+                  {list.loadingMore ? "불러오는 중…" : `더 보기 (${list.total - list.items.length}건 남음)`}
+                </button>
+              </div>
+            )}
           </section>
         </div>
         <div className="report-paper">
@@ -246,6 +256,7 @@ export default function ReportInbox() {
             // 서버가 본문 텍스트 없이 PDF 주소만 주면 PDF를 화면 안에서 바로 보여 준다
             <iframe title="리포트 PDF" src={detail.pdfUrl} style={{ display: "block", width: "100%", height: "78vh", border: 0 }} />
           ))}
+          {!selected && list.status === "ok" && list.total > 0 && <Notice title="받은 소식이 없습니다">새 리포트가 발송되면 여기에서 볼 수 있어요.</Notice>}
           {detail?.status === "loading" && <Notice title="리포트를 불러오는 중입니다" />}
           {selected && selected.kind !== "wip" && !detail && <Notice title="리포트를 불러오는 중입니다" />}
           {detail?.status === "error" && (

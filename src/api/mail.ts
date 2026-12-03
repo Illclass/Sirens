@@ -38,10 +38,11 @@ export type MailReport = {
   domain: { code: string; name: string } | null;
   title: string;
   summary: string;
-  headline: string;
-  lead: string;
-  sections: MailSection[];
-  otherSections: MailSection[];
+  // 서버가 본문 텍스트를 더 이상 주지 않아 없을 수 있다(PDF 주소로 대신한다)
+  headline?: string;
+  lead?: string;
+  sections?: MailSection[];
+  otherSections?: MailSection[];
   items: { sortOrder: number; contentId: number; contentType: string; title: string }[];
   pdfUrl: string | null;
   // 내려받기용 주소(없으면 pdfUrl을 쓴다)

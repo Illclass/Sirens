@@ -29,7 +29,7 @@ export function MailSummary({ profile = false }) {
     <>
       {profile ? (
         <h2>
-          안 읽은 메일 <small>{unreadCount}통</small>
+          안 읽은 메일 <small>{unreadCount}건</small>
         </h2>
       ) : (
         <header>

@@ -54,6 +54,12 @@ const iconButton = {
 // 본문 텍스트(종합 분석·분석 항목 등)가 하나라도 있는지. 없으면 PDF로 보여 준다.
 const hasBodyText = (view) =>
   !!(view && (view.headline || view.lead || view.sections?.length || view.otherSections?.length));
+// 팝업 바깥(어두운 배경)을 누르면 닫는다. 안쪽 여백은 닫지 않도록 좌표로 구분한다
+function closeOnBackdrop(e) {
+  const r = e.currentTarget.getBoundingClientRect();
+  const inside = e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom;
+  if (!inside) e.currentTarget.close();
+}
 function DownloadIcon() {
   return (
     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -256,6 +262,7 @@ function SampleDispatch() {
         ref={dialog}
         className="dispatch-dialog"
         aria-label="실패 사유"
+        onClick={closeOnBackdrop}
         style={{ border: 0, borderRadius: 12, padding: 28, width: "min(440px, 90vw)", color: "var(--sir-ink)" }}
       >
         <h3 style={{ margin: "0 0 4px", fontSize: 18 }}>실패 사유</h3>
@@ -349,7 +356,7 @@ function ServerDispatch() {
   // ADMIN-03: 수신자에게 간 분야별 리포트를 팝업으로 연다
   async function openReport(report) {
     const mine = ++reportTicket.current;
-    const base = { code: report.domainCode, title: report.title };
+    const base = { code: report.domainCode, title: report.title, reportId: report.reportId };
     setOpened({ ...base, status: "loading" });
     if (!reportDialog.current?.open) reportDialog.current?.showModal();
     try {
@@ -361,15 +368,40 @@ function ServerDispatch() {
         view: serverReportView(data),
         pdfUrl: data.pdfUrl || null,
         pdfDownloadUrl: data.pdfDownloadUrl || null,
+        expiresIn: data.pdfExpiresIn || 600,
+        at: Date.now(),
       });
     } catch (error) {
       if (mine !== reportTicket.current) return;
       setOpened({ ...base, status: "error", message: popupErrorText(error, "리포트를 불러오지 못했습니다.") });
     }
   }
-  function downloadReport() {
-    const url = opened?.pdfDownloadUrl || opened?.pdfUrl;
-    if (url && /^https?:\/\//i.test(url)) window.open(url, "_blank", "noopener");
+  // PDF 주소는 10분 정도만 유효해서, 오래 열어 둔 팝업이면 새 주소를 받아 연다
+  async function downloadReport() {
+    if (!opened || opened.status !== "ok") return;
+    // 비동기 호출 뒤에는 팝업이 막힐 수 있어서 창을 먼저 열어 둔다
+    const win = window.open("", "_blank");
+    if (!win) return;
+    try {
+      let url = opened.pdfDownloadUrl || opened.pdfUrl;
+      if (Date.now() - (opened.at || 0) >= ((opened.expiresIn || 600) - 30) * 1000) {
+        const data = await fetchAdminReport(opened.reportId);
+        url = data.pdfDownloadUrl || data.pdfUrl;
+        setOpened((prev) =>
+          prev && prev.reportId === opened.reportId
+            ? { ...prev, pdfUrl: data.pdfUrl || null, pdfDownloadUrl: data.pdfDownloadUrl || null, expiresIn: data.pdfExpiresIn || 600, at: Date.now() }
+            : prev,
+        );
+      }
+      if (url && /^https?:\/\//i.test(url)) {
+        win.opener = null;
+        win.location.href = url;
+        return;
+      }
+      win.close();
+    } catch {
+      win.close();
+    }
   }
 
   const reports = load.status === "ok" ? load.reports : [];
@@ -377,6 +409,8 @@ function ServerDispatch() {
   const custom = new Map(reports.filter((r) => r.reportType === "CUSTOM" && r.domainCode).map((r) => [r.domainCode, r]));
   // M1~M7을 항상 보여 주고, 그날 리포트가 없는 분야는 "리포트 없음"으로 채웁니다
   const codes = [...new Set([...mappings.map((m) => m.id), ...custom.keys()])];
+  // 그날 발송된 리포트가 하나도 없으면 빈 줄을 늘어놓지 않고 안내 한 줄만 보여 준다
+  const empty = load.status === "ok" && !daily && !custom.size;
 
   return (
     <section aria-label="발송 현황" style={{ maxWidth: 960, margin: "0 auto", padding: "32px 0 64px" }}>
@@ -411,7 +445,11 @@ function ServerDispatch() {
         </p>
       ) : null}
 
-      {load.status === "ok" ? (
+      {empty ? (
+        <p style={{ borderTop: line, padding: "20px 0", color: "var(--sir-muted)" }}>{load.date}에 발송된 리포트가 없습니다.</p>
+      ) : null}
+
+      {load.status === "ok" && !empty ? (
         <>
           {daily ? (
             <div style={{ borderTop: line, padding: "20px 0 28px" }}>
@@ -485,6 +523,7 @@ function ServerDispatch() {
         ref={dialog}
         className="dispatch-dialog"
         aria-label="실패 사유"
+        onClick={closeOnBackdrop}
         style={{ border: 0, borderRadius: 12, padding: 28, width: "min(480px, 90vw)", color: "var(--sir-ink)" }}
       >
         <h3 style={{ margin: "0 0 4px", fontSize: 18 }}>실패 사유</h3>
