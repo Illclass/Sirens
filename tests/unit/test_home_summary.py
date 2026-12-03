@@ -52,8 +52,9 @@ class HomeSummaryTests(unittest.TestCase):
         # 미배정 블록은 분야별 항목 조회(주 담당·참조)와 백엔드 리포트 상세(LEAD·SECTION·OTHER)에 섞이지 않습니다.
         unassigned = unassigned_paragraphs(bundle, payload)
         self.assertEqual({(block["kind"], block["group"]) for block in unassigned}, {("BRIEFING_ITEM", "unassigned")})
-        # reports.json 근거에는 content_id가 없어도 원본 근거의 값으로 소식 상세에 이동할 수 있습니다.
-        self.assertNotIn("content_id", bundle["evidence"]["siren:new-0"])
+        # reports.json 근거에도 원본 근거의 content_id가 남아 데일리 리포트 제목이 그 소식 상세로 연결됩니다.
+        self.assertEqual(bundle["evidence"]["siren:new-0"]["content_id"], 100)
+        self.assertIn('href="https://u2-3.skala-us.com/#news/SIREN/100"', markup)
         self.assertEqual(sorted(block["content_id"] for block in unassigned), [100, 101, 102])
 
     def test_long_and_file_name_siren_titles_match_the_briefing(self):

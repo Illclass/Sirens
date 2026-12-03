@@ -161,7 +161,7 @@ class CompanyIndexTests(unittest.TestCase):
         self.assertEqual(markup.count(ENTRY["title"]), 1)
         self.assertIn(lead["facts"], markup)
         self.assertNotIn("참조 분야만의 요약", markup)
-        self.assertIn('href="https://u2-3.skala-us.com/#news"', markup)
+        self.assertIn('href="https://example.test/kosha"', markup)  # content_id가 없는 근거는 원문으로 엽니다.
         self.assertIn('id="siren-title">사이렌 <span>1건</span>', markup)
 
     def test_company_design_and_four_source_panels_are_separate_from_domain_reports(self):
@@ -242,12 +242,13 @@ class CompanyIndexTests(unittest.TestCase):
 
         self.assertEqual(positions, sorted(positions))
 
-    def test_company_siren_title_opens_service_archive_in_a_new_tab(self):
+    def test_company_siren_title_opens_service_detail_in_a_new_tab(self):
         bundle = shared_bundle()
         bundle["evidence"][INCIDENT]["source_image_url"] = "https://example.test/card.png"
+        bundle["evidence"][INCIDENT]["content_id"] = 3674
         markup = render_index(bundle)
 
-        self.assertIn('<a href="https://u2-3.skala-us.com/#news" '
+        self.assertIn('<a href="https://u2-3.skala-us.com/#news/SIREN/3674" '
                       'target="_blank" rel="noopener noreferrer">', markup)
         self.assertNotIn("https://example.test/card.png", markup)
 
@@ -301,6 +302,7 @@ class CompanyIndexTests(unittest.TestCase):
                                    "relation_type": "REPRESENTATIVE_NEWS"}]
         record["related_laws"] = [{"law_name": "산업안전보건기준에 관한 규칙", "article_number": "제44조",
                                    "source_url": "https://example.test/law", "basis": "related_work"}]
+        record["content_id"] = 3674
 
         with patch.dict("os.environ", {"REPORT_ARCHIVE_URL": "https://app.example.test/#news"}):
             markup = render_index(bundle)
@@ -309,7 +311,7 @@ class CompanyIndexTests(unittest.TestCase):
         self.assertNotIn("관련 사고 기사 · 대표 기사", markup)
         self.assertNotIn("제44조 · 예방 참고", markup)
         self.assertIn(ENTRY["facts"], markup)
-        self.assertEqual(markup.count('href="https://app.example.test/#news"'), 1)
+        self.assertEqual(markup.count('href="https://app.example.test/#news/SIREN/3674"'), 1)
         self.assertNotIn("전체 아카이빙", markup)
 
     def test_company_moel_press_keeps_only_safety_news(self):
@@ -348,9 +350,62 @@ class CompanyIndexTests(unittest.TestCase):
             self.assertIn(f'<span class="company-kind">{label}</span>', markup)
 
     def test_index_siren_link_uses_the_frontend_template(self):
-        markup = render_index(shared_bundle(), siren_url="https://app.example.test/sirens/{siren_id}")
+        bundle = shared_bundle()
+        bundle["evidence"][INCIDENT]["content_id"] = 3674
+        markup = render_index(bundle, siren_url="https://app.example.test/sirens/{siren_id}")
 
+        # 사이렌 상세 규칙을 따로 설정했으면 그 규칙이 우선입니다.
         self.assertIn('href="https://app.example.test/sirens/example"', markup)
+        self.assertNotIn("#news/SIREN/3674", markup)
+
+    def test_company_titles_open_each_content_detail_by_type(self):
+        """뉴스·법령·고용노동부·사이렌 제목이 모두 그 소식의 서비스 상세 주소로 연결됩니다."""
+
+        bundle = shared_bundle()
+        record = bundle["evidence"][INCIDENT]
+        record["content_id"] = 11
+        bundle["evidence"].update({
+            "document:news": {**record, "feed": "NAVER_NEWS", "title": "추락 사고 기사", "content_id": 22},
+            "document:verdict": {**record, "feed": "NEWS_VERDICT", "title": "1심 판결 기사", "content_id": 23},
+            "document:law": {**record, "feed": "MOEL_REVISION", "title": "기준규칙 개정", "content_id": 33},
+            "document:notice": {**record, "feed": "MOEL_LAWMAKING", "notice_kind": "입법", "title": "시행령 입법예고",
+                                "content_id": 34},
+            "document:press": {**record, "feed": "MOEL_PRESS", "title": "중대재해 취약현장 일제 불시점검",
+                               "suggested_routes": ["GOV-PO"], "content_id": 44},
+            "document:investigation": {**record, "feed": "MOEL_ACCIDENT_INVESTIGATION", "title": "재해조사 보고서",
+                                       "content_id": 45},
+        })
+
+        with patch.dict("os.environ", {"REPORT_ARCHIVE_URL": "https://app.example.test/#news/"}):
+            markup = render_index(bundle)
+
+        for path in ("SIREN/11", "NEWS/22", "NEWS/23", "LAW/33", "LAW/34", "MOEL/44", "MOEL/45"):
+            self.assertIn(f'href="https://app.example.test/#news/{path}"', markup)
+        self.assertNotIn('href="https://app.example.test/#news/"', markup)
+        self.assertNotIn('href="https://app.example.test/#news"', markup)
+
+    def test_company_title_without_a_usable_content_id_falls_back_to_the_original(self):
+        bundle = shared_bundle()
+        record = bundle["evidence"][INCIDENT]
+        bundle["evidence"].update({
+            "document:none": {**record, "feed": "NAVER_NEWS", "title": "번호 없는 기사", "content_id": None,
+                              "source_url": "https://example.test/article"},
+            "document:text": {**record, "feed": "NAVER_NEWS", "title": "문자 번호 기사", "content_id": "7",
+                              "source_url": "https://example.test/text"},
+            "document:bool": {**record, "feed": "NAVER_NEWS", "title": "참거짓 번호 기사", "content_id": True,
+                              "source_url": "https://example.test/bool"},
+            "document:unsafe": {**record, "feed": "NAVER_NEWS", "title": "위험한 원문 기사", "content_id": 0,
+                                "source_url": "javascript:alert(1)"},
+        })
+
+        markup = render_index(bundle)
+
+        for url in ("https://example.test/article", "https://example.test/text", "https://example.test/bool"):
+            self.assertIn(f'href="{url}"', markup)
+        self.assertNotIn("javascript:", markup)
+        # 원문도 쓸 수 없으면 예전처럼 수집 소식 화면으로 보냅니다.
+        self.assertIn('href="https://u2-3.skala-us.com/#news"', markup)
+        self.assertNotIn("#news/NEWS/", markup)
 
 
 if __name__ == "__main__":
