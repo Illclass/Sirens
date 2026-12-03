@@ -494,10 +494,9 @@ export function loginFromServer(me) {
 // 네트워크 오류처럼 판단할 수 없는 경우에는 로그인 상태를 그대로 둔다.
 function endSession() {
   localStorage.removeItem("accessToken");
-  setAgentMode(false); // 다음 로그인에 이전 계정의 에이전트 모드가 남지 않게 한다
-  state.demoUser = null;
-  state.page = "home";
-  render();
+  state.search = "";
+  // auth-expired를 받는 쪽(캐시·선택한 달 정리, 화면 전환)을 수동 로그아웃과 토큰 만료가 함께 쓴다
+  window.dispatchEvent(new Event("auth-expired"));
 }
 export async function refreshSession({ onlyIfChanged = false } = {}) {
   if (!state.demoUser) return;
@@ -715,13 +714,7 @@ export function initSession() {
         localStorage.removeItem("accessToken");
         takePendingInbox(); // 직접 로그아웃하면 남은 메일 주소는 버린다
         takePendingContent();
-        // 소식·받은 소식·통계 캐시와 선택한 달·날짜를 비워, 다음 로그인에서 이전 계정의 화면이 남지 않게 한다
-        window.dispatchEvent(new Event("auth-expired"));
-        state.search = "";
-        setAgentMode(false);
-        state.demoUser = null;
-        state.page = "home";
-        render();
+        endSession(); // 캐시·선택한 달·검색어 정리와 화면 전환은 한 곳에서 한다
       }
     });
     window.addEventListener("hashchange", () => followHash(render));

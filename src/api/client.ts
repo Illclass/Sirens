@@ -37,6 +37,9 @@ apiClient.interceptors.response.use(
           .then((r) => r.data.data.accessToken as string)
           .finally(() => { refreshing = null; });
         const token = await refreshing;
+        // 응답을 기다리는 사이에 로그아웃했다면 토큰을 다시 저장하지 않는다
+        if (!localStorage.getItem("accessToken")) throw new Error("logged out");
+        if (typeof token !== "string" || !token) throw new Error("invalid token");
         localStorage.setItem("accessToken", token);
         original.headers.Authorization = `Bearer ${token}`;
         return apiClient(original);

@@ -189,7 +189,10 @@ function markRead(id) {
 export async function ensureDetail(id, force = false) {
   syncUser();
   const cur = snap.details[id];
-  if (!force && (cur?.status === "ok" || cur?.status === "loading")) return cur;
+  // PDF 주소는 10분 정도만 유효해서, 오래된 캐시를 다시 열 때는 본문은 그대로 두고 주소를 새로 받는다
+  const stale =
+    cur?.status === "ok" && !demoMode && (cur.pdfDownloadUrl || cur.pdfUrl) && Date.now() - cur.at >= ((cur.pdfExpiresIn || 600) - 30) * 1000;
+  if (!force && !stale && (cur?.status === "ok" || cur?.status === "loading")) return cur;
   const key = "d" + id;
   if (pending.has(key)) return cur;
   const setDetail = (value) => set({ details: { ...snap.details, [id]: value } });
@@ -234,7 +237,7 @@ export async function ensureDetail(id, force = false) {
 // PDF 주소는 10분 정도만 유효해서 오래 열어 둔 화면이면 다시 받아 온다
 export async function freshPdfUrl(id) {
   const cur = snap.details[id];
-  if (cur?.status === "ok" && cur.pdfUrl && Date.now() - cur.at < ((cur.pdfExpiresIn || 600) - 30) * 1000) return cur.pdfDownloadUrl || cur.pdfUrl;
+  if (cur?.status === "ok" && (cur.pdfDownloadUrl || cur.pdfUrl) && Date.now() - cur.at < ((cur.pdfExpiresIn || 600) - 30) * 1000) return cur.pdfDownloadUrl || cur.pdfUrl;
   if (demoMode) return null;
   // 본문은 그대로 두고 PDF 주소만 새로 받는다. 실패하면 오류를 던져서 화면이 안내하게 한다.
   const mine = token;

@@ -46,6 +46,13 @@ function selectionKey() {
   return `sirens.briefing-date.${isServerNews() ? "server" : "demo"}.${state.demoUser?.id ?? "guest"}`;
 }
 
+// 사용자별로 저장해 둔 선택 날짜를 모두 지운다(로그아웃·재로그인 때 이전 선택이 남지 않게)
+function clearSavedSelections() {
+  try {
+    for (const key of Object.keys(sessionStorage)) if (key.startsWith("sirens.briefing-date.")) sessionStorage.removeItem(key);
+  } catch { /* Storage may be unavailable in private browsing. */ }
+}
+
 export function selectBriefingDay(day) {
   const { year, month } = viewMonth();
   setActiveReportDay(day);
@@ -101,8 +108,10 @@ export function setViewMonth(year, month) {
 }
 // 로그인할 때 달력을 처음 상태(서버 모드는 오늘)로 되돌린다. 로그아웃 전에 고른 날짜가 다음 로그인에 남지 않게 한다.
 export function resetViewMonth() {
+  clearSavedSelections();
   view = null;
-  setActiveReportDay(isServerNews() ? todayDay() : 26);
+  // viewMonth()를 거치지 않고 오늘 날짜를 직접 쓴다(저장된 이전 선택이 되살아나 0일이 되던 문제)
+  setActiveReportDay(isServerNews() ? today().day : 26);
 }
 export const monthLabel = () => `${viewMonth().month}월`;
 // 선택한 날(일). 처음 열 때 서버 모드는 오늘로 맞춰지므로, 읽기 전에 보고 있는 달부터 정한다.
@@ -133,6 +142,7 @@ function reset() {
   dayLists.clear();
   gen += 1; // 진행 중인 요청과 대기 중인 재시도는 결과를 버린다
   view = null;
+  clearSavedSelections();
 }
 // 로그인이 풀리면 집계와 재시도를 모두 정리한다
 if (typeof window !== "undefined") window.addEventListener("auth-expired", reset);

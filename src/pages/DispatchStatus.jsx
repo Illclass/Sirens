@@ -135,6 +135,8 @@ function ReportRow({ code, title, sub, readAt, readLabel, ready, onOpen, failedC
 }
 // 리포트 본문 팝업 (사이렌 원본 이미지 크게 보기처럼 화면 위에 열린다)
 function ReportDialog({ dialogRef, report, onDownload }) {
+  // 샘플(데모)은 상태 없이 내려받고, 서버는 리포트가 열리고 PDF 주소가 있을 때만 받을 수 있다
+  const canDownload = report ? (report.status === undefined || (report.status === "ok" && !!(report.pdfDownloadUrl || report.pdfUrl))) : false;
   return (
     <dialog
       ref={dialogRef}
@@ -145,7 +147,14 @@ function ReportDialog({ dialogRef, report, onDownload }) {
     >
       <header style={{ position: "sticky", top: 0, zIndex: 2, display: "flex", alignItems: "center", gap: 12, padding: "14px 20px", background: "#fff", borderBottom: line }}>
         <strong style={{ flex: 1, minWidth: 0, fontSize: 16 }}>{report ? `${report.code} ${report.title}` : ""}</strong>
-        <button type="button" onClick={onDownload} title="PDF 다운로드" aria-label="PDF 다운로드" style={{ ...iconButton, cursor: "pointer" }}>
+        <button
+          type="button"
+          onClick={onDownload}
+          disabled={!canDownload}
+          title={canDownload ? "PDF 다운로드" : "다운로드할 PDF가 없습니다"}
+          aria-label="PDF 다운로드"
+          style={{ ...iconButton, cursor: canDownload ? "pointer" : "not-allowed", opacity: canDownload ? 1 : 0.4 }}
+        >
           <DownloadIcon />
         </button>
         <button
