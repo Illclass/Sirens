@@ -22,20 +22,6 @@ export const apiClient: AxiosInstance = axios.create({
 
 apiClient.interceptors.request.use(attachAuthToken);
 
-/**
- * FastAPI AI 챗봇 API 클라이언트 (/ai)
- */
-export const aiClient: AxiosInstance = axios.create({
-  baseURL: import.meta.env.VITE_AI_BASE_URL || '/ai',
-  timeout: 30000,
-  headers: {
-    'Content-Type': 'application/json',
-  },
-  withCredentials: true,
-});
-
-aiClient.interceptors.request.use(attachAuthToken);
-
 let refreshing: Promise<string> | null = null;
 
 apiClient.interceptors.response.use(
