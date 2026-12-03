@@ -7,7 +7,6 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import com.safesiren.backend.auth.service.RefreshTokenStore;
 import com.safesiren.backend.user.entity.UserRole;
 import com.safesiren.backend.user.repository.UserRepository;
-import java.util.Date;
 import java.util.Optional;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -27,40 +26,41 @@ class AccessTokenCheckerTest {
     @InjectMocks
     private AccessTokenChecker checker;
 
-    private static Date atSecond(long epochSecond) {
-        return new Date(epochSecond * 1000);
-    }
-
     @Test
-    void 로그아웃_기록이_없으면_DB_의_지금_권한() {
-        given(refreshTokenStore.loggedOutAt(7L)).willReturn(null);
+    void 지금_로그인된_기기의_토큰이면_DB_의_지금_권한() {
+        given(refreshTokenStore.currentSessionId(7L)).willReturn("sid-a");
         given(userRepository.findActiveRoleById(7L)).willReturn(Optional.of(UserRole.USER));
 
-        assertThat(checker.currentRole(7L, atSecond(1_000))).contains(UserRole.USER);
+        assertThat(checker.currentRole(7L, "sid-a")).contains(UserRole.USER);
     }
 
     @Test
-    void 로그아웃_이전에_발급된_토큰이면_DB_를_보지_않고_거부() {
-        given(refreshTokenStore.loggedOutAt(7L)).willReturn(2_000L);
+    void 다른_기기에서_새로_로그인했으면_DB_를_보지_않고_거부() {
+        given(refreshTokenStore.currentSessionId(7L)).willReturn("sid-b");
 
-        assertThat(checker.currentRole(7L, atSecond(1_999))).isEmpty();
-        assertThat(checker.currentRole(7L, atSecond(2_000))).isEmpty(); // 같은 초도 거부
+        assertThat(checker.currentRole(7L, "sid-a")).isEmpty();
         verifyNoInteractions(userRepository);
     }
 
     @Test
-    void 로그아웃_뒤에_다시_로그인해서_받은_토큰은_통과() {
-        given(refreshTokenStore.loggedOutAt(7L)).willReturn(2_000L);
-        given(userRepository.findActiveRoleById(7L)).willReturn(Optional.of(UserRole.ADMIN));
+    void 로그아웃해서_세션이_없으면_거부() {
+        given(refreshTokenStore.currentSessionId(7L)).willReturn(null);
 
-        assertThat(checker.currentRole(7L, atSecond(2_001))).contains(UserRole.ADMIN);
+        assertThat(checker.currentRole(7L, "sid-a")).isEmpty();
+        verifyNoInteractions(userRepository);
+    }
+
+    @Test
+    void 세션_번호가_없는_옛_토큰이면_거부() {
+        assertThat(checker.currentRole(7L, null)).isEmpty();
+        verifyNoInteractions(refreshTokenStore, userRepository);
     }
 
     @Test
     void 탈퇴_정지_계정이면_빈_값() {
-        given(refreshTokenStore.loggedOutAt(7L)).willReturn(null);
+        given(refreshTokenStore.currentSessionId(7L)).willReturn("sid-a");
         given(userRepository.findActiveRoleById(7L)).willReturn(Optional.empty()); // 쿼리가 걸러냄
 
-        assertThat(checker.currentRole(7L, atSecond(1_000))).isEmpty();
+        assertThat(checker.currentRole(7L, "sid-a")).isEmpty();
     }
 }

@@ -29,11 +29,11 @@ public class JwtProvider {
 
     public static final String TYPE_ACCESS = "ACCESS";
     public static final String TYPE_REFRESH = "REFRESH";
-    /** Refresh 토큰에만 넣는 세션 번호 (로그인 1번 = 세션 1개, 재발급해도 유지) */
+    /** 세션 번호: 로그인할 때 만들고 재발급해도 유지. Access·Refresh 둘 다 넣음 (한 계정 한 기기 확인용) */
     public static final String CLAIM_SESSION_ID = "sid";
 
-    public String createAccessToken(Long userId, String role) {
-        return build(userId, role, accessExpirationMs, TYPE_ACCESS, null);
+    public String createAccessToken(Long userId, String role, String sessionId) {
+        return build(userId, role, accessExpirationMs, TYPE_ACCESS, sessionId);
     }
 
     public String createRefreshToken(Long userId, String role, String sessionId) {
@@ -49,7 +49,7 @@ public class JwtProvider {
                 .issuedAt(now)
                 .expiration(new Date(now.getTime() + expMs));
         if (sessionId != null) {
-            builder.claim(CLAIM_SESSION_ID, sessionId); // Refresh 토큰만
+            builder.claim(CLAIM_SESSION_ID, sessionId);
         }
         return builder.signWith(key).compact();
     }

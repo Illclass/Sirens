@@ -71,7 +71,8 @@ class AuthServiceTest {
 
         ArgumentCaptor<String> sid = ArgumentCaptor.forClass(String.class);
         verify(jwtProvider).createRefreshToken(eq(7L), eq("USER"), sid.capture());
-        verify(refreshTokenStore).save(eq(7L), eq(sid.getValue()), eq("refresh"), anyLong()); // 토큰과 같은 세션 칸
+        verify(refreshTokenStore).save(eq(7L), eq(sid.getValue()), eq("refresh"), anyLong()); // 이 기기를 지금 기기로 저장
+        verify(jwtProvider).createAccessToken(7L, "USER", sid.getValue()); // Access 에도 같은 세션 번호
         assertThat(sid.getValue()).isNotBlank();
         assertThat(result.refreshToken()).isEqualTo("refresh");
     }
@@ -141,14 +142,14 @@ class AuthServiceTest {
     }
 
     @Test
-    void 정지된_계정이면_그_세션만_지우고_거부() {
+    void 정지된_계정이면_키를_지우고_거부() {
         givenClaims("t1", JwtProvider.TYPE_REFRESH, "7", "sid-a");
         User user = activeUser();
         ReflectionTestUtils.setField(user, "status", UserStatus.SUSPENDED);
         given(userRepository.findById(7L)).willReturn(Optional.of(user));
 
         assertRefreshExpired("t1");
-        verify(refreshTokenStore).delete(7L, "sid-a");
+        verify(refreshTokenStore).delete(7L);
     }
 
     @Test
@@ -172,16 +173,26 @@ class AuthServiceTest {
 
         assertThat(result.body().accessToken()).isEqualTo("access");
         assertThat(result.refreshToken()).isNull(); // 컨트롤러가 Set-Cookie 를 안 보냄
-        verify(refreshTokenStore, never()).delete(any(), any());
+        verify(refreshTokenStore, never()).delete(any());
     }
 
     @Test
-    void 오래된_토큰이면_탈취_의심으로_그_세션만_삭제() {
+    void 다른_기기에서_새로_로그인했으면_거절만_하고_새_기기는_그대로() {
+        givenActiveRefresh("t1");
+        given(refreshTokenStore.rotate(7L, "sid-a", "t1", "t2", 1_209_600_000L))
+                .willReturn(RotateResult.OTHER_SESSION);
+
+        assertRefreshExpired("t1");
+        verify(refreshTokenStore, never()).delete(any()); // 원래 버그: 여기서 지워서 새 기기까지 로그아웃됐음
+    }
+
+    @Test
+    void 같은_기기의_오래된_토큰이면_탈취_의심으로_키_삭제() {
         givenActiveRefresh("t1");
         given(refreshTokenStore.rotate(7L, "sid-a", "t1", "t2", 1_209_600_000L)).willReturn(RotateResult.MISMATCH);
 
         assertRefreshExpired("t1");
-        verify(refreshTokenStore).delete(7L, "sid-a"); // 다른 기기(다른 sid)는 그대로
+        verify(refreshTokenStore).delete(7L);
     }
 
     // ===== 로그아웃 (AUTH-03) =====
@@ -222,26 +233,23 @@ class AuthServiceTest {
     }
 
     @Test
-    void 저장된_최신_Refresh_토큰이면_그_세션만_삭제() {
+    void 지금_기기의_최신_Refresh_토큰이면_삭제() {
         givenClaims("latest", JwtProvider.TYPE_REFRESH, "7", "sid-a");
         given(refreshTokenStore.matches(7L, "sid-a", "latest")).willReturn(true);
-        given(jwtProvider.getAccessExpirationMs()).willReturn(1_800_000L);
 
         authService.logout("latest");
 
-        verify(refreshTokenStore).delete(7L, "sid-a");
-        verify(refreshTokenStore).markLoggedOut(7L, 1_800_000L); // 남은 Access 토큰도 막음
+        verify(refreshTokenStore).delete(7L); // 삭제하면 이 기기의 Access 토큰도 필터에서 바로 막힘
     }
 
     @Test
-    void 이미_교체된_옛_토큰이면_지금_세션을_지우지_않음() {
+    void 옛_토큰이나_밀려난_기기의_토큰이면_지금_기기를_지우지_않음() {
         givenClaims("old", JwtProvider.TYPE_REFRESH, "7", "sid-a");
         given(refreshTokenStore.matches(7L, "sid-a", "old")).willReturn(false);
 
         authService.logout("old");
 
-        verify(refreshTokenStore, never()).delete(any(), any());
-        verify(refreshTokenStore, never()).markLoggedOut(any(), anyLong());
+        verify(refreshTokenStore, never()).delete(any());
     }
 
     // ===== 도우미 =====
@@ -263,7 +271,7 @@ class AuthServiceTest {
     private void givenActiveRefresh(String token) {
         givenClaims(token, JwtProvider.TYPE_REFRESH, "7", "sid-a");
         given(userRepository.findById(7L)).willReturn(Optional.of(activeUser()));
-        given(jwtProvider.createAccessToken(7L, "USER")).willReturn("access");
+        given(jwtProvider.createAccessToken(7L, "USER", "sid-a")).willReturn("access");
         given(jwtProvider.createRefreshToken(7L, "USER", "sid-a")).willReturn("t2");
         given(jwtProvider.getRefreshExpirationMs()).willReturn(1_209_600_000L);
     }

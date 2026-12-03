@@ -12,7 +12,6 @@ import com.safesiren.backend.user.entity.UserRole;
 import io.jsonwebtoken.Claims;
 import io.jsonwebtoken.JwtException;
 import jakarta.servlet.FilterChain;
-import java.util.Date;
 import java.util.Optional;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
@@ -38,7 +37,6 @@ class JwtAuthenticationFilterTest {
     private JwtAuthenticationFilter filter;
 
     private final FilterChain chain = mock(FilterChain.class);
-    private final Date issuedAt = new Date(1_000_000L);
 
     @AfterEach
     void clear() {
@@ -48,7 +46,7 @@ class JwtAuthenticationFilterTest {
     @Test
     void 권한은_토큰의_role_이_아니라_DB_의_지금_값() throws Exception {
         givenAccessToken("token", "7", "ADMIN"); // 토큰에는 ADMIN
-        given(accessTokenChecker.currentRole(7L, issuedAt)).willReturn(Optional.of(UserRole.USER)); // DB 는 USER
+        given(accessTokenChecker.currentRole(7L, "sid-a")).willReturn(Optional.of(UserRole.USER)); // DB 는 USER
 
         MockHttpServletRequest request = bearer("token");
         filter.doFilter(request, new MockHttpServletResponse(), chain);
@@ -60,9 +58,9 @@ class JwtAuthenticationFilterTest {
     }
 
     @Test
-    void 로그아웃_탈퇴_정지면_인증하지_않음() throws Exception {
+    void 다른_기기_로그인_로그아웃_탈퇴_정지면_인증하지_않음() throws Exception {
         givenAccessToken("token", "7", "ADMIN");
-        given(accessTokenChecker.currentRole(7L, issuedAt)).willReturn(Optional.empty());
+        given(accessTokenChecker.currentRole(7L, "sid-a")).willReturn(Optional.empty());
 
         filter.doFilter(bearer("token"), new MockHttpServletResponse(), chain);
 
@@ -101,7 +99,7 @@ class JwtAuthenticationFilterTest {
         Claims claims = mock(Claims.class);
         given(claims.get("type", String.class)).willReturn(JwtProvider.TYPE_ACCESS);
         given(claims.getSubject()).willReturn(subject);
-        given(claims.getIssuedAt()).willReturn(issuedAt);
+        given(claims.get(JwtProvider.CLAIM_SESSION_ID, String.class)).willReturn("sid-a");
         given(jwtProvider.parse(token)).willReturn(claims);
     }
 }

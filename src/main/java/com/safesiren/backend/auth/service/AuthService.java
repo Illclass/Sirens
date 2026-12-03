@@ -62,7 +62,7 @@ public class AuthService {
 
         user.updateLastLogin();
 
-        // 로그인마다 새 세션 번호 → 기기·브라우저마다 Refresh 를 따로 보관 (여러 기기 동시 로그인 가능)
+        // 로그인마다 새 세션 번호 → 이 기기가 "지금 로그인된 기기"가 됨 (한 계정 한 기기: 이전 기기는 로그아웃)
         String sessionId = UUID.randomUUID().toString();
         TokenPair tokens = issueTokens(user.getId(), user.getRole().name(), sessionId);
 
@@ -86,10 +86,11 @@ public class AuthService {
 
     /**
      * 토큰 재발급(로테이션): 쿠키의 Refresh 토큰을 검증하고 새 Access + 새 Refresh 를 발급한다.
-     * 세션(기기) 단위로 처리하므로 다른 기기의 로그인에는 영향이 없다.
-     * - 저장된 최신 토큰 → 교체 (이전 토큰은 30초 동안만 "방금 교체됨"으로 인정)
-     * - 30초 안의 직전 토큰 → 다른 탭이 동시에 재발급한 것: 새 Access 만 주고 쿠키는 그대로
-     * - 그 밖의 옛 토큰 → 탈취 의심: 이 세션만 삭제 (명세)
+     * 한 계정은 한 기기에서만 로그인한다 (Redis refresh:{userId} 에 지금 기기의 세션 번호 + 토큰 해시).
+     * - 지금 기기의 최신 토큰 → 교체 (이전 토큰은 30초 동안만 "방금 교체됨"으로 인정)
+     * - 30초 안의 직전 토큰 → 같은 기기의 다른 탭이 동시에 재발급한 것: 새 Access 만 주고 쿠키는 그대로
+     * - 다른 기기에서 새로 로그인했거나 로그아웃됨 → 거절만 (새로 로그인한 기기는 건드리지 않음)
+     * - 같은 기기인데 오래된 토큰 → 탈취 의심: 키 삭제 (명세)
      */
     public RefreshResult refresh(String refreshToken) {
         if (refreshToken == null) { // 쿠키 없음
@@ -118,12 +119,12 @@ public class AuthService {
         User user = userRepository.findById(userId)
                 .filter(u -> u.getDeletedAt() == null && u.getStatus() == UserStatus.ACTIVE)
                 .orElseThrow(() -> {
-                    refreshTokenStore.delete(userId, sessionId);
+                    refreshTokenStore.delete(userId);
                     return new BusinessException(ErrorCode.AUTH_REFRESH_EXPIRED);
                 });
 
         String role = user.getRole().name();
-        String access = jwtProvider.createAccessToken(userId, role);
+        String access = jwtProvider.createAccessToken(userId, role, sessionId);
         String newRefresh = jwtProvider.createRefreshToken(userId, role, sessionId);
         var body = new TokenResponse(access, accessExpiresInSeconds());
 
@@ -132,18 +133,20 @@ public class AuthService {
                 jwtProvider.getRefreshExpirationMs())) {
             case ROTATED -> new RefreshResult(body, newRefresh);
             case RECENTLY_ROTATED -> new RefreshResult(body, null);
+            case OTHER_SESSION -> throw new BusinessException(ErrorCode.AUTH_REFRESH_EXPIRED); // 지우지 않음
             case MISMATCH -> {
-                refreshTokenStore.delete(userId, sessionId);
+                refreshTokenStore.delete(userId);
                 throw new BusinessException(ErrorCode.AUTH_REFRESH_EXPIRED);
             }
         };
     }
 
     /**
-     * 로그아웃: 쿠키의 Refresh 토큰이 그 세션의 최신 토큰이면 그 세션만 삭제한다. (다른 기기는 로그인 유지)
+     * 로그아웃: 쿠키의 Refresh 토큰이 지금 기기의 최신 토큰이면 Redis 에서 삭제한다.
+     * 삭제하는 순간 이 기기의 Access 토큰도 필터에서 바로 막힌다 (세션 번호가 지금 기기와 달라지므로).
      * 명세상 항상 204 이므로 어떤 경우에도 예외를 던지지 않는다.
      * - 쿠키 없음 / 만료·위조 / Access 토큰 / 세션 번호 없는 옛 토큰 → 지울 것이 없으므로 그냥 끝냄
-     * - 이미 교체된 옛 토큰 → 지우지 않음 (옛 토큰으로 지금 로그인된 세션을 끊지 못하게)
+     * - 이미 교체된 옛 토큰, 다른 기기 로그인으로 밀려난 기기의 토큰 → 지우지 않음 (지금 로그인된 기기를 끊지 못하게)
      */
     public void logout(String refreshToken) {
         if (refreshToken == null || refreshToken.isBlank()) {
@@ -163,16 +166,13 @@ public class AuthService {
         Long userId = Long.valueOf(claims.getSubject());
         String sessionId = claims.get(JwtProvider.CLAIM_SESSION_ID, String.class);
         if (sessionId != null && refreshTokenStore.matches(userId, sessionId, refreshToken)) {
-            refreshTokenStore.delete(userId, sessionId);
-            // 이미 나간 Access 토큰도 만료 전까지 못 쓰게 로그아웃 시각을 남김
-            // (사용자 단위라 다른 기기는 401 한 번 → 프론트가 자동 재발급해서 이어짐)
-            refreshTokenStore.markLoggedOut(userId, jwtProvider.getAccessExpirationMs());
+            refreshTokenStore.delete(userId);
         }
     }
 
-    /** 로그인 때 Access/Refresh 를 만들고 Refresh 해시를 그 세션 칸에 저장 */
+    /** 로그인 때 Access/Refresh 를 만들고 이 기기를 Redis 에 "지금 로그인된 기기"로 저장 */
     private TokenPair issueTokens(Long userId, String role, String sessionId) {
-        String access = jwtProvider.createAccessToken(userId, role);
+        String access = jwtProvider.createAccessToken(userId, role, sessionId);
         String refresh = jwtProvider.createRefreshToken(userId, role, sessionId);
         refreshTokenStore.save(userId, sessionId, refresh, jwtProvider.getRefreshExpirationMs());
         return new TokenPair(access, refresh);

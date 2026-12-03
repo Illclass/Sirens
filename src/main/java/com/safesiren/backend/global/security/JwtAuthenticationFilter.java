@@ -19,7 +19,7 @@ import org.springframework.web.filter.OncePerRequestFilter;
 /**
  * 모든 요청에서 "Authorization: Bearer {토큰}" 헤더를 검사하는 필터.
  * 토큰이 유효하고 계정도 지금 쓸 수 있으면 로그인한 사용자로 인식시키고(SecurityContext 에 등록),
- * 아니면 아무것도 하지 않고 넘긴다. (계정 확인은 AccessTokenChecker: 로그아웃·탈퇴·정지·권한 변경 즉시 반영)
+ * 아니면 아무것도 하지 않고 넘긴다. (계정 확인은 AccessTokenChecker: 다른 기기 로그인·로그아웃·탈퇴·정지·권한 변경 즉시 반영)
  * (인증이 필요한 API 인데 인증 정보가 없으면 SecurityConfig 의 entryPoint 가 401 처리)
  */
 @Component
@@ -41,8 +41,9 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
                 if (JwtProvider.TYPE_ACCESS.equals(claims.get("type", String.class))) {
                     Long userId = Long.valueOf(claims.getSubject());
 
-                    // 권한은 토큰의 role 이 아니라 DB 의 지금 값 (로그아웃·탈퇴·정지면 빈 값 → 인증 안 함)
-                    accessTokenChecker.currentRole(userId, claims.getIssuedAt()).ifPresent(role -> {
+                    // 권한은 토큰의 role 이 아니라 DB 의 지금 값 (다른 기기 로그인·로그아웃·탈퇴·정지면 빈 값 → 인증 안 함)
+                    String sessionId = claims.get(JwtProvider.CLAIM_SESSION_ID, String.class);
+                    accessTokenChecker.currentRole(userId, sessionId).ifPresent(role -> {
                         // principal = userId, 권한 = ROLE_USER / ROLE_ADMIN
                         var auth = new UsernamePasswordAuthenticationToken(
                                 userId, null, List.of(new SimpleGrantedAuthority("ROLE_" + role.name())));
