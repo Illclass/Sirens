@@ -173,7 +173,11 @@ export default function News() {
             </div>
             <span>게시일 최신순</span>
           </div>
-          <ul className="news-rows">
+          <ul
+            className="news-rows"
+            aria-busy={status === "loading" || undefined}
+            style={status === "loading" && rows.length ? { opacity: 0.6, transition: "opacity 120ms ease" } : undefined}
+          >
             {rows.map((item) => (
               <li key={item.id}>
                 <button

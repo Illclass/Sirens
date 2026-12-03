@@ -294,9 +294,25 @@ function pinnedFallback() {
   return state.filter === "전체" || state.filter === a.kind ? a : null;
 }
 const matchesSearch = (n, terms) => terms.every((term) => [n.title, n.org, n.body].join(" ").toLowerCase().includes(term));
+// 탭·페이지·기간을 바꿀 때 새 목록이 올 때까지 직전 목록·상세를 유지해 화면이 비는 깜빡임을 막는다.
+let lastServerSelection = null;
+let lastServerOwner = "";
+if (typeof window !== "undefined") {
+  window.addEventListener("auth-expired", () => {
+    lastServerSelection = null;
+    lastServerOwner = "";
+  });
+}
 // 기간을 고른 경우: 기간 안의 소식을 모두 받아 종류·검색어로 거르고 10건씩 나눈다
 function getRangeSelection(range) {
   const entry = getRange(range);
+  if (entry.status === "loading" && !entry.items.length && lastServerSelection) {
+    return {
+      ...lastServerSelection,
+      article: pinnedFallback() || lastServerSelection.article,
+      status: "loading",
+    };
+  }
   const terms = state.search.trim().toLowerCase().split(/\s+/);
   const matches = entry.items.filter((n) => (state.filter === "전체" || state.filter === n.kind) && matchesSearch(n, terms));
   const pages = Math.max(1, Math.ceil(matches.length / newsPageSize));
@@ -304,9 +320,16 @@ function getRangeSelection(range) {
   const rows = matches.slice((currentNewsPage - 1) * newsPageSize, currentNewsPage * newsPageSize);
   const n = rows.find((item) => item.id === state.current) || pinnedFallback() || rows[0];
   if (n) state.current = n.id;
-  return { rows, article: n, pages, total: matches.length, status: entry.status, truncated: entry.truncated };
+  const result = { rows, article: n, pages, total: matches.length, status: entry.status, truncated: entry.truncated };
+  if (entry.status === "ok") lastServerSelection = rows.length ? result : null;
+  return result;
 }
 function getServerSelection() {
+  const owner = String(state.demoUser?.id ?? "");
+  if (owner !== lastServerOwner) {
+    lastServerOwner = owner;
+    lastServerSelection = null;
+  }
   const range = periodRange();
   if (range) return getRangeSelection(range);
   let entry = getList(state.filter, state.search, currentNewsPage);
@@ -314,16 +337,26 @@ function getServerSelection() {
     currentNewsPage = entry.pages;
     entry = getList(state.filter, state.search, currentNewsPage);
   }
+  if (entry.status === "loading" && lastServerSelection) {
+    return {
+      ...lastServerSelection,
+      article: pinnedFallback() || lastServerSelection.article,
+      pages: lastKnownPages(),
+      status: "loading",
+    };
+  }
   const rows = entry.status === "ok" ? entry.items : [];
   const n = rows.find((item) => item.id === state.current) || pinnedFallback() || rows[0];
   if (n) state.current = n.id;
-  return {
+  const result = {
     rows,
     article: n,
     pages: entry.status === "ok" ? entry.pages : lastKnownPages(),
     total: entry.total,
     status: entry.status,
   };
+  if (entry.status === "ok") lastServerSelection = rows.length ? result : null;
+  return result;
 }
 function getNewsSelection() {
   const queryKey = state.filter + "\0" + state.search + "\0" + periodKey();
