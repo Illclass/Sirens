@@ -23,6 +23,7 @@ import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
 import org.springframework.boot.test.mock.mockito.MockBean;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
 
@@ -109,4 +110,14 @@ class AuthControllerTest {
                 .andExpect(header().doesNotExist(HttpHeaders.SET_COOKIE));
     }
 
+    /** 공통: Content-Type 이 JSON 이 아니면 500 이 아니라 415 */
+    @Test
+    void JSON_이_아닌_요청이면_415_이고_COMMON_VALIDATION() throws Exception {
+        mockMvc.perform(post("/api/auth/login")
+                        .contentType(MediaType.TEXT_PLAIN)
+                        .content("email=a@test.com"))
+                .andExpect(status().isUnsupportedMediaType())
+                .andExpect(jsonPath("$.error.code").value("COMMON_VALIDATION"));
+    }
+    
 }
