@@ -68,6 +68,11 @@ export function setViewMonth(year, month) {
   else if (year * 12 + month < t.year * 12 + t.month) setActiveReportDay(daysIn(year, month));
   else setActiveReportDay(1);
 }
+// 로그인할 때 달력을 처음 상태(서버 모드는 오늘)로 되돌린다. 로그아웃 전에 고른 날짜가 다음 로그인에 남지 않게 한다.
+export function resetViewMonth() {
+  view = null;
+  if (!isServerNews()) setActiveReportDay(26);
+}
 export const monthLabel = () => `${viewMonth().month}월`;
 // 선택한 날(일). 처음 열 때 서버 모드는 오늘로 맞춰지므로, 읽기 전에 보고 있는 달부터 정한다.
 export const selectedDay = () => (viewMonth(), activeReportDay);

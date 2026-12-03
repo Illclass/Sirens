@@ -3,6 +3,7 @@ import { suggestedShareReason } from "./mail.js";
 import { render } from "./workspace.js";
 import { contentFromHash, followHash, openContentLink, pageFromHash, takePendingContent, takePendingInbox } from "./router.js";
 import { setAgentMode } from "./mode.js";
+import { resetViewMonth } from "../briefing/monthData";
 const mappings = [
   {
     id: "M1",
@@ -452,6 +453,7 @@ function loginDemo(id) {
       person: state.demoUser.person,
     });
   state.role = "planner";
+  resetViewMonth(); // 이전 로그인에서 고른 날짜가 아니라 최신 날짜로 시작한다
   state.loginStamp = Date.now(); // 로그아웃 뒤 재로그인하면 인사 연출을 다시 보여 주기 위한 구분값
   state.pickerNotice = "";
   state.page = "pick"; // 로그인하면 먼저 어떤 화면으로 볼지 고른다
