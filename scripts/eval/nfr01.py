@@ -17,7 +17,6 @@ import sys
 from collections import Counter, defaultdict
 from datetime import date
 from pathlib import Path
-from uuid import UUID
 
 import psycopg
 import requests
@@ -103,7 +102,10 @@ def ordered_sirens(cur):
 def card_readable(url):
     """정답은 카드 원본을 보고 적으므로, 카드 파일을 내려받을 수 없는(빈 파일) 사이렌은 표본에 넣지 않습니다."""
 
-    response = requests.get(url, timeout=30, headers={"User-Agent": "Mozilla/5.0"})
+    try:
+        response = requests.get(url, timeout=30, headers={"User-Agent": "Mozilla/5.0"})
+    except requests.RequestException:
+        return False
     return response.ok and len(response.content) > 5000
 
 
@@ -145,7 +147,7 @@ def prepare_ocr(out, sirens):
                 row["prevention_measures"] or ""] for row in sirens])
     # 사고 내용은 5요소마다 맞음·틀림·누락, 예방대책은 정답 항목마다 있음·틀림·누락과 정답에 없는 시스템 항목(추가)의 수를 적습니다.
     header = ["siren_id", "게시일", "카드 원본", *(f"정답_{name}" for name in OCR_FIELDS),
-              *(f"정답_{name}" for name in ELEMENTS[1:]), "정답_예방대책(;구분)",
+              *(f"정답_{name}" for name in CONTENT_ELEMENTS), "정답_예방대책(;구분)",
               *(f"판정_{name}" for name in ELEMENTS), *(f"예방대책_{mark}" for mark in MEASURE_MARKS), *REVIEW_COLUMNS]
     write_gold(out / "01_ocr_gold.csv", header,
               [[row["id"], row["published_date"], row["source_image_url"], *[""] * (len(header) - 3)] for row in sirens])
@@ -272,17 +274,20 @@ def prepare(out, only=None):
     """only를 주면 그 단계(ocr·search·routing·review)만 다시 만듭니다. 이미 있는 정답 파일은 덮어쓰지 않습니다."""
 
     out.mkdir(parents=True, exist_ok=True)
-    short = None
-    with connect() as connection:
-        with connection.cursor(row_factory=dict_row) as cur:
-            rows = ordered_sirens(cur)
-        sirens = sample_sirens(rows)
-        if only in (None, "ocr"):
-            prepare_ocr(out, sirens)
-        if only in (None, "search"):
-            prepare_search(out, connection, rows, sirens)
-        if only in (None, "routing"):
-            short = prepare_routing(out, connection)
+    short, sirens = None, []
+    if only != "review":
+        with connect() as connection:
+            # 표본(카드 확인에 HTTP 요청)은 OCR·검색 정답을 만들 때만 뽑습니다.
+            if only in (None, "ocr", "search"):
+                with connection.cursor(row_factory=dict_row) as cur:
+                    rows = ordered_sirens(cur)
+                sirens = sample_sirens(rows)
+            if only in (None, "ocr"):
+                prepare_ocr(out, sirens)
+            if only in (None, "search"):
+                prepare_search(out, connection, rows, sirens)
+            if only in (None, "routing"):
+                short = prepare_routing(out, connection)
     if only in (None, "review"):
         prepare_human_review(out)
     print(json.dumps({"sirens": len(sirens), "routing_shortage": short}, ensure_ascii=False))
@@ -296,6 +301,12 @@ def ratio(hit, total):
 
 def norm(value):
     return " ".join((value or "").split())
+
+
+def count(row, mark):
+    """예방대책 칸의 건수입니다. 비었거나 공백만 있으면 0입니다."""
+
+    return int(norm(row[f"예방대책_{mark}"]) or 0)
 
 
 def score_ocr(folder):
@@ -318,14 +329,14 @@ def score_ocr(folder):
     result["wrong"] += [{"siren_id": key, "field": name, "judgement": norm(row[f"판정_{name}"]), "memo": row["메모"]}
                         for key, row in gold.items() for name in ELEMENTS if norm(row[f"판정_{name}"]) not in ("", "맞음")]
     # 예방대책: 정답 항목이 빠짐없이(틀림·누락 0) 들어 있는 사이렌 비율. 정답에 없는 시스템 항목(추가)은 따로 셉니다.
-    measured = [row for row in gold.values() if norm(row["예방대책_있음"])]
+    measured = [row for row in gold.values() if any(norm(row[f"예방대책_{mark}"]) for mark in MEASURE_MARKS)]
     result["fields"]["예방대책"] = ratio(
-        sum(not int(row["예방대책_틀림"] or 0) and not int(row["예방대책_누락"] or 0) for row in measured), len(measured))
-    counts = {mark: sum(int(row[f"예방대책_{mark}"] or 0) for row in gold.values()) for mark in MEASURE_MARKS}
+        sum(not count(row, "틀림") and not count(row, "누락") for row in measured), len(measured))
+    counts = {mark: sum(count(row, mark) for row in gold.values()) for mark in MEASURE_MARKS}
     result["measures"] = counts
-    result["wrong"] += [{"siren_id": key, "field": "예방대책", "missing": int(row["예방대책_누락"] or 0),
-                         "incorrect": int(row["예방대책_틀림"] or 0), "memo": row["메모"]}
-                        for key, row in gold.items() if int(row["예방대책_누락"] or 0) or int(row["예방대책_틀림"] or 0)]
+    result["wrong"] += [{"siren_id": key, "field": "예방대책", "missing": count(row, "누락"),
+                         "incorrect": count(row, "틀림"), "memo": row["메모"]}
+                        for key, row in gold.items() if count(row, "누락") or count(row, "틀림")]
     return result
 
 
@@ -360,8 +371,9 @@ def score_search(folder):
     marked = [row for row in gold if norm(row["정답(Y/N)"]).upper() in ("Y", "N")]
     similar = [row for row in marked if row["종류"] == "유사사고"]
     laws = [row for row in marked if row["종류"] == "법령"]
-    law_sirens = sorted({row["siren_id"] for row in gold if row["종류"] == "법령"})
-    # 연결 조문이 없는 사이렌은 정답 조문 0개로 셉니다.
+    # 분모는 채점을 마친 사이렌입니다: 조문을 Y/N으로 판정했거나, 연결 조문이 없는(대상 빈칸) 사이렌은 정답 조문 0개로 셉니다.
+    law_sirens = sorted({row["siren_id"] for row in gold if row["종류"] == "법령"
+                         and (not norm(row["대상"]) or norm(row["정답(Y/N)"]).upper() in ("Y", "N"))})
     found = {key for key in law_sirens if any(row["siren_id"] == key and norm(row["정답(Y/N)"]).upper() == "Y" for row in laws)}
     return {
         "similar_sirens": len({row["siren_id"] for row in similar}),
@@ -425,7 +437,7 @@ def check_record(output, evidence):
     return counts, problems
 
 
-def score_generation(root):
+def score_generation(root, folder):
     totals = defaultdict(int)
     sources, problems = [], []
 
@@ -448,7 +460,7 @@ def score_generation(root):
         for name in ("items", "no_evidence", "unknown_evidence", "unsupported_number"):
             totals[name] += row[name]
 
-    human = read_csv(root / "data/eval/nfr01/06_human_review.csv") if (root / "data/eval/nfr01/06_human_review.csv").exists() else []
+    human = read_csv(folder / "06_human_review.csv") if (folder / "06_human_review.csv").exists() else []
     scored = [row for row in human if norm(row["사실 정확성(1~5)"])]
     averages = {name: round(sum(float(row[name]) for row in scored) / len(scored), 2) if scored else None
                 for name in ("사실 정확성(1~5)", "업무 유용성(1~5)", "읽기 쉬움(1~5)")}
@@ -462,7 +474,7 @@ def score(folder):
         "01_ocr": score_ocr(folder),
         "02_routing": score_routing(folder),
         "05_search": score_search(folder),
-        "06_generation": score_generation(root),
+        "06_generation": score_generation(root, folder),
         "targets": TARGETS,
     }
     (folder / "results.json").write_text(json.dumps(result, ensure_ascii=False, indent=2, default=str) + "\n")
