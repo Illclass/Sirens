@@ -63,8 +63,11 @@ export default function PosterViewer() {
     if (poster) dialog.current.showModal();
   }, [poster]);
   if (!poster) return null;
-  const change = (next) =>
+  // 이미지를 불러오지 못했을 때는 확대·축소를 하지 않는다
+  const change = (next) => {
+    if (failed) return;
     setZoom(Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, next)));
+  };
   const fit = zoom === MIN_ZOOM;
   const box = natural ? fitSize(natural) : null;
   // 확대한 상태에서 마우스로 끌어 이동
@@ -108,7 +111,7 @@ export default function PosterViewer() {
           <button
             type="button"
             aria-label="축소"
-            disabled={zoom <= MIN_ZOOM}
+            disabled={failed || zoom <= MIN_ZOOM}
             onClick={() => change(zoom - ZOOM_STEP)}
           >
             −
@@ -116,7 +119,7 @@ export default function PosterViewer() {
           <button
             type="button"
             aria-label="원래 크기로"
-            disabled={fit}
+            disabled={failed || fit}
             onClick={() => change(MIN_ZOOM)}
           >
             {Math.round(zoom * 100)}%
@@ -124,7 +127,7 @@ export default function PosterViewer() {
           <button
             type="button"
             aria-label="확대"
-            disabled={zoom >= MAX_ZOOM}
+            disabled={failed || zoom >= MAX_ZOOM}
             onClick={() => change(zoom + ZOOM_STEP)}
           >
             +
