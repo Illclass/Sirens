@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { referenceSirens } from "../data/posters";
+import { clearNewsCache } from "../features/newsApi";
 
 const MIN_ZOOM = 1;
 const MAX_ZOOM = 3;
@@ -33,6 +34,7 @@ export default function PosterViewer() {
   const [poster, setPoster] = useState(null);
   const [zoom, setZoom] = useState(MIN_ZOOM);
   const [natural, setNatural] = useState(null);
+  const [failed, setFailed] = useState(false);
   const stage = useRef(null);
   const drag = useRef(null);
   const [dragging, setDragging] = useState(false);
@@ -43,6 +45,7 @@ export default function PosterViewer() {
       if (!trigger) return;
       setZoom(MIN_ZOOM);
       setNatural(null);
+      setFailed(false);
       // 서버 사이렌: 이미지 주소를 직접 전달받아 확대합니다
       if (trigger.dataset.posterSrc) {
         setPoster({
@@ -145,9 +148,21 @@ export default function PosterViewer() {
         onPointerUp={endDrag}
         onPointerCancel={endDrag}
       >
+        {failed ? (
+          <p role="alert" style={{ margin: 0, padding: "40px 16px", textAlign: "center", fontSize: 14 }}>
+            이미지를 불러오지 못했습니다. 이미지 주소가 만료됐을 수 있어요.
+            <br />
+            창을 닫고 소식을 다시 열어 주세요.
+          </p>
+        ) : (
         <img
           src={poster.img}
           alt={poster.title + " 원본"}
+          onError={() => {
+            // 서버 이미지 주소는 10분 뒤 만료된다. 캐시를 비워 다시 열면 새 주소를 받게 한다
+            if (String(poster.img).startsWith("http")) clearNewsCache();
+            setFailed(true);
+          }}
           onLoad={(e) =>
             setNatural({
               w: e.currentTarget.naturalWidth,
@@ -158,6 +173,8 @@ export default function PosterViewer() {
           style={{
             userSelect: "none",
             cursor: fit ? "zoom-in" : box && canPan(box, zoom) ? (dragging ? "grabbing" : "grab") : "default",
+            // 크기를 재기 전에는 모달 폭을 넘지 않게 한다(모바일에서 우측이 잘리던 문제)
+            ...(!box && { maxWidth: "calc(94vw - 32px)", height: "auto" }),
             ...(box && {
               width: box.w * zoom,
               height: "auto",
@@ -169,6 +186,7 @@ export default function PosterViewer() {
             if (fit) change(2);
           }}
         />
+        )}
       </div>
     </dialog>
   );
