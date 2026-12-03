@@ -97,43 +97,51 @@ export function HomeCalendar({ onSelect, onDateChange }) {
         {Array.from({ length: firstWeekday }, (_, i) => (
           <span key={"blank" + i} aria-hidden="true" />
         ))}
-        {Array.from({ length: lastDay }, (_, i) => i + 1).map((d) =>
-          hasReports && isDayOpen(d, counts) ? (
-            <button
-              type="button"
-              key={d}
-              className="heat"
-              data-level={levelOf(counts[d - 1] ?? 0)}
-              title={`${month}/${d} · ${counts[d - 1] ?? 0}건`}
-              aria-pressed={d === activeReportDay}
-              aria-label={`${month}월 ${d}일 수집 소식 보기 · ${counts[d - 1] ?? 0}건`}
-              onClick={() => {
-                const apply = () => {
-                  selectBriefingDay(d);
-                  render();
-                  onSelect?.();
-                };
-                if (onDateChange) onDateChange(apply, d === activeReportDay);
-                else apply();
-              }}
-            >
-              {d}
-            </button>
-          ) : counts[d - 1] !== undefined ? (
-            <span
-              key={d}
-              className="heat"
-              data-level={levelOf(counts[d - 1])}
-              title={`${month}/${d} · ${counts[d - 1]}건`}
-            >
-              {d}
-            </span>
-          ) : (
+        {Array.from({ length: lastDay }, (_, i) => i + 1).map((d) => {
+          const count = counts[d - 1];
+          if (hasReports && isDayOpen(d, counts)) {
+            const level = count == null ? 0 : levelOf(count);
+            return (
+              <button
+                type="button"
+                key={d}
+                className="heat"
+                data-level={level}
+                title={count == null ? `${month}/${d}` : `${month}/${d} · ${count}건`}
+                aria-pressed={d === activeReportDay}
+                aria-label={count == null ? `${month}월 ${d}일 수집 소식 보기` : `${month}월 ${d}일 수집 소식 보기 · ${count}건`}
+                onClick={() => {
+                  const apply = () => {
+                    selectBriefingDay(d);
+                    render();
+                    onSelect?.();
+                  };
+                  if (onDateChange) onDateChange(apply, d === activeReportDay, d);
+                  else apply();
+                }}
+              >
+                {d}
+              </button>
+            );
+          }
+          if (count != null) {
+            return (
+              <span
+                key={d}
+                className="heat"
+                data-level={levelOf(count)}
+                title={`${month}/${d} · ${count}건`}
+              >
+                {d}
+              </span>
+            );
+          }
+          return (
             <span key={d} className="muted">
               {d}
             </span>
-          ),
-        )}
+          );
+        })}
       </div>
     </section>
   );
