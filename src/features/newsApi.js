@@ -152,7 +152,7 @@ export function getCounts() {
     countsTriedAt = Date.now();
     const g = gen;
     apiClient
-      .get("/contents", { params: { page: 1, size: 100 } })
+      .get("/contents", { params: { page: 1, size: 1 } }) // 종류별 건수(countByType)만 필요해서 1건이면 충분하다
       .then((res) => {
         if (g !== gen) return;
         const data = res.data?.data || {};
@@ -232,6 +232,8 @@ export function lastKnownPages() {
 
 export function getDetail(article) {
   syncToken();
+  // 알 수 없는 종류면 /api/undefined/{id}를 부르지 않고 오류 상태로 돌려준다
+  if (!DETAIL_PATH[article?.type]) return { status: "error", data: null, at: Date.now() };
   const key = article.type + ":" + article.id;
   const hit = details.get(key);
   const age = hit ? Date.now() - hit.at : 0;

@@ -54,6 +54,12 @@ const iconButton = {
 // 본문 텍스트(종합 분석·분석 항목 등)가 하나라도 있는지. 없으면 PDF로 보여 준다.
 const hasBodyText = (view) =>
   !!(view && (view.headline || view.lead || view.sections?.length || view.otherSections?.length));
+// 팝업 바깥(어두운 배경)을 누르면 닫는다. 안쪽 여백은 닫지 않도록 좌표로 구분한다
+function closeOnBackdrop(e) {
+  const r = e.currentTarget.getBoundingClientRect();
+  const inside = e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom;
+  if (!inside) e.currentTarget.close();
+}
 function DownloadIcon() {
   return (
     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -256,6 +262,7 @@ function SampleDispatch() {
         ref={dialog}
         className="dispatch-dialog"
         aria-label="실패 사유"
+        onClick={closeOnBackdrop}
         style={{ border: 0, borderRadius: 12, padding: 28, width: "min(440px, 90vw)", color: "var(--sir-ink)" }}
       >
         <h3 style={{ margin: "0 0 4px", fontSize: 18 }}>실패 사유</h3>
@@ -377,6 +384,8 @@ function ServerDispatch() {
   const custom = new Map(reports.filter((r) => r.reportType === "CUSTOM" && r.domainCode).map((r) => [r.domainCode, r]));
   // M1~M7을 항상 보여 주고, 그날 리포트가 없는 분야는 "리포트 없음"으로 채웁니다
   const codes = [...new Set([...mappings.map((m) => m.id), ...custom.keys()])];
+  // 그날 발송된 리포트가 하나도 없으면 빈 줄을 늘어놓지 않고 안내 한 줄만 보여 준다
+  const empty = load.status === "ok" && !daily && !custom.size;
 
   return (
     <section aria-label="발송 현황" style={{ maxWidth: 960, margin: "0 auto", padding: "32px 0 64px" }}>
@@ -411,7 +420,11 @@ function ServerDispatch() {
         </p>
       ) : null}
 
-      {load.status === "ok" ? (
+      {empty ? (
+        <p style={{ borderTop: line, padding: "20px 0", color: "var(--sir-muted)" }}>{load.date}에 발송된 리포트가 없습니다.</p>
+      ) : null}
+
+      {load.status === "ok" && !empty ? (
         <>
           {daily ? (
             <div style={{ borderTop: line, padding: "20px 0 28px" }}>
@@ -485,6 +498,7 @@ function ServerDispatch() {
         ref={dialog}
         className="dispatch-dialog"
         aria-label="실패 사유"
+        onClick={closeOnBackdrop}
         style={{ border: 0, borderRadius: 12, padding: 28, width: "min(480px, 90vw)", color: "var(--sir-ink)" }}
       >
         <h3 style={{ margin: "0 0 4px", fontSize: 18 }}>실패 사유</h3>

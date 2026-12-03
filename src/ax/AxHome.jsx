@@ -400,7 +400,7 @@ export default function AxHome() {
   const date = dateLabel(day);
   const team = state.demoUser?.team || "안전보건팀";
   const items = collectedFor(day);
-  const status = monthStatus();
+  const monthState = monthStatus();
   const [opened, setOpened] = useState([]);
   const [caseIndex, setCaseIndex] = useState(0);
   useEffect(() => setCaseIndex(0), [date]);
@@ -408,6 +408,8 @@ export default function AxHome() {
   const live = isServerNews();
   const agent = useAgentBriefing(date.replaceAll(".", "-"), live);
   const brief = agent.data;
+  // 서버 모드는 /api/home/agent 응답이 준비되면 소식 목록 조회가 실패해도 브리핑을 보여 준다(그 목록은 건수 표시에만 쓰인다)
+  const status = monthState === "error" && live && agent.status === "ok" && brief?.status === "ready" ? "ok" : monthState;
   const wait = !live ? "" : agent.status === "loading" ? "분석 결과를 불러오는 중입니다." : agent.status === "error" ? "분석 결과를 불러오지 못했습니다." : brief && brief.status !== "ready" ? "분석을 준비 중입니다." : "";
   // 응답이 준비됐는데 사고 분석(cases)이 null이면 그날 새 사고가 없다는 뜻이다. 이 경우 Step 1은 한 줄, Step 2는 재해 통계와 전망, Step 3은 오늘 소식으로 바꿔 보여 준다.
   const accidents = live ? toAccidentReports(brief?.cases) : [];

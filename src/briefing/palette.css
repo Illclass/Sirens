@@ -359,7 +359,10 @@ html:has(.shell:not(.logged-out, .picking)) {
   line-height: 1;
 }
 .poster-close-bar .poster-zoom button:disabled {
-  opacity: 0.4;
+  /* 흐리게 하면 글자가 배경에 묻혀서, 색을 낮추되 읽을 수 있는 대비를 지킨다 */
+  opacity: 1;
+  color: #5f6673;
+  background: #eef0f3;
   cursor: default;
 }
 .poster-stage {
