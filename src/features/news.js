@@ -133,19 +133,21 @@ function relatedNewsItem(i, { trial = false } = {}) {
 function sirenNews(n) {
   const part = getRelated(n).news;
   const news = part.items.filter((i) => i.relationType !== VERDICT); // relationType이 없던 옛 응답도 여기로
-  const verdicts = part.items.filter((i) => i.relationType === VERDICT);
   const newsList = news.map((i) => relatedNewsItem(i)).join("");
   const newsSection = `<section class="siren-related siren-related-news"><h3>관련 뉴스</h3>${
     newsList ? `<ul>${newsList}</ul>` : relatedState({ ...part, items: news }, "관련 뉴스가 없습니다.")
   }</section>`;
+  return newsSection + verdictNews(part.items);
+}
+function verdictNews(items) {
+  const verdicts = items.filter((i) => i.relationType === VERDICT);
   // 1심 → 2심 순서로 보이도록 보도일이 이른 것부터 놓는다(날짜가 같으면 서버가 준 순서 그대로, 날짜가 없는 것은 맨 아래).
   const dated = verdicts.filter((i) => i.contentDate).sort((a, b) => String(a.contentDate).localeCompare(String(b.contentDate)));
   const ordered = [...dated, ...verdicts.filter((i) => !i.contentDate)];
   const verdictList = ordered.map((i) => relatedNewsItem(i, { trial: true })).join("");
-  const verdictSection = verdictList
+  return verdictList
     ? `<section class="siren-related siren-related-verdict"><h3>판결 보도</h3><ul>${verdictList}</ul></section>`
     : "";
-  return newsSection + verdictSection;
 }
 function sirenLaws(n) {
   const part = getRelated(n).laws;
@@ -170,9 +172,10 @@ function serverDetail(n) {
       : "";
     // 원문 링크는 화면 위쪽 버튼(원문 링크 가기 ↗)이 맡는다
     const hasLink = /^https?:\/\//i.test(d.sourceUrl || "");
+    const relatedVerdicts = verdictNews(getRelated(n).news.items);
     if (!summary && !d.bodyText)
-      return `<p class="small muted">요약 정보가 아직 없습니다.${hasLink ? " 위쪽 원문 링크에서 내용을 확인해 주세요." : ""}</p>`;
-    return section("기사 요약", paragraphs(summary)) + body;
+      return `<p class="small muted">요약 정보가 아직 없습니다.${hasLink ? " 위쪽 원문 링크에서 내용을 확인해 주세요." : ""}</p>` + relatedVerdicts;
+    return section("기사 요약", paragraphs(summary)) + relatedVerdicts + body;
   }
   if (n.type === "MOEL") {
     const body = d.bodyText || d.summary || n.body;

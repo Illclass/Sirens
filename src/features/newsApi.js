@@ -33,7 +33,7 @@ export const isServerNews = () => !demoMode;
 
 const lists = new Map();
 const details = new Map();
-const related = new Map(); // 사이렌 연관 뉴스·법령 (소식 번호별)
+const related = new Map(); // 연관 뉴스와 사이렌 연관 법령 (소식 번호별)
 const ranges = new Map(); // 기간별 소식 전체 ("시작~끝" 키)
 let counts = null;
 let latestKey = null;
@@ -265,14 +265,15 @@ export function getDetail(article) {
 }
 
 // 연관 뉴스(CONTENT-07)와 연관 법령(CONTENT-06). 한쪽이 실패해도 다른 쪽은 보여 줍니다
-async function loadRelated(id, key, g) {
+async function loadRelated(article, key, g) {
+  const { id, type } = article;
   // 한쪽만 실패해 재시도할 때는 이미 성공한 쪽을 다시 요청하지 않고 그대로 둡니다
   const prev = related.get(key);
   const bothOk = prev?.news.status === "ok" && prev?.laws.status === "ok";
   const keep = (part) => !bothOk && prev?.[part]?.status === "ok";
   const [news, laws] = await Promise.allSettled([
     keep("news") ? Promise.resolve(null) : apiClient.get(`/contents/${id}/related-contents`),
-    keep("laws") ? Promise.resolve(null) : apiClient.get(`/contents/${id}/related-laws`),
+    type !== "SIREN" || keep("laws") ? Promise.resolve(null) : apiClient.get(`/contents/${id}/related-laws`),
   ]);
   if (g !== gen) return;
   // 실패해도 이전에 성공한 데이터가 있으면 덮어쓰지 않습니다
@@ -298,11 +299,16 @@ export function getRelated(article) {
     if (!stale) return hit;
     // 갱신하는 동안에는 이전 결과를 그대로 보여 줍니다
     related.set(key, { ...hit, loading: true });
-    loadRelated(article.id, key, gen);
+    loadRelated(article, key, gen);
     return hit;
   }
-  const entry = { news: { status: "loading", items: [] }, laws: { status: "loading", items: [] }, at: Date.now(), loading: true };
+  const entry = {
+    news: { status: "loading", items: [] },
+    laws: { status: article.type === "SIREN" ? "loading" : "ok", items: [] },
+    at: Date.now(),
+    loading: true,
+  };
   related.set(key, entry);
-  loadRelated(article.id, key, gen);
+  loadRelated(article, key, gen);
   return entry;
 }
