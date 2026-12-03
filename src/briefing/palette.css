@@ -1970,3 +1970,8 @@ body
 @keyframes ai-note-twinkle {0%,100%{opacity:1;transform:scale(1) rotate(0)}50%{opacity:.55;transform:scale(1.18) rotate(12deg)}}
 @keyframes ai-note-reveal {from{opacity:0;clip-path:inset(0 100% 0 0)}to{opacity:1;clip-path:inset(0 0 0 0)}}
 @media (prefers-reduced-motion: reduce) {#root #app .collection-note.ai-note::after,#root #app .collection-note.ai-note h3 span,#root #app .collection-note.ai-note > p {animation:none}}
+
+/* 짧은 응답(180ms 미만)에서 '불러오는 중…' 문구가 번쩍이며 오류처럼 보이지 않게 지연 표시 */
+.loading-delayed {opacity:0;animation:sirens-loading-delay 120ms ease 180ms forwards}
+@keyframes sirens-loading-delay {to{opacity:1}}
+@media (prefers-reduced-motion: reduce) {.loading-delayed {animation-duration:0ms}}

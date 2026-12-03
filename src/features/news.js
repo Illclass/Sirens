@@ -109,7 +109,7 @@ const originLink = (url, label) =>
   httpUrl(url) ? `<a class="related-link" href="${safe(url)}" target="_blank" rel="noopener noreferrer">${label} ↗</a>` : "";
 // 사이렌 상세의 관련 뉴스(오른쪽 열)와 관련 법령(사진 아래). 없으면 "없습니다", 실패하면 짧게 안내합니다
 function relatedState(part, empty) {
-  if (part.status === "loading") return '<p class="small muted related-empty">불러오는 중…</p>';
+  if (part.status === "loading") return '<p class="small muted related-empty loading-delayed">불러오는 중…</p>';
   if (part.status === "error") return '<p class="small muted related-empty">불러오지 못했어요.</p>';
   return part.items.length ? "" : `<p class="small muted related-empty">${empty}</p>`;
 }
@@ -161,7 +161,7 @@ function sirenLaws(n) {
 }
 function serverDetail(n) {
   const { status, data: d } = getDetail(n);
-  if (status === "loading") return '<p class="small muted">불러오는 중…</p>';
+  if (status === "loading") return '<p class="small muted loading-delayed">불러오는 중…</p>';
   if (status === "error" || !d) return '<p class="small muted">상세 내용을 불러오지 못했어요. 잠시 후 다시 시도해 주세요.</p>';
   if (n.type === "NEWS") {
     const summary = d.summary || n.body;
