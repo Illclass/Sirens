@@ -54,7 +54,7 @@ export function toAccidentReports(cases) {
       const r = c.report;
       if (!r) continue;
       // 일러스트 주소의 호스트는 자리표시자라서 경로(/illustrations/…)만 써서 우리 정적 파일을 가리킨다.
-      let src = "";
+      let src;
       try { src = new URL(c.illustration?.url, "http://local").pathname; } catch { src = ""; }
       out.push({
         // 통계 이름과 맞추는 공식 유형(예: "물체에 맞음"). 화면에 보이는 accident_type("맞음")과 다를 수 있다.

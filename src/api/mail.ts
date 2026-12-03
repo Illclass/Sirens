@@ -44,6 +44,8 @@ export type MailReport = {
   otherSections: MailSection[];
   items: { sortOrder: number; contentId: number; contentType: string; title: string }[];
   pdfUrl: string | null;
+  // 내려받기용 주소(없으면 pdfUrl을 쓴다)
+  pdfDownloadUrl?: string | null;
   pdfExpiresIn: number | null;
 };
 

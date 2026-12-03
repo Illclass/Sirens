@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
   PERIOD_PRESETS,
   getPeriod,
@@ -30,6 +30,15 @@ export default function PeriodFilter() {
   const setTo = keep(setToState, "to");
   const setError = keep(setErrorState, "error");
   const box = useRef(null);
+  const panel = useRef(null);
+  // 패널이 화면 왼쪽 밖으로 잘리면(오른쪽 맞춤이라 좁은 창에서 생김) 안쪽으로 밀어 넣는다
+  useLayoutEffect(() => {
+    const el = panel.current;
+    if (!open || !el) return;
+    el.style.transform = "";
+    const left = el.getBoundingClientRect().left;
+    if (left < 12) el.style.transform = `translateX(${Math.ceil(12 - left)}px)`;
+  }, [open, custom]);
   const period = getPeriod();
   const label = periodLabel(period);
   const today = todayKey();
@@ -99,7 +108,7 @@ export default function PeriodFilter() {
         </span>
       </button>
       {open && (
-        <div className="news-period-panel" role="dialog" aria-label="기간 설정">
+        <div className="news-period-panel" ref={panel} role="dialog" aria-label="기간 설정">
           <div className="news-period-presets" role="group" aria-label="기간 선택">
             {PERIOD_PRESETS.map((preset) => (
               <button

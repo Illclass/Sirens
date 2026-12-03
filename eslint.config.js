@@ -25,5 +25,17 @@ export default tseslint.config(
       ],
     },
   },
+  {
+    // 화면 대부분이 .js/.jsx라서 여기도 기본 규칙과 훅 규칙을 적용한다
+    files: ['src/**/*.{js,jsx}'],
+    extends: [js.configs.recommended],
+    languageOptions: {
+      ecmaVersion: 2022,
+      sourceType: 'module',
+      parserOptions: { ecmaFeatures: { jsx: true } },
+      globals: globals.browser,
+    },
+    plugins: { 'react-hooks': reactHooks },
+    rules: { 'react-hooks/rules-of-hooks': 'error' },
+  },
 );
-
