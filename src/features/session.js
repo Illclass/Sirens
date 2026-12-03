@@ -669,7 +669,7 @@ export function initSession() {
         render();
         const rows = document.querySelector(".news-rows");
         if (rows && scroll != null) rows.scrollTop = scroll;
-        el("news-story-title")?.focus();
+        el("news-story-title")?.focus({ preventScroll: true });
       }
     });
     let newsComposing = false;
