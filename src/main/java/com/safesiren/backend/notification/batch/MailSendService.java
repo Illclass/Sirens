@@ -61,6 +61,9 @@ public class MailSendService {
         Map<Long, byte[]> pdfCache = new HashMap<>(); // 같은 리포트 PDF 는 한 번만 내려받음
         int sent = 0;
         for (ReportMailTarget target : targets) {
+            if (!claim(target.notificationId())) {
+                continue; // 다른 서버가 가져갔거나 받는 사람이 정지·탈퇴 → 보내지 않음
+            }
             EmailSendResult result = send(target, pdfCache);
             transactionTemplate.executeWithoutResult(status -> record(target.notificationId(), result));
             if (result.success()) {
@@ -68,6 +71,27 @@ public class MailSendService {
             }
         }
         log.info("[MAIL_BATCH] 리포트 메일 {}건 중 {}건 발송", targets.size(), sent);
+    }
+
+    /**
+     * 보내기 직전 확인 (한 통마다 짧은 트랜잭션)
+     * 50통을 순서대로 보내다 보면 15분(sending-timeout)을 넘길 수 있다. 그동안 다른 서버가 ①에서
+     * 아직 안 보낸 메일을 RETRY 로 복구해 가져가면 같은 메일이 두 번 나갈 수 있으므로,
+     * 보내기 직전에 "아직 내 SENDING 인지" 확인하고 잠금 시각을 갱신한다.
+     */
+    private boolean claim(Long notificationId) {
+        Integer claimed = transactionTemplate.execute(status -> notificationRepository.claimForSend(notificationId));
+        if (claimed != null && claimed > 0) {
+            return true;
+        }
+        Integer skipped = transactionTemplate.execute(status ->
+                notificationRepository.skipInactiveRecipient(notificationId));
+        if (skipped != null && skipped > 0) {
+            log.info("[MAIL_BATCH] notificationId={} 받는 사람이 정지·탈퇴해서 보내지 않음", notificationId);
+        } else {
+            log.warn("[MAIL_BATCH] notificationId={} 다른 서버가 복구해 가서 건너뜀", notificationId);
+        }
+        return false;
     }
 
     /** 메일 1통 발송 (트랜잭션 밖) */

@@ -165,6 +165,50 @@ public interface NotificationRepository extends JpaRepository<Notification, Long
             nativeQuery = true)
     int markSending(@Param("ids") Collection<Long> ids);
 
+    /**
+     * 배치 B ⑤: 보내기 직전 한 통씩 다시 확인하고 잠금 시각을 지금으로 갱신
+     * - 아직 SENDING 이고(다른 서버가 ①로 복구해 가지 않았고) 받는 사람이 ACTIVE·미탈퇴일 때만 1
+     * - 잠금 시각을 갱신하므로, 배치가 오래 걸려도 이 메일은 ①의 "멈춘 메일"로 복구되지 않음 → 중복 발송 방지
+     * @return 1 이면 보내도 됨, 0 이면 보내지 않음
+     */
+    @Modifying
+    @Query(
+            value = """
+                    update notification n
+                    set email_locked_at = now()
+                    where n.notification_id = :id
+                      and n.email_status = 'SENDING'
+                      and exists (select 1 from users u
+                                  where u.user_id = n.user_id
+                                    and u.status = 'ACTIVE'
+                                    and u.deleted_at is null)
+                    """,
+            nativeQuery = true)
+    int claimForSend(@Param("id") Long id);
+
+    /**
+     * 배치 B ⑤-1: 받는 사람이 그사이 정지·탈퇴했으면 보내지 않고 NONE 으로 바꿈
+     * (NONE 은 발송 현황 ADMIN-03 집계에서 빠지므로 "실패"로 잡히지 않음)
+     * @return 1 이면 정지·탈퇴로 건너뜀, 0 이면 다른 서버가 복구해 간 메일
+     */
+    @Modifying
+    @Query(
+            value = """
+                    update notification n
+                    set email_status = 'NONE',
+                        email_locked_at = null,
+                        email_next_retry_at = null,
+                        email_last_error = '받는 사람이 정지·탈퇴해서 보내지 않음'
+                    where n.notification_id = :id
+                      and n.email_status = 'SENDING'
+                      and not exists (select 1 from users u
+                                      where u.user_id = n.user_id
+                                        and u.status = 'ACTIVE'
+                                        and u.deleted_at is null)
+                    """,
+            nativeQuery = true)
+    int skipInactiveRecipient(@Param("id") Long id);
+
     /** 배치 B ④: 발송에 필요한 정보 (받는 사람 이메일 + 리포트 내용 + 분야 이름) */
     @Query("""
             select new com.safesiren.backend.notification.batch.ReportMailTarget(
