@@ -544,7 +544,7 @@ body
 #app .news-return {position:static;margin-top:6px}
 #root #app .synced-news {display:flex;flex-direction:column;max-height:calc(100dvh - 185px);box-sizing:border-box}
 #root #app .synced-news .news-workspace-body {min-height:0;overflow:auto;overscroll-behavior:contain}
-@media (min-width:821px) {#root #app .synced-news .news-workspace-body {height:clamp(180px,calc(100dvh - 265px),795px)}}
+@media (min-width:821px) {#root #app .synced-news .news-workspace-body {height:clamp(180px,calc(100dvh - 265px),795px);overflow:hidden}}
 #app .detail-return:hover {background:transparent;text-decoration:underline;text-underline-offset:3px}
 #app .detail-return:focus-visible {outline:2px solid #444e88;outline-offset:2px}
 
