@@ -58,11 +58,11 @@ spec:
               value: "true"
             - name: MAIL_BATCH_REPORT_LINK
               value: "https://u2-3.skala-us.com"
-            # 운영 환경 Swagger UI · OpenAPI 명세 외부 노출 차단
+            # Swagger UI · OpenAPI 명세 노출 설정 (차단 필요 시 "false"로 변경, 캠퍼스 IP 화이트리스트 적용)
             - name: SPRINGDOC_API_DOCS_ENABLED
-              value: "false"
+              value: "true"
             - name: SPRINGDOC_SWAGGER_UI_ENABLED
-              value: "false"
+              value: "true"
             # app-secret 중 Spring 백엔드에 필요한 키만 선택 주입 (최소 권한 — 외부 AI·검색 API 키 차단)
             - name: REDIS_HOST
               valueFrom:

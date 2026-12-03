@@ -22,7 +22,63 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # 1단계: K8s 매니페스트 문법·중복 키·중복 env·스키마 정적 검증 (CI - GitHub Runner)
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Verify main branch for AWS OIDC
+        if: github.ref != 'refs/heads/main'
+        run: |
+          echo "::error::AWS OIDC Role(gha-u2-3)은 main 브랜치에서만 실행할 수 있습니다. (현재: ${GITHUB_REF})"
+          exit 1
+
+      - name: Checkout code
+        uses: actions/checkout@v5
+
+      - name: Install yamllint, PyYAML, and kubeconform
+        run: |
+          set -euo pipefail
+          python3 -m pip install --quiet yamllint pyyaml
+          curl -sSL https://github.com/yannh/kubeconform/releases/download/v0.6.7/kubeconform-linux-amd64.tar.gz \
+            | tar -xz -C /usr/local/bin kubeconform
+
+      - name: Validate YAML syntax and duplicate keys
+        run: |
+          yamllint -d "{extends: default, rules: {key-duplicates: enable, line-length: disable, new-line-at-end-of-file: disable, trailing-spaces: disable, comments: disable, comments-indentation: disable, indentation: disable, empty-lines: disable, document-start: disable, truthy: disable, hyphens: disable, brackets: disable, braces: disable, colons: disable, commas: disable}}" \
+            k8s/ .github/workflows/
+
+      - name: Check duplicate container env names
+        run: |
+          python3 - <<'EOF'
+          import pathlib, sys, yaml
+
+          failed = False
+          for path in sorted(pathlib.Path("k8s").glob("*.yaml")):
+              for doc in yaml.safe_load_all(path.read_text(encoding="utf-8")):
+                  if not isinstance(doc, dict):
+                      continue
+                  spec = doc.get("spec") or {}
+                  pod_spec = (
+                      spec.get("jobTemplate", {}).get("spec", {}).get("template", {}).get("spec")
+                      or spec.get("template", {}).get("spec")
+                      or {}
+                  )
+                  for container in pod_spec.get("containers", []) + pod_spec.get("initContainers", []):
+                      names = [env["name"] for env in container.get("env", []) if "name" in env]
+                      dups = sorted({name for name in names if names.count(name) > 1})
+                      if dups:
+                          print(f"::error file={path}::중복 env 이름 발견 ({container.get('name')}): {dups}")
+                          failed = True
+          sys.exit(1 if failed else 0)
+          EOF
+
+      - name: Validate Kubernetes schemas (kubeconform)
+        run: kubeconform -strict -summary -ignore-missing-schemas k8s/
+
+  # 2단계: 운영 이미지·HPA 유지 → 서버 사이드 dry-run → EKS 반영 및 롤아웃 검증 (Self-Hosted Runner)
   deploy:
+    needs: test
     # 캠퍼스 네트워크 내 Self-Hosted Runner에서 실행 (AWS OIDC/EKS 접근 허용 IP)
     runs-on: self-hosted
     timeout-minutes: 15
@@ -146,17 +202,23 @@ jobs:
           preserve_hpa_min "$TMP_DIR/hpa.yaml" spring-hpa
           preserve_hpa_min "$TMP_DIR/hpa.yaml" react-hpa
 
-          # 2) 최신 이미지가 유지된 임시 YAML 6종을 u2-3 네임스페이스에 적용
-          #    (servicemonitor.yaml은 OIDC Role 권한 밖이므로 캠퍼스 kubectl로 별도 관리)
-          kubectl -n u2-3 apply \
-            -f "$TMP_DIR/spring-deploy.yaml" \
-            -f "$TMP_DIR/react-deploy.yaml" \
-            -f "$TMP_DIR/redis-deploy.yaml" \
-            -f "$TMP_DIR/ai-batch-cronjob.yaml" \
-            -f "$TMP_DIR/ingress.yaml" \
+          MANIFESTS=(
+            -f "$TMP_DIR/spring-deploy.yaml"
+            -f "$TMP_DIR/react-deploy.yaml"
+            -f "$TMP_DIR/redis-deploy.yaml"
+            -f "$TMP_DIR/ai-batch-cronjob.yaml"
+            -f "$TMP_DIR/ingress.yaml"
             -f "$TMP_DIR/hpa.yaml"
+          )
 
-          # 3) Deployment 새 파드가 정상 Ready 될 때까지 검증 (실패 시 원인 진단 출력)
+          # 2) 실제 반영 전 서버 사이드 dry-run으로 치환된 YAML과 EKS API 검증
+          kubectl -n u2-3 apply --dry-run=server "${MANIFESTS[@]}"
+
+          # 3) 검증을 통과한 임시 YAML 6종을 u2-3 네임스페이스에 적용
+          #    (servicemonitor.yaml은 OIDC Role 권한 밖이므로 캠퍼스 kubectl로 별도 관리)
+          kubectl -n u2-3 apply "${MANIFESTS[@]}"
+
+          # 4) Deployment 새 파드가 정상 Ready 될 때까지 검증 (실패 시 원인 진단 출력)
           verify_rollout() {
             local deploy="$1" timeout="$2"
             if ! kubectl -n u2-3 rollout status "deployment/${deploy}" --timeout="${timeout}"; then
