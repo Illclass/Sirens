@@ -156,7 +156,18 @@ jobs:
             -f "$TMP_DIR/ingress.yaml" \
             -f "$TMP_DIR/hpa.yaml"
 
-          # 3) Deployment 새 파드가 정상 Ready 될 때까지 검증
-          kubectl -n u2-3 rollout status deployment/spring-deploy --timeout=180s
-          kubectl -n u2-3 rollout status deployment/react-deploy --timeout=180s
-          kubectl -n u2-3 rollout status deployment/redis-deploy --timeout=60s
+          # 3) Deployment 새 파드가 정상 Ready 될 때까지 검증 (실패 시 원인 진단 출력)
+          verify_rollout() {
+            local deploy="$1" timeout="$2"
+            if ! kubectl -n u2-3 rollout status "deployment/${deploy}" --timeout="${timeout}"; then
+              echo "::error::deployment/${deploy} 롤아웃 실패 — 클러스터 진단 정보 출력"
+              kubectl -n u2-3 get pods -o wide || true
+              kubectl -n u2-3 describe "deployment/${deploy}" || true
+              kubectl -n u2-3 get events --sort-by='.lastTimestamp' | tail -n 30 || true
+              return 1
+            fi
+          }
+
+          verify_rollout spring-deploy 300s
+          verify_rollout react-deploy 300s
+          verify_rollout redis-deploy 120s

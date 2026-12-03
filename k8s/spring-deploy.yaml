@@ -41,7 +41,7 @@ spec:
       containers:
         - name: spring
           image: 123456789012.dkr.ecr.ap-northeast-2.amazonaws.com/teams/u2-3/app:backend-5189d52334e584d890cbda7946b06060e4d273c0
-          imagePullPolicy: Always
+          imagePullPolicy: IfNotPresent
           ports:
             - containerPort: 8080
 
@@ -51,13 +51,18 @@ spec:
             - name: SPRING_PROFILES_ACTIVE
               value: "prod"
             - name: JPA_DDL_AUTO
-              value: "update"
+              value: "none"
             - name: JPA_FORMAT_SQL
               value: "false"
             - name: MAIL_BATCH_ENABLED
               value: "true"
             - name: MAIL_BATCH_REPORT_LINK
               value: "https://u2-3.skala-us.com"
+            # 운영 환경 Swagger UI · OpenAPI 명세 외부 노출 차단
+            - name: SPRINGDOC_API_DOCS_ENABLED
+              value: "false"
+            - name: SPRINGDOC_SWAGGER_UI_ENABLED
+              value: "false"
             # app-secret 중 Spring 백엔드에 필요한 키만 선택 주입 (최소 권한 — 외부 AI·검색 API 키 차단)
             - name: REDIS_HOST
               valueFrom:

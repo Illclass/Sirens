@@ -21,20 +21,38 @@ spec:
       labels:
         app: redis
     spec:
+      automountServiceAccountToken: false
+      securityContext:
+        seccompProfile:
+          type: RuntimeDefault
       containers:
         - name: redis
           image: redis:7-alpine
-          # 컨테이너 메모리 limit(64Mi) 초과 OOMKilled 방지를 위해 48MB 상한·TTL LRU 축출 및 불필요한 디스크 스냅샷(fork) 비활성화
-          args:
-            - "redis-server"
-            - "--save"
-            - ""
-            - "--appendonly"
-            - "no"
-            - "--maxmemory"
-            - "48mb"
-            - "--maxmemory-policy"
-            - "volatile-lru"
+          env:
+            - name: REDIS_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: app-secret
+                  key: REDIS_PASSWORD
+                  optional: true
+          # 컨테이너 메모리 limit(96Mi) 초과 OOMKilled 방지를 위해 48MB 상한·TTL LRU 축출 및 불필요한 디스크 스냅샷(fork) 비활성화
+          command:
+            - sh
+            - -c
+            - |
+              set -eu
+              if [ -n "${REDIS_PASSWORD:-}" ]; then
+                exec redis-server --save "" --appendonly no --maxmemory 48mb --maxmemory-policy volatile-lru --requirepass "$REDIS_PASSWORD"
+              else
+                exec redis-server --save "" --appendonly no --maxmemory 48mb --maxmemory-policy volatile-lru
+              fi
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 999
+            runAsGroup: 1000
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
           ports:
             - containerPort: 6379
           resources:
@@ -42,17 +60,23 @@ spec:
               memory: "32Mi"
               cpu: "20m"
             limits:
-              memory: "64Mi"
+              memory: "96Mi"
               cpu: "50m"
           readinessProbe:
             exec:
-              command: ["redis-cli", "ping"]
+              command:
+                - sh
+                - -c
+                - 'if [ -n "${REDIS_PASSWORD:-}" ]; then REDISCLI_AUTH="$REDIS_PASSWORD" redis-cli ping; else redis-cli ping; fi | grep -q PONG'
             initialDelaySeconds: 5
             periodSeconds: 10
             timeoutSeconds: 3
           livenessProbe:
             exec:
-              command: ["redis-cli", "ping"]
+              command:
+                - sh
+                - -c
+                - 'if [ -n "${REDIS_PASSWORD:-}" ]; then REDISCLI_AUTH="$REDIS_PASSWORD" redis-cli ping; else redis-cli ping; fi | grep -q PONG'
             initialDelaySeconds: 15
             periodSeconds: 20
             timeoutSeconds: 3
