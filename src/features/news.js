@@ -117,6 +117,7 @@ const VERDICT = "VERDICT_NEWS";
 
 // 판결 기사 제목 맨 앞의 "[2심 판결문]" 같은 표기에서 심급만 읽는다. 서버가 심급을 따로 주지 않아서, 표기가 없으면 배지를 달지 않는다.
 const trialOf = (title) => /^\s*\[\s*(\d)\s*심/.exec(String(title || ""))?.[1];
+const withoutTrialPrefix = (title) => String(title).replace(/^\s*\[[^\]]*\]\s*/, "");
 
 // 관련 뉴스·판결 보도 한 줄 (제목 + 날짜 · 원문 링크). 판결 보도는 제목 앞에 심급 배지를 붙인다.
 function relatedNewsItem(i, { trial = false } = {}) {
@@ -125,8 +126,17 @@ function relatedNewsItem(i, { trial = false } = {}) {
   const level = trial ? trialOf(i.title) : "";
   const badge = level ? `<b class="trial-badge">${level}심</b> ` : "";
   // 배지가 심급을 보여 주므로 제목 맨 앞의 "[2심 판결문]" 표기는 걷어 중복을 피한다.
-  const title = level ? String(i.title).replace(/^\s*\[[^\]]*\]\s*/, "") : i.title;
+  const title = level ? withoutTrialPrefix(i.title) : i.title;
   return `<li><span class="related-title">${badge}${safe(title)}</span>${meta ? `<span class="related-meta">${meta}</span>` : ""}</li>`;
+}
+
+function verdictTitleItem({ title, sourceUrl }) {
+  const label = safe(trialOf(title) ? withoutTrialPrefix(title) : title);
+  const url = httpUrl(sourceUrl);
+  const text = url
+    ? `<a href="${safe(url)}" target="_blank" rel="noopener noreferrer" style="text-decoration: underline">${label}</a>`
+    : label;
+  return `<p class="article-body">${text}</p>`;
 }
 
 // 사이렌 상세: 관련 뉴스 + 판결 보도(있을 때만)
@@ -139,12 +149,13 @@ function sirenNews(n) {
   }</section>`;
   return newsSection + verdictNews(part.items);
 }
-function verdictNews(items) {
+function verdictNews(items, { titlesOnly = false } = {}) {
   const verdicts = items.filter((i) => i.relationType === VERDICT);
   // 1심 → 2심 순서로 보이도록 보도일이 이른 것부터 놓는다(날짜가 같으면 서버가 준 순서 그대로, 날짜가 없는 것은 맨 아래).
   const dated = verdicts.filter((i) => i.contentDate).sort((a, b) => String(a.contentDate).localeCompare(String(b.contentDate)));
   const ordered = [...dated, ...verdicts.filter((i) => !i.contentDate)];
-  const verdictList = ordered.map((i) => relatedNewsItem(i, { trial: true })).join("");
+  if (titlesOnly) return section("판결 보도", ordered.map(verdictTitleItem).join(""));
+  const verdictList = ordered.map((item) => relatedNewsItem(item, { trial: true })).join("");
   return verdictList
     ? `<section class="siren-related siren-related-verdict"><h3>판결 보도</h3><ul>${verdictList}</ul></section>`
     : "";
@@ -172,7 +183,7 @@ function serverDetail(n) {
       : "";
     // 원문 링크는 화면 위쪽 버튼(원문 링크 가기 ↗)이 맡는다
     const hasLink = /^https?:\/\//i.test(d.sourceUrl || "");
-    const relatedVerdicts = verdictNews(getRelated(n).news.items);
+    const relatedVerdicts = verdictNews(getRelated(n).news.items, { titlesOnly: true });
     if (!summary && !d.bodyText)
       return `<p class="small muted">요약 정보가 아직 없습니다.${hasLink ? " 위쪽 원문 링크에서 내용을 확인해 주세요." : ""}</p>` + relatedVerdicts;
     return section("기사 요약", paragraphs(summary)) + relatedVerdicts + body;
