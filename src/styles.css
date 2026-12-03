@@ -7309,6 +7309,10 @@ body .button.navigation-button:hover .navigation-button__label {
   border-radius: 1px;
   box-shadow: 0 2px 7px rgb(23 38 61 / 7%);
 }
+/* 받은 소식에서 본문 없이 PDF만 보여 줄 때는 카드 안쪽 여백 없이 PDF가 카드를 채운다 */
+#root #app .report-reader .report-paper:has(> .report-pdf) {
+  padding: 0;
+}
 #app .paper-heading {
   display: flex;
   align-items: baseline;

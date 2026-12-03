@@ -40,6 +40,25 @@ function buildRows(items, withMine) {
 const hasBodyText = (view) =>
   !!(view && (view.headline || view.lead || view.sections?.length || view.otherSections?.length));
 
+// PDF 뷰어는 열릴 때마다 검은 배경·툴바가 잠깐 보였다가 사라진다.
+// 다 뜰 때까지 숨겨서 흰 카드만 보이게 하고, load가 안 와도 3초 뒤에는 보여 준다.
+function PdfFrame({ src }) {
+  const [ready, setReady] = useState(false);
+  useEffect(() => {
+    const fallback = setTimeout(() => setReady(true), 3000);
+    return () => clearTimeout(fallback);
+  }, []);
+  return (
+    <iframe
+      className="report-pdf"
+      title="리포트 PDF"
+      src={src}
+      onLoad={() => setTimeout(() => setReady(true), 250)}
+      style={{ display: "block", width: "100%", height: "88vh", border: 0, visibility: ready ? "visible" : "hidden" }}
+    />
+  );
+}
+
 function Notice({ title, children, action }) {
   return (
     <section className="card" style={{ padding: "64px 24px", textAlign: "center", color: "var(--sir-muted)" }}>
@@ -94,6 +113,25 @@ export default function ReportInbox() {
   const pdfReady = detail?.status === "ok" && !!(detail.pdfDownloadUrl || detail.pdfUrl);
   const openPdf = async () => {
     setPdfMsg("");
+    // 서버가 저장용 주소(파일로 내려받는 주소)를 주면 새 창 없이 이 화면에서 바로 저장한다
+    if (detail?.pdfDownloadUrl) {
+      try {
+        const url = await freshPdfUrl(selected.id);
+        if (url && /^https?:\/\//i.test(url) && /response-content-disposition=attachment/i.test(url)) {
+          const link = document.createElement("a");
+          link.href = url;
+          link.rel = "noopener";
+          document.body.append(link);
+          link.click();
+          link.remove();
+          return;
+        }
+        setPdfMsg("PDF를 아직 저장할 수 없어요. 잠시 후 다시 시도해 주세요.");
+      } catch {
+        setPdfMsg("PDF 주소를 새로 받지 못했어요. 네트워크를 확인하고 다시 시도해 주세요.");
+      }
+      return;
+    }
     // 비동기 호출 뒤에는 팝업이 막힐 수 있어서 창을 먼저 열어 둔다
     const win = window.open("", "_blank");
     if (!win) {
@@ -126,8 +164,8 @@ export default function ReportInbox() {
               {selected && selected.kind !== "wip" && (
                 <button
                   type="button"
-                  title={pdfReady ? "PDF 열기" : "PDF 준비 중"}
-                  aria-label={pdfReady ? "열려 있는 리포트의 PDF 열기" : "PDF 준비 중"}
+                  title={pdfReady ? "PDF로 저장" : "PDF 준비 중"}
+                  aria-label={pdfReady ? "열려 있는 리포트를 PDF로 저장" : "PDF 준비 중"}
                   disabled={!pdfReady}
                   onClick={openPdf}
                   style={{
@@ -254,7 +292,8 @@ export default function ReportInbox() {
             <ReportView view={detail.view} />
           ) : (
             // 서버가 본문 텍스트 없이 PDF 주소만 주면 PDF를 화면 안에서 바로 보여 준다
-            <iframe title="리포트 PDF" src={detail.pdfUrl} style={{ display: "block", width: "100%", height: "78vh", border: 0 }} />
+            // 툴바·썸네일 칸을 닫고 페이지를 폭에 맞춘다(# 뒤 값은 서버로 가지 않아 서명 주소에 영향 없음). 저장은 목록 위 PDF 저장 버튼으로 한다
+            <PdfFrame key={detail.pdfUrl} src={`${detail.pdfUrl}#toolbar=0&navpanes=0&view=FitH`} />
           ))}
           {!selected && list.status === "ok" && list.total > 0 && <Notice title="받은 소식이 없습니다">새 리포트가 발송되면 여기에서 볼 수 있어요.</Notice>}
           {detail?.status === "loading" && <Notice title="리포트를 불러오는 중입니다" />}
