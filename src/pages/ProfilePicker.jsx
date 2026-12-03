@@ -24,6 +24,10 @@ export default function ProfilePicker() {
           <Wordmark />
           <span>AX 안전보건 에이전트</span>
         </div>
+        {/* 로그아웃은 앱 전체의 data-demo-logout 클릭 처리가 맡는다 */}
+        <button type="button" className="picker-logout" data-demo-logout>
+          로그아웃
+        </button>
       </header>
       <div className="picker-body">
         <h1 id="picker-title">{name ? `${name}님, 오늘은 어느 화면부터 시작할까요?` : "오늘은 어느 화면부터 시작할까요?"}</h1>

@@ -580,7 +580,7 @@ body
 #app .my-title {margin-bottom:var(--workspace-panel-gap)}
 #root #app:has(.inbox-list) .mail-tabs {padding-inline:0;margin-bottom:var(--workspace-panel-gap)}
 @media(max-width:820px) {
-  #root #app .synced-news {display:flex;flex-direction:column;height:calc(100dvh - 185px);min-height:0;overflow:hidden}
+  #root #app .synced-news {display:flex;flex-direction:column;height:calc(100dvh - 185px);min-height:0;overflow:visible}
   #root #app .synced-news .news-workspace-body {flex:0 1 auto;height:auto;max-height:max(180px,calc(100dvh - 355px));min-height:0;overflow:auto}
   #root #app .synced-news .news-workspace-bar {flex:none;row-gap:var(--workspace-row-gap)}
   #root #app .synced-news .news-source-filter {display:flex;flex-wrap:wrap;column-gap:14px;row-gap:0;max-width:100%}
@@ -1880,6 +1880,10 @@ body
 #root #app .sx-stats .sx-retry { margin-left:8px; padding:4px 12px; border:1px solid currentColor; border-radius:999px; background:none; color:var(--sx-ac); font:inherit; font-size:.9375rem; cursor:pointer; }
 
 /* 이용약관·개인정보처리방침 */
+/* 검색창은 바깥 둥근 테두리(:focus-within)만 보이게 하고, 안쪽 입력칸의 사각 윤곽선은 없앤다 */
+#root #app :is(.synced-news .news-search, .source-search) input:focus,
+#root #app :is(.synced-news .news-search, .source-search) input:focus-visible {outline:none;box-shadow:none}
+.policy-page .policy-back {margin:0 0 4px;padding:6px 0;border:0;background:none;color:var(--sir-deep);font:inherit;font-weight:600;cursor:pointer}
 .policy-page {max-width:760px;margin:0 auto;padding:48px 0 24px;color:var(--sir-ink)}
 .policy-page h1 {margin:0 0 6px;font-size:28px;letter-spacing:-.02em}
 .policy-page .policy-date {margin:0 0 28px;color:var(--sir-muted);font-size:.9375rem}

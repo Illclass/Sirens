@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { canSend, state } from "../features/session.js";
 import { inboxIdFromHash } from "../features/router.js";
-import { ensureDetail, ensureList, freshPdfUrl, mailKind, useMailStore } from "../features/inboxReports.js";
+import { ensureDetail, ensureList, freshPdfUrl, loadMoreList, mailKind, useMailStore } from "../features/inboxReports.js";
 import { todayKey } from "../features/period.js";
 import ReportView from "./ReportView";
 
@@ -234,6 +234,14 @@ export default function ReportInbox() {
                 );
               })}
             </ul>
+            {list.status === "ok" && list.total > list.items.length && (
+              <div style={{ padding: "12px", textAlign: "center" }}>
+                {list.moreFailed && <p role="alert" style={{ margin: "0 0 8px", color: "#b42318", fontSize: 13 }}>더 불러오지 못했습니다.</p>}
+                <button type="button" className="button" disabled={list.loadingMore} onClick={loadMoreList}>
+                  {list.loadingMore ? "불러오는 중…" : `더 보기 (${list.total - list.items.length}건 남음)`}
+                </button>
+              </div>
+            )}
           </section>
         </div>
         <div className="report-paper">
