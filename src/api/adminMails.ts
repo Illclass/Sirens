@@ -1,6 +1,7 @@
 import { apiClient } from "./client";
+import type { MailReport } from "./mail";
 
-// 발송 현황 (기획담당자 전용). 명세서 ADMIN-01, ADMIN-02
+// 발송 현황 (기획담당자 전용). 명세서 ADMIN-01, ADMIN-02, ADMIN-03
 
 export type ReportMailSummary = {
   reportId: number;
@@ -56,5 +57,11 @@ export async function fetchReportMailRecipients(
   params: { status?: RecipientStatus; page?: number; size?: number } = {},
 ): Promise<ReportMailRecipientPage> {
   const res = await apiClient.get(`/admin/report-mails/${reportId}`, { params });
+  return res.data.data;
+}
+
+// ADMIN-03: 리포트 한 건의 내용과 PDF (모든 분야). 받은 소식 상세(MAIL-02)의 report와 같은 모양으로 받는다
+export async function fetchAdminReport(reportId: number): Promise<MailReport> {
+  const res = await apiClient.get(`/admin/report-mails/${reportId}/report`);
   return res.data.data;
 }

@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { mappings } from "../features/session.js";
-import { fetchReportMailRecipients, fetchReportMails } from "../api/adminMails";
+import { fetchAdminReport, fetchReportMailRecipients, fetchReportMails } from "../api/adminMails";
 import { customSample } from "../data/inboxSamples.js";
+import { serverReportView } from "../features/reportView.js";
 import ReportView from "./ReportView";
 
 // 데모 모드(VITE_DEMO_LOGIN=true)에서 보여 주는 샘플 화면입니다. 서버 호출은 없습니다.
@@ -50,6 +51,9 @@ const iconButton = {
   background: "#fff",
   color: "var(--sir-ink)",
 };
+// 본문 텍스트(종합 분석·분석 항목 등)가 하나라도 있는지. 없으면 PDF로 보여 준다.
+const hasBodyText = (view) =>
+  !!(view && (view.headline || view.lead || view.sections?.length || view.otherSections?.length));
 function DownloadIcon() {
   return (
     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -94,13 +98,18 @@ function shortTime(value) {
 // 실패율·사유는 일일 브리핑에서만 다룬다. 열람 정보가 없으면 undefined("-")
 function readSummary(report) {
   if (!report) return {};
-  if (!report.sentCount) return {}; // 발송 건이 0건이면 열람 여부를 따질 수 없어 "-"로 둔다
+  if (!report.sentCount) {
+    // 발송 성공이 0건이면 열람 여부는 따질 수 없다. 실패·진행 중이면 그 상태를 보여 주고, 아니면 "-"
+    if (report.failedCount) return { label: `발송 실패 ${report.failedCount}건` };
+    if (report.pendingCount) return { label: "발송 중" };
+    return {};
+  }
   if (report.readCount === undefined) return {};
   if (report.sentCount > 1) return report.readCount ? { label: `${report.readCount}/${report.sentCount}명 열람` } : { readAt: null };
   return { readAt: report.lastReadAt ? shortTime(report.lastReadAt) : null };
 }
 // 담당 분야별 리포트 한 줄. 줄을 누르면 리포트가 팝업으로 열리고, PDF 다운로드는 팝업 안에서 한다.
-function ReportRow({ code, title, sub, readAt, readLabel, ready, onOpen }) {
+function ReportRow({ code, title, sub, readAt, readLabel, ready, onOpen, failedCount, onFailures }) {
   const notReady = "리포트를 여는 연결이 준비되면 사용할 수 있어요";
   return (
     <li style={{ display: "flex", alignItems: "center", gap: 16, padding: "10px 0", borderTop: line }}>
@@ -115,6 +124,11 @@ function ReportRow({ code, title, sub, readAt, readLabel, ready, onOpen }) {
         <div style={{ fontSize: 15 }}>{title}</div>
         <small style={{ color: "var(--sir-muted)" }}>{sub}</small>
       </button>
+      {failedCount && onFailures ? (
+        <button type="button" style={failButton} onClick={onFailures}>
+          실패 {failedCount.toLocaleString()}명
+        </button>
+      ) : null}
       <ReadState readAt={readAt} label={readLabel} />
     </li>
   );
@@ -142,7 +156,15 @@ function ReportDialog({ dialogRef, report, onDownload }) {
           닫기
         </button>
       </header>
-      <div style={{ padding: 20 }}>{report?.view ? <ReportView view={report.view} /> : null}</div>
+      <div style={{ padding: 20 }}>
+        {report?.status === "loading" ? <p role="status">불러오는 중입니다.</p> : null}
+        {report?.status === "error" ? <p role="alert">{report.message}</p> : null}
+        {report?.view && (hasBodyText(report.view) || !report.pdfUrl) ? <ReportView view={report.view} /> : null}
+        {report?.view && !hasBodyText(report.view) && report.pdfUrl ? (
+          // 서버가 본문 텍스트 없이 PDF 주소만 주면 PDF를 팝업 안에서 바로 보여 준다
+          <iframe title="리포트 PDF" src={report.pdfUrl} style={{ display: "block", width: "100%", height: "70vh", border: 0 }} />
+        ) : null}
+      </div>
     </dialog>
   );
 }
@@ -258,12 +280,12 @@ function errorText(error) {
   return "발송 현황을 불러오지 못했습니다.";
 }
 // 실패 사유 팝업(ADMIN-02)용 문구: 날짜 파라미터가 없으니 400은 날짜 오류가 아닙니다
-function popupErrorText(error) {
+function popupErrorText(error, fallback = "실패 사유를 불러오지 못했습니다.") {
   const status = error?.response?.status;
   if (status === 403) return "기획담당자 계정만 볼 수 있습니다.";
   if (status === 401) return "로그인이 만료되었습니다. 다시 로그인해 주세요.";
   if (status === 404) return "해당 리포트의 발송 내역을 찾을 수 없습니다.";
-  return "실패 사유를 불러오지 못했습니다.";
+  return fallback;
 }
 
 function sentTime(iso) {
@@ -278,7 +300,10 @@ function successRate(report) {
 
 function ServerDispatch() {
   const dialog = useRef(null);
+  const reportDialog = useRef(null);
+  const reportTicket = useRef(0);
   const ticket = useRef(0);
+  const [opened, setOpened] = useState(null);
   const [date, setDate] = useState("");
   const [retry, setRetry] = useState(0);
   const [load, setLoad] = useState({ status: "loading" });
@@ -310,6 +335,32 @@ function ServerDispatch() {
       if (mine === ticket.current)
         setPopup({ title: report.title, status: "error", items: [], total: 0, message: popupErrorText(error) });
     }
+  }
+
+  // ADMIN-03: 수신자에게 간 분야별 리포트를 팝업으로 연다
+  async function openReport(report) {
+    const mine = ++reportTicket.current;
+    const base = { code: report.domainCode, title: report.title };
+    setOpened({ ...base, status: "loading" });
+    if (!reportDialog.current?.open) reportDialog.current?.showModal();
+    try {
+      const data = await fetchAdminReport(report.reportId);
+      if (mine !== reportTicket.current) return;
+      setOpened({
+        ...base,
+        status: "ok",
+        view: serverReportView(data),
+        pdfUrl: data.pdfUrl || null,
+        pdfDownloadUrl: data.pdfDownloadUrl || null,
+      });
+    } catch (error) {
+      if (mine !== reportTicket.current) return;
+      setOpened({ ...base, status: "error", message: popupErrorText(error, "리포트를 불러오지 못했습니다.") });
+    }
+  }
+  function downloadReport() {
+    const url = opened?.pdfDownloadUrl || opened?.pdfUrl;
+    if (url && /^https?:\/\//i.test(url)) window.open(url, "_blank", "noopener");
   }
 
   const reports = load.status === "ok" ? load.reports : [];
@@ -398,7 +449,7 @@ function ServerDispatch() {
             {codes.map((code) => {
               const report = custom.get(code);
               const mapping = mappings.find((m) => m.id === code);
-              // 열람 정보는 서버가 보내 주면 표시하고, 리포트 열기·PDF는 연결이 준비되면 채운다
+              // 열람 정보는 서버가 보내 주면 표시하고, 줄을 누르면 그 분야 리포트를 연다(ADMIN-03)
               const read = readSummary(report);
               return (
                 <ReportRow
@@ -408,13 +459,18 @@ function ServerDispatch() {
                   sub={report?.domainName || mapping?.name}
                   readAt={read.readAt}
                   readLabel={read.label}
-                  ready={false}
+                  ready={!!report}
+                  onOpen={() => report && openReport(report)}
+                  failedCount={report?.failedCount}
+                  onFailures={() => report && openFailures(report)}
                 />
               );
             })}
           </ul>
         </>
       ) : null}
+
+      <ReportDialog dialogRef={reportDialog} report={opened} onDownload={downloadReport} />
 
       <dialog
         ref={dialog}

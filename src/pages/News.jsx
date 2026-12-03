@@ -61,7 +61,7 @@ function ArticleDetail({ article }) {
                 rel="noopener noreferrer"
                 aria-label="원문 보기 (새 탭)"
               >
-                {kind === "뉴스" ? "원문 링크 가기 ↗" : "원문 보기"}
+                {kind === "뉴스" ? "원문 보기 ↗" : "원문 보기"}
               </a>
             )
           )}

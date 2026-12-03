@@ -713,6 +713,9 @@ export function initSession() {
         localStorage.removeItem("accessToken");
         takePendingInbox(); // 직접 로그아웃하면 남은 메일 주소는 버린다
         takePendingContent();
+        // 소식·받은 소식·통계 캐시와 선택한 달·날짜를 비워, 다음 로그인에서 이전 계정의 화면이 남지 않게 한다
+        window.dispatchEvent(new Event("auth-expired"));
+        state.search = "";
         setAgentMode(false);
         state.demoUser = null;
         state.page = "home";

@@ -34,6 +34,10 @@ function buildRows(items, withMine) {
   });
 }
 
+// 본문 텍스트(종합 분석·분석 항목 등)가 하나라도 있는지. 없으면 PDF로 보여 준다.
+const hasBodyText = (view) =>
+  !!(view && (view.headline || view.lead || view.sections?.length || view.otherSections?.length));
+
 function Notice({ title, children, action }) {
   return (
     <section className="card" style={{ padding: "64px 24px", textAlign: "center", color: "var(--sir-muted)" }}>
@@ -85,7 +89,7 @@ export default function ReportInbox() {
   }, [selected?.id]);
   const unread = (r) => !r.isRead && r.id !== selected?.id;
   const total = { all: counts.DAILY + counts.CUSTOM, daily: counts.DAILY, mine: counts.CUSTOM };
-  const pdfReady = detail?.status === "ok" && !!detail.pdfUrl;
+  const pdfReady = detail?.status === "ok" && !!(detail.pdfDownloadUrl || detail.pdfUrl);
   const openPdf = async () => {
     setPdfMsg("");
     // 비동기 호출 뒤에는 팝업이 막힐 수 있어서 창을 먼저 열어 둔다
@@ -236,7 +240,12 @@ export default function ReportInbox() {
               {person} 담당 리포트는 아직 구성 중입니다. {dotted(selected.date)}
             </Notice>
           )}
-          {detail?.status === "ok" && <ReportView view={detail.view} />}
+          {detail?.status === "ok" && (hasBodyText(detail.view) || !detail.pdfUrl ? (
+            <ReportView view={detail.view} />
+          ) : (
+            // 서버가 본문 텍스트 없이 PDF 주소만 주면 PDF를 화면 안에서 바로 보여 준다
+            <iframe title="리포트 PDF" src={detail.pdfUrl} style={{ display: "block", width: "100%", height: "78vh", border: 0 }} />
+          ))}
           {detail?.status === "loading" && <Notice title="리포트를 불러오는 중입니다" />}
           {selected && selected.kind !== "wip" && !detail && <Notice title="리포트를 불러오는 중입니다" />}
           {detail?.status === "error" && (

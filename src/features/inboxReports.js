@@ -217,6 +217,7 @@ export async function ensureDetail(id, force = false) {
       status: "ok",
       view: serverReportView(report),
       pdfUrl: report.pdfUrl || null,
+      pdfDownloadUrl: report.pdfDownloadUrl || null,
       pdfExpiresIn: report.pdfExpiresIn || 600,
       at: Date.now(),
     });
@@ -233,7 +234,7 @@ export async function ensureDetail(id, force = false) {
 // PDF 주소는 10분 정도만 유효해서 오래 열어 둔 화면이면 다시 받아 온다
 export async function freshPdfUrl(id) {
   const cur = snap.details[id];
-  if (cur?.status === "ok" && cur.pdfUrl && Date.now() - cur.at < ((cur.pdfExpiresIn || 600) - 30) * 1000) return cur.pdfUrl;
+  if (cur?.status === "ok" && cur.pdfUrl && Date.now() - cur.at < ((cur.pdfExpiresIn || 600) - 30) * 1000) return cur.pdfDownloadUrl || cur.pdfUrl;
   if (demoMode) return null;
   // 본문은 그대로 두고 PDF 주소만 새로 받는다. 실패하면 오류를 던져서 화면이 안내하게 한다.
   const mine = token;
@@ -244,9 +245,9 @@ export async function freshPdfUrl(id) {
     set({
       details: {
         ...snap.details,
-        [id]: { ...prev, pdfUrl: report.pdfUrl || null, pdfExpiresIn: report.pdfExpiresIn || 600, at: Date.now() },
+        [id]: { ...prev, pdfUrl: report.pdfUrl || null, pdfDownloadUrl: report.pdfDownloadUrl || null, pdfExpiresIn: report.pdfExpiresIn || 600, at: Date.now() },
       },
     });
   }
-  return report.pdfUrl || null;
+  return report.pdfDownloadUrl || report.pdfUrl || null;
 }
