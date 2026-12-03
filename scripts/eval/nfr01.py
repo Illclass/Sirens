@@ -22,7 +22,8 @@ import psycopg
 from dotenv import load_dotenv
 from psycopg.rows import dict_row
 
-from app.agents.law_tools import search_law_articles
+from app.agents.law_tools import find_applicable_articles
+from app.agents.llm import DEFAULT_MODEL, make_client
 from app.agents.writing import INTERNAL_METADATA, LABEL_FIELDS, source_numbers, unsupported_numbers
 from app.paths import ENV_FILE
 from app.reports.daily.evidence import collect_evidence, load_routing
@@ -59,6 +60,15 @@ def write_csv(path, header, rows):
         writer.writerows(rows)
 
 
+def write_gold(path, header, rows):
+    """정답 파일은 사람이 채운 값이 지워지지 않도록 이미 있으면 다시 쓰지 않습니다."""
+
+    if path.exists():
+        print(f"정답 파일이 있어 그대로 둡니다: {path}", file=sys.stderr)
+        return
+    write_csv(path, header, rows)
+
+
 def read_csv(path):
     with path.open(encoding="utf-8-sig", newline="") as fh:
         return list(csv.DictReader(fh))
@@ -92,26 +102,26 @@ def prepare_ocr(out, sirens):
                 row["accident_type"] or "", joined(row["accident_date"], row["accident_time"]),
                 joined(row["published_date"], row["published_time"]), row["description"] or "",
                 row["prevention_measures"] or ""] for row in sirens])
-    write_csv(out / "01_ocr_gold.csv",
+    write_gold(out / "01_ocr_gold.csv",
               ["siren_id", "게시일", "카드 원본", *(f"정답_{name}" for name in OCR_FIELDS),
                *(f"{name}_일치(Y/N)" for name in TEXT_FIELDS), *REVIEW_COLUMNS],
               [[row["id"], row["published_date"], row["source_image_url"], *[""] * 6, *[""] * 4] for row in sirens])
 
 
-def prepare_search(out, connection, sirens):
+def prepare_search(out, connection, sirens, client):
     predictions, gold = [], []
 
     with connection.cursor(row_factory=dict_row) as cur:
         for row in sirens:
             # 로컬 DB에는 현행 시행본만 있어 옛 사이렌도 현행 조문으로 찾습니다(새 사이렌을 처리하는 실제 조건과 같음).
-            laws = search_law_articles(connection, row["description"] or "", LAW_TOP_K)
+            laws = find_applicable_articles(connection, row["description"] or "", client=client, top_k=LAW_TOP_K)
             seed = {"siren_id": row["id"], "description": row["description"], "region": row["region"],
                     "cause_object": row["cause_object"], "accident_type": row["accident_type"]}
             similar = read_similar_accidents(cur, [seed], row["published_date"]).get(row["id"], [])
 
             for rank, law in enumerate(laws, 1):
                 predictions.append([row["id"], "법령", rank, f"{law['law_name']} {law['article_number']}",
-                                    law["article_title"] or "", round(float(law["score"]), 4)])
+                                    law["article_title"] or "", round(float(law.get("score") or 0), 4)])
             for rank, item in enumerate(similar, 1):
                 predictions.append([row["id"], "유사사고", rank, item["siren_id"], item["summary"], ""])
                 gold.append([row["id"], "유사사고", item["siren_id"], item["summary"], "", *[""] * 4])
@@ -119,7 +129,7 @@ def prepare_search(out, connection, sirens):
             gold.append([row["id"], "법령", "", (row["description"] or "")[:200], "", *[""] * 4])
 
     write_csv(out / "05_search_predictions.csv", ["siren_id", "종류", "순위", "결과", "제목·요약", "점수"], predictions)
-    write_csv(out / "05_search_gold.csv",
+    write_gold(out / "05_search_gold.csv",
               ["siren_id", "종류", "대상", "사고 내용·유사 사고 요약", "정답(법령: 조문 ; 구분 / 유사사고: Y/N)", *REVIEW_COLUMNS],
               sorted(gold, key=lambda item: (str(item[0]), item[1])))
 
@@ -162,7 +172,7 @@ def prepare_routing(out, connection):
               [[key, evidence["evidence"][key]["feed"], evidence["evidence"][key].get("published_date"),
                 evidence["evidence"][key]["title"], ";".join(roles[key]["primary"]),
                 ";".join(roles[key]["references"]), ";".join(roles[key]["review"]), notes[key]] for key in chosen])
-    write_csv(out / "02_routing_gold.csv",
+    write_gold(out / "02_routing_gold.csv",
               ["evidence_id", "피드", "게시일", "제목", "원문", "정답_주 담당", "정답_참조 담당(;구분)", *REVIEW_COLUMNS],
               [[key, evidence["evidence"][key]["feed"], evidence["evidence"][key].get("published_date"),
                 evidence["evidence"][key]["title"], evidence["evidence"][key].get("source_url"), "", "", *[""] * 4]
@@ -171,20 +181,27 @@ def prepare_routing(out, connection):
 
 
 def prepare_human_review(out):
-    write_csv(out / "06_human_review.csv",
+    write_gold(out / "06_human_review.csv",
               ["보고서(발행일·사고)", "평가자", "사실 정확성(1~5)", "업무 유용성(1~5)", "읽기 쉬움(1~5)", "사실 틀린 문장 수", "메모"],
               [[f"보고서 {index:02d}", reviewer, "", "", "", "", ""] for index in range(1, 21) for reviewer in ("평가자 1", "평가자 2")])
 
 
-def prepare(out):
+def prepare(out, only=None):
+    """only를 주면 그 단계(ocr·search·routing·review)만 다시 만듭니다. 이미 있는 정답 파일은 덮어쓰지 않습니다."""
+
     out.mkdir(parents=True, exist_ok=True)
-    with connect() as connection:
+    short = None
+    with connect() as connection, make_client(DEFAULT_MODEL) as client:
         with connection.cursor(row_factory=dict_row) as cur:
             sirens = sample_sirens(cur)
-        prepare_ocr(out, sirens)
-        prepare_search(out, connection, sirens)
-        short = prepare_routing(out, connection)
-    prepare_human_review(out)
+        if only in (None, "ocr"):
+            prepare_ocr(out, sirens)
+        if only in (None, "search"):
+            prepare_search(out, connection, sirens, client)
+        if only in (None, "routing"):
+            short = prepare_routing(out, connection)
+    if only in (None, "review"):
+        prepare_human_review(out)
     print(json.dumps({"sirens": len(sirens), "routing_shortage": short}, ensure_ascii=False))
 
 
@@ -260,11 +277,13 @@ def score_search(folder):
             top[row["siren_id"]].append(article_key(row["결과"]))
 
     hits = {key: sum(item in answer for item in top[key][:LAW_TOP_K]) for key, answer in laws.items()}
+    # 검색은 직접 적용되는 조문만 최대 5건 돌려주므로, 돌려준 조문 중 정답 비율을 셉니다.
+    returned = sum(len(top[key][:LAW_TOP_K]) for key in laws)
     return {
         "similar_links": linked,
         "similar_precision": ratio(sum(norm(row[column]).upper() == "Y" for row in similar), len(similar)),
         "law_filled": len(laws),
-        "law_precision": ratio(sum(hits.values()), LAW_TOP_K * len(laws)),
+        "law_precision": ratio(sum(hits.values()), returned),
         "law_hit": ratio(sum(count > 0 for count in hits.values()), len(laws)),
         "law_miss": [key for key, count in hits.items() if count == 0],
     }
@@ -369,12 +388,14 @@ def score(folder):
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = parser.add_subparsers(dest="command", required=True)
-    sub.add_parser("prepare").add_argument("--out", type=Path, required=True)
+    prepare_parser = sub.add_parser("prepare")
+    prepare_parser.add_argument("--out", type=Path, required=True)
+    prepare_parser.add_argument("--only", choices=("ocr", "search", "routing", "review"))
     sub.add_parser("score").add_argument("--dir", type=Path, required=True)
     args = parser.parse_args(argv)
 
     if args.command == "prepare":
-        prepare(args.out)
+        prepare(args.out, args.only)
     else:
         score(args.dir)
     return 0

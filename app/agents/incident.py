@@ -9,12 +9,13 @@ from datetime import date
 from typing import Literal
 from uuid import UUID
 
+from openai import OpenAIError
 from psycopg.rows import dict_row
 from pydantic import BaseModel, Field
 
 from app.agents.document_tools import document_search_tool
 from app.agents.evidence import Evidence
-from app.agents.law_tools import law_search_tool
+from app.agents.law_tools import find_applicable_articles, law_evidence, law_search_tool
 from app.agents.llm import DEFAULT_MODEL, make_client
 from app.agents.loop import Limits, llm_planner, run_research
 from app.agents.tools import Tool, ToolBox, ToolContext, clip
@@ -416,6 +417,16 @@ def _investigate(connection, subject, seed, *, siren, client=None, model=DEFAULT
 
     # 받은 클라이언트는 호출한 쪽이 닫고, 여기서 만든 클라이언트는 실행이 끝나면 닫습니다.
     with nullcontext(client) if client else make_client(model) as active:
+        # 사고 내용에 직접 적용되는 사업주 의무 조문(NFR-01 05 적용 조문 평가와 같은 방식)을 처음부터 근거로 줍니다.
+        # 실패하면 계획 모델이 법령 검색 도구로 찾게 둡니다. law_search(테스트 대체)가 있으면 건너뜁니다.
+        if law_search is None and subject.get("description"):
+            try:
+                rows = find_applicable_articles(connection, subject["description"], client=active, model=model,
+                                                as_of=context.cutoff_date(), embed=embed)
+            except (OpenAIError, ValueError):
+                rows = []
+            seed = [*seed, *(law_evidence(row) for row in rows)]
+
         def writer(state):
             return write_with_evidence(active, model, WRITE_GOAL, state, IncidentBriefing, extra_check=_rule_check)
 

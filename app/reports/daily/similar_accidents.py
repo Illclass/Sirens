@@ -24,15 +24,38 @@ CONFINED_TYPES = ("질식", "중독", "중독·질식")
 CONFINED_TERMS = ("밀폐공간", "내부", "탱크", "반응기", "배관", "맨홀", "정화조", "집수정", "피트", "저장조")
 
 
+# '바닥으로 떨어져'의 바닥처럼 어느 사고에나 나오는 말은 설비 단서로 보지 않습니다.
+GENERIC_OBJECTS = ("바닥", "지면", "현장", "작업장")
+# 설비가 넘어진 사고와 설비에서 물건이 떨어진 사고는 설비가 같아도 다른 사고입니다(예: 지게차 전도와 지게차 포크 낙하물).
+TOPPLE_TERMS = ("전도", "넘어", "뒤집", "쓰러")
+
+
 def _matching_work(accident, candidate):
+    """같은 설비(설비 단서가 있으면 반드시) 또는 같은 작업 묶음이고, 설비가 넘어진 사고끼리인지 봅니다."""
+
     _, objects, _, _ = accident_clues(accident)
+    objects = [term for term in objects if term not in GENERIC_OBJECTS]
+    # '이동식크레인'과 '크레인'이 함께 잡히면 더 구체적인 이름으로만 찾습니다(이동식 크레인 전도 ≠ 천장크레인 인양물 사고).
+    objects = [term for term in objects if not any(term != other and term in other for other in objects)]
     current_text = compact(accident["description"] or "")
     candidate_text = compact(candidate["description"] or "")
     candidate_object = compact(candidate["cause_object"] or "")
 
+    # 질식·중독의 '쓰러져'는 설비가 넘어진 것이 아니고, 설비 이름이 달라도 밀폐된 설비 내부 작업이면 같은 사고입니다.
+    if accident_kind(accident) in CONFINED_TYPES and all(any(term in text for term in CONFINED_TERMS)
+                                                         for text in (current_text, candidate_text)):
+        return True
+
+    if any(term in current_text for term in TOPPLE_TERMS) != any(term in candidate_text for term in TOPPLE_TERMS):
+        return False
+
+    # 설비 단서가 있는 사고는 같은 설비 사고만 연결합니다. 작업 동사(설치·운반·청소)만 같은 사고는 다른 위험입니다.
+    if objects:
+        return any(term in candidate_text or candidate_object and candidate_object in term for term in objects)
+
     groups = WORK_TERMS + ((CONFINED_TERMS,) if accident_kind(accident) in CONFINED_TYPES else ())
 
-    return any(term in candidate_text or candidate_object and candidate_object in term for term in objects) or any(
+    return any(
         any(term in current_text for term in group) and any(term in candidate_text for term in group)
         for group in groups
     )
