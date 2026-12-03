@@ -327,7 +327,7 @@ function ServerDispatch() {
 
   useEffect(() => {
     let alive = true;
-    setLoad({ status: "loading" });
+    setLoad((prev) => (prev.reports ? { ...prev, status: "loading", refreshing: true } : { status: "loading" }));
     fetchReportMails(date || undefined)
       .then((data) => {
         if (!data) throw new Error("empty response");
@@ -404,13 +404,14 @@ function ServerDispatch() {
     }
   }
 
-  const reports = load.status === "ok" ? load.reports : [];
+  const hasData = load.status === "ok" || Boolean(load.refreshing);
+  const reports = hasData ? load.reports || [] : [];
   const daily = reports.find((r) => r.reportType === "DAILY");
   const custom = new Map(reports.filter((r) => r.reportType === "CUSTOM" && r.domainCode).map((r) => [r.domainCode, r]));
   // M1~M7을 항상 보여 주고, 그날 리포트가 없는 분야는 "리포트 없음"으로 채웁니다
   const codes = [...new Set([...mappings.map((m) => m.id), ...custom.keys()])];
   // 그날 발송된 리포트가 하나도 없으면 빈 줄을 늘어놓지 않고 안내 한 줄만 보여 준다
-  const empty = load.status === "ok" && !daily && !custom.size;
+  const empty = hasData && !daily && !custom.size;
 
   return (
     <section aria-label="발송 현황" style={{ maxWidth: 960, margin: "0 auto", padding: "32px 0 64px" }}>
@@ -420,7 +421,7 @@ function ServerDispatch() {
           리포트 날짜
           <input
             type="date"
-            value={date || (load.status === "ok" ? load.date : "")}
+            value={date || (hasData ? load.date || "" : "")}
             onChange={(event) => setDate(event.target.value)}
             style={{ font: "inherit", padding: "4px 8px", border: line, borderRadius: 8 }}
           />
@@ -435,7 +436,7 @@ function ServerDispatch() {
         정기 리포트 메일의 발송 결과입니다.
       </p>
 
-      {load.status === "loading" ? <p role="status">불러오는 중입니다.</p> : null}
+      {load.status === "loading" && !load.refreshing ? <p role="status">불러오는 중입니다.</p> : null}
       {load.status === "error" ? (
         <p role="alert">
           {load.message}{" "}
@@ -445,76 +446,81 @@ function ServerDispatch() {
         </p>
       ) : null}
 
-      {empty ? (
-        <p style={{ borderTop: line, padding: "20px 0", color: "var(--sir-muted)" }}>{load.date}에 발송된 리포트가 없습니다.</p>
-      ) : null}
-
-      {load.status === "ok" && !empty ? (
-        <>
-          {daily ? (
-            <div style={{ borderTop: line, padding: "20px 0 28px" }}>
-              <div style={{ display: "flex", justifyContent: "space-between", gap: 12, flexWrap: "wrap" }}>
-                <strong style={{ fontSize: 16 }}>{daily.title}</strong>
-                <span style={{ color: "var(--sir-muted)", fontSize: 14 }}>{sentTime(daily.lastSentAt)}</span>
-              </div>
-              <div style={{ display: "flex", alignItems: "flex-end", gap: 40, margin: "18px 0 0", flexWrap: "wrap" }}>
-                <div>
-                  <small style={{ color: "var(--sir-muted)" }}>수신자</small>
-                  <div style={{ fontSize: 30, fontWeight: 700 }}>{daily.totalCount.toLocaleString()}명</div>
-                </div>
-                <div>
-                  <small style={{ color: "var(--sir-muted)" }}>성공</small>
-                  <div style={{ fontSize: 30, fontWeight: 700 }}>{daily.sentCount.toLocaleString()}명</div>
-                </div>
-                <div>
-                  <small style={{ color: "var(--sir-muted)" }}>성공률</small>
-                  <div style={{ fontSize: 30, fontWeight: 700 }}>{successRate(daily)}</div>
-                </div>
-                {daily.pendingCount ? (
-                  <div>
-                    <small style={{ color: "var(--sir-muted)" }}>진행 중</small>
-                    <div style={{ fontSize: 30, fontWeight: 700 }}>{daily.pendingCount.toLocaleString()}명</div>
-                  </div>
-                ) : null}
-                {daily.failedCount ? (
-                  <button type="button" style={{ ...failButton, marginBottom: 6 }} onClick={() => openFailures(daily)}>
-                    실패 {daily.failedCount.toLocaleString()}명
-                  </button>
-                ) : (
-                  <span style={{ color: "var(--sir-muted)", fontSize: 14, marginBottom: 8 }}>실패 없음</span>
-                )}
-              </div>
-            </div>
+      {hasData ? (
+        <div
+          aria-busy={load.refreshing || undefined}
+          style={load.refreshing ? { opacity: 0.6, transition: "opacity 120ms ease" } : undefined}
+        >
+          {empty ? (
+            <p style={{ borderTop: line, padding: "20px 0", color: "var(--sir-muted)" }}>{load.date}에 발송된 리포트가 없습니다.</p>
           ) : (
-            <p style={{ borderTop: line, padding: "20px 0", color: "var(--sir-muted)" }}>
-              {load.date}에 발송된 전체 리포트가 없습니다.
-            </p>
-          )}
+            <>
+              {daily ? (
+                <div style={{ borderTop: line, padding: "20px 0 28px" }}>
+                  <div style={{ display: "flex", justifyContent: "space-between", gap: 12, flexWrap: "wrap" }}>
+                    <strong style={{ fontSize: 16 }}>{daily.title}</strong>
+                    <span style={{ color: "var(--sir-muted)", fontSize: 14 }}>{sentTime(daily.lastSentAt)}</span>
+                  </div>
+                  <div style={{ display: "flex", alignItems: "flex-end", gap: 40, margin: "18px 0 0", flexWrap: "wrap" }}>
+                    <div>
+                      <small style={{ color: "var(--sir-muted)" }}>수신자</small>
+                      <div style={{ fontSize: 30, fontWeight: 700 }}>{daily.totalCount.toLocaleString()}명</div>
+                    </div>
+                    <div>
+                      <small style={{ color: "var(--sir-muted)" }}>성공</small>
+                      <div style={{ fontSize: 30, fontWeight: 700 }}>{daily.sentCount.toLocaleString()}명</div>
+                    </div>
+                    <div>
+                      <small style={{ color: "var(--sir-muted)" }}>성공률</small>
+                      <div style={{ fontSize: 30, fontWeight: 700 }}>{successRate(daily)}</div>
+                    </div>
+                    {daily.pendingCount ? (
+                      <div>
+                        <small style={{ color: "var(--sir-muted)" }}>진행 중</small>
+                        <div style={{ fontSize: 30, fontWeight: 700 }}>{daily.pendingCount.toLocaleString()}명</div>
+                      </div>
+                    ) : null}
+                    {daily.failedCount ? (
+                      <button type="button" style={{ ...failButton, marginBottom: 6 }} onClick={() => openFailures(daily)}>
+                        실패 {daily.failedCount.toLocaleString()}명
+                      </button>
+                    ) : (
+                      <span style={{ color: "var(--sir-muted)", fontSize: 14, marginBottom: 8 }}>실패 없음</span>
+                    )}
+                  </div>
+                </div>
+              ) : (
+                <p style={{ borderTop: line, padding: "20px 0", color: "var(--sir-muted)" }}>
+                  {load.date}에 발송된 전체 리포트가 없습니다.
+                </p>
+              )}
 
-          <h3 style={{ margin: "0 0 4px", fontSize: 16 }}>담당 분야별 리포트</h3>
-          <ul style={{ listStyle: "none", margin: 0, padding: 0 }}>
-            {codes.map((code) => {
-              const report = custom.get(code);
-              const mapping = mappings.find((m) => m.id === code);
-              // 열람 정보는 서버가 보내 주면 표시하고, 줄을 누르면 그 분야 리포트를 연다(ADMIN-03)
-              const read = readSummary(report);
-              return (
-                <ReportRow
-                  key={code}
-                  code={code}
-                  title={report ? report.title : "리포트 없음"}
-                  sub={report?.domainName || mapping?.name}
-                  readAt={read.readAt}
-                  readLabel={read.label}
-                  ready={!!report}
-                  onOpen={() => report && openReport(report)}
-                  failedCount={report?.failedCount}
-                  onFailures={() => report && openFailures(report)}
-                />
-              );
-            })}
-          </ul>
-        </>
+              <h3 style={{ margin: "0 0 4px", fontSize: 16 }}>담당 분야별 리포트</h3>
+              <ul style={{ listStyle: "none", margin: 0, padding: 0 }}>
+                {codes.map((code) => {
+                  const report = custom.get(code);
+                  const mapping = mappings.find((m) => m.id === code);
+                  // 열람 정보는 서버가 보내 주면 표시하고, 줄을 누르면 그 분야 리포트를 연다(ADMIN-03)
+                  const read = readSummary(report);
+                  return (
+                    <ReportRow
+                      key={code}
+                      code={code}
+                      title={report ? report.title : "리포트 없음"}
+                      sub={report?.domainName || mapping?.name}
+                      readAt={read.readAt}
+                      readLabel={read.label}
+                      ready={!!report}
+                      onOpen={() => report && openReport(report)}
+                      failedCount={report?.failedCount}
+                      onFailures={() => report && openFailures(report)}
+                    />
+                  );
+                })}
+              </ul>
+            </>
+          )}
+        </div>
       ) : null}
 
       <ReportDialog dialogRef={reportDialog} report={opened} onDownload={downloadReport} />
