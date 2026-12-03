@@ -56,7 +56,7 @@ spec:
           containers:
             - name: sirens-batch
               image: 123456789012.dkr.ecr.ap-northeast-2.amazonaws.com/teams/u2-3/app:ai-7435d9708c77398f2f6f54ff9b1648dfc4fbb872
-              imagePullPolicy: Always
+              imagePullPolicy: IfNotPresent
               command: ["python", "-B", "-m", "scripts.sirens.run"]
               args: ["--upload-images"]
               env:
@@ -158,7 +158,7 @@ spec:
           containers:
             - name: moel-batch
               image: 123456789012.dkr.ecr.ap-northeast-2.amazonaws.com/teams/u2-3/app:ai-7435d9708c77398f2f6f54ff9b1648dfc4fbb872
-              imagePullPolicy: Always
+              imagePullPolicy: IfNotPresent
               # 5개 소스를 모두 실행하되 어느 하나라도 실패하면 종료코드 1을 반환해 Job 실패로 감지
               command: ["python", "-B", "-m", "scripts.moel.run"]
               env:
@@ -197,7 +197,7 @@ spec:
                   memory: "1024Mi"
 ---
 # ==========================================================
-# 3. 안전보건 일일 리포트(M1~M7 · 전사 DAILY) 생성 · PDF S3 발행 · DB 적재 CronJob (매일 새벽 02:20 KST)
+# 3. 안전보건 일일 리포트(M1~M7 · 전사 DAILY) 생성 · PDF S3 발행 · DB 적재 CronJob (매일 새벽 05:15 KST)
 # ==========================================================
 apiVersion: batch/v1
 kind: CronJob
@@ -230,7 +230,7 @@ spec:
           containers:
             - name: daily-report
               image: 123456789012.dkr.ecr.ap-northeast-2.amazonaws.com/teams/u2-3/app:ai-7435d9708c77398f2f6f54ff9b1648dfc4fbb872
-              imagePullPolicy: Always
+              imagePullPolicy: IfNotPresent
               command: ["/bin/sh", "-c"]
               # 심층 분석 일시 실패 시 같은 파드 내 캐시(evidence.json·성공 분석)를 재사용해 1회 즉시 복구 시도
               args:

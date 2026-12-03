@@ -41,7 +41,7 @@ spec:
       containers:
         - name: spring
           image: 123456789012.dkr.ecr.ap-northeast-2.amazonaws.com/teams/u2-3/app:backend-5189d52334e584d890cbda7946b06060e4d273c0
-          imagePullPolicy: Always
+          imagePullPolicy: IfNotPresent
           ports:
             - containerPort: 8080
 
