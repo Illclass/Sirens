@@ -7,6 +7,7 @@ import { activeReportDay, setActiveReportDay } from "../features/report";
 import { state } from "../features/session";
 import { figmaContent } from "../data/reports";
 import { issueDate } from "./issue";
+import { seoulToday } from "../features/seoulTime";
 
 // 11월 1~25일 종류별 일별 건수(샘플, 데모 로그인에서만 사용). 서버 모드에서는 아래 서버 집계를 쓴다.
 export const monthlyHistory = {
@@ -23,6 +24,7 @@ const pad = (n) => String(n).padStart(2, "0");
 const KIND_BY_TYPE = { NEWS: "뉴스", LAW: "법령", MOEL: "고용노동부", SIREN: "사이렌" };
 const TYPE_BY_KIND = { 뉴스: "NEWS", 법령: "LAW", 고용노동부: "MOEL", 사이렌: "SIREN" };
 const RETRY_AFTER_MS = 3000;
+const MAX_DAY_PAGES = 50; // 하루 소식 불러오기 상한(100건 × 50쪽)
 const MAX_FAILURES = 3; // 연속 실패 3번이면 자동 재시도를 멈춘다(새로고침하면 다시 시도)
 
 // ---------- 보고 있는 달 ----------
@@ -31,8 +33,7 @@ const MAX_FAILURES = 3; // 연속 실패 3번이면 자동 재시도를 멈춘�
 let view = null; // { year, month }
 
 function today() {
-  const now = new Date();
-  return { year: now.getFullYear(), month: now.getMonth() + 1, day: now.getDate() };
+  return seoulToday();
 }
 const daysIn = (year, month) => new Date(year, month, 0).getDate();
 const isCurrentMonth = (v) => {
@@ -170,14 +171,14 @@ const calendar = () => entryFor(calendars, monthKey(), () => fetchCalendar(month
 
 async function fetchDay(key) {
   // 하루 소식이 100건을 넘으면 뒤 페이지도 모두 가져온다(달력 건수와 목록이 어긋나지 않게)
-  let list = [];
-  let page = 1;
-  for (;;) {
-    const res = await apiClient.get("/contents", { params: { date: key, page, size: 100 } });
-    const data = res.data?.data || {};
-    list = list.concat(data.items || []);
-    if (!(data.items || []).length || page >= (data.totalPages || 1) || page >= 30) break;
-    page += 1;
+  // 첫 페이지로 전체 쪽 수를 알아낸 뒤, 나머지는 한꺼번에 불러온다(순차 호출로 오래 걸리지 않게)
+  const get = async (page) => (await apiClient.get("/contents", { params: { date: key, page, size: 100 } })).data?.data || {};
+  const first = await get(1);
+  let list = first.items || [];
+  const totalPages = Math.min(Number(first.totalPages) || 1, MAX_DAY_PAGES);
+  if (totalPages > 1) {
+    const rest = await Promise.all(Array.from({ length: totalPages - 1 }, (_, i) => get(i + 2)));
+    for (const data of rest) list = list.concat(data.items || []);
   }
   const items = [];
   for (const item of list) {

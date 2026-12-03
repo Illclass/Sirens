@@ -568,7 +568,9 @@ export function initSession() {
       Object.assign(assignmentReviews, saved.reviews);
       state.runState = "idle";
     }
-  } catch {}
+  } catch {
+    // 저장된 작업 공간이 깨져 있으면 무시하고 기본값으로 시작한다
+  }
   if (state.informationVersion !== 1) {
     state.informationVersion = 1;
     state.mailQueue = [
