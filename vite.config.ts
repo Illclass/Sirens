@@ -20,10 +20,6 @@ export default defineConfig(({ mode }) => {
           target: env.VITE_BACKEND_TARGET || 'http://localhost:8080',
           changeOrigin: true,
         },
-        '/ai': {
-          target: env.VITE_AI_TARGET || 'http://localhost:8000',
-          changeOrigin: true,
-        },
       },
     },
   };
