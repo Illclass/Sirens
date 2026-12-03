@@ -141,6 +141,8 @@ public class AuthService {
         Long userId = Long.valueOf(claims.getSubject());
         if (refreshTokenStore.matches(userId, refreshToken)) {
             refreshTokenStore.delete(userId);
+            // 이미 나간 Access 토큰도 만료 전까지 못 쓰게 로그아웃 시각을 남김
+            refreshTokenStore.markLoggedOut(userId, jwtProvider.getAccessExpirationMs());
         }
     }
 
