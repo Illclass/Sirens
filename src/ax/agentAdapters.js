@@ -14,7 +14,7 @@ function toWeatherItems(weather) {
   return (weather?.season || []).map(code => byCode.get(code)).filter(Boolean).map(h => ({
     category: h.name,
     title: (h.risks || []).join(" · "),
-    text: (h.advice || []).join(" "),
+    advice: h.advice || [],
   }));
 }
 
@@ -26,7 +26,8 @@ export function toTodaySummary(data) {
   summary.headline = home.insight?.text || "";
   summary.issues = [...(home.issues || [])].sort((a, b) => (a.rank ?? 99) - (b.rank ?? 99)).map(issue => ({
     label: ["오늘의 이슈", issue.highlight].filter(Boolean).join(" · "),
-    text: [issue.title, issue.summary].filter(Boolean).join(" — "),
+    title: issue.title,
+    text: issue.summary,
   }));
   summary.counts = (home.counts || []).filter(c => KIND[c.key]).map(c => ({ kind: KIND[c.key], label: c.label, count: c.count }));
   summary.total = home.total;
@@ -148,7 +149,7 @@ export function toStatsReports(overview, accidentType) {
     source: [basis.source, period].filter(Boolean).join(" · "),
     trend: previous.length && current.length ? {
       title: "분기별 사고사망자",
-      subtitle: `${statsYear - 1}년과 ${statsYear}년 분기별 비교${forecast ? " · 점선과 띠는 전망 범위" : ""}`,
+      subtitle: `${statsYear - 1}년과 ${statsYear}년 분기별 비교${forecast ? " · 점선은 전망 구간" : ""}`,
       unit: "명",
       labels: ["1분기", "2분기", "3분기", "4분기"],
       previous: { label: `${statsYear - 1}년`, values: previous },
