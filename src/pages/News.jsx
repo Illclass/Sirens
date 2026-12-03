@@ -1,3 +1,4 @@
+import { useEffect, useRef } from "react";
 import {sourceColors} from "../briefing/issue";
 import {
   getNewsSelection,
@@ -100,6 +101,13 @@ function pageWindow(current, total) {
   return out;
 }
 export default function News() {
+  const searchRef = useRef(null);
+  useEffect(() => {
+    const input = searchRef.current;
+    if (input && document.activeElement !== input && input.value !== state.search) {
+      input.value = state.search;
+    }
+  });
   const { rows, article, pages, total, status, truncated } = getNewsSelection();
   const filtered = state.filter !== "전체" || Boolean(state.search.trim());
   return (
@@ -142,6 +150,7 @@ export default function News() {
             </label>
             {featureNodes(widgetIcon("search"))}
             <input
+              ref={searchRef}
               id="newsSearch"
               type="search"
               placeholder="소식 검색"
