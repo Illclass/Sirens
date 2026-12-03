@@ -32,13 +32,13 @@ import { initCatalog } from "./features/catalog.js";
 import { initActions } from "./features/actions.js";
 import "./styles.css";
 import Wordmark, { BrandDefinitions } from "./Wordmark";
-import { switchWorkspace } from "./features/workspaceTransition.js";
+import { switchWorkspace } from "./features/workspaceTransition";
 import { isAgentMode, setAgentMode } from "./features/mode";
 import Home from "./Home";
 import AxHome from "./ax/AxHome";
 import ProfilePicker from "./pages/ProfilePicker";
 import PosterViewer from "./components/PosterViewer";
-import { Fragment, useState } from "react";
+import { Fragment, useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { flushSync } from "react-dom";
 import { featureNodes } from "./FeatureContent";
@@ -71,6 +71,7 @@ const DEMO_LOGIN = import.meta.env.VITE_DEMO_LOGIN === "true";
 function Login() {
   const [email, setEmail] = useState(DEMO_LOGIN ? "planner@sirens.example" : "");
   const [password, setPassword] = useState(DEMO_LOGIN ? "sirensdemo" : "");
+  const [passwordVisible, setPasswordVisible] = useState(false);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
 
@@ -104,30 +105,23 @@ function Login() {
       <div className="login-intro">
         <Wordmark />
         <p className="login-tagline">
-          안전·규제 정보를
+          생명을 지키는 안전 정보,
           <br />
-          담당자에게 정기적으로
+          내 업무에 맞춰 빠르게
         </p>
-        <ul className="login-values">
-          <li>
-            <b>비즈니스 임팩트</b> · 시간 절감, 위험 조기 파악
-          </li>
-          <li>
-            <b>ESG 사회적 가치</b> · 생명 보호·부상 예방
-          </li>
-          <li>
-            <b>안전 거버넌스</b> · 담당자별 정기 점검
-          </li>
-        </ul>
       </div>
       <div className="login-panel">
         <div className="login-card">
-        <h1>login</h1>
+        <h1>로그인</h1>
         <form id="login-form" onSubmit={onSubmit}>
           <label htmlFor="demo-email">이메일</label>
           <input
             className="input"
             id="demo-email"
+            name="username"
+            placeholder="name@company.com"
+            autoCapitalize="none"
+            spellCheck={false}
             type="email"
             value={email}
             onChange={(e) => setEmail(e.target.value)}
@@ -135,22 +129,30 @@ function Login() {
             required
           />
           <label htmlFor="demo-password">비밀번호</label>
-          <input
-            className="input"
-            id="demo-password"
-            type="password"
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-            autoComplete="current-password"
-            required
-          />
+          <div className="login-password-field">
+            <input
+              className="input"
+              id="demo-password"
+              name="password"
+              type={passwordVisible ? "text" : "password"}
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              autoComplete="current-password"
+              required
+            />
+            <button type="button" className="login-reveal" aria-controls="demo-password"
+              aria-label={passwordVisible ? "비밀번호 숨기기" : "비밀번호 표시"}
+              onClick={() => setPasswordVisible(!passwordVisible)}>
+              {passwordVisible ? "숨기기" : "표시"}
+            </button>
+          </div>
           {error && (
             <p role="alert" className="muted small">
               {error}
             </p>
           )}
           <button type="submit" className="button w100" disabled={busy}>
-            LOGIN
+            로그인
           </button>
         </form>
         </div>
@@ -159,6 +161,26 @@ function Login() {
   );
 }
 function Sidebar({ user, active, policy }) {
+  const [destination, setDestination] = useState(null);
+  const switchTimer = useRef(null);
+  useEffect(() => {
+    setDestination(null);
+    return () => clearTimeout(switchTimer.current);
+  }, [active, policy, user?.id]);
+  function selectMode(page) {
+    if (document.querySelector(".agent-sequence")) return;
+    clearTimeout(switchTimer.current);
+    if (active === page && !policy) {
+      setDestination(null);
+      return;
+    }
+    if (matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      switchWorkspace(page);
+      return;
+    }
+    setDestination(page);
+    switchTimer.current = setTimeout(() => switchWorkspace(page), 240);
+  }
   const showModePicker = user && !["news", "inbox", "stats", "report"].includes(active);
   return (
     <aside className="side">
@@ -180,13 +202,10 @@ function Sidebar({ user, active, policy }) {
           <Wordmark sparkle={active === "ax"} />
         </button>
         {showModePicker && (
-          <div className="header-mode-picker" role="group" aria-label="화면 전환">
+          <div className="header-mode-picker" data-mode={destination ?? active} data-moving={destination || undefined} role="group" aria-label="화면 전환">
             {[["home", "업무홈"], ["ax", "에이전트"]].map(([page, label]) => (
-              <button key={page} type="button" aria-pressed={active === page}
-                onClick={() => {
-                  if (active === page && !policy) return;
-                  switchWorkspace(page);
-                }}>
+              <button key={page} type="button" aria-pressed={(destination ?? active) === page}
+                onClick={() => selectMode(page)}>
                 {label}
               </button>
             ))}
@@ -370,7 +389,7 @@ function App({ revision }) {
           </div>
         </header>
         <div className="container" id="app">
-          <Fragment key={view === "ax" ? "ax" : revision}>
+          <Fragment key={view === "ax" || view === "home" ? view : revision}>
             {user && mail && !policy ? (
               <MailWorkspace view={view} content={content} />
             ) : (

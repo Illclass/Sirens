@@ -1,85 +1,52 @@
-#root .shell.picking {display:block;min-height:100vh;background:#0b0d12}
+#root .shell.picking {display:block;min-height:100vh;background:#f7f7fa}
 #root .shell.picking .main > header {display:none}
 #root .shell.picking #app {margin:0;padding:0;width:100%;max-width:none}
-#root .shell.picking :is(.side,.top,.workspace-footer) {display:none !important}
-#root .shell.picking .main {width:100%;max-width:none;padding:0}
+#root .shell.picking :is(.side,.top) {display:none !important}
+#root .shell.picking .main {width:100%;max-width:none;padding:0;display:flex;flex-direction:column;min-height:100svh}
+#root .shell.picking #app.container {flex:1;display:flex;min-height:0}
 #root .shell.picking .container {max-width:none;padding:0}
 
-#root #app .picker {position:relative;min-height:100vh;overflow:hidden;background:#0b0d12;color:#f4f5f8;isolation:isolate}
 
-/* 배경: 현장 사진을 화면 가득 깔고 천천히 확대한다. 색은 입히지 않고 어둡게만 눌러 글자를 살린다 */
-#root #app .picker-backdrop {position:absolute;inset:0;z-index:-3;background:url("/assets/picker-bg.jpg") center/cover no-repeat;animation:picker-zoom 40s ease-out both}
-#root #app .picker-shade {position:absolute;inset:0;z-index:-2;background:
-  radial-gradient(62% 48% at 50% 52%,rgb(9 11 16 / 62%) 0%,rgb(9 11 16 / 36%) 62%,rgb(9 11 16 / 10%) 100%),
-  linear-gradient(180deg,rgb(9 11 16 / 55%) 0%,rgb(9 11 16 / 4%) 22%,rgb(9 11 16 / 16%) 62%,rgb(9 11 16 / 86%) 100%)}
-
-/* 상단 바 */
-#root #app .picker-top {position:absolute;z-index:2;top:0;left:0;right:0;display:flex;align-items:center;justify-content:space-between;gap:16px;padding:22px clamp(20px,3vw,40px)}
-#root #app .picker-brand {display:flex;align-items:center;gap:16px;font-size:clamp(16px,1.5vw,20px);font-weight:700}
-#root #app .picker-brand svg {display:block;width:clamp(92px,8vw,112px);height:auto}
-#root #app .picker-brand span {padding-left:16px;border-left:1px solid rgb(255 255 255 / 35%);color:#e6e8ee}
-#root #app .picker-user {display:flex;align-items:center;gap:12px}
-#root #app .picker-logout {padding:8px 14px;border:1px solid rgb(255 255 255 / 45%);border-radius:8px;background:transparent;color:#fff;font:inherit;font-size:13px;font-weight:600;cursor:pointer;transition:background .15s}
-#root #app .picker-logout:hover {background:rgb(255 255 255 / 14%)}
-#root #app .picker-chip {display:flex;align-items:center;gap:10px;padding:7px 14px 7px 8px;border:1px solid rgb(255 255 255 / 16%);border-radius:10px;background:rgb(15 17 23 / 55%);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px)}
-#root #app .picker-chip > img {width:32px;height:32px;border-radius:50%;object-fit:cover;flex:none}
-#root #app .picker-chip > span:last-child {display:grid;line-height:1.35}
-#root #app .picker-chip strong {font-size:14px;color:#fff}
-#root #app .picker-chip small {color:#aeb2bf;font-size:12px}
-#root #app .picker-bell-wrap {position:relative}
-#root #app .picker-bell {position:relative;display:grid;justify-items:center;gap:2px;border:0;background:none;color:#fff;font:inherit;cursor:pointer}
-#root #app .picker-bell svg {width:22px;height:22px}
-#root #app .picker-bell small {font-size:11px;color:#aeb2bf}
-#root #app .picker-bell i {position:absolute;top:0;right:2px;width:7px;height:7px;border-radius:50%;background:#fff}
-
-/* 본문 */
-#root #app .picker-body {display:flex;min-height:100vh;flex-direction:column;align-items:center;justify-content:center;gap:52px;padding:104px 24px 120px;box-sizing:border-box}
-#root #app .picker h1 {color:#fff !important;margin:0;font-size:clamp(26px,3.2vw,44px);font-weight:700;letter-spacing:-.03em;text-align:center;text-shadow:0 2px 20px rgb(0 0 0 / 60%);animation:picker-rise .8s .1s ease-out both}
-#root #app .picker-list {display:flex;flex-wrap:wrap;justify-content:center;gap:clamp(18px,2.4vw,32px);margin:0;padding:0;list-style:none}
-#root #app .picker-list li {animation:picker-rise .7s calc(.25s + var(--i) * .1s) ease-out both}
-#root #app .picker-card {display:flex;width:clamp(180px,19vw,250px);flex-direction:column;align-items:flex-start;gap:6px;border:0;background:none;color:#fff;font:inherit;text-align:left;cursor:pointer}
-#root #app .picker-face {position:relative;display:grid;width:100%;aspect-ratio:16/10;place-items:center;border-radius:12px;border:1px solid rgb(255 255 255 / 16%);background:rgb(15 17 23 / 66%);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);box-shadow:0 14px 34px rgb(0 0 0 / 40%);transition:transform .18s ease,border-color .18s ease,background .18s ease}
-#root #app .picker-icon {width:30%;color:#fff}
-#root #app .picker-icon svg {display:block;width:100%;height:auto;stroke-width:1.5}
-#root #app .picker-face em {position:absolute;top:11px;left:13px;color:#aeb2bf;font-size:12px;font-style:normal;font-weight:600}
-#root #app .picker-face i {position:absolute;top:10px;right:12px;padding:2px 8px;border:1px solid rgb(255 255 255 / 30%);border-radius:999px;color:#c9ccd6;font-size:11px;font-style:normal;font-weight:600}
-#root #app .picker-name {margin-top:10px;font-size:clamp(15px,1.3vw,18px);font-weight:700;color:#fff}
-#root #app .picker-card small {max-width:240px;font-size:13px;line-height:1.55;color:#b3b7c4;word-break:keep-all;text-wrap:balance}
-#root #app .picker-card:hover .picker-face,#root #app .picker-card:focus-visible .picker-face {transform:translateY(-4px);border-color:rgb(255 255 255 / 85%);background:rgb(28 31 40 / 78%)}
-#root #app .picker-card:focus-visible {outline:none}
-#root #app .picker-notice {min-height:22px;margin:0;color:#d3d6df;font-size:14px}
-
-/* 아래 안내 */
-#root #app .picker-ax {position:absolute;z-index:1;left:0;right:0;bottom:0;display:flex;align-items:center;justify-content:center;gap:18px;padding:26px 24px 24px;border-top:1px solid rgb(255 255 255 / 12%);background:rgb(9 11 16 / 70%);color:#f4f5f8}
-#root #app .picker-ax strong {font-size:15px;font-weight:800;letter-spacing:.02em;white-space:nowrap}
-#root #app .picker-ax strong small {margin-left:6px;color:#aeb2bf;font-size:12px;font-weight:600}
-#root #app .picker-ax p {max-width:560px;margin:0;word-break:keep-all;text-wrap:balance;color:#aeb2bf;font-size:12.5px;line-height:1.6}
-
-@keyframes picker-zoom {from {transform:scale(1)}to {transform:scale(1.07)}}
-@keyframes picker-rise {from {opacity:0;transform:translateY(14px)}to {opacity:1;transform:none}}
-@media (prefers-reduced-motion:reduce) {#root #app .picker h1,#root #app .picker-list li,#root #app .picker-backdrop {animation:none}}
-@media (max-width:760px) {
-  #root #app .picker-brand span {display:none}
-  #root #app .picker-chip > span:last-child,#root #app .picker-bell small {display:none}
-  #root #app .picker-body {gap:34px;padding:96px 20px 150px}
-  #root #app .picker-card {width:min(100%,320px)}
-  #root #app .picker-face {aspect-ratio:16/8}
-  #root #app .picker-ax {flex-wrap:wrap;gap:6px 14px;padding-bottom:18px}
-  #root #app .picker-ax p {flex-basis:100%;text-align:center}
+#root #app .picker {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  position: relative;
+  isolation: isolate;
+  background: white;
+  color: var(--sir-text-primary);
 }
-
-#root #app .picker-pop {position:absolute;top:calc(100% + 12px);right:-6px;z-index:20;width:min(360px,calc(100vw - 32px));border:1px solid rgb(255 255 255 / 16%);border-radius:12px;background:rgb(15 17 23 / 94%);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);box-shadow:0 18px 40px rgb(0 0 0 / 50%);color:#fff;text-align:left}
-#root #app .picker-pop header {display:flex;align-items:baseline;justify-content:space-between;padding:14px 16px 10px;border-bottom:1px solid rgb(255 255 255 / 10%)}
-#root #app .picker-pop header strong {font-size:14px}
-#root #app .picker-pop header span {font-size:12px;color:#aeb2bf}
-#root #app .picker-pop ul {margin:0;padding:4px 0;list-style:none}
-#root #app .picker-pop li {display:flex;gap:10px;padding:11px 16px}
-#root #app .picker-pop li + li {border-top:1px solid rgb(255 255 255 / 7%)}
-#root #app .picker-pop li > i {flex:none;width:7px;height:7px;margin-top:7px;border-radius:50%;background:transparent}
-#root #app .picker-pop li[data-unread="true"] > i {background:#fff}
-#root #app .picker-pop li div {display:grid;gap:3px;min-width:0}
-#root #app .picker-pop li b {font-size:11px;font-weight:600;color:#aeb2bf}
-#root #app .picker-pop li strong {font-size:13.5px;font-weight:600;line-height:1.4;word-break:keep-all}
-#root #app .picker-pop li[data-unread="false"] strong {color:#aeb2bf;font-weight:500}
-#root #app .picker-pop li time {font-size:12px;color:#8b90a0}
-#root #app .picker-pop p {margin:0;padding:18px 16px;font-size:13px;color:#aeb2bf}
+#root #app .picker-top { padding: clamp(24px, 3vw, 44px) clamp(24px, 6vw, 96px); }
+#root #app .picker-brand { display: flex; align-items: center; gap: 16px; font-weight: 600; }
+#root #app .picker-brand svg { width: 100px; height: auto; }
+#root #app .picker-brand .sirens-wordmark use { fill: #3617ce; }
+#root #app .picker-brand span { padding-left: 16px; border-left: 1px solid #cdced7; }
+#root #app .picker-body { box-sizing: border-box; width: min(840px, calc(100% - 48px)); margin: auto; padding: clamp(22px, 4vw, 44px); transform: translateY(-48px); }
+#root #app .picker h1 { text-align: center; word-break: keep-all; text-wrap: balance; margin: 0 0 24px; font-size: clamp(22px, 2.4vw, 32px); line-height: 1.35; letter-spacing: -.035em; color: inherit; }
+#root #app .picker-list { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 18px; margin: 0; padding: 0; list-style: none; }
+#root #app .picker-card { display: flex; flex-direction: column; justify-content: center; align-items: center; gap: 16px; width: 100%; min-height: 190px; padding: 24px 32px; border: 0; border-radius: 10px; background: #fff; box-shadow: 0 3px 16px rgb(33 27 59 / 12%); color: inherit; font: inherit; text-align: center; cursor: pointer; }
+#root #app .picker::before {
+  --dot-opacity: 48%;
+  opacity: .7;
+  --dot-left-width: 52%;
+  --dot-right-width: 52%;
+  --dot-right-y: 94%;
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+}
+#root #app .picker-icon { width: 56px; height: 56px; fill: #3617ce; }
+#root #app .picker-name { display: block; padding: 0; text-align: center; font-size: 21px; line-height: 1.35; font-weight: 700; }
+#root #app .picker-card:hover { box-shadow: 0 5px 20px rgb(33 27 59 / 17%); }
+#root #app .picker-card:focus-visible { outline: 2px solid #3617ce; outline-offset: 3px; }
+#root .shell.picking .workspace-footer { display: flex; justify-content: space-between; align-items: center; margin: 0; gap: 12px; padding: 14px clamp(24px,6vw,96px); flex-wrap: wrap; }
+#root .shell.picking .workspace-footer .wf-info { display: none; }
+@media (max-width: 580px) {
+  #root #app .picker-list { grid-template-columns: 1fr; gap: 10px; }
+  #root #app .picker-card { min-height: 128px; padding: 14px 22px; gap: 10px; }
+  #root #app .picker-name { padding: 0; font-size: 19px; }
+  #root #app .picker-icon { width: 46px; height: 46px; }
+  #root #app .picker-body { max-width: 420px; padding: 20px 0; margin-block: auto; transform: translateY(-20px); }
+}
