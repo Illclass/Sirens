@@ -1,28 +1,13 @@
-import { setMobileNewsDetail, state } from "../features/session";
-import { setCurrentNewsPage, setPinnedArticle, setShowArticleAnalysis } from "../features/news";
-import { isServerNews } from "../features/newsApi";
+import { openContentLink } from "../features/router";
 import { render } from "../features/workspace";
 import "./reportView.css";
 
 // 받은 소식에서 보여주는 리포트 본문. 메일로 가는 PDF 구조를 그대로 따른다.
 // daily = 안전보건 일일 브리핑, custom = 안전보건 담당자 맞춤 리포트, basic = 서버 응답을 그대로 펼친 화면
 
-const KIND_BY_TYPE = { NEWS: "뉴스", LAW: "법령", MOEL: "고용노동부", SIREN: "사이렌" };
-
-// 관련 소식을 누르면 수집 소식(아카이빙)에서 그 소식을 연다
-function openContent({ contentId, contentType, title }) {
-  const kind = KIND_BY_TYPE[contentType];
-  if (!kind || contentId == null) return;
-  setShowArticleAnalysis(false);
-  state.filter = kind;
-  state.search = "";
-  setCurrentNewsPage(1);
-  state.current = contentId;
-  // 아카이빙 상세가 쓰는 필드를 모두 채워 둔다(date가 없으면 상세 화면에서 오류가 난다)
-  setPinnedArticle({ id: contentId, type: contentType, kind, title: title || "", date: "", body: "", server: isServerNews() });
-  setMobileNewsDetail(true);
-  state.page = "news";
-  render();
+// 관련 소식을 누르면 수집 소식(아카이빙)에서 그 소식을 연다 (메일 링크 #news/종류/번호와 같은 처리)
+function openContent(row) {
+  if (openContentLink(row)) render();
 }
 
 const paragraphs = (text) => String(text || "").split(/\n{2,}/).filter(Boolean);
