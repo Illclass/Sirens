@@ -7,6 +7,7 @@ import {
   state,
   toast,
 } from "./session.js";
+import { selectBriefingDay } from "../briefing/monthData";
 import { render, revealContent } from "./workspace.js";
 import {
   articleById,
@@ -24,7 +25,6 @@ import {
 import {
   activeReportDay,
   publishedReportDay,
-  setActiveReportDay,
 } from "./report.js";
 import {
   mailDraft,
@@ -228,7 +228,7 @@ export function initActions() {
           );
       }
       if (d.reportDate) {
-        setActiveReportDay(Number(d.reportDate));
+        selectBriefingDay(Number(d.reportDate));
         render();
         app.querySelector(`[data-report-date="${activeReportDay}"]`)?.focus({
           preventScroll: true,

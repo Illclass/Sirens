@@ -88,11 +88,49 @@ function Category({ group: { kind, articles }, selected }) {
   );
 }
 
+function EditionSkeleton() {
+  return <div className="edition-skeleton" aria-hidden="true">
+    {kindOrder.map(kind => <div key={kind}><i/><span><i/><i/></span></div>)}
+  </div>;
+}
+
 export function IssueBody() {
+  const content = useRef(null);
+  const dateTransition = useRef(null);
+  function cancelDateFade() {
+    dateTransition.current?.skipTransition();
+    dateTransition.current = null;
+    content.current?.removeAttribute("data-date-changing");
+  }
+  useLayoutEffect(() => cancelDateFade, []);
+  function changeDate(apply, sameDay) {
+    cancelDateFade();
+    if (!apply) return;
+    if (sameDay || !document.startViewTransition || matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      apply();
+      return;
+    }
+    content.current.dataset.dateChanging = "";
+    const transition = document.startViewTransition(() => {
+      if (dateTransition.current === transition) apply();
+    });
+    dateTransition.current = transition;
+    transition.finished.finally(() => {
+      if (dateTransition.current !== transition) return;
+      dateTransition.current = null;
+      content.current?.removeAttribute("data-date-changing");
+    });
+  }
   const [selectedKind, setSelectedKind] = useState(null);
   const day = selectedDay();
   const collected = collectedFor(day);
   const status = monthStatus();
+  const editionKey = dateLabel(day);
+  const [skeletonDate, setSkeletonDate] = useState(null);
+  useLayoutEffect(() => {
+    if (status === "loading") setSkeletonDate(editionKey);
+    else if (status === "error" || matchMedia("(prefers-reduced-motion: reduce)").matches) setSkeletonDate(null);
+  }, [editionKey, status]);
   const sectors = kindOrder.map((kind) => {
     const articles = collected.filter((a) => a.kind === kind);
     return { kind, articles, count: articles.length };
@@ -111,7 +149,7 @@ export function IssueBody() {
   }).format(new Date(year, month - 1, day));
   const monthTotal = status === "ok" ? monthCollected() : null;
   return (
-    <section className="model-home">
+    <section className="model-home" ref={content}>
       <section className="rank-collection">
         <div className="rank-list">
           <div className="edition-spread">
@@ -124,7 +162,7 @@ export function IssueBody() {
             </div>}
             <details className="daily-date-picker">
               <summary>날짜 변경</summary>
-              <div className="home-calendar-rail"><HomeCalendar onSelect={() => {
+              <div className="home-calendar-rail"><HomeCalendar onDateChange={changeDate} onSelect={() => {
                 const picker = document.querySelector(".daily-date-picker");
                 picker.open = false;
                 document.getElementById("daily-heading").focus({ preventScroll: true });
@@ -132,9 +170,9 @@ export function IssueBody() {
             </details>
           </header>
           <CollectionDonut sectors={sectors} total={collected.length} selectedKind={selectedKind} goToKind={goToKind} headingPrefix="daily-kind-" />
-          <aside className="edition-calendar home-calendar-rail" aria-label="데일리 수집 날짜 선택"><HomeCalendar /><MonthOverview showTotal={false} /></aside>
+          <aside className="edition-calendar home-calendar-rail" aria-label="데일리 수집 날짜 선택"><HomeCalendar onDateChange={changeDate} /><MonthOverview showTotal={false} /></aside>
           </div>
-          <div className="edition-stories">
+          <div className="edition-stories" data-revealing={status === "ok" && skeletonDate === editionKey || undefined}>
           <header className="edition-list-head">
             <h2><time>{month}월 {day}일</time> 수집 목록</h2>
             {status === "ok" && <div className="edition-month-strip">
@@ -153,7 +191,12 @@ export function IssueBody() {
               전체 목록 보기
             </button>
           </header>
-          {status === "loading" && <p className="empty-note">이달 소식을 불러오는 중입니다…</p>}
+          {(status === "loading" || (status === "ok" && skeletonDate === editionKey)) &&
+            <div className="edition-placeholder" key={editionKey} aria-hidden="true"
+              onAnimationEnd={event => { if (event.animationName === "edition-placeholder-out") setSkeletonDate(null); }}>
+              <EditionSkeleton/>
+            </div>}
+          {status === "loading" && <span role="status" className="sr-only">선택한 날짜의 소식을 불러오는 중입니다.</span>}
           {status === "error" && (
             <p className="empty-note">
               {monthRetrying() ? "소식을 불러오지 못했습니다. 잠시 뒤 다시 시도합니다." : "소식을 불러오지 못했습니다. 새로고침해 주세요."}

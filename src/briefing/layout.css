@@ -1,6 +1,6 @@
 #app .reading-brief {
   margin: 36px auto 64px;
-  color: #17263d;
+  color: var(--sir-text-primary);
 }
 #app .reading-brief-head {
   display: flex;
@@ -19,7 +19,7 @@
 #app .reading-brief-head label {
   margin: 0;
   color: #506079;
-  font-size: 14px;
+  font-size: .9375rem;
 }
 #root .shell:has(.reading-brief),
 #root .shell:has(.reading-brief) .main,
@@ -98,7 +98,7 @@
   margin: 0;
 }
 .rank-heading p {
-  font-size: 14px;
+  font-size: .9375rem;
   margin: 6px 0;
   color: #475c74;
 }
@@ -170,7 +170,7 @@
 }
 .unified-analysis figcaption {
   text-align: right;
-  font-size: 12px;
+  font-size: .875rem;
   color: #506079;
 }
 .origin-link {
@@ -180,7 +180,7 @@
   background: #f0f4fa;
   border-radius: 5px;
   padding: 8px 12px;
-  font-size: 14px;
+  font-size: .9375rem;
   min-height: 42px;
 }
 .rank-list details > div .origin-link {
@@ -202,7 +202,7 @@
 }
 .collection-abstract p,
 .kind-digest p {
-  font-size: 15px;
+  font-size: var(--sir-reading-size);
   line-height: 1.72;
   margin: 7px 0 0;
   color: #30445a;
@@ -228,7 +228,7 @@
   text-align: right;
 }
 .kind-digest summary {
-  font-size: 14px;
+  font-size: .9375rem;
   min-height: 44px;
 }
 .kind-digest:first-of-type h4 b {
@@ -258,7 +258,7 @@
 }
 .personal-rail,
 .stats-rail {
-  font-size: 14px;
+  font-size: .9375rem;
   color: #203753;
   line-height: 1.6;
 }
@@ -301,7 +301,7 @@
   font-size: 16px;
 }
 .stats-rail h3 {
-  font-size: 14px;
+  font-size: .9375rem;
   margin: 20px 0 6px;
 }
 .stats-rail ol {
@@ -322,7 +322,7 @@
   padding: 6px 10px;
   cursor: pointer;
   font: inherit;
-  font-size: 14px;
+  font-size: .9375rem;
 }
 .home-go:focus-visible {
   outline: 3px solid #305da0;
@@ -370,7 +370,7 @@
   margin: 0;
 }
 .mail-rail header > span {
-  font-size: 12px;
+  font-size: .875rem;
   color: #34578a;
   white-space: nowrap;
 }
@@ -394,7 +394,7 @@
   cursor: pointer;
 }
 .mail-preview > strong {
-  font-size: 15px;
+  font-size: var(--sir-reading-size);
   line-height: 1.45;
   font-weight: 500;
 }
@@ -412,7 +412,7 @@
 }
 .mail-meta {
   flex-wrap: wrap;
-  font-size: 12px;
+  font-size: .875rem;
   color: #46607d;
 }
 .mail-preview:focus-visible {
@@ -424,7 +424,7 @@
 }
 .trace-link {
   color: #214a91;
-  font-size: 14px;
+  font-size: .9375rem;
   font-weight: 650;
   text-decoration: underline;
   text-underline-offset: 3px;
@@ -493,7 +493,7 @@
   margin: 16px 0 12px;
 }
 .yoy-figure figcaption {
-  font-size: 13px;
+  font-size: .9375rem;
   color: #435570;
   margin-bottom: 12px;
 }
@@ -509,7 +509,7 @@
   grid-template-columns: 32px minmax(22px, 1fr) 40px;
   align-items: center;
   gap: 6px;
-  font-size: 12px;
+  font-size: .875rem;
   margin: 6px 0;
   font-variant-numeric: tabular-nums;
 }
@@ -544,13 +544,13 @@
   width: 100%;
   max-width: none;
   margin: 16px 0;
-  color: #293c53;
+  color: var(--sir-text-primary);
   word-break: keep-all;
   overflow-wrap: break-word;
 }
 .reading-notes p {
   margin: 0;
-  font-size: 15px;
+  font-size: var(--sir-reading-size);
   line-height: 1.75;
 }
 .reading-notes p + p {
@@ -641,7 +641,7 @@
   min-height: 40px;
   cursor: pointer;
   font: inherit;
-  font-size: 13px;
+  font-size: .9375rem;
 }
 .share-source-row .origin-link {
   overflow-wrap: anywhere;
@@ -677,7 +677,7 @@
   margin: 0 0 18px;
 }
 .my-workspace small {
-  font-size: 13px;
+  font-size: .9375rem;
   color: #52677d;
 }
 .shell:has(.my-workspace),
@@ -710,7 +710,7 @@
   object-fit: cover;
 }
 .my-workspace p {
-  font-size: 14px;
+  font-size: .9375rem;
   color: #53647a;
 }
 .my-identity p {
@@ -725,7 +725,7 @@
   gap: 10px;
   padding: 9px 0;
   border-top: 1px solid #d5dfec;
-  font-size: 14px;
+  font-size: .9375rem;
 }
 .my-account dd {
   margin: 0;

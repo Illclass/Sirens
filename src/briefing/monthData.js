@@ -40,8 +40,30 @@ const isCurrentMonth = (v) => {
   return v.year === t.year && v.month === t.month;
 };
 
+function selectionKey() {
+  return `sirens.briefing-date.${isServerNews() ? "server" : "demo"}.${state.demoUser?.id ?? "guest"}`;
+}
+
+export function selectBriefingDay(day) {
+  const { year, month } = viewMonth();
+  setActiveReportDay(day);
+  try {
+    sessionStorage.setItem(selectionKey(), JSON.stringify({ year, month, day }));
+  } catch { /* Storage may be unavailable in private browsing. */ }
+}
+
 export function viewMonth() {
   if (!view) {
+    try {
+      const saved = JSON.parse(sessionStorage.getItem(selectionKey()));
+      if (saved && Number.isInteger(saved.year) && saved.year >= 1000 && saved.year <= 9999 &&
+          Number.isInteger(saved.month) && saved.month >= 1 && saved.month <= 12 &&
+          Number.isInteger(saved.day) && saved.day >= 1 && saved.day <= daysIn(saved.year, saved.month)) {
+        view = { year: saved.year, month: saved.month };
+        setActiveReportDay(saved.day);
+        return view;
+      }
+    } catch { /* Use the initial date if the saved selection is unavailable. */ }
     if (isServerNews()) {
       const t = today();
       view = { year: t.year, month: t.month };
@@ -60,13 +82,13 @@ function isSampleMonth() {
 export function setViewMonth(year, month) {
   view = { year, month };
   if (!isServerNews()) {
-    setActiveReportDay(isSampleMonth() ? 26 : 1);
+    selectBriefingDay(isSampleMonth() ? 26 : 1);
     return;
   }
   const t = today();
-  if (isCurrentMonth(view)) setActiveReportDay(t.day);
-  else if (year * 12 + month < t.year * 12 + t.month) setActiveReportDay(daysIn(year, month));
-  else setActiveReportDay(1);
+  if (isCurrentMonth(view)) selectBriefingDay(t.day);
+  else if (year * 12 + month < t.year * 12 + t.month) selectBriefingDay(daysIn(year, month));
+  else selectBriefingDay(1);
 }
 export const monthLabel = () => `${viewMonth().month}월`;
 // 선택한 날(일). 처음 열 때 서버 모드는 오늘로 맞춰지므로, 읽기 전에 보고 있는 달부터 정한다.

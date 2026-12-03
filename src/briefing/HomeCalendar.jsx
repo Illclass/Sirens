@@ -1,8 +1,8 @@
 import { useEffect, useId, useRef } from "react";
-import { activeReportDay, setActiveReportDay } from "../features/report";
+import { activeReportDay } from "../features/report";
 import { render } from "../features/workspace";
 import { isServerNews } from "../features/newsApi";
-import { isDayOpen, monthDays, setViewMonth, viewMonth } from "./monthData";
+import { isDayOpen, monthDays, selectBriefingDay, setViewMonth, viewMonth } from "./monthData";
 
 // 샘플(데모)은 2026년 11월에만 리포트가 있고, 서버 모드는 어느 달이든 서버 데이터를 불러온다.
 const REPORT_YEAR = 2026;
@@ -60,12 +60,13 @@ function CalendarPicker({ label, value, choices, suffix = "", onPick }) {
 }
 
 // 홈의 리포트 달력. 연·월을 고를 수 있고, 날짜를 누르면 홈의 수집 소식·AI 전체 요약이 그날 것으로 바뀐다.
-export function HomeCalendar({ onSelect }) {
+export function HomeCalendar({ onSelect, onDateChange }) {
   // 고른 달은 화면이 다시 그려져도 남도록 monthData에 보관한다
   const { year, month } = viewMonth();
   const years = [...new Set([...baseYears, year])].sort();
   const hasReports = isServerNews() || (year === REPORT_YEAR && month === REPORT_MONTH);
   const pick = (nextYear, nextMonth) => {
+    onDateChange?.();
     setViewMonth(nextYear, nextMonth);
     render();
   };
@@ -107,9 +108,13 @@ export function HomeCalendar({ onSelect }) {
               aria-pressed={d === activeReportDay}
               aria-label={`${month}월 ${d}일 수집 소식 보기 · ${counts[d - 1] ?? 0}건`}
               onClick={() => {
-                setActiveReportDay(d);
-                render();
-                onSelect?.();
+                const apply = () => {
+                  selectBriefingDay(d);
+                  render();
+                  onSelect?.();
+                };
+                if (onDateChange) onDateChange(apply, d === activeReportDay);
+                else apply();
               }}
             >
               {d}
