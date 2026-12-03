@@ -59,9 +59,9 @@ class MailSendServiceTest {
     @Test
     void 보내기_직전_확인을_통과한_메일만_보냄() {
         givenBatch(1L, 2L);
-        given(notificationRepository.claimForSend(1L)).willReturn(1);
-        given(notificationRepository.claimForSend(2L)).willReturn(0); // 다른 서버가 복구해 감
-        given(notificationRepository.skipInactiveRecipient(2L)).willReturn(0);
+        given(notificationRepository.claimForSend(1L, 0)).willReturn(1);
+        given(notificationRepository.claimForSend(2L, 0)).willReturn(0); // 다른 서버가 복구해 감
+        given(notificationRepository.skipInactiveRecipient(2L, 0)).willReturn(0);
 
         service.sendPendingReportMails();
 
@@ -74,12 +74,12 @@ class MailSendServiceTest {
     @Test
     void 받는_사람이_정지_탈퇴했으면_보내지_않고_NONE_으로() {
         givenBatch(1L);
-        given(notificationRepository.claimForSend(1L)).willReturn(0);
-        given(notificationRepository.skipInactiveRecipient(1L)).willReturn(1);
+        given(notificationRepository.claimForSend(1L, 0)).willReturn(0);
+        given(notificationRepository.skipInactiveRecipient(1L, 0)).willReturn(1);
 
         service.sendPendingReportMails();
 
-        verify(notificationRepository).skipInactiveRecipient(1L);
+        verify(notificationRepository).skipInactiveRecipient(1L, 0);
         verifyNoInteractions(emailService);
         verify(notificationRepository, never()).findById(any());
     }
@@ -87,12 +87,28 @@ class MailSendServiceTest {
     @Test
     void 확인을_통과하면_정지_탈퇴_처리는_하지_않음() {
         givenBatch(1L);
-        given(notificationRepository.claimForSend(1L)).willReturn(1);
+        given(notificationRepository.claimForSend(1L, 0)).willReturn(1);
 
         service.sendPendingReportMails();
 
-        verify(notificationRepository, never()).skipInactiveRecipient(any());
+        verify(notificationRepository, never()).skipInactiveRecipient(any(), anyInt());
         verify(emailService).sendHtmlWithAttachment(eq("user1@test.com"), any(), any(), any(), any());
+    }
+
+    @Test
+    void 이_배치가_잡았을_때의_시도_횟수로_확인함_다른_서버가_다시_잡았으면_건너뜀() {
+        // 이 배치가 잡을 때 시도 횟수 2 → 그사이 다른 서버가 복구(+1)해 다시 SENDING 으로 잡았다면 DB 는 3
+        given(notificationRepository.findSendableIdsForUpdate(anyInt(), anyInt())).willReturn(List.of(1L));
+        given(notificationRepository.findReportMailTargets(List.of(1L))).willReturn(List.of(
+                new ReportMailTarget(1L, "user1@test.com", 10L, ReportType.DAILY,
+                        LocalDate.of(2026, 12, 3), null, null, "제목", "요약", null, 2)));
+        given(notificationRepository.claimForSend(1L, 2)).willReturn(0); // 횟수가 달라 0
+        given(notificationRepository.skipInactiveRecipient(1L, 2)).willReturn(0);
+
+        service.sendPendingReportMails();
+
+        verify(notificationRepository).claimForSend(1L, 2); // 잡았을 때의 횟수(2)로 확인
+        verifyNoInteractions(emailService); // 다른 서버가 보내므로 이 배치는 안 보냄
     }
 
     /** 이번 배치에 잡힌 메일 번호들 (PDF 없음) */
@@ -101,7 +117,7 @@ class MailSendServiceTest {
         given(notificationRepository.findSendableIdsForUpdate(anyInt(), anyInt())).willReturn(idList);
         given(notificationRepository.findReportMailTargets(idList)).willReturn(idList.stream()
                 .map(id -> new ReportMailTarget(id, "user" + id + "@test.com", 10L, ReportType.DAILY,
-                        LocalDate.of(2026, 12, 3), null, null, "제목", "요약", null))
+                        LocalDate.of(2026, 12, 3), null, null, "제목", "요약", null, 0))
                 .toList());
     }
 }
