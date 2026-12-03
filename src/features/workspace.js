@@ -43,8 +43,7 @@ function connectArticleScroll() {
 function configureWorkspaceScroll() {
   cancelAnimationFrame(scrollFrame);
   workspaceScroll?.destroy();
-  // 에이전트의 긴 리포트에서는 트랙패드와 휠의 기본 스크롤을 그대로 사용한다.
-  workspaceScroll = motionPreference.matches || state.page === "ax"
+  workspaceScroll = motionPreference.matches
     ? null
     : new Lenis({
         ...scrollFeel,
@@ -171,7 +170,6 @@ function render() {
   updateView();
   syncHash();
   const view = state.demoUser ? state.page : "login";
-  if ((renderedView === "ax") !== (view === "ax")) configureWorkspaceScroll();
   if (renderedView && renderedView !== view && !motionPreference.matches) {
     const isSessionChange = view === "login" || renderedView === "login";
     const surface = isSessionChange

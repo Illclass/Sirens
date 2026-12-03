@@ -1,4 +1,6 @@
-import { state } from "./session.js";
+import { setMobileNewsDetail, state } from "./session.js";
+import { setCurrentNewsPage, setPinnedArticle, setShowArticleAnalysis } from "./news.js";
+import { isServerNews } from "./newsApi.js";
 
 // 화면 주소: 화면마다 #home, #news, #report, #inbox, #stats, #profile, #dispatch 를 붙인다.
 // 새로고침해도 보던 화면이 유지되고, 브라우저의 뒤로가기·앞으로가기가 화면 이동으로 동작한다.
@@ -31,6 +33,38 @@ export function inboxIdFromHash() {
   const match = INBOX_MAIL.exec(location.hash);
   return match ? Number(match[1]) : null;
 }
+// 소식 한 건을 여는 주소: #news/종류/소식번호 (예: #news/LAW/1234). 데일리 리포트(메일·PDF)의 소식 제목 링크가 쓴다.
+// 종류는 /contents 응답의 contentType과 같은 값이다.
+const KIND_BY_TYPE = { NEWS: "뉴스", LAW: "법령", MOEL: "고용노동부", SIREN: "사이렌" };
+const NEWS_CONTENT = /^#news\/(NEWS|LAW|MOEL|SIREN)\/(\d+)$/;
+export function contentFromHash() {
+  const match = NEWS_CONTENT.exec(location.hash);
+  return match ? { contentType: match[1], contentId: Number(match[2]) } : null;
+}
+// 로그인 전에(또는 세션이 만료돼) 소식 주소로 들어왔다면, 로그인 직후 그 소식을 열 수 있게 기억해 둔다
+let pendingContent = contentFromHash();
+export function takePendingContent() {
+  const link = pendingContent;
+  pendingContent = null;
+  return link;
+}
+// 소식 한 건을 수집 소식(아카이빙)에서 열도록 상태를 맞춘다. 저장돼 있던 마지막 탭이 아니라 그 소식의 종류 탭이 열린다.
+// 그린 뒤의 처리는 부르는 쪽 몫이다(render 호출).
+export function openContentLink({ contentId, contentType, title }) {
+  const kind = KIND_BY_TYPE[contentType];
+  if (!kind || contentId == null) return false;
+  setShowArticleAnalysis(false);
+  state.filter = kind;
+  state.search = "";
+  setCurrentNewsPage(1);
+  state.current = contentId;
+  // 아카이빙 상세가 쓰는 필드를 모두 채워 둔다(date가 없으면 상세 화면에서 오류가 난다)
+  setPinnedArticle({ id: contentId, type: contentType, kind, title: title || "", date: "", body: "", server: isServerNews() });
+  setMobileNewsDetail(true);
+  state.page = "news";
+  return true;
+}
+
 // 로그인 전에 메일 주소로 들어왔다면, 로그인 직후 그 메일을 열 수 있게 기억해 둔다
 let pendingInbox = inboxIdFromHash();
 export function takePendingInbox() {
@@ -42,7 +76,7 @@ export function takePendingInbox() {
 // 주소(#inbox 등)에 해당하는 화면 이름. 없거나 모르는 주소면 null
 export function pageFromHash() {
   const [name, rest] = location.hash.slice(1).split("/");
-  if (rest !== undefined && name !== "inbox") return null;
+  if (rest !== undefined && name !== "inbox" && !(name === "news" && NEWS_CONTENT.test(location.hash))) return null;
   return ROUTES.includes(name) ? name : null;
 }
 
@@ -56,6 +90,9 @@ export function syncHash() {
   if (location.hash === want) return;
   // 받은 소식에서 메일을 열어 둔 주소(#inbox/번호)는 그대로 둔다
   if (state.page === "inbox" && state.demoUser && INBOX_MAIL.test(location.hash)) return;
+  // 소식 주소(#news/종류/번호)도 그 소식을 보고 있는 동안에는 #news로 덮어쓰지 않는다
+  const link = contentFromHash();
+  if (link && state.page === "news" && state.demoUser && state.current === link.contentId && state.filter === KIND_BY_TYPE[link.contentType]) return;
   const url = location.pathname + location.search + want;
   // 처음 들어왔을 때, 주소를 따라 화면을 바꿨을 때, 로그아웃할 때는 기록을 새로 쌓지 않고 바꿔 둔다
   if (followingHash || !want || !pageFromHash()) history.replaceState(null, "", url);
@@ -65,7 +102,10 @@ export function syncHash() {
 // 뒤로가기·앞으로가기·주소 직접 변경으로 주소가 바뀌면 그 화면으로 바꾼다
 export function followHash(render) {
   const page = pageFromHash();
-  if (state.demoUser && page) state.page = page;
+  const link = contentFromHash();
+  if (link && !state.demoUser) pendingContent = link; // 로그아웃 상태면 로그인 직후 열 수 있게 기억
+  if (state.demoUser && link) openContentLink(link);
+  else if (state.demoUser && page) state.page = page;
   followingHash = true;
   try {
     render();

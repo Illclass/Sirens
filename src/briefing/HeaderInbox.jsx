@@ -47,7 +47,7 @@ export function HeaderInbox() {
   return <>
     <button type="button" className="header-inbox-trigger" ref={trigger} popoverTarget="header-inbox"
       aria-label={`받은 메일함, 안 읽은 메일 ${unreadCount}건`} onClick={() => { positionPanel(); ensurePreview(); }}>
-      <svg viewBox="0 0 24 24" width="23" height="23" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true">
+      <svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true">
         <rect x="2" y="4.5" width="20" height="15" rx="3" /><path d="m3.5 6 8.5 7 8.5-7" />
       </svg>
       {unreadCount > 0 && <b aria-hidden="true">{unreadCount}</b>}

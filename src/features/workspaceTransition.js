@@ -18,8 +18,6 @@ function workspaceWipeFrames(reveal, returning) {
     return { clipPath: `polygon(${anchor}% 0%, ${edge.join(",")}, ${anchor}% 100%)` };
   });
 }
-// fromPicker: 계정 선택 화면에서 들어갈 때. 선택 화면에는 사이드바 로고가 없어서 화면 위쪽의 로고를 따라가고,
-// 업무홈으로 갈 때도 돌아오는 연출(별이 다시 점으로)을 보여 준다.
 export function switchWorkspace(page, { fromPicker = false } = {}) {
   const navigate = () => {
     state.page = page;
@@ -27,14 +25,14 @@ export function switchWorkspace(page, { fromPicker = false } = {}) {
     window.scrollTo({ top: 0, behavior: "instant" });
   };
   document.querySelector(".agent-sequence")?.remove();
-  if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+  if (fromPicker || window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
     navigate();
     return;
   }
   const returning = page === "home";
-  if (returning && state.page !== "ax" && !fromPicker) return navigate();
+  if (returning && state.page !== "ax") return navigate();
 
-  const source = document.querySelector(fromPicker ? ".picker-brand .sirens-wordmark" : ".brand-home .sirens-wordmark");
+  const source = document.querySelector(".brand-home .sirens-wordmark");
   if (!source) return navigate();
   const intro = document.createElement("div");
   intro.className = "agent-sequence";

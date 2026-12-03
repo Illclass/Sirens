@@ -1,12 +1,12 @@
 /* 받은 소식 리포트 본문 (메일 PDF 구조) */
 #app .rv {
-  --rv-ink: #1d2230;
+  --rv-ink: var(--sir-text-primary);
   --rv-sub: #566073;
   --rv-line: #e3e6ee;
   --rv-ac: #3318c8;
   --rv-tint: #eeebfc;
   color: var(--rv-ink);
-  font-size: 15px;
+  font-size: var(--sir-reading-size);
   line-height: 1.65;
 }
 #app .rv p {
@@ -34,12 +34,12 @@
 }
 #app .rv-domain {
   color: var(--rv-ac);
-  font-size: 14px;
+  font-size: .9375rem;
   font-weight: 700;
 }
 #app .rv-meta {
   color: var(--rv-sub);
-  font-size: 13px;
+  font-size: .9375rem;
 }
 #app .rv-block {
   margin: 0 0 18px;
@@ -71,7 +71,7 @@
   border-radius: 999px;
   background: var(--rv-tint);
   color: var(--rv-ac);
-  font-size: 12px;
+  font-size: .875rem;
   font-weight: 700;
 }
 #app .rv-badge {
@@ -79,7 +79,7 @@
   border-radius: 4px;
   background: var(--rv-tint);
   color: var(--rv-ac);
-  font-size: 11px;
+  font-size: .875rem;
   font-weight: 700;
   letter-spacing: 0;
   line-height: 1.7;
@@ -95,7 +95,7 @@
 #app .rv-date {
   margin: 0 0 6px;
   color: var(--rv-sub);
-  font-size: 13px;
+  font-size: .9375rem;
 }
 #app .rv-empty {
   color: var(--rv-sub);
@@ -122,7 +122,7 @@
   display: block;
   margin-top: 6px;
   color: #535f73;
-  font-size: 12.5px;
+  font-size: .875rem;
 }
 
 /* 데일리: 사이렌 2열 카드 */
@@ -142,14 +142,14 @@
   display: block;
   margin: 0 0 4px;
   color: var(--rv-ac);
-  font-size: 13px;
+  font-size: .9375rem;
 }
 #app .rv-related ul {
   margin: 0;
   padding: 0 0 0 18px;
 }
 #app .rv-related li {
-  font-size: 14px;
+  font-size: .9375rem;
 }
 #app .rv-related button {
   padding: 0;
@@ -208,7 +208,7 @@
 }
 #app .rv-row dt {
   color: var(--rv-sub);
-  font-size: 13px;
+  font-size: .9375rem;
   font-weight: 700;
 }
 #app .rv-row dt .rv-badge {
@@ -228,7 +228,7 @@
   padding: 8px 0 0;
   border-top: 1px dashed #cfcbee;
   color: var(--rv-ac);
-  font-size: 13px;
+  font-size: .9375rem;
   font-weight: 700;
 }
 #app .rv-deep .rv-badge {
@@ -240,8 +240,8 @@
 #app .rv-sub strong,
 #app .rv-kv b {
   display: block;
-  color: #2d3a52;
-  font-size: 13px;
+  color: var(--sir-text-primary);
+  font-size: .9375rem;
 }
 #app .rv-list {
   margin: 0;
@@ -260,7 +260,7 @@
 #app .rv-evidence li {
   margin-top: 4px !important;
   color: var(--rv-ac);
-  font-size: 14px;
+  font-size: .9375rem;
 }
 
 @media (max-width: 820px) {
@@ -298,10 +298,10 @@
 #app .rv-compare h5 {
   margin: 0 0 6px;
   color: var(--rv-ac);
-  font-size: 13px;
+  font-size: .9375rem;
 }
 #app .rv-compare p {
-  font-size: 14px;
+  font-size: .9375rem;
 }
 @media (max-width: 820px) {
   #app .rv-compare {

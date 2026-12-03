@@ -3,6 +3,7 @@ import {
   getNewsSelection,
   newsDetail,
   articleUrl,
+  articleHeading,
   newsCount,
   kindLabel,
   currentNewsPage,
@@ -15,7 +16,8 @@ import { periodLabel } from "../features/period";
 import PeriodFilter from "./PeriodFilter";
 const categories = ["전체", "고용노동부", "뉴스", "법령", "사이렌"];
 function ArticleDetail({ article }) {
-  const { id, kind, title, date, poster } = article;
+  const { id, kind, poster } = article;
+  const { title, date } = articleHeading(article);
   const url = articleUrl(article);
   // 사이렌은 날짜를 분류 옆에 두고, 버튼이 없으면 날짜 줄을 없애 본문을 위로 올린다
   const siren = kind === "사이렌";
@@ -28,7 +30,7 @@ function ArticleDetail({ article }) {
       </button>
       <p className="news-category">
         {kindLabel(kind, article)}
-        {siren && (
+        {siren && dateText && (
           <>
             {" · "}
             <time>{dateText}</time>

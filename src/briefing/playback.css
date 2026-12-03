@@ -19,7 +19,7 @@
 }
 .agent-stamp {
   margin: 4px 0 14px;
-  font-size: 13px;
+  font-size: .9375rem;
   color: #314f72;
 }
 .agent-stamp .signal-mark {
@@ -73,7 +73,7 @@
   display: flex;
   align-items: center;
   padding: 12px 0;
-  font-size: 14px;
+  font-size: .9375rem;
 }
 .delivery-status button {
   background: white;
@@ -100,7 +100,7 @@
 }
 .gather-summary {
   color: #345372;
-  font-size: 14px;
+  font-size: .9375rem;
   font-weight: 650;
 }
 .gather ul {
@@ -123,13 +123,13 @@
 }
 .gather li small {
   display: block;
-  font-size: 12px;
+  font-size: .875rem;
   color: #425b74;
 }
 .gather li span {
   display: block;
-  color: #22364b;
-  font-size: 14px;
+  color: var(--sir-text-primary);
+  font-size: .9375rem;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -246,7 +246,7 @@
   align-items: center;
   gap: 12px;
   color: #344c65;
-  font-size: 14px;
+  font-size: .9375rem;
 }
 .source-cells {
   display: flex;
@@ -265,14 +265,14 @@
   background: #a34320;
 }
 .incoming-title {
-  font-size: 14px;
+  font-size: .9375rem;
   color: #364e64;
   min-height: 2.8em;
 }
 .signal-table {
   width: 100%;
   border-collapse: collapse;
-  font-size: 14px;
+  font-size: .9375rem;
   table-layout: fixed;
   color: #253c54;
 }
@@ -397,7 +397,7 @@
   gap: 4px 12px;
 }
 .brief-title-line time {
-  font-size: 13px;
+  font-size: .9375rem;
   font-weight: 500;
   color: #506079;
   font-variant-numeric: tabular-nums;
@@ -423,7 +423,7 @@
 .digest-agent small,
 .digest-progress {
   color: #425b76;
-  font-size: 12px;
+  font-size: .875rem;
 }
 .digest-agent h4 {
   margin: 2px 0 0;
@@ -626,7 +626,7 @@
 }
 .digest-distribution figcaption {
   color: #334e6c;
-  font-size: 13px;
+  font-size: .9375rem;
   font-weight: 650;
 }
 .digest-wheel {
@@ -648,7 +648,7 @@
   font-size: 23px;
 }
 .digest-wheel small {
-  font-size: 12px;
+  font-size: .875rem;
   margin-left: 2px;
 }
 .digest-distribution ul {
@@ -664,7 +664,7 @@
   display: flex;
   align-items: center;
   gap: 6px;
-  font-size: 12px;
+  font-size: .875rem;
   color: #344a60;
 }
 .digest-distribution li i {
@@ -724,7 +724,7 @@
   border: 0;
   border-radius: 4px;
   color: #415978;
-  font-size: 13px;
+  font-size: .9375rem;
   font-weight: 550;
   cursor: pointer;
 }
@@ -828,7 +828,7 @@
 #root .my-workspace {
   max-width: 940px;
   background: white;
-  color: #202b38;
+  color: var(--sir-text-primary);
 }
 .my-workspace .my-title {
   display: flex;
@@ -966,7 +966,7 @@ body:has(.my-workspace),
   background: #234363;
   color: #fff;
   font: inherit;
-  font-size: 14px;
+  font-size: .9375rem;
   font-weight: 650;
   cursor: pointer;
 }

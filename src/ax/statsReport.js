@@ -30,7 +30,7 @@ export const outlookReportSample = {
   // 4분기 전망(forecast)은 시안의 "4분기에 사고사망자가 96~121명 더 나올 수 있습니다"를 그대로 옮겼습니다.
   trend: {
     title: "분기별 사고사망자",
-    subtitle: "같은 분기끼리 비교 · 점선과 띠는 4분기 전망 범위",
+    subtitle: "같은 분기끼리 비교 · 점선은 4분기 전망 구간",
     unit: "명",
     labels: ["1분기", "2분기", "3분기", "4분기"],
     previous: { label: "2025년", values: [137, 150, 170, 148] },
