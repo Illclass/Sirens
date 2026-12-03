@@ -82,6 +82,16 @@ class RefreshTokenStoreTest {
                 eq(List.of("refresh:7", "refresh-prev:7")), any(Object[].class));
     }
 
+    @ParameterizedTest
+    @CsvSource({"1, true", "0, false"})
+    void 로그아웃은_지금_값과_비교해_같을_때만_지우는_스크립트로_처리(long luaResult, boolean expected) {
+        given(redis.execute(any(RedisScript.class), anyList(), any(Object[].class))).willReturn(luaResult);
+
+        assertThat(store.deleteIfCurrent(7L, "sid-a", "token")).isEqualTo(expected);
+        verify(redis).execute(any(RedisScript.class),
+                eq(List.of("refresh:7", "refresh-prev:7")), any(Object[].class));
+    }
+
     @Test
     void Redis_가_null_을_주면_다른_세션으로_보고_지우지_않음() {
         given(redis.execute(any(RedisScript.class), anyList(), any(Object[].class))).willReturn(null);

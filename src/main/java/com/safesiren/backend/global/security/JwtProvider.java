@@ -5,6 +5,7 @@ import io.jsonwebtoken.Jwts;
 import io.jsonwebtoken.security.Keys;
 import java.nio.charset.StandardCharsets;
 import java.util.Date;
+import java.util.UUID;
 import javax.crypto.SecretKey;
 import lombok.Getter;
 import org.springframework.beans.factory.annotation.Value;
@@ -43,6 +44,7 @@ public class JwtProvider {
     private String build(Long userId, String role, long expMs, String type, String sessionId) {
         Date now = new Date();
         var builder = Jwts.builder()
+                .id(UUID.randomUUID().toString()) // 토큰마다 고유값(jti): 같은 1초 안에 재발급해도 토큰이 달라짐
                 .subject(String.valueOf(userId))
                 .claim("role", role)
                 .claim("type", type) // 토큰 종류: ACCESS / REFRESH

@@ -134,10 +134,7 @@ public class AuthService {
             case ROTATED -> new RefreshResult(body, newRefresh);
             case RECENTLY_ROTATED -> new RefreshResult(body, null);
             case OTHER_SESSION -> throw new BusinessException(ErrorCode.AUTH_REFRESH_EXPIRED); // 지우지 않음
-            case MISMATCH -> {
-                refreshTokenStore.delete(userId);
-                throw new BusinessException(ErrorCode.AUTH_REFRESH_EXPIRED);
-            }
+            case MISMATCH -> throw new BusinessException(ErrorCode.AUTH_REFRESH_EXPIRED); // 삭제는 Redis 스크립트가 이미 함
         };
     }
 
@@ -165,8 +162,8 @@ public class AuthService {
 
         Long userId = Long.valueOf(claims.getSubject());
         String sessionId = claims.get(JwtProvider.CLAIM_SESSION_ID, String.class);
-        if (sessionId != null && refreshTokenStore.matches(userId, sessionId, refreshToken)) {
-            refreshTokenStore.delete(userId);
+        if (sessionId != null) {
+            refreshTokenStore.deleteIfCurrent(userId, sessionId, refreshToken); // 지금 기기의 최신 토큰일 때만 삭제
         }
     }
 

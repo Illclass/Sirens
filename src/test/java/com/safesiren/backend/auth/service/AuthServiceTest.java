@@ -187,12 +187,12 @@ class AuthServiceTest {
     }
 
     @Test
-    void 같은_기기의_오래된_토큰이면_탈취_의심으로_키_삭제() {
+    void 같은_기기의_오래된_토큰이면_탈취_의심으로_거절_삭제는_Redis_스크립트가_함께_함() {
         givenActiveRefresh("t1");
         given(refreshTokenStore.rotate(7L, "sid-a", "t1", "t2", 1_209_600_000L)).willReturn(RotateResult.MISMATCH);
 
         assertRefreshExpired("t1");
-        verify(refreshTokenStore).delete(7L);
+        verify(refreshTokenStore, never()).delete(any()); // 판단과 삭제를 따로 하면 그사이 새 기기 로그인을 지울 수 있어 스크립트 안에서 처리
     }
 
     // ===== 로그아웃 (AUTH-03) =====
@@ -233,19 +233,19 @@ class AuthServiceTest {
     }
 
     @Test
-    void 지금_기기의_최신_Refresh_토큰이면_삭제() {
+    void 로그아웃은_지금_기기의_최신_토큰일_때만_지우는_한_번의_호출로_처리() {
         givenClaims("latest", JwtProvider.TYPE_REFRESH, "7", "sid-a");
-        given(refreshTokenStore.matches(7L, "sid-a", "latest")).willReturn(true);
 
         authService.logout("latest");
 
-        verify(refreshTokenStore).delete(7L); // 삭제하면 이 기기의 Access 토큰도 필터에서 바로 막힘
+        verify(refreshTokenStore).deleteIfCurrent(7L, "sid-a", "latest"); // 확인+삭제를 Redis 안에서 한 번에
+        verify(refreshTokenStore, never()).delete(any());
     }
 
     @Test
     void 옛_토큰이나_밀려난_기기의_토큰이면_지금_기기를_지우지_않음() {
         givenClaims("old", JwtProvider.TYPE_REFRESH, "7", "sid-a");
-        given(refreshTokenStore.matches(7L, "sid-a", "old")).willReturn(false);
+        given(refreshTokenStore.deleteIfCurrent(7L, "sid-a", "old")).willReturn(false); // 스크립트가 지금 기기 토큰이 아니라고 판단
 
         authService.logout("old");
 

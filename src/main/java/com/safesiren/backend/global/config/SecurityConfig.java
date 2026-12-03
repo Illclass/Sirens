@@ -50,7 +50,6 @@ public class SecurityConfig {
                 .httpBasic(AbstractHttpConfigurer::disable) // Basic 인증 사용 안 함
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS)) // 세션 미사용
                 .authorizeHttpRequests(auth -> auth
-                        // 문서·헬스체크는 누구나
                         // 문서는 누구나
                         .requestMatchers(
                                 "/api/swagger-ui/**",

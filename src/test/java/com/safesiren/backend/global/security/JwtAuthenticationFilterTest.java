@@ -9,6 +9,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 
 import com.safesiren.backend.user.entity.UserRole;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import io.jsonwebtoken.Claims;
 import io.jsonwebtoken.JwtException;
 import jakarta.servlet.FilterChain;
@@ -18,7 +19,9 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
+import org.mockito.Spy;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.dao.QueryTimeoutException;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.security.core.Authentication;
@@ -32,6 +35,9 @@ class JwtAuthenticationFilterTest {
 
     @Mock
     private AccessTokenChecker accessTokenChecker;
+
+    @Spy
+    private ObjectMapper objectMapper = new ObjectMapper(); // 장애 시 JSON 응답용 (진짜 객체)
 
     @InjectMocks
     private JwtAuthenticationFilter filter;
@@ -87,6 +93,30 @@ class JwtAuthenticationFilterTest {
 
         assertThat(SecurityContextHolder.getContext().getAuthentication()).isNull();
         verifyNoInteractions(accessTokenChecker);
+    }
+
+    @Test
+    void 로그인_재발급_로그아웃_주소는_토큰을_확인하지_않음() throws Exception {
+        MockHttpServletRequest request = bearer("token");
+        request.setRequestURI("/api/auth/refresh");
+
+        filter.doFilter(request, new MockHttpServletResponse(), chain);
+
+        verifyNoInteractions(jwtProvider, accessTokenChecker); // Redis·DB 조회 없음
+        verify(chain).doFilter(eq(request), any());
+    }
+
+    @Test
+    void Redis_DB_장애면_401_이_아니라_공통_형식의_500() throws Exception {
+        givenAccessToken("token", "7", "USER");
+        given(accessTokenChecker.currentRole(7L, "sid-a")).willThrow(new QueryTimeoutException("redis down"));
+        MockHttpServletResponse response = new MockHttpServletResponse();
+
+        filter.doFilter(bearer("token"), response, chain);
+
+        assertThat(response.getStatus()).isEqualTo(500);
+        assertThat(response.getContentAsString()).contains("INTERNAL_SERVER_ERROR");
+        verifyNoInteractions(chain); // 다음 단계로 넘기지 않음
     }
 
     private MockHttpServletRequest bearer(String token) {

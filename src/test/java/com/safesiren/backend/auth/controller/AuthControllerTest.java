@@ -11,6 +11,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 
+import com.safesiren.backend.auth.dto.LoginRequest;
 import com.safesiren.backend.auth.dto.LoginResponse;
 import com.safesiren.backend.auth.dto.TokenResponse;
 import com.safesiren.backend.auth.service.AuthService;
@@ -135,6 +136,21 @@ class AuthControllerTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.user.profileImageUrl").hasJsonPath())
                 .andExpect(jsonPath("$.data.user.profileImageUrl").isEmpty());
+    }
+
+    /** AUTH-01: 이메일 앞뒤 공백은 검증 전에 지워져 400 이 아니라 정상 처리 */
+    @Test
+    void 이메일_앞뒤_공백이_있어도_400_이_아니고_지운_값으로_로그인() throws Exception {
+        var user = new LoginResponse.UserSummary(7L, "테스트", "a@test.com", "USER", null, "M5", "분야", 1L, "팀");
+        given(authService.login(any())).willReturn(
+                new AuthService.LoginResult(new LoginResponse("access", 1800, user), "refresh"));
+
+        mockMvc.perform(post("/api/auth/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"email\":\"  a@test.com  \",\"password\":\"pw\"}"))
+                .andExpect(status().isOk());
+
+        verify(authService).login(new LoginRequest("a@test.com", "pw"));
     }
 
 }

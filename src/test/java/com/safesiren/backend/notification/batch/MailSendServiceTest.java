@@ -1,5 +1,6 @@
 package com.safesiren.backend.notification.batch;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
@@ -14,12 +15,16 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import com.safesiren.backend.global.mail.EmailService;
 import com.safesiren.backend.global.mail.EmailService.EmailSendResult;
 import com.safesiren.backend.global.s3.S3FileService;
+import com.safesiren.backend.notification.entity.Notification;
 import com.safesiren.backend.notification.repository.NotificationRepository;
 import com.safesiren.backend.report.entity.ReportType;
 import java.time.LocalDate;
+import java.util.Optional;
 import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.BeanUtils;
+import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
@@ -109,6 +114,41 @@ class MailSendServiceTest {
 
         verify(notificationRepository).claimForSend(1L, 2); // 잡았을 때의 횟수(2)로 확인
         verifyNoInteractions(emailService); // 다른 서버가 보내므로 이 배치는 안 보냄
+    }
+
+    @Test
+    void 기록할_때_아직_이_배치가_잡은_그대로면_SENT_로_기록() {
+        givenBatch(1L);
+        given(notificationRepository.claimForSend(1L, 0)).willReturn(1);
+        Notification n = notification("SENDING", 0);
+        given(notificationRepository.findById(1L)).willReturn(Optional.of(n));
+
+        service.sendPendingReportMails();
+
+        assertThat(n.getEmailStatus()).isEqualTo("SENT");
+    }
+
+    @Test
+    void 발송이_오래_걸려_그사이_다른_서버가_SENT_로_기록했으면_덮어쓰지_않음() {
+        givenBatch(1L);
+        given(notificationRepository.claimForSend(1L, 0)).willReturn(1);
+        given(emailService.sendHtmlWithAttachment(anyString(), any(), any(), any(), any()))
+                .willReturn(EmailSendResult.fail("timeout", true)); // 이 배치는 실패했지만
+        Notification n = notification("SENT", 1); // 다른 서버가 복구(+1)해서 이미 성공 기록
+        given(notificationRepository.findById(1L)).willReturn(Optional.of(n));
+
+        service.sendPendingReportMails();
+
+        assertThat(n.getEmailStatus()).isEqualTo("SENT"); // RETRY 로 되돌리지 않음
+        assertThat(n.getEmailAttemptCount()).isEqualTo(1);
+    }
+
+    /** DB 에서 읽은 메일 기록 (엔티티 생성자가 protected 라 테스트에서는 이렇게 만듦) */
+    private Notification notification(String status, int attemptCount) {
+        Notification n = BeanUtils.instantiateClass(Notification.class);
+        ReflectionTestUtils.setField(n, "emailStatus", status);
+        ReflectionTestUtils.setField(n, "emailAttemptCount", attemptCount);
+        return n;
     }
 
     /** 이번 배치에 잡힌 메일 번호들 (PDF 없음) */

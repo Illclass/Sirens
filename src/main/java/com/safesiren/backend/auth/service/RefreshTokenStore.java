@@ -34,14 +34,17 @@ public class RefreshTokenStore {
         ROTATED,          // 최신 토큰이었음 → 새 토큰으로 교체함
         RECENTLY_ROTATED, // 30초 안에 같은 기기의 다른 탭이 이미 교체한 직전 토큰 → 교체 안 함
         OTHER_SESSION,    // 다른 기기에서 새로 로그인했거나 로그아웃됨 → 거절만 (지금 세션은 건드리지 않음)
-        MISMATCH          // 같은 기기인데 오래된 토큰 → 탈취 의심
+        MISMATCH          // 같은 기기인데 오래된 토큰 → 탈취 의심 (스크립트 안에서 바로 삭제함)
     }
 
     /**
      * 비교와 교체를 Redis 안에서 한 번에 실행 (두 요청이 같은 순간에 와도 하나만 교체에 성공)
      * KEYS[1]=지금 값, KEYS[2]=직전 값
      * ARGV[1]="sid:보낸 토큰 해시", ARGV[2]="sid:새 토큰 해시", ARGV[3]=유효기간(ms), ARGV[4]=GRACE(ms), ARGV[5]=sid
-     * 반환: 1=교체함, 2=직전 토큰, 3=다른 세션(또는 세션 없음), 0=같은 세션의 오래된 토큰
+     * 반환: 1=교체함, 2=직전 토큰, 3=다른 세션(또는 세션 없음), 0=같은 세션의 오래된 토큰(→ 바로 삭제)
+     * 순서가 중요: "다른 세션인가"를 직전 토큰 비교보다 먼저 본다. 다른 기기가 막 로그인한 순간에
+     * 남아 있던 직전 값과 맞더라도 "탭 동시 재발급"으로 잘못 보지 않게 하기 위함.
+     * 탈취 의심 삭제도 스크립트 안에서 해서, 판단과 삭제 사이에 다른 기기가 로그인해도 그 세션을 지우지 않는다.
      */
     private static final RedisScript<Long> ROTATE_SCRIPT = new DefaultRedisScript<>("""
             local cur = redis.call('GET', KEYS[1])
@@ -50,12 +53,25 @@ public class RefreshTokenStore {
               redis.call('SET', KEYS[2], ARGV[1], 'PX', ARGV[4])
               return 1
             end
-            if redis.call('GET', KEYS[2]) == ARGV[1] then
-              return 2
-            end
             local prefix = ARGV[5] .. ':'
             if not cur or string.sub(cur, 1, #prefix) ~= prefix then
               return 3
+            end
+            if redis.call('GET', KEYS[2]) == ARGV[1] then
+              return 2
+            end
+            redis.call('DEL', KEYS[1], KEYS[2])
+            return 0
+            """, Long.class);
+
+    /**
+     * 로그아웃: 보낸 토큰이 지금 기기의 최신 토큰일 때만 삭제 (확인과 삭제를 한 번에)
+     * 반환: 1=삭제함, 0=지금 기기의 토큰이 아님(다른 기기가 로그인했거나 이미 교체됨) → 건드리지 않음
+     */
+    private static final RedisScript<Long> DELETE_IF_CURRENT_SCRIPT = new DefaultRedisScript<>("""
+            if redis.call('GET', KEYS[1]) == ARGV[1] then
+              redis.call('DEL', KEYS[1], KEYS[2])
+              return 1
             end
             return 0
             """, Long.class);
@@ -85,9 +101,11 @@ public class RefreshTokenStore {
         };
     }
 
-    /** 로그아웃: 보낸 토큰이 지금 기기의 최신 토큰인지 확인 */
-    public boolean matches(Long userId, String sessionId, String token) {
-        return value(sessionId, token).equals(redis.opsForValue().get(key(userId)));
+    /** 로그아웃: 보낸 토큰이 지금 기기의 최신 토큰이면 삭제 (확인과 삭제를 Redis 안에서 한 번에). 삭제했으면 true */
+    public boolean deleteIfCurrent(Long userId, String sessionId, String token) {
+        Long result = redis.execute(DELETE_IF_CURRENT_SCRIPT,
+                List.of(key(userId), prevKey(userId)), value(sessionId, token));
+        return result != null && result == 1L;
     }
 
     /** 지금 로그인된 기기의 세션 번호. 로그인 안 됨(또는 옛 형식 값)이면 null — 필터가 요청마다 확인 */
@@ -100,7 +118,7 @@ public class RefreshTokenStore {
         return colon < 0 ? null : saved.substring(0, colon);
     }
 
-    /** 삭제 (로그아웃·탈취 의심·탈퇴/정지) → 그 순간부터 이 계정의 Access 토큰도 모두 막힘 */
+    /** 삭제 (탈퇴/정지 계정의 재발급 시도) → 그 순간부터 이 계정의 Access 토큰도 모두 막힘 */
     public void delete(Long userId) {
         redis.delete(List.of(key(userId), prevKey(userId)));
     }

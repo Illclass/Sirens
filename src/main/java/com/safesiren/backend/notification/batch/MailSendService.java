@@ -8,6 +8,7 @@ import java.time.OffsetDateTime;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -65,7 +66,7 @@ public class MailSendService {
                 continue; // 다른 서버가 가져갔거나 받는 사람이 정지·탈퇴 → 보내지 않음
             }
             EmailSendResult result = send(target, pdfCache);
-            transactionTemplate.executeWithoutResult(status -> record(target.notificationId(), result));
+            transactionTemplate.executeWithoutResult(status -> record(target, result));
             if (result.success()) {
                 sent++;
             }
@@ -131,9 +132,20 @@ public class MailSendService {
         return pdf;
     }
 
-    /** 결과 기록 (트랜잭션 안: 엔티티 값을 바꾸면 끝날 때 자동 저장) */
-    private void record(Long notificationId, EmailSendResult result) {
+    /**
+     * 결과 기록 (트랜잭션 안: 엔티티 값을 바꾸면 끝날 때 자동 저장)
+     * 아직 이 배치가 잡은 그대로(SENDING + 같은 시도 횟수)일 때만 기록한다.
+     * 발송이 아주 오래 걸려 그사이 다른 서버가 복구·발송·기록(SENT 등)을 끝냈다면 그 기록을 덮어쓰지 않는다.
+     */
+    private void record(ReportMailTarget target, EmailSendResult result) {
+        Long notificationId = target.notificationId();
         notificationRepository.findById(notificationId).ifPresent(notification -> {
+            if (!"SENDING".equals(notification.getEmailStatus())
+                    || !Objects.equals(notification.getEmailAttemptCount(), target.attemptCount())) {
+                log.warn("[MAIL_BATCH] notificationId={} 다른 서버가 이미 처리해서 결과를 기록하지 않음 (상태 {})",
+                        notificationId, notification.getEmailStatus());
+                return;
+            }
             if (result.success()) {
                 notification.markSent(result.messageId(), result.sentAt());
                 return;
