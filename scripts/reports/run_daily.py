@@ -15,6 +15,8 @@
 - --pdf는 Chromium으로 로컬 파일을 생성합니다. --publish-pdf는 --store와 함께 S3에 업로드하고 PDF 키를 저장합니다.
   PDF가 없거나 업로드에 실패하면 리포트는 PDF 키 없이 적재하고 1을 돌려줍니다.
 - 서버 수집 배치가 끝난 뒤 실행해야 전날 자료가 들어갑니다.
+- 실행이 끝나면 발행일보다 --keep-days일(기본 7일) 넘게 지난 날짜 폴더 중 DB 적재가 끝난 폴더를 지웁니다.
+  적재 전·보류·실패 폴더와 실행 중인 폴더는 남깁니다. 지난 리포트는 DB와 S3(PDF)에서 읽으므로 로컬 폴더가 필요 없습니다.
 """
 import argparse
 import fcntl
@@ -60,6 +62,8 @@ CHROME_CANDIDATES = ("chromium", "chromium-browser", "google-chrome", "google-ch
 # 전사 브리핑의 사이렌 카드는 KOSHA 서버 이미지를 그대로 불러옵니다. 서버가 느려도 이 시간이 지나면
 # 받은 데까지 인쇄해, 이미지 하나 때문에 120초 제한에 걸려 모든 PDF가 사라지지 않게 합니다.
 CHROME_PAGE_TIMEOUT_MS = 30_000
+KEEP_DAYS = 7
+STORED_STATUSES = ("stored", "updated", "exists")
 
 
 def find_chrome():
@@ -455,6 +459,41 @@ def refresh_report(report, bundle, result):
     return True
 
 
+def remove_old_reports(root, report_date, keep_days=KEEP_DAYS):
+    """발행일보다 keep_days일 넘게 지난 날짜 폴더 중 DB 적재가 끝난 폴더를 지우고 지운 날짜를 돌려줍니다."""
+
+    removed = []
+
+    for folder in sorted(root.iterdir()) if root.is_dir() else ():
+        try:
+            day = date.fromisoformat(folder.name)
+        except ValueError:
+            continue
+
+        if not folder.is_dir() or (report_date - day).days <= keep_days:
+            continue
+
+        try:
+            record = json.loads((folder / "run.json").read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+
+        if record.get("steps", {}).get("store", {}).get("status") not in STORED_STATUSES:
+            continue
+
+        try:
+            with (folder / ".run.lock").open("a") as lock:
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                shutil.rmtree(folder)
+        except OSError as error:
+            print(f"경고: 지난 리포트 폴더 정리 실패 ({folder.name}: {type(error).__name__})", file=sys.stderr)
+            continue
+
+        removed.append(folder.name)
+
+    return removed
+
+
 class Run:
     """실행 기록(run.json)을 단계마다 갱신합니다."""
 
@@ -487,6 +526,8 @@ def main(argv=None):
     parser.add_argument("--store", action="store_true", help="리포트를 DB(report·report_content·content_domain)에 적재합니다")
     parser.add_argument("--publish-pdf", action=argparse.BooleanOptionalAction,
                         help="PDF를 S3에 올리고 DB에 키를 저장합니다. --store와 함께 사용합니다.")
+    parser.add_argument("--keep-days", type=int, default=KEEP_DAYS,
+                        help=f"DB 적재가 끝난 지난 날짜 폴더를 며칠 남길지(기본 {KEEP_DAYS}일)")
     args = parser.parse_args(argv)
     load_dotenv(ENV_FILE)
 
@@ -499,13 +540,23 @@ def main(argv=None):
     if not args.no_analysis and args.workers < 1:
         parser.error("--workers는 1 이상이어야 합니다.")
 
+    if args.keep_days < 1:
+        parser.error("--keep-days는 1 이상이어야 합니다.")
+
     folder = args.output_root / args.report_date.isoformat()
     folder.mkdir(parents=True, exist_ok=True)
 
     def _run():
         with (folder / ".run.lock").open("a") as lock:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            return run_day(args, folder)
+            code = run_day(args, folder)
+
+        removed = remove_old_reports(args.output_root, args.report_date, args.keep_days)
+
+        if removed:
+            print(f"지난 리포트 폴더 {len(removed)}개 정리: {removed[0]} ~ {removed[-1]}")
+
+        return code
 
     return run_daily_report_batch(
         args.report_date.isoformat(),
