@@ -3,12 +3,14 @@ package com.safesiren.backend.auth.service;
 import com.safesiren.backend.auth.dto.LoginRequest;
 import com.safesiren.backend.global.exception.BusinessException;
 import com.safesiren.backend.global.exception.ErrorCode;
+import com.safesiren.backend.global.s3.S3UrlService;
 import com.safesiren.backend.global.security.JwtProvider;
 import com.safesiren.backend.user.entity.User;
 import com.safesiren.backend.user.entity.UserStatus;
 import com.safesiren.backend.user.repository.UserRepository;
 import io.jsonwebtoken.Claims;
 import io.jsonwebtoken.JwtException;
+import java.util.Locale;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -26,6 +28,7 @@ public class AuthService {
     private final PasswordEncoder passwordEncoder;
     private final JwtProvider jwtProvider;
     private final RefreshTokenStore refreshTokenStore;
+    private final S3UrlService s3UrlService;
 
     /** 발급한 Access/Refresh 토큰 한 쌍 */
     public record TokenPair(String accessToken, String refreshToken) {
@@ -45,7 +48,9 @@ public class AuthService {
      */
     @Transactional // lastLoginAt 반영 + LAZY team 조회
     public LoginResult login(LoginRequest req) {
-        User user = userRepository.findByEmailAndDeletedAtIsNull(req.email()) // 탈퇴 계정 제외
+        // 이메일은 대소문자를 구분하지 않음: 앞뒤 공백을 지우고 소문자로 맞춰 찾는다 (DB 에는 소문자로만 저장됨)
+        String email = req.email().trim().toLowerCase(Locale.ROOT);
+        User user = userRepository.findByEmailAndDeletedAtIsNull(email) // 탈퇴 계정 제외
                 .orElseThrow(() -> new BusinessException(ErrorCode.AUTH_LOGIN_FAILED));
 
         if (!passwordEncoder.matches(req.password(), user.getPasswordHash())) {
@@ -68,6 +73,7 @@ public class AuthService {
                 user.getName(),
                 user.getEmail(),
                 user.getRole().name(),
+                s3UrlService.presignGet(user.getImageKey()), // 사진 키 → 10분 주소 (없으면 null). AUTH-04 와 같음
                 domain == null ? null : domain.getCode(),
                 domain == null ? null : domain.getName(),
                 team == null ? null : team.getId(),

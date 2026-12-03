@@ -1,6 +1,7 @@
 package com.safesiren.backend.auth.controller;
 
 import static org.hamcrest.Matchers.containsString;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.verify;
@@ -10,6 +11,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 
+import com.safesiren.backend.auth.dto.LoginResponse;
 import com.safesiren.backend.auth.dto.TokenResponse;
 import com.safesiren.backend.auth.service.AuthService;
 import com.safesiren.backend.global.config.SecurityConfig;
@@ -119,5 +121,20 @@ class AuthControllerTest {
                 .andExpect(status().isUnsupportedMediaType())
                 .andExpect(jsonPath("$.error.code").value("COMMON_VALIDATION"));
     }
-    
+
+    /** AUTH-01: 로그인 응답 user 에 profileImageUrl 키가 있음 (사진 없으면 null 로라도 내려감 → 프론트가 /users/me 를 다시 안 부름) */
+    @Test
+    void 로그인_응답_user_에_profileImageUrl_키가_있음() throws Exception {
+        var user = new LoginResponse.UserSummary(7L, "테스트", "a@test.com", "USER", null, "M5", "분야", 1L, "팀");
+        given(authService.login(any())).willReturn(
+                new AuthService.LoginResult(new LoginResponse("access", 1800, user), "refresh"));
+
+        mockMvc.perform(post("/api/auth/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"email\":\"a@test.com\",\"password\":\"pw\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.user.profileImageUrl").hasJsonPath())
+                .andExpect(jsonPath("$.data.user.profileImageUrl").isEmpty());
+    }
+
 }

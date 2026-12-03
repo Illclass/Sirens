@@ -16,6 +16,7 @@ import com.safesiren.backend.auth.dto.LoginRequest;
 import com.safesiren.backend.auth.service.RefreshTokenStore.RotateResult;
 import com.safesiren.backend.global.exception.BusinessException;
 import com.safesiren.backend.global.exception.ErrorCode;
+import com.safesiren.backend.global.s3.S3UrlService;
 import com.safesiren.backend.global.security.JwtProvider;
 import com.safesiren.backend.user.entity.User;
 import com.safesiren.backend.user.entity.UserStatus;
@@ -49,6 +50,9 @@ class AuthServiceTest {
 
     @Mock
     private RefreshTokenStore refreshTokenStore;
+    
+    @Mock
+    private S3UrlService s3UrlService;
 
     @InjectMocks
     private AuthService authService;
@@ -70,6 +74,54 @@ class AuthServiceTest {
         verify(refreshTokenStore).save(eq(7L), eq(sid.getValue()), eq("refresh"), anyLong()); // 토큰과 같은 세션 칸
         assertThat(sid.getValue()).isNotBlank();
         assertThat(result.refreshToken()).isEqualTo("refresh");
+    }
+
+    @Test
+    void 이메일_앞뒤_공백과_대문자는_소문자로_맞춰서_찾음() {
+        User user = activeUser();
+        ReflectionTestUtils.setField(user, "id", 7L);
+        given(userRepository.findByEmailAndDeletedAtIsNull("a@test.com")).willReturn(Optional.of(user));
+        given(passwordEncoder.matches("pw", "hash")).willReturn(true);
+
+        authService.login(new LoginRequest(" A@Test.COM ", "pw"));
+
+        verify(userRepository).findByEmailAndDeletedAtIsNull("a@test.com");
+    }
+
+    @Test
+    void 비밀번호는_대소문자를_그대로_비교함() {
+        given(userRepository.findByEmailAndDeletedAtIsNull("a@test.com")).willReturn(Optional.of(activeUser()));
+        given(passwordEncoder.matches("PW", "hash")).willReturn(false); // 저장된 건 "pw"
+
+        assertThatThrownBy(() -> authService.login(new LoginRequest("a@test.com", "PW")))
+                .isInstanceOf(BusinessException.class)
+                .extracting("errorCode").isEqualTo(ErrorCode.AUTH_LOGIN_FAILED);
+    }
+
+    @Test
+    void 로그인_응답에_프로필_사진_주소가_들어감() {
+        User user = activeUser();
+        ReflectionTestUtils.setField(user, "id", 7L);
+        ReflectionTestUtils.setField(user, "imageKey", "profile/7.png");
+        given(userRepository.findByEmailAndDeletedAtIsNull("a@test.com")).willReturn(Optional.of(user));
+        given(passwordEncoder.matches("pw", "hash")).willReturn(true);
+        given(s3UrlService.presignGet("profile/7.png")).willReturn("https://s3/profile/7.png?sig");
+
+        var result = authService.login(new LoginRequest("a@test.com", "pw"));
+
+        assertThat(result.body().user().profileImageUrl()).isEqualTo("https://s3/profile/7.png?sig");
+    }
+
+    @Test
+    void 사진이_없으면_프로필_사진_주소는_null() {
+        User user = activeUser();
+        ReflectionTestUtils.setField(user, "id", 7L);
+        given(userRepository.findByEmailAndDeletedAtIsNull("a@test.com")).willReturn(Optional.of(user));
+        given(passwordEncoder.matches("pw", "hash")).willReturn(true);
+
+        var result = authService.login(new LoginRequest("a@test.com", "pw"));
+
+        assertThat(result.body().user().profileImageUrl()).isNull(); // presignGet(null) → null
     }
 
     // ===== 재발급 (AUTH-02) =====
