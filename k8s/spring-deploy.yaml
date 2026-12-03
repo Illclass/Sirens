@@ -51,7 +51,7 @@ spec:
             - name: SPRING_PROFILES_ACTIVE
               value: "prod"
             - name: JPA_DDL_AUTO
-              value: "update"
+              value: "none"
             - name: JPA_FORMAT_SQL
               value: "false"
             - name: MAIL_BATCH_ENABLED
