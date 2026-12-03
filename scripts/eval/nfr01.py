@@ -39,6 +39,7 @@ SAMPLE_SEED = "nfr01"
 OCR_FIELDS = ("업종", "재해유형", "사고일시", "배포일시")
 TEXT_FIELDS = ("사고내용", "예방대책")
 ELEMENTS = ("일시", "장소", "작업", "경위", "피해")
+CONTENT_ELEMENTS = ELEMENTS[1:]
 MEASURE_MARKS = ("있음", "틀림", "누락", "추가")
 LAW_BASES = ("source_citation", "related_work")
 TARGETS = {
@@ -308,16 +309,19 @@ def score_ocr(folder):
         result["fields"][name] = ratio(hit, len(filled))
         result["wrong"] += [{"siren_id": key, "field": name, "gold": gold[key][f"정답_{name}"], "system": pred[key][name]}
                             for key in filled if norm(gold[key][f"정답_{name}"]) != norm(pred[key][name])]
-    # 사고 내용: 카드마다 5요소의 판정(맞음·틀림·누락)을 모아 '맞음' 비율을 셉니다.
-    marks = [norm(row[f"판정_{name}"]) for row in gold.values() for name in ELEMENTS if norm(row[f"판정_{name}"])]
-    result["fields"]["사고내용"] = ratio(marks.count("맞음"), len(marks))
+    # 사고 내용: 장소·작업·경위·피해가 모두 '맞음'인 사이렌 비율(사고 일시는 위에서 따로 채점).
+    judged = [row for row in gold.values() if all(norm(row[f"판정_{name}"]) for name in CONTENT_ELEMENTS)]
+    result["fields"]["사고내용"] = ratio(
+        sum(all(norm(row[f"판정_{name}"]) == "맞음" for name in CONTENT_ELEMENTS) for row in judged), len(judged))
     result["elements"] = {name: ratio(sum(norm(row[f"판정_{name}"]) == "맞음" for row in gold.values()),
                                       sum(bool(norm(row[f"판정_{name}"])) for row in gold.values())) for name in ELEMENTS}
     result["wrong"] += [{"siren_id": key, "field": name, "judgement": norm(row[f"판정_{name}"]), "memo": row["메모"]}
                         for key, row in gold.items() for name in ELEMENTS if norm(row[f"판정_{name}"]) not in ("", "맞음")]
-    # 예방대책: 정답 항목(있음+틀림+누락) 중 시스템에 있는 항목 비율. 정답에 없는 시스템 항목(추가)은 따로 셉니다.
+    # 예방대책: 정답 항목이 빠짐없이(틀림·누락 0) 들어 있는 사이렌 비율. 정답에 없는 시스템 항목(추가)은 따로 셉니다.
+    measured = [row for row in gold.values() if norm(row["예방대책_있음"])]
+    result["fields"]["예방대책"] = ratio(
+        sum(not int(row["예방대책_틀림"] or 0) and not int(row["예방대책_누락"] or 0) for row in measured), len(measured))
     counts = {mark: sum(int(row[f"예방대책_{mark}"] or 0) for row in gold.values()) for mark in MEASURE_MARKS}
-    result["fields"]["예방대책"] = ratio(counts["있음"], counts["있음"] + counts["틀림"] + counts["누락"])
     result["measures"] = counts
     result["wrong"] += [{"siren_id": key, "field": "예방대책", "missing": int(row["예방대책_누락"] or 0),
                          "incorrect": int(row["예방대책_틀림"] or 0), "memo": row["메모"]}
