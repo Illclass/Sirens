@@ -27,6 +27,15 @@ if (typeof document !== "undefined") {
   );
 }
 
+// 약관 화면의 "돌아가기": 정책 주소를 지우고 그 전 화면(로그인 전이면 로그인)으로 돌아간다
+if (typeof document !== "undefined") {
+  document.addEventListener("click", (e) => {
+    if (!(e.target instanceof Element) || !e.target.closest("[data-policy-back]")) return;
+    history.replaceState(null, "", location.pathname + location.search);
+    window.dispatchEvent(new HashChangeEvent("hashchange"));
+  });
+}
+
 // 메일 한 건을 여는 주소: #inbox/메일번호(notificationId). 메일의 "보기" 버튼이 이 주소로 받은 소식을 연다.
 const INBOX_MAIL = /^#inbox\/(\d+)$/;
 export function inboxIdFromHash() {

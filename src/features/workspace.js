@@ -48,7 +48,7 @@ function configureWorkspaceScroll() {
     : new Lenis({
         ...scrollFeel,
         allowNestedScroll: true,
-        anchors: true,
+        // 화면 이동이 #news 같은 해시 주소라서, 켜 두면 없는 요소를 찾다가 경고만 남긴다
         prevent: (node) =>
           node.matches?.(
             "dialog, textarea, select, .synced-news .news-summary",

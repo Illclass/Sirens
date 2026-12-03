@@ -129,6 +129,7 @@ export async function ensureList(force = false) {
         items: raw.map((m) => (readIds.has(m.notificationId) ? { ...m, isRead: true } : m)),
         at: Date.now(),
         total: data.totalElements,
+        page: 1,
       },
       counts: { DAILY: data.countByType?.DAILY ?? 0, CUSTOM: data.countByType?.CUSTOM ?? 0 },
       unreadCount: Math.max(0, (data.unreadCount ?? 0) - stale),
@@ -136,6 +137,30 @@ export async function ensureList(force = false) {
   } catch (error) {
     if (mine !== token || seq !== listSeq) return;
     set({ list: { status: "error", items: cur.items, at: 0, code: error?.response?.status } });
+  }
+}
+
+// 목록이 LIST_SIZE건을 넘으면 다음 쪽을 이어서 붙인다("더 보기")
+export async function loadMoreList() {
+  const cur = snap.list;
+  if (demoMode || cur.status !== "ok" || cur.loadingMore) return;
+  if (!(cur.total > cur.items.length)) return;
+  const mine = token;
+  const next = (cur.page || 1) + 1;
+  set({ list: { ...cur, loadingMore: true, moreFailed: false } });
+  try {
+    const data = await fetchMails({ type: "ALL", page: next, size: LIST_SIZE });
+    if (mine !== token) return;
+    const have = new Set(snap.list.items.map((m) => m.notificationId));
+    const added = (data.items || [])
+      .filter((m) => !have.has(m.notificationId))
+      .map((m) => (readIds.has(m.notificationId) ? { ...m, isRead: true } : m));
+    // 서버가 새 메일 없이 빈 쪽을 주면 더 받을 게 없는 것이니 "더 보기"가 남지 않게 총수를 현재 개수로 맞춘다
+    const items = [...snap.list.items, ...added];
+    set({ list: { ...snap.list, items, page: next, loadingMore: false, ...(added.length ? {} : { total: items.length }) } });
+  } catch {
+    if (mine !== token) return;
+    set({ list: { ...snap.list, loadingMore: false, moreFailed: true } });
   }
 }
 

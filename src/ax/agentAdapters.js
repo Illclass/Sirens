@@ -132,7 +132,13 @@ export function toStatsReports(overview, accidentType) {
   const all = d.overall.quarterly || [];
   // 통계 기준 연도(basis.year)가 발행 연도와 다르면(연초 발행) 기준 연도를 쓴다.
   const statsYear = Number(basis.year) || year;
-  const previous = [1, 2, 3, 4].map(q => firstFatalities(all, statsYear - 1, q)).filter(Number.isFinite);
+  // 분기가 중간에 비면 값이 앞으로 당겨져 X축이 밀리므로, 올해와 같은 방식으로 1분기부터 이어지는 값만 쓴다.
+  const previous = [];
+  for (let q = 1; q <= 4; q++) {
+    const v = firstFatalities(all, statsYear - 1, q);
+    if (!Number.isFinite(v)) break;
+    previous.push(v);
+  }
   const current = [];
   for (let q = 1; q <= 4; q++) {
     const v = firstFatalities(all, statsYear, q);
@@ -141,7 +147,9 @@ export function toStatsReports(overview, accidentType) {
   }
   const f = d.overall.forecast?.this_year;
   // 연간 전망에서 누적을 뺀 값은 남은 분기 합계라, 4분기만 남은 3분기 실적 시점에서만 4분기 전망으로 쓴다.
-  const forecast = current.length === 3 && f && Number.isFinite(f.low) && Number.isFinite(f.high) && Number.isFinite(f.year_to_date) ? { low: f.low - f.year_to_date, high: f.high - f.year_to_date } : null;
+  let forecast = current.length === 3 && f && Number.isFinite(f.low) && Number.isFinite(f.high) && Number.isFinite(f.year_to_date) ? { low: f.low - f.year_to_date, high: f.high - f.year_to_date } : null;
+  // 남은 분기 전망이 뒤집히거나 음수면(low > high) 차트가 깨지므로 그리지 않는다
+  if (forecast && !(forecast.low >= 0 && forecast.high >= forecast.low)) forecast = null;
   const items = Object.entries(INDUSTRY).filter(([key]) => key !== "other").flatMap(([key, industry]) => (d.accident_types?.[key] || []).map(t => ({ label: `${industry} ${t.name}`, value: t.year_to_date?.change })))
     .filter(item => Number.isFinite(item.value) && item.value !== 0)
     .sort((a, b) => Math.abs(b.value) - Math.abs(a.value)).slice(0, 4);

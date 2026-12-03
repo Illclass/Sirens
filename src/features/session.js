@@ -380,7 +380,7 @@ export function policyMarkup() {
   const items = (privacy ? POLICY_PRIVACY : POLICY_TERMS)
     .map(([title, body], i) => `<details class="policy-item"${i === 0 ? " open" : ""}><summary>${title}</summary><div class="policy-body">${body}</div></details>`)
     .join("");
-  return `<article class="policy-page"><h1>${privacy ? "개인정보처리방침" : "이용약관"}</h1><p class="policy-date">시행일 2026년 12월 9일</p>${items}</article>`;
+  return `<article class="policy-page"><button type="button" class="policy-back" data-policy-back>← 돌아가기</button><h1>${privacy ? "개인정보처리방침" : "이용약관"}</h1><p class="policy-date">시행일 2026년 12월 9일</p>${items}</article>`;
 }
 const partners = ["협력업체 A", "협력업체 B"];
 function prepareInformation(id) {

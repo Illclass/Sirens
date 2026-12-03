@@ -257,8 +257,6 @@ function Sidebar({ user, active, policy }) {
         ● 안전보건 정보 통합 시스템
         <br />
         실제 소식 기반 담당자 자동 라우팅
-        <br />
-        <b>DEMO · 실시간 동기화 아님</b>
       </div>
     </aside>
   );

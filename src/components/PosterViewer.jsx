@@ -60,7 +60,16 @@ export default function PosterViewer() {
     return () => app.removeEventListener("click", open);
   }, []);
   useEffect(() => {
-    if (poster) dialog.current.showModal();
+    // 이미 열려 있으면 다시 열지 않는다(showModal 중복 호출은 오류를 낸다)
+    if (poster && dialog.current && !dialog.current.open) dialog.current.showModal();
+  }, [poster]);
+  // 창 크기가 바뀌면 화면에 맞는 크기를 다시 계산한다
+  const [, setViewport] = useState(0);
+  useEffect(() => {
+    if (!poster) return undefined;
+    const onResize = () => setViewport((n) => n + 1);
+    window.addEventListener("resize", onResize);
+    return () => window.removeEventListener("resize", onResize);
   }, [poster]);
   if (!poster) return null;
   // 이미지를 불러오지 못했을 때는 확대·축소를 하지 않는다
@@ -100,6 +109,12 @@ export default function PosterViewer() {
       id="siren-original-dialog"
       aria-label={poster.title + " 원본"}
       onClose={() => setPoster(null)}
+      onClick={(e) => {
+        // 어두운 배경을 누르면 닫는다(안쪽 여백은 좌표로 구분)
+        const r = e.currentTarget.getBoundingClientRect();
+        const inside = e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom;
+        if (!inside) dialog.current?.close();
+      }}
       onKeyDown={(e) => {
         if (e.key === "+" || e.key === "=") change(zoom + ZOOM_STEP);
         if (e.key === "-") change(zoom - ZOOM_STEP);
