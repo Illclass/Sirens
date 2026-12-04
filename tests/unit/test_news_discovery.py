@@ -83,6 +83,50 @@ class AccidentDiscoveryTests(unittest.TestCase):
 
         self.assertEqual(extract(event(evidence=body), article).accident_date, DAY)
 
+    def test_province_may_be_named_elsewhere_in_the_article_or_as_jeonnam_gwangju(self):
+        # 근거 대목이 광역 이름을 빼거나 '전남광주'로 쓰고 '여수산단'처럼 시군구에 산단을 붙여도 받는다.
+        cases = (
+            ("2일 오후 3시쯤 전남광주 여수산단 낙포부두 석탄 사업장에서 청소하던 작업자가 석탄에 깔려 숨졌다.",
+             "여수산단 사일로 사고", "전남", "여수", "깔림·뒤집힘", date(2026, 12, 2)),
+            ("전날 오전 7시40분께 광명시 소하동 아파트 신축 현장에서 작업자가 4m 아래로 추락해 숨졌다.",
+             "경기 광명 공사현장 추락사", "경기", "광명", "떨어짐", date(2026, 11, 27)),
+        )
+        for evidence, title, province, city, kind, day in cases:
+            with self.subTest(city=city):
+                article = {"title": title, "body_text": evidence,
+                           "published_at": datetime(day.year, day.month, day.day + 1, 9, tzinfo=SEOUL)}
+                candidate = event(accident_date=day, province=province, municipality=city, kind=kind,
+                                  evidence=evidence, locality=None)
+                client = MagicMock()
+                client.chat.completions.parse.return_value = SimpleNamespace(choices=[SimpleNamespace(
+                    message=SimpleNamespace(parsed=DiscoveryResult(article_scope="single_accident", accident=candidate)))])
+                found = extract_accident(article, client=client, since=day, until=day)
+                self.assertIsNotNone(found)
+                self.assertEqual(found.municipality, city)
+
+    def test_province_missing_from_the_whole_article_or_a_different_city_is_still_rejected(self):
+        evidence = "24일 오전 모현읍의 물류창고에서 하역하던 노동자가 지게차에 치여 숨졌다. 용인 경찰이 조사 중이다."
+        article = {**ARTICLE, "body_text": evidence}
+
+        self.assertIsNone(extract(event(evidence=evidence), article))  # 제목·본문 어디에도 '경기'가 없다
+        self.assertIsNone(extract(event(evidence=BODY, municipality="평택")))
+        self.assertIsNone(extract(event(evidence=BODY, province="해외")))
+
+    def test_accident_type_named_only_in_the_title_is_accepted(self):
+        body = "3일 오전 전남 영암군 서호면 공사 현장에서 화물차의 전선 묶음이 굴러떨어져 작업하던 70대 노동자가 숨졌다."
+        day = date(2026, 12, 3)
+        candidate = event(accident_date=day, province="전남", municipality="영암군", kind="맞음",
+                          evidence=body, locality="서호면")
+
+        for title, accepted in (("영암 공사 현장서 전선묶음에 맞은 70대 숨져", True), ("영암 공사 현장 사망사고", False)):
+            with self.subTest(title=title):
+                article = {"title": title, "body_text": body, "published_at": datetime(2026, 12, 3, 12, tzinfo=SEOUL)}
+                client = MagicMock()
+                client.chat.completions.parse.return_value = SimpleNamespace(choices=[SimpleNamespace(
+                    message=SimpleNamespace(parsed=DiscoveryResult(article_scope="single_accident", accident=candidate)))])
+                found = extract_accident(article, client=client, since=day, until=day)
+                self.assertEqual(found is not None, accepted)
+
 
 @patch.dict("os.environ", {"DATABASE_URL": "postgresql://example.test/db"})
 @patch("app.db.news.standalone.load_dotenv")
