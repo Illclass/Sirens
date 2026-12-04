@@ -112,6 +112,31 @@ class AccidentDiscoveryTests(unittest.TestCase):
         self.assertIsNone(extract(event(evidence=BODY, municipality="평택")))
         self.assertIsNone(extract(event(evidence=BODY, province="해외")))
 
+    def test_province_named_only_outside_the_evidence_in_the_body_is_accepted(self):
+        evidence = "전날 오전 7시40분께 광명시 소하동 아파트 신축 현장에서 작업자가 4m 아래로 추락해 숨졌다."
+        day = date(2026, 11, 27)
+        article = {"title": "아파트 공사현장 추락사", "body_text": f"{evidence} 경기 지역 소방당국이 경위를 조사하고 있다.",
+                   "published_at": datetime(2026, 11, 28, 9, tzinfo=SEOUL)}
+        candidate = event(accident_date=day, municipality="광명", kind="떨어짐", evidence=evidence, locality=None)
+        client = MagicMock()
+        client.chat.completions.parse.return_value = SimpleNamespace(choices=[SimpleNamespace(
+            message=SimpleNamespace(parsed=DiscoveryResult(article_scope="single_accident", accident=candidate)))])
+
+        self.assertIsNotNone(extract_accident(article, client=client, since=day, until=day))
+
+    def test_city_followed_directly_by_a_particle_is_still_rejected(self):
+        # '여수산단의'처럼 산단 뒤에 조사가 바로 붙으면 시군구 표기로 보지 않는다(이번에 넓힌 범위 밖).
+        evidence = "2일 오후 3시쯤 전남광주 여수산단의 석탄 사업장에서 청소하던 작업자가 석탄에 깔려 숨졌다."
+        day = date(2026, 12, 2)
+        article = {"title": "산단 사일로 사고", "body_text": evidence, "published_at": datetime(2026, 12, 3, 9, tzinfo=SEOUL)}
+        candidate = event(accident_date=day, province="전남", municipality="여수", kind="깔림·뒤집힘",
+                          evidence=evidence, locality=None)
+        client = MagicMock()
+        client.chat.completions.parse.return_value = SimpleNamespace(choices=[SimpleNamespace(
+            message=SimpleNamespace(parsed=DiscoveryResult(article_scope="single_accident", accident=candidate)))])
+
+        self.assertIsNone(extract_accident(article, client=client, since=day, until=day))
+
     def test_accident_type_named_only_in_the_title_is_accepted(self):
         body = "3일 오전 전남 영암군 서호면 공사 현장에서 화물차의 전선 묶음이 굴러떨어져 작업하던 70대 노동자가 숨졌다."
         day = date(2026, 12, 3)

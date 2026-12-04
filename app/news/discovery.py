@@ -119,12 +119,11 @@ def location_in_evidence(event, text, context=""):
         return True
 
     # 기사는 광역 이름을 근거 대목에서 빼거나("광명 아파트") '전남광주'처럼 쓰고, 시군구에 '산단'을 붙여 쓰기도 한다.
-    # 그래서 시군구는 근거 대목에서, 광역 이름은 제목·본문(context) 어디에서든 확인한다.
+    # 그래서 시군구는 근거 대목에서, 광역 이름은 제목·본문(context) 어디에서든 확인한다('전남광주'는 '전남'을 포함한다).
     city = municipality_name(event.municipality)
-    provinces = PROVINCES.get(event.province, ()) + (("전남광주",) if event.province == "전남" else ())
     city_named = (any(f"{city}{suffix}" in compact(text) for suffix in "시군구")
-                  or re.search(rf"{re.escape(city)}(?:시|군|구|국가산단|산단|산업단지)?(?![가-힣])", text))
-    return bool(city_named) and any(alias in compact(context) for alias in provinces)
+                  or re.search(rf"{re.escape(city)}(?:국가산단|산단|산업단지)?(?![가-힣])", text))
+    return bool(city_named) and any(alias in compact(context) for alias in PROVINCES.get(event.province, ()))
 
 
 def strict_location_in_evidence(event, text):
