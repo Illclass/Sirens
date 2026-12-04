@@ -14,6 +14,7 @@ import com.safesiren.backend.global.config.SecurityConfig;
 import com.safesiren.backend.global.exception.BusinessException;
 import com.safesiren.backend.global.exception.ErrorCode;
 import com.safesiren.backend.global.security.JwtProvider;
+import com.safesiren.backend.global.security.AccessTokenChecker;
 import java.time.OffsetDateTime;
 import java.util.List;
 import org.junit.jupiter.api.Test;
@@ -34,6 +35,7 @@ class ContentRelatedControllerTest {
     @MockBean private ContentService contentService; // ContentController 가 함께 필요로 함
     @MockBean private ContentRelatedService contentRelatedService;
     @MockBean private JwtProvider jwtProvider;
+    @MockBean private AccessTokenChecker accessTokenChecker; // JwtAuthenticationFilter 가 필요로 함
 
     @Test
     void 토큰이_없으면_401() throws Exception {

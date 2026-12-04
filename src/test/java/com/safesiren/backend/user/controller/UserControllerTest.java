@@ -9,6 +9,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.safesiren.backend.global.config.SecurityConfig;
 import com.safesiren.backend.global.security.JwtProvider;
+import com.safesiren.backend.global.security.AccessTokenChecker;
 import com.safesiren.backend.user.dto.MyInfoResponse;
 import com.safesiren.backend.user.service.UserService;
 import java.util.List;
@@ -34,6 +35,7 @@ class UserControllerTest {
     @Autowired private MockMvc mockMvc;
     @MockBean private UserService userService;
     @MockBean private JwtProvider jwtProvider; // JwtAuthenticationFilter 가 필요로 함
+    @MockBean private AccessTokenChecker accessTokenChecker; // JwtAuthenticationFilter 가 필요로 함
 
     @Test
     void 토큰이_없으면_401() throws Exception {
