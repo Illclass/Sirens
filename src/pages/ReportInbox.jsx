@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { canSend, state } from "../features/session.js";
 import { inboxIdFromHash } from "../features/router.js";
 import { ensureDetail, ensureList, freshPdfUrl, loadMoreList, mailKind, useMailStore } from "../features/inboxReports.js";
@@ -44,16 +44,23 @@ const hasBodyText = (view) =>
 // 다 뜰 때까지 숨겨서 흰 카드만 보이게 하고, load가 안 와도 3초 뒤에는 보여 준다.
 function PdfFrame({ src }) {
   const [ready, setReady] = useState(false);
+  const loadTimer = useRef(null);
   useEffect(() => {
     const fallback = setTimeout(() => setReady(true), 3000);
-    return () => clearTimeout(fallback);
+    return () => {
+      clearTimeout(fallback);
+      clearTimeout(loadTimer.current);
+    };
   }, []);
   return (
     <iframe
       className="report-pdf"
       title="리포트 PDF"
       src={src}
-      onLoad={() => setTimeout(() => setReady(true), 250)}
+      onLoad={() => {
+        clearTimeout(loadTimer.current);
+        loadTimer.current = setTimeout(() => setReady(true), 250);
+      }}
       style={{ display: "block", width: "100%", height: "88vh", border: 0, visibility: ready ? "visible" : "hidden" }}
     />
   );
