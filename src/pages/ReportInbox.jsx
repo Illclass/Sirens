@@ -15,6 +15,23 @@ const chips = [
 const line = "1px solid #d9dfe8";
 const dotted = (iso) => String(iso || "").slice(0, 10).replaceAll("-", ".");
 
+// 목록은 한 쪽에 10건씩 보여 주고, 아래 번호로 쪽을 옮긴다(오른쪽 리포트 영역 높이와 비슷하다).
+const PAGE_SIZE = 10;
+const pagerBtn = (active, disabled) => ({
+  font: "inherit",
+  fontSize: 13,
+  fontWeight: 650,
+  minWidth: 32,
+  height: 32,
+  padding: "0 8px",
+  borderRadius: 6,
+  cursor: disabled ? "not-allowed" : "pointer",
+  opacity: disabled ? 0.4 : 1,
+  border: "1px solid " + (active ? "var(--sir-deep)" : "var(--sir-line)"),
+  background: active ? "var(--sir-deep)" : "#fff",
+  color: active ? "#fff" : "var(--sir-ink)",
+});
+
 // 서버는 발송에 성공한 메일만 준다. 실제 발송된 리포트만 목록으로 만든다.
 function buildRows(items) {
   return items.map((m) => ({
@@ -43,6 +60,7 @@ function Notice({ title, children, action }) {
 export default function ReportInbox() {
   const store = useMailStore();
   const [filter, setFilter] = useState("all");
+  const [page, setPage] = useState(1);
   const [pdfMsg, setPdfMsg] = useState("");
   // 홈·마이페이지에서 특정 메일을 눌러 들어오면 그 메일을 먼저 연다.
   // 주소(#inbox/번호)로 들어와도 그 메일을 연다.
@@ -62,10 +80,20 @@ export default function ReportInbox() {
   const { list, counts } = store;
   const rows = buildRows(list.items);
   const visible = rows.filter((r) => filter === "all" || r.kind === filter);
+  const pageCount = Math.max(1, Math.ceil(visible.length / PAGE_SIZE));
+  const curPage = Math.min(page, pageCount);
+  const pageRows = visible.slice((curPage - 1) * PAGE_SIZE, curPage * PAGE_SIZE);
+  const firstNo = Math.max(1, Math.min(curPage - 2, pageCount - 4));
+  const pageNumbers = Array.from({ length: Math.min(5, pageCount) }, (_, i) => firstNo + i);
   // 링크로 받은 메일 번호가 목록(최근 100건)에 없거나 목록이 아직 오기 전이어도, 엉뚱한 최신 메일을 열지 않고 그 번호를 직접 조회한다
   const selected =
     visible.find((r) => r.id === selectedId) ||
     (selectedId != null && !rows.some((r) => r.id === selectedId) ? { id: selectedId, kind: "daily", isRead: true } : visible[0]);
+  // 칩을 바꾸거나 목록이 도착하면, 열려 있는 메일이 있는 쪽으로 이동한다(목록에 없으면 1쪽)
+  useEffect(() => {
+    const at = visible.findIndex((r) => r.id === selected?.id);
+    setPage(at >= 0 ? Math.floor(at / PAGE_SIZE) + 1 : 1);
+  }, [filter, selected?.id, list.status]);
   const detail = selected ? store.details[selected.id] : null;
   // 화면에 열려 있는 메일은 서버에서 읽음 처리된다(MAIL-02).
   useEffect(() => {
@@ -187,7 +215,7 @@ export default function ReportInbox() {
               <p style={{ margin: 0, padding: "18px 12px", color: "#535f73" }}>받은 소식이 없습니다.</p>
             )}
             <ul style={{ listStyle: "none", margin: 0, padding: 0 }}>
-              {visible.map((item) => {
+              {pageRows.map((item) => {
                 const active = item.id === selected?.id;
                 return (
                   <li key={item.id} style={{ borderTop: line }}>
@@ -223,7 +251,22 @@ export default function ReportInbox() {
                 );
               })}
             </ul>
-            {list.status === "ok" && list.total > list.items.length && (
+            {list.status === "ok" && pageCount > 1 && (
+              <nav aria-label="받은 소식 쪽 이동" style={{ display: "flex", justifyContent: "center", alignItems: "center", gap: 4, padding: "14px 8px 6px", borderTop: line }}>
+                <button type="button" aria-label="이전 쪽" disabled={curPage === 1} onClick={() => setPage(curPage - 1)} style={pagerBtn(false, curPage === 1)}>
+                  ‹
+                </button>
+                {pageNumbers.map((n) => (
+                  <button key={n} type="button" aria-label={`${n}쪽`} aria-current={n === curPage ? "page" : undefined} onClick={() => setPage(n)} style={pagerBtn(n === curPage, false)}>
+                    {n}
+                  </button>
+                ))}
+                <button type="button" aria-label="다음 쪽" disabled={curPage === pageCount} onClick={() => setPage(curPage + 1)} style={pagerBtn(false, curPage === pageCount)}>
+                  ›
+                </button>
+              </nav>
+            )}
+            {list.status === "ok" && curPage === pageCount && list.total > list.items.length && (
               <div style={{ padding: "12px", textAlign: "center" }}>
                 {list.moreFailed && <p role="alert" style={{ margin: "0 0 8px", color: "#b42318", fontSize: 13 }}>더 불러오지 못했습니다.</p>}
                 <button type="button" className="button" disabled={list.loadingMore} onClick={loadMoreList}>

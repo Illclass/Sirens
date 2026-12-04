@@ -105,16 +105,22 @@ function toView(d) {
 }
 
 function toPeriods(list) {
-  return (Array.isArray(list) ? list : [])
-    .map((p) => ({
-      year: String(p?.year ?? ""),
-      quarters: (Array.isArray(p?.quarters) ? p.quarters : [])
-        .map(Number)
-        .filter((q) => q >= 1 && q <= 4)
-        .sort((a, b) => a - b),
-    }))
-    .filter((p) => p.year && p.quarters.length)
-    .sort((a, b) => Number(b.year) - Number(a.year));
+  // 같은 연도가 여러 번 오거나 같은 분기가 겹쳐 와도 연도·분기마다 한 번만 보여 준다
+  const byYear = new Map();
+  for (const p of Array.isArray(list) ? list : []) {
+    const year = String(p?.year ?? "");
+    if (!year) continue;
+    const set = byYear.get(year) || new Set();
+    for (const q of Array.isArray(p?.quarters) ? p.quarters : []) {
+      const n = Number(q);
+      if (n >= 1 && n <= 4) set.add(n);
+    }
+    byYear.set(year, set);
+  }
+  return [...byYear]
+    .map(([year, set]) => ({ year, quarters: [...set].sort((x, y) => x - y) }))
+    .filter((p) => p.quarters.length)
+    .sort((x, y) => Number(y.year) - Number(x.year));
 }
 
 async function load(key) {
