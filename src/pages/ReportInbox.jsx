@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { canSend, state } from "../features/session.js";
 import { inboxIdFromHash } from "../features/router.js";
 import { ensureDetail, ensureList, freshPdfUrl, loadMoreList, mailKind, useMailStore } from "../features/inboxReports.js";
@@ -46,6 +46,37 @@ function buildRows(items) {
 // 본문 텍스트(종합 분석·분석 항목 등)가 하나라도 있는지. 없으면 PDF로 보여 준다.
 const hasBodyText = (view) =>
   !!(view && (view.headline || view.lead || view.sections?.length || view.otherSections?.length));
+
+// PDF 뷰어는 열릴 때마다 검은 배경·툴바가 잠깐 보였다가 사라진다.
+// 다 뜰 때까지 숨겨서 흰 카드만 보이게 하고, load가 안 와도 3초 뒤에는 보여 준다.
+function PdfFrame({ src: nextSrc, fresh }) {
+  // 저장 버튼으로 서명 주소가 새로 받아져도 보고 있던 PDF를 다시 불러오지 않게 처음 주소를 그대로 쓴다(메일이 바뀌면 key로 새로 그린다)
+  // 다만 처음 주소가 이미 만료된 캐시였으면 새로 받은 주소로 한 번 바꾼다
+  const [shown, setShown] = useState({ src: nextSrc, fresh });
+  if (!shown.fresh && nextSrc !== shown.src) setShown({ src: nextSrc, fresh: true });
+  const src = shown.src;
+  const [ready, setReady] = useState(false);
+  const loadTimer = useRef(null);
+  useEffect(() => {
+    const fallback = setTimeout(() => setReady(true), 3000);
+    return () => {
+      clearTimeout(fallback);
+      clearTimeout(loadTimer.current);
+    };
+  }, []);
+  return (
+    <iframe
+      className="report-pdf"
+      title="리포트 PDF"
+      src={src}
+      onLoad={() => {
+        clearTimeout(loadTimer.current);
+        loadTimer.current = setTimeout(() => setReady(true), 250);
+      }}
+      style={{ display: "block", width: "100%", height: "88vh", border: 0, visibility: ready ? "visible" : "hidden" }}
+    />
+  );
+}
 
 function Notice({ title, children, action }) {
   return (
@@ -111,6 +142,25 @@ export default function ReportInbox() {
   const pdfReady = detail?.status === "ok" && !!(detail.pdfDownloadUrl || detail.pdfUrl);
   const openPdf = async () => {
     setPdfMsg("");
+    // 서버가 저장용 주소(파일로 내려받는 주소)를 주면 새 창 없이 이 화면에서 바로 저장한다
+    if (detail?.pdfDownloadUrl) {
+      try {
+        const url = await freshPdfUrl(selected.id);
+        if (url && /^https?:\/\//i.test(url) && /response-content-disposition=attachment/i.test(url)) {
+          // 지금 탭을 이동시키지 않고 숨은 프레임으로 받는다(S3가 403·404를 내도 이 화면은 그대로 남는다)
+          const frame = document.createElement("iframe");
+          frame.style.display = "none";
+          frame.src = url;
+          document.body.append(frame);
+          setTimeout(() => frame.remove(), 60000);
+          return;
+        }
+      } catch {
+        setPdfMsg("PDF 주소를 새로 받지 못했어요. 네트워크를 확인하고 다시 시도해 주세요.");
+        return;
+      }
+      // 저장용 주소가 아니면(pdfUrl로 대체된 경우 등) 아래 새 창 열기로 넘어간다
+    }
     // 비동기 호출 뒤에는 팝업이 막힐 수 있어서 창을 먼저 열어 둔다
     const win = window.open("", "_blank");
     if (!win) {
@@ -143,8 +193,8 @@ export default function ReportInbox() {
               {selected && (
                 <button
                   type="button"
-                  title={pdfReady ? "PDF 열기" : "PDF 준비 중"}
-                  aria-label={pdfReady ? "열려 있는 리포트의 PDF 열기" : "PDF 준비 중"}
+                  title={pdfReady ? "PDF로 저장" : "PDF 준비 중"}
+                  aria-label={pdfReady ? "열려 있는 리포트를 PDF로 저장" : "PDF 준비 중"}
                   disabled={!pdfReady}
                   onClick={openPdf}
                   style={{
@@ -281,7 +331,12 @@ export default function ReportInbox() {
             <ReportView view={detail.view} />
           ) : (
             // 서버가 본문 텍스트 없이 PDF 주소만 주면 PDF를 화면 안에서 바로 보여 준다
-            <iframe title="리포트 PDF" src={detail.pdfUrl} style={{ display: "block", width: "100%", height: "78vh", border: 0 }} />
+            // 툴바·썸네일 칸을 닫고 페이지를 폭에 맞춘다(# 뒤 값은 서버로 가지 않아 서명 주소에 영향 없음). 저장은 목록 위 PDF 저장 버튼으로 한다
+            <PdfFrame
+              key={selected.id}
+              src={`${detail.pdfUrl}#toolbar=0&navpanes=0&view=FitH`}
+              fresh={Date.now() - detail.at < ((detail.pdfExpiresIn || 600) - 30) * 1000}
+            />
           ))}
           {!selected && list.status === "ok" && list.total > 0 && <Notice title="받은 소식이 없습니다">새 리포트가 발송되면 여기에서 볼 수 있어요.</Notice>}
           {detail?.status === "loading" && <Notice title="리포트를 불러오는 중입니다" />}
