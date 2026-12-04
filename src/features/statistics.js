@@ -1,5 +1,5 @@
 import { officialQuarters } from "../data/statistics.js";
-import { safe } from "./session.js";
+import { safe, state } from "./session.js";
 import { motionPreference, render } from "./workspace.js";
 import {
   getStats,
@@ -11,6 +11,15 @@ import {
 let periodKey = isServerStats() ? "" : "2026-3";
 let breakdown = "업종";
 let scaleGroup = "규모";
+// 연도·분기를 바꿀 때 새 응답이 올 때까지 직전 통계·날씨를 유지해 화면이 텅 비는 깜빡임을 막는다.
+let lastLoadedStats = null;
+let lastStatsOwner = "";
+if (typeof window !== "undefined") {
+  window.addEventListener("auth-expired", () => {
+    lastLoadedStats = null;
+    lastStatsOwner = "";
+  });
+}
 const quarterNumbers = (year) =>
   isServerStats()
     ? statsPeriods().find((p) => p.year === String(year))?.quarters || []
@@ -337,20 +346,39 @@ function statusPage(res) {
   // 기간을 아직 모르면 출처 링크도 만들지 않는다
   const source = year ? statsSource(year, q, `${year}년 1~${q * 3}월`) : "";
   return `<section class="official-stats sx-stats"><h1 class="visually-hidden">재해 통계</h1>
-  ${weatherSection(null)}${picker}
+  ${weatherSection(lastLoadedStats?.data?.weather || null)}${picker}
   <p class="sx-status" role="status">${message} ${retry}</p>
   ${source}
   </section>`;
 }
 function statisticsPage() {
+  const owner = String(state.demoUser?.id ?? "");
+  if (owner !== lastStatsOwner) {
+    lastStatsOwner = owner;
+    lastLoadedStats = null;
+  }
   let data;
+  let loading = false;
+  let dataKey = periodKey;
   if (isServerStats()) {
     const res = getStats(periodKey);
-    if (res.status !== "ready") return statusPage(res);
-    if (!periodKey) periodKey = res.key;
-    data = res.data;
-  } else data = officialQuarters[periodKey];
-  const [year, q] = periodKey.split("-");
+    if (res.status === "ready") {
+      if (!periodKey) periodKey = res.key;
+      dataKey = res.key || periodKey;
+      data = res.data;
+      lastLoadedStats = { key: dataKey, data };
+    } else if (res.status === "loading" && lastLoadedStats) {
+      loading = true;
+      dataKey = lastLoadedStats.key;
+      data = lastLoadedStats.data;
+    } else {
+      return statusPage(res);
+    }
+  } else {
+    data = officialQuarters[periodKey];
+  }
+  const [year, q] = (periodKey || dataKey).split("-");
+  const [dataYear, dataQ] = (dataKey || periodKey).split("-");
   const [count, prev, deaths, prevDeaths] = data.total;
   const sorted = (rows) => [...rows].sort((a, b) => b[1] - a[1]);
   const none = ["-", 0, 0];
@@ -358,7 +386,7 @@ function statisticsPage() {
   const rise =
     [...data["유형"]].sort((a, b) => b[1] - b[2] - (a[1] - a[2]))[0] || none;
   const values = sorted(data[breakdown === "규모" ? scaleGroup : breakdown]);
-  const label = `${year}년 1~${q * 3}월`;
+  const label = `${dataYear}년 1~${dataQ * 3}월`;
   // 서버 모드는 통계 응답의 AI 분석(ai.flow, ai.notable) 문장을 그대로 보여 주고, 없으면 숫자로 만든 기존 문장을 쓴다.
   const ai = isServerStats() ? data.ai : null;
   const aiBody = ai
@@ -367,7 +395,7 @@ function statisticsPage() {
   return `<section class="official-stats sx-stats"><h1 class="visually-hidden">재해 통계</h1>
   ${weatherSection(data.weather)}
   ${periodBar(year, q)}
-  <div class="sx-main">
+  <div class="sx-main"${loading ? ' aria-busy="true" style="opacity:0.6;transition:opacity 120ms ease"' : ""}>
   <div class="sx-left">
   <section class="sx-ai"><h2 class="sx-gtitle">${ai ? `<span aria-hidden="true">✦</span> AI 요약` : "요약"}</h2>
   <h3 class="sx-ai-lead">${rise[1] > rise[2] ? `사망사고는 ${count < prev ? "줄었지만" : count > prev ? "늘었고" : "전년과 같았고"},<br> ${safe(rise[0])} 사고는 늘었습니다.` : `발생 건수가 가장 많은 사고 유형은 ${safe(type[0])}입니다.`}</h3>
@@ -379,7 +407,7 @@ function statisticsPage() {
   ${breakdown === "규모" ? periodPicker("scale", "집계 기준", Object.keys(scaleLabels), scaleGroup) : ""}
   ${breakdown === "지역" ? `<div class="sx-region">${regionalMap(values, label)}<div class="sx-region-list">${distributionCharts(values)}</div></div>` : distributionCharts(values)}</section>
   </div>
-  ${statsSource(year, q, label)}
+  ${statsSource(dataYear, dataQ, label)}
   </section>`;
 }
 function closePeriodMenus(except) {

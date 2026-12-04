@@ -6,7 +6,7 @@ import { MonthOverview } from "./MonthOverview";
 import { setMobileNewsDetail, state } from "../features/session";
 import { setCurrentNewsPage, setPinnedArticle, setShowArticleAnalysis } from "../features/news";
 import { render } from "../features/workspace";
-import { collectedFor, dateLabel, kindLabel, kindOrder, monthCollected, monthLabel, monthRetrying, monthStatus, selectedDay, viewMonth } from "./monthData";
+import { calendarStatus, collectedFor, dateLabel, dayRetrying, dayStatus, daySummary, isCalendarReady, isDayReady, kindLabel, kindOrder, monthCollected, monthLabel, selectedDay, viewMonth } from "./monthData";
 import { periodRange, setPeriod } from "../features/period";
 
 // 홈의 소식(뉴스·법령·고용노동부)을 누르면 아카이빙에서 그 소식을 연다.
@@ -103,10 +103,11 @@ export function IssueBody() {
     content.current?.removeAttribute("data-date-changing");
   }
   useLayoutEffect(() => cancelDateFade, []);
-  function changeDate(apply, sameDay) {
+  function changeDate(apply, sameDay, targetDay) {
     cancelDateFade();
     if (!apply) return;
-    if (sameDay || !document.startViewTransition || matchMedia("(prefers-reduced-motion: reduce)").matches) {
+    const ready = targetDay !== undefined && isCalendarReady() && isDayReady(targetDay);
+    if (sameDay || !ready || !document.startViewTransition || matchMedia("(prefers-reduced-motion: reduce)").matches) {
       apply();
       return;
     }
@@ -127,17 +128,23 @@ export function IssueBody() {
   const [selectedKind, setSelectedKind] = useState(null);
   const day = selectedDay();
   const collected = collectedFor(day);
-  const status = monthStatus();
+  const calState = calendarStatus();
+  const dayState = dayStatus(day);
+  const summary = daySummary(day);
   const editionKey = dateLabel(day);
   const [skeletonDate, setSkeletonDate] = useState(null);
   useLayoutEffect(() => {
-    if (status === "loading") setSkeletonDate(editionKey);
-    else if (status === "error" || matchMedia("(prefers-reduced-motion: reduce)").matches) setSkeletonDate(null);
-  }, [editionKey, status]);
+    if (dayState === "loading") setSkeletonDate(editionKey);
+    else if (dayState === "error" || matchMedia("(prefers-reduced-motion: reduce)").matches) setSkeletonDate(null);
+    else setSkeletonDate((prev) => (prev === editionKey ? prev : null));
+  }, [editionKey, dayState]);
   const sectors = kindOrder.map((kind) => {
     const articles = collected.filter((a) => a.kind === kind);
-    return { kind, articles, count: articles.length };
+    const count = dayState === "ok" ? articles.length : (summary?.byKind[kind] ?? 0);
+    return { kind, articles, count };
   });
+  const dayTotal = dayState === "ok" ? collected.length : (summary ? summary.total : null);
+  const donutTotal = sectors.reduce((sum, g) => sum + g.count, 0);
   function goToKind(kind) {
     const heading = document.getElementById("daily-kind-" + kind);
     if (!heading) return;
@@ -150,7 +157,7 @@ export function IssueBody() {
   const date = new Intl.DateTimeFormat("ko-KR", {
     month: "long", day: "numeric", weekday: "long",
   }).format(new Date(year, month - 1, day));
-  const monthTotal = status === "ok" ? monthCollected() : null;
+  const monthTotal = calState === "ok" ? monthCollected() : null;
   return (
     <section className="model-home" ref={content}>
       <section className="rank-collection">
@@ -158,11 +165,13 @@ export function IssueBody() {
           <div className="edition-spread">
           <header className="daily-edition">
             <time dateTime={dateLabel(day).replaceAll(".", "-")}>{date}</time>
-            <h1 id="daily-heading" tabIndex={-1}>데일리 수집 소식 {status === "ok" && <span>{collected.length}<small>건</small></span>}</h1>
-            {monthTotal !== null && <div className="edition-month-strip edition-header-total">
+            <h1 id="daily-heading" tabIndex={-1}>데일리 수집 소식 {dayTotal !== null ? <span>{dayTotal}<small>건</small></span> : <span className="edition-count-placeholder" aria-hidden="true">0<small>건</small></span>}</h1>
+            <div className="edition-month-strip edition-header-total" data-error={calState === "error" || undefined}>
               <span>{monthLabel()} 누적</span>
-              <span><b>{monthTotal}</b>건</span>
-            </div>}
+              {monthTotal !== null
+                ? <span><b>{monthTotal}</b>건</span>
+                : <span className="edition-count-placeholder" aria-hidden="true"><b>0</b>건</span>}
+            </div>
             <details className="daily-date-picker">
               <summary>날짜 변경</summary>
               <div className="home-calendar-rail"><HomeCalendar onDateChange={changeDate} onSelect={() => {
@@ -172,16 +181,18 @@ export function IssueBody() {
               }} /><MonthOverview showTotal={false} /></div>
             </details>
           </header>
-          <CollectionDonut sectors={sectors} total={collected.length} selectedKind={selectedKind} goToKind={goToKind} headingPrefix="daily-kind-" />
+          <CollectionDonut sectors={sectors} total={donutTotal} selectedKind={selectedKind} goToKind={goToKind} headingPrefix="daily-kind-" />
           <aside className="edition-calendar home-calendar-rail" aria-label="데일리 수집 날짜 선택"><HomeCalendar onDateChange={changeDate} /><MonthOverview showTotal={false} /></aside>
           </div>
-          <div className="edition-stories" data-revealing={status === "ok" && skeletonDate === editionKey || undefined}>
+          <div className="edition-stories" data-revealing={dayState === "ok" && skeletonDate === editionKey || undefined}>
           <header className="edition-list-head">
             <h2><time>{month}월 {day}일</time> 수집 목록</h2>
-            {status === "ok" && <div className="edition-month-strip">
+            <div className="edition-month-strip" data-error={calState === "error" || undefined}>
               <strong>{monthLabel()} 수집 현황</strong>
-              <span>누적 <b>{monthTotal}</b>건</span>
-            </div>}
+              {monthTotal !== null
+                ? <span>누적 <b>{monthTotal}</b>건</span>
+                : <span className="edition-count-placeholder" aria-hidden="true">누적 <b>0</b>건</span>}
+            </div>
             <button type="button" className="collection-all" data-content-go="news">
               <svg aria-hidden="true" width="16" height="16" viewBox="0 0 20 20" fill="none">
                 <g fill="currentColor">
@@ -194,18 +205,18 @@ export function IssueBody() {
               전체 목록 보기
             </button>
           </header>
-          {(status === "loading" || (status === "ok" && skeletonDate === editionKey)) &&
+          {(dayState === "loading" || (dayState === "ok" && skeletonDate === editionKey)) &&
             <div className="edition-placeholder" key={editionKey} aria-hidden="true"
               onAnimationEnd={event => { if (event.animationName === "edition-placeholder-out") setSkeletonDate(null); }}>
               <EditionSkeleton/>
             </div>}
-          {status === "loading" && <span role="status" className="sr-only">선택한 날짜의 소식을 불러오는 중입니다.</span>}
-          {status === "error" && (
+          {dayState === "loading" && <span role="status" className="sr-only">선택한 날짜의 소식을 불러오는 중입니다.</span>}
+          {dayState === "error" && (
             <p className="empty-note">
-              {monthRetrying() ? "소식을 불러오지 못했습니다. 잠시 뒤 다시 시도합니다." : "소식을 불러오지 못했습니다. 새로고침해 주세요."}
+              {dayRetrying(day) ? "소식을 불러오지 못했습니다. 잠시 뒤 다시 시도합니다." : "소식을 불러오지 못했습니다. 새로고침해 주세요."}
             </p>
           )}
-          {status === "ok" && sectors.map(group => <Category key={date + group.kind} group={group} selected={selectedKind === group.kind} />)}
+          {dayState === "ok" && sectors.map(group => <Category key={date + group.kind} group={group} selected={selectedKind === group.kind} />)}
           </div>
         </div>
       </section>

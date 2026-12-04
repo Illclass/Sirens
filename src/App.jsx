@@ -345,7 +345,7 @@ if (typeof document !== "undefined") {
     if (event.target instanceof HTMLImageElement && !event.target.closest("[data-content-grip]")) event.preventDefault();
   });
 }
-function App({ revision }) {
+function App() {
   const user = state.demoUser,
     view = state.page,
     mail = mailViews.some(([id]) => id === view);
@@ -387,7 +387,7 @@ function App({ revision }) {
           </div>
         </header>
         <div className="container" id="app">
-          <Fragment key={view === "ax" || view === "home" ? view : revision}>
+          <Fragment key={policy ? location.hash : user ? `${user.id}:${view}` : "login"}>
             {user && mail && !policy ? (
               <MailWorkspace view={view} content={content} />
             ) : (
