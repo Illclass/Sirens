@@ -26,7 +26,7 @@ python -B -m scripts.reports.run_daily --report-date 2026-11-27
 
 발행일 전날(KST)에 게시된 자료를 사용하므로 사이렌·고용노동부 수집 배치가 끝난 뒤 실행합니다. 배정된 사이렌과 독립 사고 기사, 법령·고시 개정 문서를 심층 분석합니다. 관련 법령을 조회할 때는 리포트 발행일 기준으로 시행 중인 버전과 조문을 사용합니다. 분야 배정은 아래 설정 파일의 규칙을 따릅니다. [routing.json](app/reports/routing.json)
 
-기본 출력 경로는 `data/reports/daily/<발행일>/`입니다.
+기본 출력 경로는 `data/reports/daily/<발행일>/`입니다. 실행이 끝나면 발행일보다 `--keep-days`일(기본 7일) 넘게 지난 날짜 폴더 중 DB 적재가 끝난 폴더를 지웁니다. 적재 전·보류·실패 폴더와 실행 중인 폴더는 남깁니다.
 
 | 파일 | 내용 |
 | --- | --- |
@@ -48,6 +48,7 @@ python -B -m scripts.reports.run_daily --report-date 2026-11-27
 | --- | --- |
 | KOSHA 사이렌 | `scripts.sirens.run` |
 | 기존 사이렌의 법령 연결 보완 | `scripts.sirens.link_laws --backfill` |
+| 기존 사이렌 조문 연결을 현재 방식으로 다시 만들기 | `scripts.sirens.link_laws --relink --limit 20`(시험, DB 변경 없음) / `--relink --apply` |
 | 독립 중대재해 뉴스 | `scripts.news.collect --save --days 3` |
 | 송치·기소·판결 뉴스 | `scripts.news.collect --save --verdicts --days 7 --max-pages 2` |
 | 고용노동부 수집 배치 전체 | `scripts.moel.run` |
@@ -102,7 +103,7 @@ python -B -m scripts.reports.run_daily --report-date 2026-11-27
 | `app/reports/home/` | 홈 AI 요약(`HOME_SUMMARY` 블록) |
 | `app/reports/agent/` | 에이전트 화면(`AGENT_CASES`·`AGENT_OVERVIEW`·`AGENT_WEATHER` 블록) |
 | `app/reports/routing.json` | 분야 배정 규칙 |
-| `scripts/` | 실행 명령(수집·리포트·에이전트 단독 실행) |
+| `scripts/` | 실행 명령(수집·리포트·에이전트 단독 실행·NFR-01 품질 평가) |
 | `app/*.py` | 공통: 프로젝트 경로(`paths`), 배치 로그(`logging_config`), OpenAI 모델·임베딩(`openai_models`, `embeddings`), 법령 색인 검증(`law_index`) |
 
 `evidence.py`가 두 곳에 있습니다. `app/reports/daily/evidence.py`는 리포트에 쓸 전날 자료를 모으고, `app/agents/evidence.py`는 에이전트가 도구로 찾은 근거와 호출 기록을 담습니다.
@@ -127,4 +128,11 @@ python -B -m tests
 
 ```bash
 RUN_ISOLATED_DB_TESTS=1 python -B -m unittest tests.integration.test_source_storage -v
+```
+
+AI 결과 품질(NFR-01)은 평가 스크립트로 확인합니다. `prepare`가 DB를 읽기만 해서 정답 세트 양식과 시스템 출력을 만들고, 정답 세트를 채운 뒤 `score`로 채점합니다.
+
+```bash
+python -B -m scripts.eval.nfr01 prepare --out data/eval/nfr01
+python -B -m scripts.eval.nfr01 score --dir data/eval/nfr01
 ```
