@@ -22,7 +22,9 @@ function advanceScroll(time) {
   scrollFrame = requestAnimationFrame(advanceScroll);
 }
 function connectArticleScroll() {
-  const wrapper = document.querySelector(".synced-news .news-summary");
+  // 모바일 폭에서는 본문 영역 안쪽 스크롤 없이 페이지 전체가 스크롤된다
+  const narrow = window.matchMedia("(max-width: 820px)").matches;
+  const wrapper = narrow ? null : document.querySelector(".synced-news .news-summary");
   if (
     articleScroll &&
     articleScroll.options.wrapper === wrapper &&

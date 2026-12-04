@@ -580,7 +580,9 @@ body
 #app .my-title {margin-bottom:var(--workspace-panel-gap)}
 #root #app:has(.inbox-list) .mail-tabs {padding-inline:0;margin-bottom:var(--workspace-panel-gap)}
 @media(max-width:820px) {
-  #root #app .synced-news {display:flex;flex-direction:column;height:calc(100dvh - 185px);min-height:0;overflow:visible}
+  #root #app .synced-news {display:flex;flex-direction:column;height:auto;max-height:none;min-height:0;overflow:visible}
+  #root #app .synced-news.news-reading .news-workspace-body {max-height:none;overflow:visible}
+  #root #app .synced-news.news-reading .news-summary {max-height:none;overflow:visible}
   #root #app .synced-news .news-workspace-body {flex:0 1 auto;height:auto;max-height:max(180px,calc(100dvh - 355px));min-height:0;overflow:auto}
   #root #app .synced-news .news-workspace-bar {flex:none;row-gap:var(--workspace-row-gap)}
   #root #app .synced-news .news-source-filter {display:flex;flex-wrap:wrap;column-gap:14px;row-gap:0;max-width:100%}
