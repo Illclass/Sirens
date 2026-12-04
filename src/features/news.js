@@ -131,7 +131,7 @@ function relatedNewsItem(i, { trial = false } = {}) {
 }
 
 function verdictTitleItem({ title, sourceUrl }) {
-  const label = safe(trialOf(title) ? withoutTrialPrefix(title) : title);
+  const label = safe(title); // 배지가 없는 자리라 "[1심 판결문]" 표기를 남겨 심급을 구분한다
   const url = httpUrl(sourceUrl);
   const text = url
     ? `<a href="${safe(url)}" target="_blank" rel="noopener noreferrer" style="text-decoration: underline">${label}</a>`
