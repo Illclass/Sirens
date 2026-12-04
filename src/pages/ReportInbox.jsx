@@ -2,7 +2,6 @@ import { useEffect, useState } from "react";
 import { canSend, state } from "../features/session.js";
 import { inboxIdFromHash } from "../features/router.js";
 import { ensureDetail, ensureList, freshPdfUrl, loadMoreList, mailKind, useMailStore } from "../features/inboxReports.js";
-import { todayKey } from "../features/period.js";
 import ReportView from "./ReportView";
 
 // 받은 소식: 내가 받은 정기 리포트 메일(MAIL-01 목록, MAIL-02 상세).
@@ -16,24 +15,15 @@ const chips = [
 const line = "1px solid #d9dfe8";
 const dotted = (iso) => String(iso || "").slice(0, 10).replaceAll("-", ".");
 
-// 서버는 발송에 성공한 메일만 준다. 오늘 데일리는 있는데 내 담당이 없으면 "수정 중" 줄을 끼운다(지난 날짜는 끼우지 않는다).
-// (담당 분야가 없는 계정은 내 담당 메일 자체가 없으므로 제외)
-function buildRows(items, withMine) {
-  const today = todayKey();
-  const mineDates = new Set(items.filter((m) => m.reportType === "CUSTOM").map((m) => m.reportDate));
-  return items.flatMap((m) => {
-    const row = {
-      id: m.notificationId,
-      kind: mailKind(m),
-      date: m.reportDate,
-      title: m.subject,
-      isRead: m.isRead,
-    };
-    if (row.kind === "daily" && withMine && m.reportDate === today && !mineDates.has(m.reportDate)) {
-      return [row, { id: "wip-" + m.reportDate, kind: "wip", date: m.reportDate, title: "내 담당 리포트 수정 중", isRead: true }];
-    }
-    return [row];
-  });
+// 서버는 발송에 성공한 메일만 준다. 실제 발송된 리포트만 목록으로 만든다.
+function buildRows(items) {
+  return items.map((m) => ({
+    id: m.notificationId,
+    kind: mailKind(m),
+    date: m.reportDate,
+    title: m.subject,
+    isRead: m.isRead,
+  }));
 }
 
 // 본문 텍스트(종합 분석·분석 항목 등)가 하나라도 있는지. 없으면 PDF로 보여 준다.
@@ -67,25 +57,24 @@ export default function ReportInbox() {
   useEffect(() => {
     ensureList(true);
   }, []);
-  const person = state.demoUser?.person || "";
   // 기획담당자(admin)는 담당 분야가 없어서 daily만 받는다.
   const admin = canSend();
   const { list, counts } = store;
-  const rows = buildRows(list.items, !admin && Boolean(person));
-  const visible = rows.filter((r) => filter === "all" || r.kind === filter || (filter === "mine" && r.kind === "wip"));
+  const rows = buildRows(list.items);
+  const visible = rows.filter((r) => filter === "all" || r.kind === filter);
   // 링크로 받은 메일 번호가 목록(최근 100건)에 없거나 목록이 아직 오기 전이어도, 엉뚱한 최신 메일을 열지 않고 그 번호를 직접 조회한다
   const selected =
     visible.find((r) => r.id === selectedId) ||
     (selectedId != null && !rows.some((r) => r.id === selectedId) ? { id: selectedId, kind: "daily", isRead: true } : visible[0]);
-  const detail = selected && selected.kind !== "wip" ? store.details[selected.id] : null;
+  const detail = selected ? store.details[selected.id] : null;
   // 화면에 열려 있는 메일은 서버에서 읽음 처리된다(MAIL-02).
   useEffect(() => {
     setPdfMsg("");
-    if (selected && selected.kind !== "wip") ensureDetail(selected.id);
+    if (selected) ensureDetail(selected.id);
   }, [selected?.id]);
   // 열려 있는 메일의 주소를 #inbox/번호로 맞춘다(새로고침·링크 복사에 쓰인다). 기록은 쌓지 않는다.
   useEffect(() => {
-    if (!selected || selected.kind === "wip") return;
+    if (!selected) return;
     const want = "#inbox/" + selected.id;
     if (location.hash !== want) history.replaceState(null, "", location.pathname + location.search + want);
   }, [selected?.id]);
@@ -123,7 +112,7 @@ export default function ReportInbox() {
             <header style={{ display: "flex", alignItems: "baseline", gap: 8, padding: "0 12px" }}>
               <h2 style={{ margin: 0, fontSize: 20 }}>받은 소식</h2>
               <span style={{ color: "#535f73", fontSize: 13 }}>{total.all}건</span>
-              {selected && selected.kind !== "wip" && (
+              {selected && (
                 <button
                   type="button"
                   title={pdfReady ? "PDF 열기" : "PDF 준비 중"}
@@ -245,11 +234,6 @@ export default function ReportInbox() {
           </section>
         </div>
         <div className="report-paper">
-          {selected?.kind === "wip" && (
-            <Notice title="리포트 수정 중">
-              {person} 담당 리포트는 아직 구성 중입니다. {dotted(selected.date)}
-            </Notice>
-          )}
           {detail?.status === "ok" && (hasBodyText(detail.view) || !detail.pdfUrl ? (
             <ReportView view={detail.view} />
           ) : (
@@ -258,7 +242,7 @@ export default function ReportInbox() {
           ))}
           {!selected && list.status === "ok" && list.total > 0 && <Notice title="받은 소식이 없습니다">새 리포트가 발송되면 여기에서 볼 수 있어요.</Notice>}
           {detail?.status === "loading" && <Notice title="리포트를 불러오는 중입니다" />}
-          {selected && selected.kind !== "wip" && !detail && <Notice title="리포트를 불러오는 중입니다" />}
+          {selected && !detail && <Notice title="리포트를 불러오는 중입니다" />}
           {detail?.status === "error" && (
             <Notice
               title={detail.code === 404 ? "열 수 없는 메일입니다" : "리포트를 불러오지 못했습니다"}
