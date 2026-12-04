@@ -242,12 +242,32 @@ const dayList = (day) => {
   return entryFor(dayLists, key, () => fetchDay(key), { items: [] });
 };
 
+// 서버 모드에서 달력 집계·선택일 소식 목록의 로딩 상태 분리: "loading" | "ok" | "error" (데모는 항상 "ok")
+export const calendarStatus = () => (isServerNews() ? calendar().status : "ok");
+export const dayStatus = (day = activeReportDay) => (isServerNews() ? dayList(day).status : "ok");
+export const dayRetrying = (day = activeReportDay) => (dayList(day).failures || 0) < MAX_FAILURES;
+
+// 네트워크 요청을 새로 띄우지 않고 캐시 준비 여부만 확인한다(View Transition 분기용)
+export const isCalendarReady = () => !isServerNews() || calendars.get(monthKey())?.status === "ok";
+export const isDayReady = (day) => !isServerNews() || dayLists.get(dateKey(day))?.status === "ok";
+
+// 달력 캐시가 준비돼 있으면 그날의 총 건수·유형별 건수를 즉시 반환한다(일별 목록 로딩 중 상단 요약·도넛 유지용)
+export const daySummary = (day) => {
+  if (!isServerNews()) return null;
+  const loaded = calendar();
+  if (loaded.status !== "ok") return null;
+  const info = loaded.days.get(dateKey(day));
+  const byKind = {};
+  for (const kind of kindOrder) {
+    byKind[kind] = Number(info?.countByType?.[TYPE_BY_KIND[kind]]) || 0;
+  }
+  return { total: info ? Number(info.total) || 0 : 0, byKind };
+};
+
 // 서버 모드에서 선택한 날의 소식을 불러오는 상태: "loading" | "ok" | "error" (데모는 항상 "ok")
 export const monthStatus = () => {
-  if (!isServerNews()) return "ok";
-  // 달력(누적·날짜 활성)이나 그날 목록 중 하나라도 실패하면 안내한다
-  const a = calendar().status;
-  const b = dayList(activeReportDay).status;
+  const a = calendarStatus();
+  const b = dayStatus();
   return a === "error" || b === "error" ? "error" : a === "loading" || b === "loading" ? "loading" : "ok";
 };
 // 실패했지만 자동으로 다시 시도하는 중인지(3번 연속 실패하면 멈춘다)
@@ -283,7 +303,8 @@ export const monthDays = () => {
     const t = today();
     const lastDay = isCurrentMonth(v) ? t.day : v.year * 12 + v.month < t.year * 12 + t.month ? daysIn(v.year, v.month) : 0;
     const loaded = calendar();
-    if (!lastDay || loaded.status !== "ok") return [];
+    if (!lastDay) return [];
+    if (loaded.status !== "ok") return Array(lastDay).fill(null);
     // 소식이 없는 날은 서버가 주지 않으므로 0건으로 채운다
     return Array.from({ length: lastDay }, (_, i) => loaded.days.get(dateKey(i + 1))?.total || 0);
   }
