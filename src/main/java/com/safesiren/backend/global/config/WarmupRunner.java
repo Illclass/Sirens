@@ -35,7 +35,7 @@ public class WarmupRunner implements ApplicationRunner {
             passwordEncoder.matches("warmup", hash);
 
             // 4. JWT 서명/파싱 워밍업
-            String token = jwtProvider.createAccessToken(0L, "USER");
+            String token = jwtProvider.createAccessToken(0L, "USER", "warmup");
             jwtProvider.parse(token);
 
             log.info("Warmup completed in {}ms", System.currentTimeMillis() - start);

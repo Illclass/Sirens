@@ -23,6 +23,7 @@ import com.safesiren.backend.global.exception.BusinessException;
 import com.safesiren.backend.global.exception.ErrorCode;
 import com.safesiren.backend.global.exception.ErrorResponse;
 import com.safesiren.backend.global.security.JwtProvider;
+import com.safesiren.backend.global.security.AccessTokenChecker;
 import java.time.LocalDate;
 import java.time.YearMonth;
 import java.util.List;
@@ -62,6 +63,8 @@ class ContentControllerTest {
 
     @MockBean
     private JwtProvider jwtProvider; // JwtAuthenticationFilter 가 필요로 해서 가짜로 등록
+    
+    @MockBean private AccessTokenChecker accessTokenChecker; // JwtAuthenticationFilter 가 필요로 함
 
     @Test
     void 토큰이_없으면_401() throws Exception {

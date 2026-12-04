@@ -20,7 +20,7 @@ class ReportMailTemplateTest {
     private ReportMailTarget target(Long notificationId, String summary) {
         return new ReportMailTarget(
                 notificationId, "user@sirens.example", 10L, ReportType.DAILY,
-                LocalDate.of(2026, 11, 26), null, null, "11월 26일 전체 리포트", summary, null);
+                LocalDate.of(2026, 11, 26), null, null, "11월 26일 전체 리포트", summary, null, 0);
     }
 
     @Test
