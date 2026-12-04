@@ -38,14 +38,19 @@ public class AuthController {
                 .body(ApiResponse.of(result.body()));
     }
 
-    /** AUTH-02 토큰 재발급: 쿠키의 Refresh 토큰으로 새 Access + 새 Refresh 발급 */
+    /**
+     * AUTH-02 토큰 재발급: 쿠키의 Refresh 토큰으로 새 Access + 새 Refresh 발급
+     * 다른 탭이 방금 교체한 경우(refreshToken 이 null)는 쿠키를 건드리지 않는다 (그 탭이 이미 새 쿠키를 받음)
+     */
     @PostMapping("/refresh")
     public ResponseEntity<ApiResponse<TokenResponse>> refresh(
             @CookieValue(name = REFRESH_COOKIE, required = false) String refreshToken) {
         var result = authService.refresh(refreshToken);
-        return ResponseEntity.ok()
-                .header(HttpHeaders.SET_COOKIE, refreshCookie(result.refreshToken()).toString())
-                .body(ApiResponse.of(result.body()));
+        var response = ResponseEntity.ok();
+        if (result.refreshToken() != null) {
+            response.header(HttpHeaders.SET_COOKIE, refreshCookie(result.refreshToken()).toString());
+        }
+        return response.body(ApiResponse.of(result.body()));
     }
 
     /** Refresh 쿠키 (유효기간 = Refresh 토큰 유효기간 14일) */

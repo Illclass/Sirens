@@ -94,9 +94,17 @@ public class GlobalExceptionHandler {
         return ResponseEntity.badRequest().body(ErrorResponse.of(ErrorCode.COMMON_VALIDATION));
     }
 
-    /** 위에서 안 잡힌 모든 예외 → 500 (스택트레이스 로그) */
+    /**
+     * 위에서 안 잡힌 모든 예외 → 500 (스택트레이스 로그)
+     * 단, Spring 이 "요청이 잘못됐다"고 판단한 4xx 예외(415 Content-Type 오류, 406, 필수 헤더 누락 등)는
+     * 그 상태코드 그대로 COMMON_VALIDATION 으로 응답한다. (서버 잘못이 아니므로 500·error 로그 아님)
+     */
     @ExceptionHandler(Exception.class)
     public ResponseEntity<ErrorResponse> handleEtc(Exception e) {
+        if (e instanceof org.springframework.web.ErrorResponse spring && spring.getStatusCode().is4xxClientError()) {
+            log.warn("[COMMON_VALIDATION] {} {}", spring.getStatusCode().value(), e.getMessage());
+            return ResponseEntity.status(spring.getStatusCode()).body(ErrorResponse.of(ErrorCode.COMMON_VALIDATION));
+        }
         log.error("Unhandled exception", e);
         return ResponseEntity.internalServerError().body(ErrorResponse.of(ErrorCode.INTERNAL_SERVER_ERROR));
     }
