@@ -22,6 +22,7 @@ import org.mockito.Mock;
 import org.mockito.Spy;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.dao.QueryTimeoutException;
+import org.springframework.transaction.CannotCreateTransactionException;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.security.core.Authentication;
@@ -117,6 +118,20 @@ class JwtAuthenticationFilterTest {
         assertThat(response.getStatus()).isEqualTo(500);
         assertThat(response.getContentAsString()).contains("INTERNAL_SERVER_ERROR");
         verifyNoInteractions(chain); // 다음 단계로 넘기지 않음
+    }
+
+    @Test
+    void DB_연결_실패_트랜잭션_예외도_401_이_아니라_공통_형식의_500() throws Exception {
+        givenAccessToken("token", "7", "USER");
+        given(accessTokenChecker.currentRole(7L, "sid-a"))
+                .willThrow(new CannotCreateTransactionException("db down")); // DataAccessException 계열이 아님
+        MockHttpServletResponse response = new MockHttpServletResponse();
+
+        filter.doFilter(bearer("token"), response, chain);
+
+        assertThat(response.getStatus()).isEqualTo(500);
+        assertThat(response.getContentAsString()).contains("INTERNAL_SERVER_ERROR");
+        verifyNoInteractions(chain);
     }
 
     private MockHttpServletRequest bearer(String token) {

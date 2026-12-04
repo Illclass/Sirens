@@ -72,8 +72,8 @@ class MailSendServiceTest {
 
         verify(emailService, times(1)).sendHtmlWithAttachment(eq("user1@test.com"), any(), any(), any(), any());
         verify(emailService, never()).sendHtmlWithAttachment(eq("user2@test.com"), any(), any(), any(), any());
-        verify(notificationRepository).findById(1L); // 1번만 결과 기록
-        verify(notificationRepository, never()).findById(2L);
+        verify(notificationRepository).findByIdForUpdate(1L); // 1번만 결과 기록
+        verify(notificationRepository, never()).findByIdForUpdate(2L);
     }
 
     @Test
@@ -86,7 +86,7 @@ class MailSendServiceTest {
 
         verify(notificationRepository).skipInactiveRecipient(1L, 0);
         verifyNoInteractions(emailService);
-        verify(notificationRepository, never()).findById(any());
+        verify(notificationRepository, never()).findByIdForUpdate(any());
     }
 
     @Test
@@ -121,7 +121,7 @@ class MailSendServiceTest {
         givenBatch(1L);
         given(notificationRepository.claimForSend(1L, 0)).willReturn(1);
         Notification n = notification("SENDING", 0);
-        given(notificationRepository.findById(1L)).willReturn(Optional.of(n));
+        given(notificationRepository.findByIdForUpdate(1L)).willReturn(Optional.of(n));
 
         service.sendPendingReportMails();
 
@@ -135,7 +135,7 @@ class MailSendServiceTest {
         given(emailService.sendHtmlWithAttachment(anyString(), any(), any(), any(), any()))
                 .willReturn(EmailSendResult.fail("timeout", true)); // 이 배치는 실패했지만
         Notification n = notification("SENT", 1); // 다른 서버가 복구(+1)해서 이미 성공 기록
-        given(notificationRepository.findById(1L)).willReturn(Optional.of(n));
+        given(notificationRepository.findByIdForUpdate(1L)).willReturn(Optional.of(n));
 
         service.sendPendingReportMails();
 

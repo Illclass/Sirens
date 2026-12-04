@@ -1,6 +1,7 @@
 package com.safesiren.backend.notification.repository;
 
 import com.safesiren.backend.notification.entity.Notification;
+import jakarta.persistence.LockModeType;
 import java.time.Instant;
 import java.util.Collection;
 import java.util.List;
@@ -8,6 +9,7 @@ import java.util.Optional;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
@@ -213,6 +215,15 @@ public interface NotificationRepository extends JpaRepository<Notification, Long
                     """,
             nativeQuery = true)
     int skipInactiveRecipient(@Param("id") Long id, @Param("attemptCount") int attemptCount);
+
+    /**
+     * 배치 B ⑥: 발송 결과 기록용 조회 — 행을 잠가서 읽음 (SELECT … FOR UPDATE)
+     * 기록 트랜잭션이 끝날 때까지 다른 서버의 복구·기록이 이 행을 바꾸지 못하고 기다리므로,
+     * "아직 이 배치가 잡은 그대로인지" 확인한 뒤 저장하기까지 사이에 끼어들 수 없다.
+     */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select n from Notification n where n.id = :id")
+    Optional<Notification> findByIdForUpdate(@Param("id") Long id);
 
     /** 배치 B ④: 발송에 필요한 정보 (받는 사람 이메일 + 리포트 내용 + 분야 이름) */
     @Query("""

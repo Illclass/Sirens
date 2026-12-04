@@ -65,11 +65,21 @@ public class RefreshTokenStore {
             """, Long.class);
 
     /**
-     * 로그아웃: 보낸 토큰이 지금 기기의 최신 토큰일 때만 삭제 (확인과 삭제를 한 번에)
-     * 반환: 1=삭제함, 0=지금 기기의 토큰이 아님(다른 기기가 로그인했거나 이미 교체됨) → 건드리지 않음
+     * 로그아웃: 보낸 토큰이 지금 기기의 것이면 삭제 (확인과 삭제를 한 번에)
+     * - 지금 값과 같음 → 삭제
+     * - 같은 기기(sid 같음)이고 30초 안의 직전 토큰 → 삭제
+     *   (백그라운드 재발급이 T1→T2 로 바꾼 직후 T1 쿠키로 로그아웃해도 세션이 남지 않게. 재발급과 같은 기준)
+     * - 그 밖(다른 기기 로그인, 30초 지난 옛 토큰) → 건드리지 않음
+     * ARGV[1]="sid:보낸 토큰 해시", ARGV[2]=sid / 반환: 1=삭제함, 0=건드리지 않음
      */
     private static final RedisScript<Long> DELETE_IF_CURRENT_SCRIPT = new DefaultRedisScript<>("""
-            if redis.call('GET', KEYS[1]) == ARGV[1] then
+            local cur = redis.call('GET', KEYS[1])
+            if cur == ARGV[1] then
+              redis.call('DEL', KEYS[1], KEYS[2])
+              return 1
+            end
+            local prefix = ARGV[2] .. ':'
+            if cur and string.sub(cur, 1, #prefix) == prefix and redis.call('GET', KEYS[2]) == ARGV[1] then
               redis.call('DEL', KEYS[1], KEYS[2])
               return 1
             end
@@ -101,10 +111,10 @@ public class RefreshTokenStore {
         };
     }
 
-    /** 로그아웃: 보낸 토큰이 지금 기기의 최신 토큰이면 삭제 (확인과 삭제를 Redis 안에서 한 번에). 삭제했으면 true */
+    /** 로그아웃: 보낸 토큰이 지금 기기의 최신(또는 30초 안의 직전) 토큰이면 삭제 (Redis 안에서 한 번에). 삭제했으면 true */
     public boolean deleteIfCurrent(Long userId, String sessionId, String token) {
         Long result = redis.execute(DELETE_IF_CURRENT_SCRIPT,
-                List.of(key(userId), prevKey(userId)), value(sessionId, token));
+                List.of(key(userId), prevKey(userId)), value(sessionId, token), sessionId);
         return result != null && result == 1L;
     }
 

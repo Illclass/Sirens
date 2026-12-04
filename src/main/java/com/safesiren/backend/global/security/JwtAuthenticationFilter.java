@@ -19,6 +19,7 @@ import org.springframework.security.authentication.UsernamePasswordAuthenticatio
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Component;
+import org.springframework.transaction.TransactionException;
 import org.springframework.web.filter.OncePerRequestFilter;
 
 /**
@@ -69,9 +70,10 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
 
             } catch (JwtException | IllegalArgumentException ignored) {
                 // 만료/위조 토큰: 인증 없이 통과시킴 → 보호된 API 는 401 이 된다
-            } catch (DataAccessException e) {
+            } catch (DataAccessException | TransactionException e) {
                 // Redis·DB 장애: 401 로 보내면 프론트가 로그아웃시키므로, 공통 형식의 500 으로 응답하고 끝냄
-                // (필터는 컨트롤러 밖이라 GlobalExceptionHandler 가 못 잡음)
+                // (필터는 컨트롤러 밖이라 GlobalExceptionHandler 가 못 잡음. DB 연결 실패는 TransactionException 계열이라 함께 잡음.
+                //  놓치면 /error 로 넘어가 인증 없는 요청으로 처리돼 401 이 나감)
                 log.error("[AUTH] 계정 확인 중 Redis·DB 오류", e);
                 response.setStatus(ErrorCode.INTERNAL_SERVER_ERROR.getStatus().value());
                 response.setContentType("application/json;charset=UTF-8");

@@ -134,12 +134,12 @@ public class MailSendService {
 
     /**
      * 결과 기록 (트랜잭션 안: 엔티티 값을 바꾸면 끝날 때 자동 저장)
-     * 아직 이 배치가 잡은 그대로(SENDING + 같은 시도 횟수)일 때만 기록한다.
-     * 발송이 아주 오래 걸려 그사이 다른 서버가 복구·발송·기록(SENT 등)을 끝냈다면 그 기록을 덮어쓰지 않는다.
+     * 행을 잠가서 읽고, 아직 이 배치가 잡은 그대로(SENDING + 같은 시도 횟수)일 때만 기록한다.
+     * (잠금은 이 트랜잭션이 끝날 때 풀림 → 확인과 저장 사이에 다른 서버가 끼어들 수 없음)
      */
     private void record(ReportMailTarget target, EmailSendResult result) {
         Long notificationId = target.notificationId();
-        notificationRepository.findById(notificationId).ifPresent(notification -> {
+        notificationRepository.findByIdForUpdate(notificationId).ifPresent(notification -> { // 행 잠금
             if (!"SENDING".equals(notification.getEmailStatus())
                     || !Objects.equals(notification.getEmailAttemptCount(), target.attemptCount())) {
                 log.warn("[MAIL_BATCH] notificationId={} 다른 서버가 이미 처리해서 결과를 기록하지 않음 (상태 {})",
