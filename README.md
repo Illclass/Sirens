@@ -61,7 +61,10 @@ docker compose up -d postgres redis
 docker compose up -d --build
 ```
 
-- 로컬 PostgreSQL 컨테이너 최초 기동 시 [docker/init-db.sql](docker/init-db.sql)이 자동 실행되어 `pgvector` 확장, 28개 테이블·인덱스·트리거, 업무 분야 마스터(`M1`~`M7`), 로컬 테스트 계정 15개(`admin@test.com`, `adminm1~7@test.com`, `userm1~7@test.com` / 초기 비밀번호 `test`)를 초기화합니다.
+- 로컬 PostgreSQL 컨테이너 최초 기동 시 [docker/init-db.sql](docker/init-db.sql)이 자동 실행되어 `pgvector` 확장, 28개 테이블·인덱스·트리거, 업무 분야 마스터(`M1`~`M7`), 테스트 계정 8개를 초기화합니다.
+  - 기획담당자 `sirens+admin@example.com`(담당 분야 없음), 실무담당자 `sirens+m1@example.com` ~ `sirens+m7@example.com`(M1~M7)
+  - 팀 메일함 `sirens@example.com`의 `+` 별칭이라 정기 리포트 메일이 실제로 이 메일함 하나로 도착합니다. 비밀번호는 test 입니다.
+  - `init-db.sql`은 DB를 처음 만들 때만 실행되므로, 이미 있는 DB에는 계정을 별도 SQL로 추가해야 합니다.
 - 기존에 떠 있던 로컬 Redis 컨테이너에 `REDIS_PASSWORD`를 새로 설정하거나 변경한 경우 `docker compose up -d --force-recreate redis`로 컨테이너를 재생성하세요.
 
 ### 3) 테스트 실행
@@ -111,6 +114,7 @@ SPRING_PROFILES_ACTIVE=test ./gradlew test --no-daemon
 - **기획담당자 전용 (`ROLE_ADMIN`)**: `/api/admin/**`
 - **일반 인증 필수**: 그 외 모든 `/api/**` 요청 (`Authorization: Bearer <accessToken>`)
 - Refresh 토큰은 SHA-256 해시만 Redis에 저장하며, `HttpOnly; Secure; SameSite=Strict; Path=/api/auth` 쿠키로 전달됩니다. 한 계정당 단일 기기 세션을 유지하며 재발급 시 원자적 Lua 스크립트로 토큰을 회전합니다.
+- `JwtAuthenticationFilter`가 요청마다 현재 로그인된 기기(Redis `sid`)와 계정 상태·권한(DB)을 확인합니다. 다른 기기 로그인·로그아웃·정지·탈퇴 시 기존 Access 토큰이 즉시 401이 되고, 권한은 토큰이 아닌 DB 값을 사용합니다.
 
 ### 3) 엔드포인트 요약
 
@@ -155,6 +159,7 @@ SPRING_PROFILES_ACTIVE=test ./gradlew test --no-daemon
 2. **배치 B — 순차 발송 및 재시도 (`MailSendScheduler`)**
    - 1분 간격으로 대기(`PENDING`)·재시도(`RETRY`) 대상을 최대 50건씩 조회해 S3 PDF 준비 여부를 확인(최대 60분 대기)한 뒤 Gmail SMTP로 발송합니다.
    - 발송 실패 시 백오프 간격(`5분 → 15분 → 60분`, 최대 4회 시도)에 따라 자동 재시도하며, 파드 재시작 등으로 15분 이상 `SENDING` 상태에 머문 건은 자동으로 복구합니다.
+   - 보내기 직전에 한 통씩 상태·시도 횟수와 수신자 상태를 다시 확인해, 다른 파드가 복구해 간 메일은 건너뛰고(중복 발송 방지) 그사이 정지·탈퇴한 수신자는 발송하지 않습니다(`NONE`). 발송 결과는 행 잠금 후 기록합니다.
 
 ---
 

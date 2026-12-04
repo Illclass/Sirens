@@ -41,6 +41,8 @@
 --                                       scrap, user_widget, user_widget_domain (별표·홈 위젯 기능 삭제), sync_state (미사용)
 --                  - notification: content_id, dispatch_id 삭제, report_id NOT NULL, 알림 종류는 'REPORT' 하나
 --                  - 총 28개 테이블
+-- 2026-12-04 수정: 테스트 계정 교체 — 15개(@test.com) → 8개(기획담당자 1 + 실무담당자 M1~M7)
+--                  팀 메일함 sirens@example.com 의 + 별칭 주소로 바꿔 실제 메일 수신 확인 가능하게 함
 -- ============================================================================
 
 CREATE EXTENSION IF NOT EXISTS vector;
@@ -990,8 +992,10 @@ SET
     name = EXCLUDED.name,
     tasks_description = EXCLUDED.tasks_description;
 
--- 10-3. 테스트 계정 (ADMIN 8명 + USER 7명 = 총 15명, 공통 비밀번호: test)
---       BCrypt('test') = $2a$10$9gNK.nTkstLPj84at.54cOzkOdVqS5UrrwEk3DOm2YAi.mUStUswW
+-- 10-3. 테스트 계정 (기획담당자 1명 + 실무담당자 7명 = 총 8명)
+--       실제 메일 수신 확인용: 팀 메일함 sirens@example.com 의 + 별칭 주소 (모든 메일이 이 메일함 하나로 옴)
+--       비밀번호는 팀에만 공유 (아래 password_hash 는 그 비밀번호의 BCrypt 해시, 원문은 여기에 적지 않음)
+--       이메일은 반드시 소문자 (로그인은 입력을 소문자로 바꿔 찾음)
 WITH
     target_team AS (
         SELECT team_id
@@ -1014,41 +1018,25 @@ SELECT t.team_id, v.domain_code, v.email, '$2a$10$9gNK.nTkstLPj84at.54cOzkOdVqS5
 FROM target_team t
     CROSS JOIN (
         VALUES
-            -- 어드민 (담당 분야 없음 — 기획담당자 화면 확인용)
+            -- 기획담당자 (담당 분야 없음 → 데일리 리포트만 받음, 발송 현황 화면 사용)
             (
-                NULL, 'admin@test.com', '기획담당자', 'ADMIN'
+                NULL, 'sirens+admin@example.com', '기획담당자', 'ADMIN'
             ),
-            -- 어드민 (M1 ~ M7)
+            -- 실무담당자 (M1 ~ M7 → 데일리 리포트 + 자기 담당 분야 리포트)
             (
-                'M1', 'adminm1@test.com', '김도윤', 'ADMIN'
+                'M1', 'sirens+m1@example.com', '한지민', 'USER'
             ), (
-                'M2', 'adminm2@test.com', '이서연', 'ADMIN'
+                'M2', 'sirens+m2@example.com', '오현우', 'USER'
             ), (
-                'M3', 'adminm3@test.com', '박준호', 'ADMIN'
+                'M3', 'sirens+m3@example.com', '서유진', 'USER'
             ), (
-                'M4', 'adminm4@test.com', '최지우', 'ADMIN'
+                'M4', 'sirens+m4@example.com', '신태양', 'USER'
             ), (
-                'M5', 'adminm5@test.com', '정하준', 'ADMIN'
+                'M5', 'sirens+m5@example.com', '임수빈', 'USER'
             ), (
-                'M6', 'adminm6@test.com', '강민서', 'ADMIN'
+                'M6', 'sirens+m6@example.com', '조예준', 'USER'
             ), (
-                'M7', 'adminm7@test.com', '윤성현', 'ADMIN'
-            ),
-            -- 일반 사용자 (M1 ~ M7)
-            (
-                'M1', 'userm1@test.com', '한지민', 'USER'
-            ), (
-                'M2', 'userm2@test.com', '오현우', 'USER'
-            ), (
-                'M3', 'userm3@test.com', '서유진', 'USER'
-            ), (
-                'M4', 'userm4@test.com', '신태양', 'USER'
-            ), (
-                'M5', 'userm5@test.com', '임수빈', 'USER'
-            ), (
-                'M6', 'userm6@test.com', '조예준', 'USER'
-            ), (
-                'M7', 'userm7@test.com', '배다은', 'USER'
+                'M7', 'sirens+m7@example.com', '배다은', 'USER'
             )
     ) AS v (
         domain_code, email, name, role
