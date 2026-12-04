@@ -11,6 +11,7 @@ import com.safesiren.backend.global.config.SecurityConfig;
 import com.safesiren.backend.global.exception.BusinessException;
 import com.safesiren.backend.global.exception.ErrorCode;
 import com.safesiren.backend.global.security.JwtProvider;
+import com.safesiren.backend.global.security.AccessTokenChecker;
 import com.safesiren.backend.moel.dto.MoelNoticeDetailResponse;
 import com.safesiren.backend.moel.service.MoelNoticeService;
 import java.time.OffsetDateTime;
@@ -32,6 +33,7 @@ class MoelNoticeControllerTest {
     @Autowired private MockMvc mockMvc;
     @MockBean private MoelNoticeService moelNoticeService;
     @MockBean private JwtProvider jwtProvider;
+    @MockBean private AccessTokenChecker accessTokenChecker; // JwtAuthenticationFilter 가 필요로 함
 
     @Test
     void 토큰이_없으면_401() throws Exception {

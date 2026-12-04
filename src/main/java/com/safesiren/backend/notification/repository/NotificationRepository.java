@@ -1,6 +1,7 @@
 package com.safesiren.backend.notification.repository;
 
 import com.safesiren.backend.notification.entity.Notification;
+import jakarta.persistence.LockModeType;
 import java.time.Instant;
 import java.util.Collection;
 import java.util.List;
@@ -8,6 +9,7 @@ import java.util.Optional;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
@@ -165,10 +167,69 @@ public interface NotificationRepository extends JpaRepository<Notification, Long
             nativeQuery = true)
     int markSending(@Param("ids") Collection<Long> ids);
 
+    /**
+     * 배치 B ⑤: 보내기 직전 한 통씩 다시 확인하고 잠금 시각을 지금으로 갱신
+     * - 아직 SENDING 이고, 시도 횟수가 이 배치가 잡았을 때와 같고, 받는 사람이 ACTIVE·미탈퇴일 때만 1
+     * - 시도 횟수 비교: 다른 서버가 ①로 복구(시도 횟수 +1)한 뒤 ③으로 다시 SENDING 으로 잡았으면
+     *   상태는 같은 SENDING 이어도 횟수가 달라서 이 배치는 건너뜀 → 두 서버가 같은 메일을 보내지 않음
+     * - 잠금 시각을 갱신하므로, 배치가 오래 걸려도 이 메일은 ①의 "멈춘 메일"로 복구되지 않음
+     * @return 1 이면 보내도 됨, 0 이면 보내지 않음
+     */
+    @Modifying
+    @Query(
+            value = """
+                    update notification n
+                    set email_locked_at = now()
+                    where n.notification_id = :id
+                      and n.email_status = 'SENDING'
+                      and n.email_attempt_count = :attemptCount
+                      and exists (select 1 from users u
+                                  where u.user_id = n.user_id
+                                    and u.status = 'ACTIVE'
+                                    and u.deleted_at is null)
+                    """,
+            nativeQuery = true)
+    int claimForSend(@Param("id") Long id, @Param("attemptCount") int attemptCount);
+
+    /**
+     * 배치 B ⑤-1: 받는 사람이 그사이 정지·탈퇴했으면 보내지 않고 NONE 으로 바꿈
+     * (NONE 은 발송 현황 ADMIN-03 집계에서 빠지므로 "실패"로 잡히지 않음)
+     * (시도 횟수 조건: 다른 서버가 다시 잡은 메일은 건드리지 않음 — 그 서버가 알아서 처리)
+     * @return 1 이면 정지·탈퇴로 건너뜀, 0 이면 다른 서버가 복구해 간 메일
+     */
+    @Modifying
+    @Query(
+            value = """
+                    update notification n
+                    set email_status = 'NONE',
+                        email_locked_at = null,
+                        email_next_retry_at = null,
+                        email_last_error = '받는 사람이 정지·탈퇴해서 보내지 않음'
+                    where n.notification_id = :id
+                      and n.email_status = 'SENDING'
+                      and n.email_attempt_count = :attemptCount
+                      and not exists (select 1 from users u
+                                      where u.user_id = n.user_id
+                                        and u.status = 'ACTIVE'
+                                        and u.deleted_at is null)
+                    """,
+            nativeQuery = true)
+    int skipInactiveRecipient(@Param("id") Long id, @Param("attemptCount") int attemptCount);
+
+    /**
+     * 배치 B ⑥: 발송 결과 기록용 조회 — 행을 잠가서 읽음 (SELECT … FOR UPDATE)
+     * 기록 트랜잭션이 끝날 때까지 다른 서버의 복구·기록이 이 행을 바꾸지 못하고 기다리므로,
+     * "아직 이 배치가 잡은 그대로인지" 확인한 뒤 저장하기까지 사이에 끼어들 수 없다.
+     */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select n from Notification n where n.id = :id")
+    Optional<Notification> findByIdForUpdate(@Param("id") Long id);
+
     /** 배치 B ④: 발송에 필요한 정보 (받는 사람 이메일 + 리포트 내용 + 분야 이름) */
     @Query("""
             select new com.safesiren.backend.notification.batch.ReportMailTarget(
-                n.id, u.email, r.id, r.reportType, r.reportDate, r.domainCode, wd.name, r.title, r.summary, r.pdfKey)
+                n.id, u.email, r.id, r.reportType, r.reportDate, r.domainCode, wd.name, r.title, r.summary, r.pdfKey,
+                n.emailAttemptCount)
             from Notification n
             join User u on u.id = n.userId
             join Report r on r.id = n.reportId
