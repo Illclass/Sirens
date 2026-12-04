@@ -37,6 +37,10 @@ spring:
       minimum-idle: 2
       connection-timeout: 5000
       keepalive-time: 300000
+      leak-detection-threshold: 15000   # 15초 이상 커넥션 미반환 시 스택트레이스 WARN 기록 (끊지는 않음)
+      data-source-properties:
+        connectTimeout: 5               # DB TCP 연결 타임아웃 (초)
+        socketTimeout: 30               # DB 응답 대기 타임아웃 (초) — 영구 멈춤 방지
 
   jpa:
     hibernate:
