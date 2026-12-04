@@ -104,7 +104,7 @@ management:
   endpoints:
     web:
       exposure:
-        include: health,prometheus # info 는 내용이 없어 뺌. 허용 경로는 SecurityConfig 와 맞춤
+        include: health,info,prometheus
   endpoint:
     health:
       probes:

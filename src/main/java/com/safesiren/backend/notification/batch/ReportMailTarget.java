@@ -17,7 +17,6 @@ public record ReportMailTarget(
         String domainName, // CUSTOM 분야 이름 (메일 제목). DAILY 면 null
         String title, // 리포트 제목 (메일 본문)
         String summary, // 리포트 요약 (메일 본문, 없을 수 있음)
-        String pdfKey, // PDF S3 키 (없으면 PDF 없이 발송)
-        Integer attemptCount // 이 배치가 잡았을 때의 시도 횟수 (보내기 직전 "아직 이 배치 것인지" 확인용)
+        String pdfKey // PDF S3 키 (없으면 PDF 없이 발송)
 ) {
 }
