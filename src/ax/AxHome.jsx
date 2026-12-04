@@ -417,6 +417,8 @@ export default function AxHome() {
   const noAccident = live && brief?.status === "ready" && !accidents.length;
   const stats = live ? toStatsReports(brief?.overview, accidents.length ? accidents[caseIndex % accidents.length]?.statsType : undefined) : { contrast: quarterContrastSample, outlook: outlookReportSample };
   const summary = live ? toTodaySummary(brief) : todaySummarySample;
+  // 상단 상태바 건수는 아래 Step 3.1 도넛과 같은 값(에이전트 HOME_SUMMARY.total, 대상일 기준)을 쓴다. 값이 없으면 선택한 날짜의 /contents 건수로 대신한다.
+  const collected = live ? summary.total ?? items.length : items.length;
   const pendingReport = useRef(null);
   const timeline = useRef(null);
   useLayoutEffect(() => {
@@ -549,7 +551,7 @@ export default function AxHome() {
       <div className="hub-status-group">
         <p>{live ? team : `${team} · 통신 설비 유지보수`} <time dateTime={date.replaceAll(".", "-")}>분석 기준일 {date}</time></p>
       {!typing ? <span className="briefing-status" role="status">브리핑 자료 분석 중…</span> : status === "ok" ? <span className="briefing-status" role="status">{[
-        "브리핑 준비 중", `수집 소식 ${items.length}건 분석 중`, "사내 공정과 대조 중", "브리핑 구성 중", `수집 소식 ${items.length}건 분석 완료`
+        "브리핑 준비 중", `수집 소식 ${collected}건 분석 중`, "사내 공정과 대조 중", "브리핑 구성 중", `수집 소식 ${collected}건 분석 완료`
       ][phase]}</span> : <p role="status">{status === "loading" ? "선택한 날짜의 자료를 불러오는 중입니다." : "선택한 날짜의 수집 자료를 불러오지 못했습니다."}</p>}
       </div>
     </header>
@@ -575,7 +577,7 @@ export default function AxHome() {
       {preparing.includes("stats-report") && <p className="outlook-progress" role="status">분기별 수치와 주요 변화를 정리하고 있어요…</p>}</div>
     </section>
     {stats.outlook && opened.includes("stats-report") && <FollowUp id="stats-report" className="generated-outlook"><StepLabel number="2.1">재해 통계와 전망</StepLabel><OutlookReport data={stats.outlook}/></FollowUp>}
-    <WeeklyChecklist wait={wait} total={live ? summary.total ?? items.length : items.length} checklist={live ? accidents[caseIndex % (accidents.length || 1)]?.checklist || { items: [] } : weeklyChecklistSample}>
+    <WeeklyChecklist wait={wait} total={collected} checklist={live ? accidents[caseIndex % (accidents.length || 1)]?.checklist || { items: [] } : weeklyChecklistSample}>
       {status === "ok" && !opened.includes("daily-report") && <div className="analysis-actions generation-actions">
         <GenerationButton label="데일리 분석하기" busyLabel="분석 중…" busy={preparing.includes("daily-report")}
           disabled={Boolean(wait)} onClick={() => reveal("daily-report")}/>
