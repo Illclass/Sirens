@@ -177,7 +177,8 @@ function ReportDialog({ dialogRef, report, onDownload }) {
         {report?.view && (hasBodyText(report.view) || !report.pdfUrl) ? <ReportView view={report.view} /> : null}
         {report?.view && !hasBodyText(report.view) && report.pdfUrl ? (
           // 서버가 본문 텍스트 없이 PDF 주소만 주면 PDF를 팝업 안에서 바로 보여 준다
-          <iframe title="리포트 PDF" src={report.pdfUrl} style={{ display: "block", width: "100%", height: "70vh", border: 0 }} />
+          // 툴바·썸네일 칸을 닫고 페이지를 폭에 맞춘다(# 뒤 값은 서버로 가지 않아 서명 주소에 영향 없음). 저장은 팝업 위 다운로드 버튼으로 한다
+          <iframe title="리포트 PDF" src={`${report.pdfUrl}#toolbar=0&navpanes=0&view=FitH`} style={{ display: "block", width: "100%", height: "70vh", border: 0 }} />
         ) : null}
       </div>
     </dialog>

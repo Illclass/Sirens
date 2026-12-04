@@ -8,6 +8,7 @@ import { setShowArticleAnalysis } from "./news.js";
 import { activeReportDay } from "./report.js";
 import { isFollowingHash, syncHash } from "./router.js";
 let motionPreference;
+const narrowQuery = window.matchMedia("(max-width: 820px)");
 let workspaceScroll;
 let articleScroll;
 let scrollFrame;
@@ -22,7 +23,8 @@ function advanceScroll(time) {
   scrollFrame = requestAnimationFrame(advanceScroll);
 }
 function connectArticleScroll() {
-  const wrapper = document.querySelector(".synced-news .news-summary");
+  // 모바일 폭에서는 본문 영역 안쪽 스크롤 없이 페이지 전체가 스크롤된다
+  const wrapper = narrowQuery.matches ? null : document.querySelector(".synced-news .news-summary");
   if (
     articleScroll &&
     articleScroll.options.wrapper === wrapper &&
@@ -51,7 +53,9 @@ function configureWorkspaceScroll() {
         // 화면 이동이 #news 같은 해시 주소라서, 켜 두면 없는 요소를 찾다가 경고만 남긴다
         prevent: (node) =>
           node.matches?.(
-            "dialog, textarea, select, .synced-news .news-summary",
+            narrowQuery.matches
+              ? "dialog, textarea, select"
+              : "dialog, textarea, select, .synced-news .news-summary",
           ),
       });
   connectArticleScroll();
@@ -336,6 +340,8 @@ function render() {
 export function initWorkspace() {
   motionPreference = matchMedia("(prefers-reduced-motion: reduce)");
   motionPreference.addEventListener("change", configureWorkspaceScroll);
+  // 창 폭이 820px을 넘나들면 본문 영역용 스크롤을 다시 맞춘다
+  narrowQuery.addEventListener("change", connectArticleScroll);
   seenReadingBlocks = new Set();
 }
 export { configureWorkspaceScroll, motionPreference, render, revealContent };

@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { canSend, state } from "../features/session.js";
 import { inboxIdFromHash } from "../features/router.js";
 import { ensureDetail, ensureList, freshPdfUrl, loadMoreList, mailKind, useMailStore } from "../features/inboxReports.js";
@@ -15,6 +15,23 @@ const chips = [
 const line = "1px solid #d9dfe8";
 const dotted = (iso) => String(iso || "").slice(0, 10).replaceAll("-", ".");
 
+// 목록은 한 쪽에 10건씩 보여 주고, 아래 번호로 쪽을 옮긴다(오른쪽 리포트 영역 높이와 비슷하다).
+const PAGE_SIZE = 10;
+const pagerBtn = (active, disabled) => ({
+  font: "inherit",
+  fontSize: 13,
+  fontWeight: 650,
+  minWidth: 32,
+  height: 32,
+  padding: "0 8px",
+  borderRadius: 6,
+  cursor: disabled ? "not-allowed" : "pointer",
+  opacity: disabled ? 0.4 : 1,
+  border: "1px solid " + (active ? "var(--sir-deep)" : "var(--sir-line)"),
+  background: active ? "var(--sir-deep)" : "#fff",
+  color: active ? "#fff" : "var(--sir-ink)",
+});
+
 // 서버는 발송에 성공한 메일만 준다. 실제 발송된 리포트만 목록으로 만든다.
 function buildRows(items) {
   return items.map((m) => ({
@@ -30,6 +47,37 @@ function buildRows(items) {
 const hasBodyText = (view) =>
   !!(view && (view.headline || view.lead || view.sections?.length || view.otherSections?.length));
 
+// PDF 뷰어는 열릴 때마다 검은 배경·툴바가 잠깐 보였다가 사라진다.
+// 다 뜰 때까지 숨겨서 흰 카드만 보이게 하고, load가 안 와도 3초 뒤에는 보여 준다.
+function PdfFrame({ src: nextSrc, fresh }) {
+  // 저장 버튼으로 서명 주소가 새로 받아져도 보고 있던 PDF를 다시 불러오지 않게 처음 주소를 그대로 쓴다(메일이 바뀌면 key로 새로 그린다)
+  // 다만 처음 주소가 이미 만료된 캐시였으면 새로 받은 주소로 한 번 바꾼다
+  const [shown, setShown] = useState({ src: nextSrc, fresh });
+  if (!shown.fresh && nextSrc !== shown.src) setShown({ src: nextSrc, fresh: true });
+  const src = shown.src;
+  const [ready, setReady] = useState(false);
+  const loadTimer = useRef(null);
+  useEffect(() => {
+    const fallback = setTimeout(() => setReady(true), 3000);
+    return () => {
+      clearTimeout(fallback);
+      clearTimeout(loadTimer.current);
+    };
+  }, []);
+  return (
+    <iframe
+      className="report-pdf"
+      title="리포트 PDF"
+      src={src}
+      onLoad={() => {
+        clearTimeout(loadTimer.current);
+        loadTimer.current = setTimeout(() => setReady(true), 250);
+      }}
+      style={{ display: "block", width: "100%", height: "88vh", border: 0, visibility: ready ? "visible" : "hidden" }}
+    />
+  );
+}
+
 function Notice({ title, children, action }) {
   return (
     <section className="card" style={{ padding: "64px 24px", textAlign: "center", color: "var(--sir-muted)" }}>
@@ -43,6 +91,7 @@ function Notice({ title, children, action }) {
 export default function ReportInbox() {
   const store = useMailStore();
   const [filter, setFilter] = useState("all");
+  const [page, setPage] = useState(1);
   const [pdfMsg, setPdfMsg] = useState("");
   // 홈·마이페이지에서 특정 메일을 눌러 들어오면 그 메일을 먼저 연다.
   // 주소(#inbox/번호)로 들어와도 그 메일을 연다.
@@ -62,10 +111,20 @@ export default function ReportInbox() {
   const { list, counts } = store;
   const rows = buildRows(list.items);
   const visible = rows.filter((r) => filter === "all" || r.kind === filter);
+  const pageCount = Math.max(1, Math.ceil(visible.length / PAGE_SIZE));
+  const curPage = Math.min(page, pageCount);
+  const pageRows = visible.slice((curPage - 1) * PAGE_SIZE, curPage * PAGE_SIZE);
+  const firstNo = Math.max(1, Math.min(curPage - 2, pageCount - 4));
+  const pageNumbers = Array.from({ length: Math.min(5, pageCount) }, (_, i) => firstNo + i);
   // 링크로 받은 메일 번호가 목록(최근 100건)에 없거나 목록이 아직 오기 전이어도, 엉뚱한 최신 메일을 열지 않고 그 번호를 직접 조회한다
   const selected =
     visible.find((r) => r.id === selectedId) ||
     (selectedId != null && !rows.some((r) => r.id === selectedId) ? { id: selectedId, kind: "daily", isRead: true } : visible[0]);
+  // 칩을 바꾸거나 목록이 도착하면, 열려 있는 메일이 있는 쪽으로 이동한다(목록에 없으면 1쪽)
+  useEffect(() => {
+    const at = visible.findIndex((r) => r.id === selected?.id);
+    setPage(at >= 0 ? Math.floor(at / PAGE_SIZE) + 1 : 1);
+  }, [filter, selected?.id, list.status]);
   const detail = selected ? store.details[selected.id] : null;
   // 화면에 열려 있는 메일은 서버에서 읽음 처리된다(MAIL-02).
   useEffect(() => {
@@ -83,6 +142,25 @@ export default function ReportInbox() {
   const pdfReady = detail?.status === "ok" && !!(detail.pdfDownloadUrl || detail.pdfUrl);
   const openPdf = async () => {
     setPdfMsg("");
+    // 서버가 저장용 주소(파일로 내려받는 주소)를 주면 새 창 없이 이 화면에서 바로 저장한다
+    if (detail?.pdfDownloadUrl) {
+      try {
+        const url = await freshPdfUrl(selected.id);
+        if (url && /^https?:\/\//i.test(url) && /response-content-disposition=attachment/i.test(url)) {
+          // 지금 탭을 이동시키지 않고 숨은 프레임으로 받는다(S3가 403·404를 내도 이 화면은 그대로 남는다)
+          const frame = document.createElement("iframe");
+          frame.style.display = "none";
+          frame.src = url;
+          document.body.append(frame);
+          setTimeout(() => frame.remove(), 60000);
+          return;
+        }
+      } catch {
+        setPdfMsg("PDF 주소를 새로 받지 못했어요. 네트워크를 확인하고 다시 시도해 주세요.");
+        return;
+      }
+      // 저장용 주소가 아니면(pdfUrl로 대체된 경우 등) 아래 새 창 열기로 넘어간다
+    }
     // 비동기 호출 뒤에는 팝업이 막힐 수 있어서 창을 먼저 열어 둔다
     const win = window.open("", "_blank");
     if (!win) {
@@ -115,8 +193,8 @@ export default function ReportInbox() {
               {selected && (
                 <button
                   type="button"
-                  title={pdfReady ? "PDF 열기" : "PDF 준비 중"}
-                  aria-label={pdfReady ? "열려 있는 리포트의 PDF 열기" : "PDF 준비 중"}
+                  title={pdfReady ? "PDF로 저장" : "PDF 준비 중"}
+                  aria-label={pdfReady ? "열려 있는 리포트를 PDF로 저장" : "PDF 준비 중"}
                   disabled={!pdfReady}
                   onClick={openPdf}
                   style={{
@@ -187,7 +265,7 @@ export default function ReportInbox() {
               <p style={{ margin: 0, padding: "18px 12px", color: "#535f73" }}>받은 소식이 없습니다.</p>
             )}
             <ul style={{ listStyle: "none", margin: 0, padding: 0 }}>
-              {visible.map((item) => {
+              {pageRows.map((item) => {
                 const active = item.id === selected?.id;
                 return (
                   <li key={item.id} style={{ borderTop: line }}>
@@ -223,7 +301,22 @@ export default function ReportInbox() {
                 );
               })}
             </ul>
-            {list.status === "ok" && list.total > list.items.length && (
+            {list.status === "ok" && pageCount > 1 && (
+              <nav aria-label="받은 소식 쪽 이동" style={{ display: "flex", justifyContent: "center", alignItems: "center", gap: 4, padding: "14px 8px 6px", borderTop: line }}>
+                <button type="button" aria-label="이전 쪽" disabled={curPage === 1} onClick={() => setPage(curPage - 1)} style={pagerBtn(false, curPage === 1)}>
+                  ‹
+                </button>
+                {pageNumbers.map((n) => (
+                  <button key={n} type="button" aria-label={`${n}쪽`} aria-current={n === curPage ? "page" : undefined} onClick={() => setPage(n)} style={pagerBtn(n === curPage, false)}>
+                    {n}
+                  </button>
+                ))}
+                <button type="button" aria-label="다음 쪽" disabled={curPage === pageCount} onClick={() => setPage(curPage + 1)} style={pagerBtn(false, curPage === pageCount)}>
+                  ›
+                </button>
+              </nav>
+            )}
+            {list.status === "ok" && curPage === pageCount && list.total > list.items.length && (
               <div style={{ padding: "12px", textAlign: "center" }}>
                 {list.moreFailed && <p role="alert" style={{ margin: "0 0 8px", color: "#b42318", fontSize: 13 }}>더 불러오지 못했습니다.</p>}
                 <button type="button" className="button" disabled={list.loadingMore} onClick={loadMoreList}>
@@ -238,7 +331,12 @@ export default function ReportInbox() {
             <ReportView view={detail.view} />
           ) : (
             // 서버가 본문 텍스트 없이 PDF 주소만 주면 PDF를 화면 안에서 바로 보여 준다
-            <iframe title="리포트 PDF" src={detail.pdfUrl} style={{ display: "block", width: "100%", height: "78vh", border: 0 }} />
+            // 툴바·썸네일 칸을 닫고 페이지를 폭에 맞춘다(# 뒤 값은 서버로 가지 않아 서명 주소에 영향 없음). 저장은 목록 위 PDF 저장 버튼으로 한다
+            <PdfFrame
+              key={selected.id}
+              src={`${detail.pdfUrl}#toolbar=0&navpanes=0&view=FitH`}
+              fresh={Date.now() - detail.at < ((detail.pdfExpiresIn || 600) - 30) * 1000}
+            />
           ))}
           {!selected && list.status === "ok" && list.total > 0 && <Notice title="받은 소식이 없습니다">새 리포트가 발송되면 여기에서 볼 수 있어요.</Notice>}
           {detail?.status === "loading" && <Notice title="리포트를 불러오는 중입니다" />}
