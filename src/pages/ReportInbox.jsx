@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { canSend, state } from "../features/session.js";
 import { inboxIdFromHash } from "../features/router.js";
 import { ensureDetail, ensureList, freshPdfUrl, loadMoreList, mailKind, useMailStore } from "../features/inboxReports.js";
@@ -61,7 +61,6 @@ export default function ReportInbox() {
   const store = useMailStore();
   const [filter, setFilter] = useState("all");
   const [page, setPage] = useState(1);
-  const jumpedFor = useRef(null);
   const [pdfMsg, setPdfMsg] = useState("");
   // 홈·마이페이지에서 특정 메일을 눌러 들어오면 그 메일을 먼저 연다.
   // 주소(#inbox/번호)로 들어와도 그 메일을 연다.
@@ -86,18 +85,15 @@ export default function ReportInbox() {
   const pageRows = visible.slice((curPage - 1) * PAGE_SIZE, curPage * PAGE_SIZE);
   const firstNo = Math.max(1, Math.min(curPage - 2, pageCount - 4));
   const pageNumbers = Array.from({ length: Math.min(5, pageCount) }, (_, i) => firstNo + i);
-  // 홈·마이페이지나 링크로 특정 메일을 열면 그 메일이 있는 쪽으로 이동한다(한 번만)
-  useEffect(() => {
-    if (jumpedFor.current === selectedId) return;
-    const at = visible.findIndex((r) => r.id === selectedId);
-    if (at < 0) return;
-    jumpedFor.current = selectedId;
-    setPage(Math.floor(at / PAGE_SIZE) + 1);
-  }, [selectedId, visible.length]);
   // 링크로 받은 메일 번호가 목록(최근 100건)에 없거나 목록이 아직 오기 전이어도, 엉뚱한 최신 메일을 열지 않고 그 번호를 직접 조회한다
   const selected =
     visible.find((r) => r.id === selectedId) ||
     (selectedId != null && !rows.some((r) => r.id === selectedId) ? { id: selectedId, kind: "daily", isRead: true } : visible[0]);
+  // 칩을 바꾸거나 목록이 도착하면, 열려 있는 메일이 있는 쪽으로 이동한다(목록에 없으면 1쪽)
+  useEffect(() => {
+    const at = visible.findIndex((r) => r.id === selected?.id);
+    setPage(at >= 0 ? Math.floor(at / PAGE_SIZE) + 1 : 1);
+  }, [filter, selected?.id, list.status]);
   const detail = selected ? store.details[selected.id] : null;
   // 화면에 열려 있는 메일은 서버에서 읽음 처리된다(MAIL-02).
   useEffect(() => {
@@ -187,10 +183,7 @@ export default function ReportInbox() {
                   key={id}
                   type="button"
                   aria-pressed={filter === id}
-                  onClick={() => {
-                    setFilter(id);
-                    setPage(1);
-                  }}
+                  onClick={() => setFilter(id)}
                   style={{
                     font: "inherit",
                     fontSize: 13,
@@ -273,7 +266,7 @@ export default function ReportInbox() {
                 </button>
               </nav>
             )}
-            {list.status === "ok" && list.total > list.items.length && (
+            {list.status === "ok" && curPage === pageCount && list.total > list.items.length && (
               <div style={{ padding: "12px", textAlign: "center" }}>
                 {list.moreFailed && <p role="alert" style={{ margin: "0 0 8px", color: "#b42318", fontSize: 13 }}>더 불러오지 못했습니다.</p>}
                 <button type="button" className="button" disabled={list.loadingMore} onClick={loadMoreList}>
