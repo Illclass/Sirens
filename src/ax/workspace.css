@@ -481,6 +481,11 @@
     border-radius: 3px;
     background: #7970ad;
   }
+  @media (prefers-reduced-motion: no-preference) {
+    #root #app .daily-layout .edition-spread .home-calendar-grid .heat[data-level]::before {
+      transition: width 220ms ease-out;
+    }
+  }
   #root #app .daily-layout .edition-spread .home-calendar-grid button.heat:hover {
     background-color: #eeeafa;
   }
@@ -614,6 +619,8 @@
 .edition-month-strip { display: flex; gap: 8px; align-items: baseline; color: var(--daily-ink, #424242); font-size: .9375rem; }
 .edition-month-strip strong { font-weight: 500; }
 .edition-month-strip b { color: var(--daily-ink, #424242); font-size: 16px; font-variant-numeric: tabular-nums; }
+.edition-count-placeholder { visibility: hidden; }
+.edition-month-strip[data-error] { visibility: hidden; }
 #root .side .header-inbox-trigger {
   position: relative; display: grid; place-items: center; flex: none; width: 38px; height: 40px;
   color: #3617ce; background: transparent; border: 0; border-radius: 8px; cursor: pointer;

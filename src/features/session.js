@@ -643,6 +643,8 @@ export function initSession() {
         state.current = null;
         mobileNewsDetail = false;
         render();
+        const rows = document.querySelector(".news-rows");
+        if (rows) rows.scrollTop = 0;
         document.querySelector('[data-filter][aria-pressed="true"]')?.focus({
           preventScroll: true,
         });
@@ -669,7 +671,7 @@ export function initSession() {
         render();
         const rows = document.querySelector(".news-rows");
         if (rows && scroll != null) rows.scrollTop = scroll;
-        el("news-story-title")?.focus();
+        el("news-story-title")?.focus({ preventScroll: true });
       }
     });
     let newsComposing = false;

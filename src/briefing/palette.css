@@ -544,7 +544,7 @@ body
 #app .news-return {position:static;margin-top:6px}
 #root #app .synced-news {display:flex;flex-direction:column;max-height:calc(100dvh - 185px);box-sizing:border-box}
 #root #app .synced-news .news-workspace-body {min-height:0;overflow:auto;overscroll-behavior:contain}
-@media (min-width:821px) {#root #app .synced-news .news-workspace-body {height:clamp(180px,calc(100dvh - 265px),795px)}}
+@media (min-width:821px) {#root #app .synced-news .news-workspace-body {height:clamp(180px,calc(100dvh - 265px),795px);overflow:hidden}}
 #app .detail-return:hover {background:transparent;text-decoration:underline;text-underline-offset:3px}
 #app .detail-return:focus-visible {outline:2px solid #444e88;outline-offset:2px}
 
@@ -1855,6 +1855,7 @@ body
 /* 관련 법령은 사진·사고 개요 두 열 아래, 전체 폭으로 둔다 */
 #root #app .siren-poster-col { display: contents; }
 #root #app .siren-poster-col .poster-button { order: 1; }
+#root #app .synced-siren .poster-button img { aspect-ratio: 210 / 297; background: #f2f4f8; object-fit: contain; }
 #root #app .synced-siren .siren-context { order: 2; }
 #root #app .synced-siren .siren-related-laws { order: 3; grid-column: 1 / -1; margin-top: 4px; padding-top: 16px; border-top: 1px solid #d9dfe8; }
 #root #app .siren-related h3 { margin: 0 0 9px; font-size: var(--sir-reading-size); }
@@ -1970,3 +1971,8 @@ body
 @keyframes ai-note-twinkle {0%,100%{opacity:1;transform:scale(1) rotate(0)}50%{opacity:.55;transform:scale(1.18) rotate(12deg)}}
 @keyframes ai-note-reveal {from{opacity:0;clip-path:inset(0 100% 0 0)}to{opacity:1;clip-path:inset(0 0 0 0)}}
 @media (prefers-reduced-motion: reduce) {#root #app .collection-note.ai-note::after,#root #app .collection-note.ai-note h3 span,#root #app .collection-note.ai-note > p {animation:none}}
+
+/* 짧은 응답(180ms 미만)에서 '불러오는 중…' 문구가 번쩍이며 오류처럼 보이지 않게 지연 표시 */
+.loading-delayed {opacity:0;animation:sirens-loading-delay 120ms ease 180ms forwards}
+@keyframes sirens-loading-delay {to{opacity:1}}
+@media (prefers-reduced-motion: reduce) {.loading-delayed {animation-duration:0ms}}
