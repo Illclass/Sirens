@@ -15,7 +15,6 @@ import com.safesiren.backend.agent.dto.AgentBriefingResponse;
 import com.safesiren.backend.agent.service.AgentBriefingService;
 import com.safesiren.backend.global.config.SecurityConfig;
 import com.safesiren.backend.global.security.JwtProvider;
-import com.safesiren.backend.global.security.AccessTokenChecker;
 import java.time.LocalDate;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -46,8 +45,6 @@ class AgentBriefingControllerTest {
 
     @MockBean
     private JwtProvider jwtProvider; // JwtAuthenticationFilter 가 필요로 함
-
-    @MockBean private AccessTokenChecker accessTokenChecker; // JwtAuthenticationFilter 가 필요로 함
 
     private final ObjectMapper objectMapper = new ObjectMapper();
 

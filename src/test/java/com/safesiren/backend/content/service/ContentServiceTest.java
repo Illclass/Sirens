@@ -57,9 +57,9 @@ class ContentServiceTest {
         contentService.getContents(null, null, LocalDate.of(2026, 10, 7), null, null, 1, 10);
 
         // 목록 쿼리와 건수 쿼리에 "같은" 범위가 넘어갔는지
-        verify(contentRepository).search(isNull(), isNull(),
+        verify(contentRepository).search(isNull(), eq("%"),
                 eq("2026-10-07T00:00+09:00"), eq("2026-10-08T00:00+09:00"), eq(PageRequest.of(0, 10)));
-        verify(contentRepository).countByType(isNull(),
+        verify(contentRepository).countByType(eq("%"),
                 eq("2026-10-07T00:00+09:00"), eq("2026-10-08T00:00+09:00"));
     }
 
@@ -69,7 +69,7 @@ class ContentServiceTest {
 
         contentService.getContents(null, null, LocalDate.of(2026, 11, 30), null, null, 1, 10);
 
-        verify(contentRepository).countByType(isNull(),
+        verify(contentRepository).countByType(eq("%"),
                 eq("2026-11-30T00:00+09:00"), eq("2026-12-01T00:00+09:00"));
     }
 
@@ -79,7 +79,7 @@ class ContentServiceTest {
 
         contentService.getContents(null, null, LocalDate.of(2026, 12, 31), null, null, 1, 10);
 
-        verify(contentRepository).countByType(isNull(),
+        verify(contentRepository).countByType(eq("%"),
                 eq("2026-12-31T00:00+09:00"), eq("2027-01-01T00:00+09:00"));
     }
 
@@ -89,8 +89,8 @@ class ContentServiceTest {
 
         contentService.getContents(null, null, null, null, null, 1, 10);
 
-        verify(contentRepository).search(isNull(), isNull(), isNull(), isNull(), any());
-        verify(contentRepository).countByType(isNull(), isNull(), isNull());
+        verify(contentRepository).search(isNull(), eq("%"), isNull(), isNull(), any());
+        verify(contentRepository).countByType(eq("%"), isNull(), isNull());
     }
 
     @Test
@@ -110,9 +110,9 @@ class ContentServiceTest {
 
         contentService.getContents(null, null, null, LocalDate.of(2026, 11, 1), LocalDate.of(2026, 11, 30), 1, 10);
 
-        verify(contentRepository).search(isNull(), isNull(),
+        verify(contentRepository).search(isNull(), eq("%"),
                 eq("2026-11-01T00:00+09:00"), eq("2026-12-01T00:00+09:00"), eq(PageRequest.of(0, 10)));
-        verify(contentRepository).countByType(isNull(),
+        verify(contentRepository).countByType(eq("%"),
                 eq("2026-11-01T00:00+09:00"), eq("2026-12-01T00:00+09:00"));
     }
 
@@ -122,7 +122,7 @@ class ContentServiceTest {
 
         contentService.getContents(null, null, null, LocalDate.of(2026, 11, 1), null, 1, 10);
 
-        verify(contentRepository).countByType(isNull(), eq("2026-11-01T00:00+09:00"), isNull());
+        verify(contentRepository).countByType(eq("%"), eq("2026-11-01T00:00+09:00"), isNull());
     }
 
     @Test
@@ -131,7 +131,7 @@ class ContentServiceTest {
 
         contentService.getContents(null, null, null, null, LocalDate.of(2026, 10, 31), 1, 10);
 
-        verify(contentRepository).countByType(isNull(), isNull(), eq("2026-11-01T00:00+09:00"));
+        verify(contentRepository).countByType(eq("%"), isNull(), eq("2026-11-01T00:00+09:00"));
     }
 
     @Test
@@ -140,7 +140,7 @@ class ContentServiceTest {
 
         contentService.getContents(null, null, null, LocalDate.of(2026, 10, 7), LocalDate.of(2026, 10, 7), 1, 10);
 
-        verify(contentRepository).countByType(isNull(),
+        verify(contentRepository).countByType(eq("%"),
                 eq("2026-10-07T00:00+09:00"), eq("2026-10-08T00:00+09:00"));
     }
 

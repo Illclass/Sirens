@@ -47,22 +47,20 @@ public interface ContentRepository extends JpaRepository<Content, Long> {
                    c.content_date as "contentDate"
             from content c
             where (cast(:type as text) is null or c.content_type = cast(:type as text))
-              and (cast(:pattern as text) is null
-                   or lower(c.title) like cast(:pattern as text) escape '!'
-                   or lower(c.preview) like cast(:pattern as text) escape '!')
+              and (lower(c.title) like :pattern escape '!'
+                   or lower(c.preview) like :pattern escape '!')
             """ + DATE_RANGE + NOT_LAW_ORIGINAL + """
             order by c.content_date desc, c.content_id desc
             """, countQuery = """
             select count(*)
             from content c
             where (cast(:type as text) is null or c.content_type = cast(:type as text))
-              and (cast(:pattern as text) is null
-                   or lower(c.title) like cast(:pattern as text) escape '!'
-                   or lower(c.preview) like cast(:pattern as text) escape '!')
+              and (lower(c.title) like :pattern escape '!'
+                   or lower(c.preview) like :pattern escape '!')
             """ + DATE_RANGE + NOT_LAW_ORIGINAL, nativeQuery = true)
     Page<ContentListRow> search(
         @Param("type") String type,       // 쿼리의 :type 자리에 들어감. 탭 ('NEWS' 등), 전체 탭이면 null
-        @Param("pattern") String pattern, // 쿼리의 :pattern 자리. 검색 패턴 (null = 검색 안 함, "%추락%" = '추락' 포함)
+        @Param("pattern") String pattern, // 쿼리의 :pattern 자리. 검색 패턴 ("%" = 검색 안 함, "%추락%" = '추락' 포함)
         @Param("start") String start,     // 쿼리의 :start 자리. 시작일(또는 date) 한국 시간 0시 ("2026-11-01T00:00+09:00"), 없으면 null
         @Param("end") String end,         // 쿼리의 :end 자리. 종료일(또는 date) 다음날 한국 시간 0시 ("2026-12-01T00:00+09:00"), 없으면 null
         Pageable pageable);               // 몇 번째 페이지·몇 개씩 (쿼리 끝에 limit/offset 으로 자동으로 붙음)
@@ -71,9 +69,8 @@ public interface ContentRepository extends JpaRepository<Content, Long> {
     @Query(value = """
             select c.content_type as "type", count(*) as "count"
             from content c
-            where (cast(:pattern as text) is null
-                   or lower(c.title) like cast(:pattern as text) escape '!'
-                   or lower(c.preview) like cast(:pattern as text) escape '!')
+            where (lower(c.title) like :pattern escape '!'
+                   or lower(c.preview) like :pattern escape '!')
             """ + DATE_RANGE + NOT_LAW_ORIGINAL + """
             group by c.content_type
             """, nativeQuery = true)

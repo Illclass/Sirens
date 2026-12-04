@@ -122,10 +122,10 @@ public class ContentService {
                 List.of(new ErrorResponse.FieldError(field, reason)));
     }
 
-    /** 검색어 → "%검색어%" (없으면 null → 쿼리에서 검색 조건을 아예 건너뜀). 사용자가 입력한 %, _ 는 '!'로 이스케이프 */
+    /** 검색어 → "%검색어%" (없으면 "%"). 사용자가 입력한 %, _ 는 '!'로 이스케이프 */
     private static String toLikePattern(String keyword) {
         if (keyword == null || keyword.isBlank()) {
-            return null;
+            return "%";
         }
         String escaped = keyword.trim().toLowerCase()
                 .replace("!", "!!")
