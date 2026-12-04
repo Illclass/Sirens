@@ -108,8 +108,8 @@ function toPeriods(list) {
   return (Array.isArray(list) ? list : [])
     .map((p) => ({
       year: String(p?.year ?? ""),
-      quarters: (Array.isArray(p?.quarters) ? p.quarters : [])
-        .map(Number)
+      // 서버가 같은 분기를 두 번 보내도 한 번만 보여 준다
+      quarters: [...new Set((Array.isArray(p?.quarters) ? p.quarters : []).map(Number))]
         .filter((q) => q >= 1 && q <= 4)
         .sort((a, b) => a - b),
     }))
