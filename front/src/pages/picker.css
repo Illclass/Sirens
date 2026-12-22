@@ -1,0 +1,54 @@
+#root .shell.picking {display:block;min-height:100vh;background:#f7f7fa}
+#root .shell.picking .main > header {display:none}
+#root .shell.picking #app {margin:0;padding:0;width:100%;max-width:none}
+#root .shell.picking :is(.side,.top) {display:none !important}
+#root .shell.picking .main {width:100%;max-width:none;padding:0;display:flex;flex-direction:column;min-height:100svh}
+#root .shell.picking #app.container {flex:1;display:flex;min-height:0}
+#root .shell.picking .container {max-width:none;padding:0}
+
+
+#root #app .picker {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  position: relative;
+  isolation: isolate;
+  background: white;
+  color: var(--sir-text-primary);
+}
+#root #app .picker-top { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: clamp(24px, 3vw, 44px) clamp(24px, 6vw, 96px); }
+#root #app .picker-logout { padding: 8px 16px; border: 1px solid #cdced7; border-radius: 999px; background: #fff; color: #363d56; font: inherit; font-size: .9375rem; font-weight: 600; cursor: pointer; }
+#root #app .picker-logout:hover { background: #f4f3f8; }
+#root #app .picker-brand { display: flex; align-items: center; gap: 16px; font-weight: 600; }
+#root #app .picker-brand svg { width: 100px; height: auto; }
+#root #app .picker-brand .sirens-wordmark use { fill: #3617ce; }
+#root #app .picker-brand span { padding-left: 16px; border-left: 1px solid #cdced7; }
+#root #app .picker-body { box-sizing: border-box; width: min(840px, calc(100% - 48px)); margin: auto; padding: clamp(22px, 4vw, 44px); transform: translateY(-48px); }
+#root #app .picker h1 { text-align: center; word-break: keep-all; text-wrap: balance; margin: 0 0 24px; font-size: clamp(22px, 2.4vw, 32px); line-height: 1.35; letter-spacing: -.035em; color: inherit; }
+#root #app .picker-list { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 18px; margin: 0; padding: 0; list-style: none; }
+#root #app .picker-card { display: flex; flex-direction: column; justify-content: center; align-items: center; gap: 16px; width: 100%; min-height: 190px; padding: 24px 32px; border: 0; border-radius: 10px; background: #fff; box-shadow: 0 3px 16px rgb(33 27 59 / 12%); color: inherit; font: inherit; text-align: center; cursor: pointer; }
+#root #app .picker::before {
+  --dot-opacity: 48%;
+  opacity: .7;
+  --dot-left-width: 52%;
+  --dot-right-width: 52%;
+  --dot-right-y: 94%;
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+}
+#root #app .picker-icon { width: 56px; height: 56px; fill: #3617ce; }
+#root #app .picker-name { display: block; padding: 0; text-align: center; font-size: 21px; line-height: 1.35; font-weight: 700; }
+#root #app .picker-card:hover { box-shadow: 0 5px 20px rgb(33 27 59 / 17%); }
+#root #app .picker-card:focus-visible { outline: 2px solid #3617ce; outline-offset: 3px; }
+#root .shell.picking .workspace-footer { display: flex; justify-content: space-between; align-items: center; margin: 0; gap: 12px; padding: 14px clamp(24px,6vw,96px); flex-wrap: wrap; }
+#root .shell.picking .workspace-footer .wf-info { display: none; }
+@media (max-width: 580px) {
+  #root #app .picker-list { grid-template-columns: 1fr; gap: 10px; }
+  #root #app .picker-card { min-height: 128px; padding: 14px 22px; gap: 10px; }
+  #root #app .picker-name { padding: 0; font-size: 19px; }
+  #root #app .picker-icon { width: 46px; height: 46px; }
+  #root #app .picker-body { max-width: 420px; padding: 20px 0; margin-block: auto; transform: translateY(-20px); }
+}
