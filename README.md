@@ -1,6 +1,6 @@
-# SafeSiren
+# Sirens
 
-![SafeSiren 대표 배너](./docs/images/hero-banner.png)
+![Sirens 대표 배너](./docs/images/hero-banner.png)
 
 **중대재해 사이렌 · 고용노동부 · 안전보건 법령 · 산재/판결 뉴스**를 매일 새벽 배치가 자동 수집·분석하고,  
 **실시간 웹 대시보드 · AI 에이전트 브리핑 · 담당 업무 분야(`M1`~`M7`) 맞춤형 일일 리포트 PDF 및 정기 메일 발송**까지 자동화하는 안전보건 통합 플랫폼입니다.
@@ -9,7 +9,7 @@
 
 ## 시스템 아키텍처
 
-![SafeSiren 시스템 아키텍처](./docs/images/architecture.jpg)
+![Sirens 시스템 아키텍처](./docs/images/architecture.jpg)
 
 ---
 
