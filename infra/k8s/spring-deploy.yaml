@@ -1,0 +1,185 @@
+# ==========================================================
+# 1. Spring Boot 백엔드 Deployment (API · 인증 · 알림 · 메일)
+# ==========================================================
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: spring-deploy
+  namespace: u2-3
+  labels:
+    app: spring
+spec:
+  revisionHistoryLimit: 2
+  selector:
+    matchLabels:
+      app: spring
+
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 1        # 새 파드를 먼저 1개 띄우고 Ready 확인 후
+      maxUnavailable: 0  # 기존 파드를 종료해 배포 중 다운타임 제거 (무중단)
+
+  template:
+    metadata:
+      labels:
+        app: spring
+    spec:
+      serviceAccountName: s3-access
+      terminationGracePeriodSeconds: 30
+      # 주간 2파드 운영 시 가능하면 서로 다른 워커 노드에 분산 배치 (노드 1대여도 스케줄링 허용)
+      affinity:
+        podAntiAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 100
+              podAffinityTerm:
+                labelSelector:
+                  matchLabels:
+                    app: spring
+                topologyKey: kubernetes.io/hostname
+
+      containers:
+        - name: spring
+          image: 123456789012.dkr.ecr.ap-northeast-2.amazonaws.com/teams/u2-3/app:backend-5189d52334e584d890cbda7946b06060e4d273c0
+          imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: 8080
+
+          env:
+            - name: SERVER_PORT
+              value: "8080"
+            - name: SPRING_PROFILES_ACTIVE
+              value: "prod"
+            - name: JPA_DDL_AUTO
+              value: "none"
+            - name: JPA_FORMAT_SQL
+              value: "false"
+            - name: MAIL_BATCH_ENABLED
+              value: "true"
+            - name: MAIL_BATCH_REPORT_LINK
+              value: "https://u2-3.skala-us.com"
+            # Swagger UI · OpenAPI 명세 노출 설정 (차단 필요 시 "false"로 변경, 캠퍼스 IP 화이트리스트 적용)
+            - name: SPRINGDOC_API_DOCS_ENABLED
+              value: "true"
+            - name: SPRINGDOC_SWAGGER_UI_ENABLED
+              value: "true"
+            # app-secret 중 Spring 백엔드에 필요한 키만 선택 주입 (최소 권한 — 외부 AI·검색 API 키 차단)
+            - name: REDIS_HOST
+              valueFrom:
+                secretKeyRef:
+                  name: app-secret
+                  key: REDIS_HOST
+            - name: REDIS_PORT
+              valueFrom:
+                secretKeyRef:
+                  name: app-secret
+                  key: REDIS_PORT
+            - name: REDIS_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: app-secret
+                  key: REDIS_PASSWORD
+                  optional: true
+            - name: JWT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: app-secret
+                  key: JWT_SECRET
+            - name: JWT_ACCESS_EXPIRATION_MS
+              valueFrom:
+                secretKeyRef:
+                  name: app-secret
+                  key: JWT_ACCESS_EXPIRATION_MS
+            - name: JWT_REFRESH_EXPIRATION_MS
+              valueFrom:
+                secretKeyRef:
+                  name: app-secret
+                  key: JWT_REFRESH_EXPIRATION_MS
+            - name: MAIL_HOST
+              valueFrom:
+                secretKeyRef:
+                  name: app-secret
+                  key: MAIL_HOST
+            - name: MAIL_PORT
+              valueFrom:
+                secretKeyRef:
+                  name: app-secret
+                  key: MAIL_PORT
+            - name: MAIL_USERNAME
+              valueFrom:
+                secretKeyRef:
+                  name: app-secret
+                  key: MAIL_USERNAME
+            - name: MAIL_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: app-secret
+                  key: MAIL_PASSWORD
+            - name: CORS_ALLOWED_ORIGINS
+              valueFrom:
+                secretKeyRef:
+                  name: app-secret
+                  key: CORS_ALLOWED_ORIGINS
+                  optional: true
+
+          envFrom:
+            - secretRef:
+                name: rds-credentials
+
+            - configMapRef:
+                name: s3-config
+
+          resources:
+            requests:
+              memory: "384Mi"
+              cpu: "150m"
+            limits:
+              memory: "768Mi"
+              cpu: "600m"
+
+          # 최초 기동 최대 90초(5s × 18) 유예 — 기동 지연으로 livenessProbe가 파드를 강제 재시작하는 현상 방지
+          startupProbe:
+            httpGet:
+              path: /actuator/health/liveness
+              port: 8080
+            periodSeconds: 5
+            failureThreshold: 18
+
+          # startupProbe 통과 직후 트래픽 수신 가능 여부 점검
+          readinessProbe:
+            httpGet:
+              path: /actuator/health/readiness
+              port: 8080
+            periodSeconds: 10
+            failureThreshold: 3
+
+          # 운영 중 컨테이너 정상 생존 여부 점검
+          livenessProbe:
+            httpGet:
+              path: /actuator/health/liveness
+              port: 8080
+            periodSeconds: 20
+            failureThreshold: 3
+
+          lifecycle:
+            preStop:
+              exec:
+                command: ["sh", "-c", "sleep 5"]
+---
+
+apiVersion: v1
+kind: Service
+metadata:
+  name: spring-svc
+  namespace: u2-3
+  labels:
+    app: spring
+spec:
+  type: ClusterIP
+  selector:
+    app: spring
+  ports:
+    - name: http
+      protocol: TCP
+      port: 8080
+      targetPort: 8080

@@ -1,0 +1,235 @@
+name: Deploy Kubernetes Manifests
+
+on:
+  # Actions 탭에서 수동으로 실행할 수 있게 허용
+  workflow_dispatch:
+  # main 브랜치의 k8s/ 폴더가 변경될 때만 자동 실행
+  push:
+    branches:
+      - main
+    paths:
+      - 'k8s/**'
+      - '!k8s/servicemonitor.yaml'
+
+# GitHub OIDC 토큰 발급을 위한 최소 권한 설정
+permissions:
+  id-token: write
+  contents: read
+
+# 연속 머지 시 배포가 동시에 겹치지 않도록 순차 실행 보장
+concurrency:
+  group: deploy-infra
+  cancel-in-progress: false
+
+jobs:
+  # 1단계: K8s 매니페스트 문법·중복 키·중복 env·스키마 정적 검증 (CI - GitHub Runner)
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Verify main branch for AWS OIDC
+        if: github.ref != 'refs/heads/main'
+        run: |
+          echo "::error::AWS OIDC Role(gha-u2-3)은 main 브랜치에서만 실행할 수 있습니다. (현재: ${GITHUB_REF})"
+          exit 1
+
+      - name: Checkout code
+        uses: actions/checkout@v5
+
+      - name: Install yamllint, PyYAML, and kubeconform
+        run: |
+          set -euo pipefail
+          python3 -m pip install --quiet yamllint pyyaml
+          curl -sSL https://github.com/yannh/kubeconform/releases/download/v0.6.7/kubeconform-linux-amd64.tar.gz \
+            | tar -xz -C /usr/local/bin kubeconform
+
+      - name: Validate YAML syntax and duplicate keys
+        run: |
+          yamllint -d "{extends: default, rules: {key-duplicates: enable, line-length: disable, new-line-at-end-of-file: disable, trailing-spaces: disable, comments: disable, comments-indentation: disable, indentation: disable, empty-lines: disable, document-start: disable, truthy: disable, hyphens: disable, brackets: disable, braces: disable, colons: disable, commas: disable}}" \
+            k8s/ .github/workflows/
+
+      - name: Check duplicate container env names
+        run: |
+          python3 - <<'EOF'
+          import pathlib, sys, yaml
+
+          failed = False
+          for path in sorted(pathlib.Path("k8s").glob("*.yaml")):
+              for doc in yaml.safe_load_all(path.read_text(encoding="utf-8")):
+                  if not isinstance(doc, dict):
+                      continue
+                  spec = doc.get("spec") or {}
+                  pod_spec = (
+                      spec.get("jobTemplate", {}).get("spec", {}).get("template", {}).get("spec")
+                      or spec.get("template", {}).get("spec")
+                      or {}
+                  )
+                  for container in pod_spec.get("containers", []) + pod_spec.get("initContainers", []):
+                      names = [env["name"] for env in container.get("env", []) if "name" in env]
+                      dups = sorted({name for name in names if names.count(name) > 1})
+                      if dups:
+                          print(f"::error file={path}::중복 env 이름 발견 ({container.get('name')}): {dups}")
+                          failed = True
+          sys.exit(1 if failed else 0)
+          EOF
+
+      - name: Validate Kubernetes schemas (kubeconform)
+        run: kubeconform -strict -summary -ignore-missing-schemas k8s/
+
+  # 2단계: 운영 이미지·HPA 유지 → 서버 사이드 dry-run → EKS 반영 및 롤아웃 검증 (Self-Hosted Runner)
+  deploy:
+    needs: test
+    # 캠퍼스 네트워크 내 Self-Hosted Runner에서 실행 (AWS OIDC/EKS 접근 허용 IP)
+    runs-on: self-hosted
+    timeout-minutes: 15
+    steps:
+      - name: Verify main branch for AWS OIDC
+        if: github.ref != 'refs/heads/main'
+        run: |
+          echo "::error::AWS OIDC Role(gha-u2-3)은 main 브랜치에서만 실행할 수 있습니다. (현재: ${GITHUB_REF})"
+          exit 1
+
+      - name: Add Homebrew and Docker to PATH
+        run: echo "/opt/homebrew/bin:/usr/local/bin" >> $GITHUB_PATH
+
+      - name: Checkout code
+        uses: actions/checkout@v5
+
+      - name: Configure AWS credentials (OIDC)
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: arn:aws:iam::123456789012:role/gha-u2-3
+          aws-region: ap-northeast-2
+
+      - name: Apply Kubernetes manifests (preserving live images)
+        run: |
+          # 중간 명령 실패·미선언 변수·파이프 오류 발생 시 즉시 중단
+          set -euo pipefail
+
+          # 임시 폴더 생성 (스크립트 종료 시 자동 삭제)
+          TMP_DIR=$(mktemp -d)
+          trap 'rm -rf "$TMP_DIR"' EXIT
+
+          # 러너 PC의 개인 ~/.kube/config를 덮어쓰지 않도록 임시 kubeconfig 사용
+          export KUBECONFIG="$TMP_DIR/kubeconfig"
+          aws eks update-kubeconfig --name skala-us --region ap-northeast-2 --kubeconfig "$KUBECONFIG"
+
+          # 원본 k8s/ 파일은 건드리지 않고 임시 폴더에 복사해 적용
+          cp -r k8s/* "$TMP_DIR/"
+
+          # 클러스터에 현재 실행 중인 최신 앱 이미지를 조회해 임시 YAML의 image 줄만 치환하는 함수
+          # → 앱 레포(kubectl set image)로 배포한 최신 버전을 infra apply가 옛날 태그로 덮어쓰는 사고 방지
+          preserve_image() {
+            local file="$1" kind="$2" resource="$3" container="$4" jsonpath="$5"
+            local live_img
+
+            # --ignore-not-found는 실제 NotFound(404)만 빈 값으로 반환하고,
+            # 권한 오류(Forbidden)·연결 실패는 원래 오류를 출력하며 set -e로 즉시 중단합니다.
+            live_img=$(kubectl -n u2-3 get "$kind" "$resource" --ignore-not-found -o "jsonpath=${jsonpath}")
+
+            # 클러스터에 기존 리소스가 없는 최초 배포라면 YAML에 적힌 기본 이미지를 그대로 사용
+            if [ -z "$live_img" ]; then
+              echo "[INFO] ${kind}/${resource} (${container}): 클러스터 기존 이미지 없음 → YAML 기본값 사용"
+              return 0
+            fi
+
+            echo "[INFO] ${kind}/${resource} (${container}): 운영 이미지 유지 → ${live_img}"
+
+            # 임시 YAML에서 정확히 target 컨테이너("- name: <container>") 바로 아래의 "image:" 줄만 최신 이미지로 교체
+            awk -v target="$container" -v img="$live_img" '
+              /^---([[:space:]]|$)/ {
+                in_target = 0
+              }
+              $0 ~ "^[[:space:]]*-[[:space:]]*name:[[:space:]]*" {
+                in_target = ($0 ~ "^[[:space:]]*-[[:space:]]*name:[[:space:]]*" target "([[:space:]]|$)")
+              }
+              in_target && $0 ~ "^[[:space:]]*image:[[:space:]]*" {
+                match($0, "^[[:space:]]*image:[[:space:]]*")
+                print substr($0, 1, RLENGTH) img
+                in_target = 0
+                next
+              }
+              { print }
+            ' "$file" > "${file}.tmp" && mv "${file}.tmp" "$file"
+          }
+
+
+          # 클러스터에 현재 적용 중인 HPA minReplicas를 조회해 임시 YAML에 보존하는 함수
+          # → 주간(9-6) minReplicas=2 상태에서 infra apply가 1로 덮어쓰는 사고 방지
+          preserve_hpa_min() {
+            local file="$1" hpa_name="$2"
+            local live_min
+
+            live_min=$(kubectl -n u2-3 get hpa "$hpa_name" --ignore-not-found -o jsonpath='{.spec.minReplicas}')
+
+            if [ -z "$live_min" ]; then
+              echo "[INFO] hpa/${hpa_name}: 클러스터 기존 HPA 없음 → YAML 기본값 사용"
+              return 0
+            fi
+
+            echo "[INFO] hpa/${hpa_name}: 운영 minReplicas 유지 → ${live_min}"
+
+            awk -v target="$hpa_name" -v min_rep="$live_min" '
+              /^---([[:space:]]|$)/ {
+                in_target = 0
+              }
+              $0 ~ "^[[:space:]]*name:[[:space:]]*" target "([[:space:]]|$)" {
+                in_target = 1
+              }
+              in_target && $0 ~ "^[[:space:]]*minReplicas:[[:space:]]*" {
+                match($0, "^[[:space:]]*minReplicas:[[:space:]]*")
+                print substr($0, 1, RLENGTH) min_rep
+                in_target = 0
+                next
+              }
+              { print }
+            ' "$file" > "${file}.tmp" && mv "${file}.tmp" "$file"
+          }
+
+          # 1) 앱 레포에서 배포 관리하는 5개 컨테이너의 현재 운영 이미지 유지 (redis는 고정 태그라 제외)
+          preserve_image "$TMP_DIR/spring-deploy.yaml" deployment spring-deploy spring \
+            '{.spec.template.spec.containers[?(@.name=="spring")].image}'
+          preserve_image "$TMP_DIR/react-deploy.yaml" deployment react-deploy react \
+            '{.spec.template.spec.containers[?(@.name=="react")].image}'
+          preserve_image "$TMP_DIR/ai-batch-cronjob.yaml" cronjob sirens-batch-cron sirens-batch \
+            '{.spec.jobTemplate.spec.template.spec.containers[?(@.name=="sirens-batch")].image}'
+          preserve_image "$TMP_DIR/ai-batch-cronjob.yaml" cronjob moel-batch-cron moel-batch \
+            '{.spec.jobTemplate.spec.template.spec.containers[?(@.name=="moel-batch")].image}'
+          preserve_image "$TMP_DIR/ai-batch-cronjob.yaml" cronjob daily-report-cron daily-report \
+            '{.spec.jobTemplate.spec.template.spec.containers[?(@.name=="daily-report")].image}'
+          
+          # 1-2) 9-6 스케줄러가 조정한 현재 운영 HPA minReplicas 유지
+          preserve_hpa_min "$TMP_DIR/hpa.yaml" spring-hpa
+          preserve_hpa_min "$TMP_DIR/hpa.yaml" react-hpa
+
+          MANIFESTS=(
+            -f "$TMP_DIR/spring-deploy.yaml"
+            -f "$TMP_DIR/react-deploy.yaml"
+            -f "$TMP_DIR/redis-deploy.yaml"
+            -f "$TMP_DIR/ai-batch-cronjob.yaml"
+            -f "$TMP_DIR/ingress.yaml"
+            -f "$TMP_DIR/hpa.yaml"
+          )
+
+          # 2) 실제 반영 전 서버 사이드 dry-run으로 치환된 YAML과 EKS API 검증
+          kubectl -n u2-3 apply --dry-run=server "${MANIFESTS[@]}"
+
+          # 3) 검증을 통과한 임시 YAML 6종을 u2-3 네임스페이스에 적용
+          #    (servicemonitor.yaml은 OIDC Role 권한 밖이므로 캠퍼스 kubectl로 별도 관리)
+          kubectl -n u2-3 apply "${MANIFESTS[@]}"
+
+          # 4) Deployment 새 파드가 정상 Ready 될 때까지 검증 (실패 시 원인 진단 출력)
+          verify_rollout() {
+            local deploy="$1" timeout="$2"
+            if ! kubectl -n u2-3 rollout status "deployment/${deploy}" --timeout="${timeout}"; then
+              echo "::error::deployment/${deploy} 롤아웃 실패 — 클러스터 진단 정보 출력"
+              kubectl -n u2-3 get pods -o wide || true
+              kubectl -n u2-3 describe "deployment/${deploy}" || true
+              kubectl -n u2-3 get events --sort-by='.lastTimestamp' | tail -n 30 || true
+              return 1
+            fi
+          }
+
+          verify_rollout spring-deploy 300s
+          verify_rollout react-deploy 300s
+          verify_rollout redis-deploy 120s

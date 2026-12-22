@@ -1,0 +1,79 @@
+name: Scheduled HPA Scaling (9-6)
+
+on:
+  # GitHub Actions 내장 schedule은 지연·누락이 잦아 제거하고,
+  # 캠퍼스 Self-Hosted Runner PC의 crontab(평일 08:50 daytime / 18:00 night) 및
+  # Actions 탭 수동 실행에서 workflow_dispatch로만 트리거
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: '스케일링 모드 (daytime=2, night=1)'
+        required: true
+        type: choice
+        options:
+          - daytime
+          - night
+
+permissions:
+  id-token: write
+  contents: read
+
+# infra 배포(deploy.yml)와 HPA 패치가 동시에 겹치지 않도록 순차 실행 보장
+concurrency:
+  group: deploy-infra
+  cancel-in-progress: false
+
+jobs:
+  scale:
+    runs-on: self-hosted
+    timeout-minutes: 10
+    steps:
+      - name: Verify main branch for AWS OIDC
+        if: github.ref != 'refs/heads/main'
+        run: |
+          echo "::error::AWS OIDC Role(gha-u2-3)은 main 브랜치에서만 실행할 수 있습니다. (현재: ${GITHUB_REF})"
+          exit 1
+
+      - name: Add Homebrew and Docker to PATH
+        run: echo "/opt/homebrew/bin:/usr/local/bin" >> $GITHUB_PATH
+
+      - name: Configure AWS credentials (OIDC)
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: arn:aws:iam::123456789012:role/gha-u2-3
+          aws-region: ap-northeast-2
+
+      - name: Patch HPA minReplicas
+        env:
+          INPUT_MODE: ${{ inputs.mode }}
+        run: |
+          set -euo pipefail
+
+          # 1) 목표 minReplicas 결정
+          case "$INPUT_MODE" in
+            daytime) TARGET_MIN=2 ;;
+            night)   TARGET_MIN=1 ;;
+            *)       echo "::error::알 수 없는 mode: ${INPUT_MODE}"; exit 1 ;;
+          esac
+          echo "[INFO] mode='${INPUT_MODE}' → TARGET_MIN=${TARGET_MIN}"
+
+          # 2) 임시 kubeconfig 격리 및 EKS 연결
+          TMP_DIR=$(mktemp -d)
+          trap 'rm -rf "$TMP_DIR"' EXIT
+          export KUBECONFIG="$TMP_DIR/kubeconfig"
+          aws eks update-kubeconfig --name skala-us --region ap-northeast-2 --kubeconfig "$KUBECONFIG"
+
+          # 3) React · Spring HPA minReplicas 패치
+          #    ※ Deployment replicas=0(포털 자원 꺼짐) 상태여도 K8s HPA는 ScalingDisabled로 파드를 깨우지 않으므로
+          #       항상 시간대별 minReplicas를 맞춰 두어야 재기동 시 야간 2파드 과금·쿼터 초과를 막을 수 있음
+          for hpa in spring-hpa react-hpa; do
+            if [ -n "$(kubectl -n u2-3 get hpa "$hpa" --ignore-not-found -o name)" ]; then
+              kubectl -n u2-3 patch hpa "$hpa" --type merge -p "{\"spec\":{\"minReplicas\":${TARGET_MIN}}}"
+            else
+              echo "[WARN] hpa/${hpa} 없음 → 패치 스킵"
+            fi
+          done
+
+          echo "[INFO] HPA minReplicas → ${TARGET_MIN} 적용 완료"
+          kubectl -n u2-3 get hpa spring-hpa react-hpa --ignore-not-found
+          kubectl -n u2-3 get pods -l 'app in (spring,react)'

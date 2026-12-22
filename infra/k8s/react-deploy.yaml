@@ -1,0 +1,86 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: react-deploy
+  namespace: u2-3
+  labels:
+    app: react
+spec:
+  revisionHistoryLimit: 2
+  selector:
+    matchLabels:
+      app: react
+
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 1        # 새 파드 Ready 확인 후 기존 파드 종료 (무중단)
+      maxUnavailable: 0
+
+  template:
+    metadata:
+      labels:
+        app: react
+    spec:
+      terminationGracePeriodSeconds: 30
+      # 주간 2파드 운영 시 가능하면 서로 다른 워커 노드에 분산 배치 (노드 1대여도 스케줄링 허용)
+      affinity:
+        podAntiAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 100
+              podAffinityTerm:
+                labelSelector:
+                  matchLabels:
+                    app: react
+                topologyKey: kubernetes.io/hostname
+      containers:
+        - name: react
+          image: 123456789012.dkr.ecr.ap-northeast-2.amazonaws.com/teams/u2-3/app:frontend-57fcf82a9afdf58059ded42babc48af6546016ac
+          imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: 80
+
+          resources:
+            requests:
+              memory: "64Mi"
+              cpu: "30m"
+            limits:
+              memory: "128Mi"
+              cpu: "80m"
+
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: 80
+            initialDelaySeconds: 5
+            periodSeconds: 10
+
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: 80
+            initialDelaySeconds: 15
+            periodSeconds: 20
+
+          # Ingress 엔드포인트 전파 전 연결 종료(502) 방지
+          lifecycle:
+            preStop:
+              exec:
+                command: ["sh", "-c", "sleep 5 && nginx -s quit"]
+---
+
+apiVersion: v1
+kind: Service
+metadata:
+  name: react-svc
+  namespace: u2-3
+spec:
+  type: ClusterIP
+
+  selector:
+    app: react
+  ports:
+    - name: http
+      protocol: TCP
+      port: 80
+      targetPort: 80
