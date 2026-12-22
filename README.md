@@ -45,7 +45,7 @@
 
 | 전사 데일리 리포트 (`DAILY`) | 담당자 맞춤 리포트 (`M1 CUSTOM`) |
 | :---: | :---: |
-| ![전사 데일리 리포트](./docs/images/04-report-daily.gif) | ![담당자 맞춤 리포트](./docs/images/05-report-custom-m1.gif) |
+| ![전사 데일리 리포트](./docs/images/04-daily-briefing.gif) | ![담당자 맞춤 리포트](./docs/images/05-custom-report-m1.gif) |
 
 ---
 
