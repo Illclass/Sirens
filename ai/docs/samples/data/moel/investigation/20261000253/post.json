@@ -1,0 +1,21 @@
+{
+  "post_id": "20261000253",
+  "source_url": "https://www.moel.go.kr/info/dsstExaminRpt/view.do?bbs_seq=20261000253",
+  "list_url": "https://www.moel.go.kr/info/dsstExaminRpt/list.do?pageIndex=6",
+  "accident_date": "2023-05-16",
+  "published_date": "2026-10-07",
+  "title": "경기 김포 지붕 떨어짐 사고",
+  "industry": "건설업",
+  "company_size": "50인(억) 미만",
+  "severity": "1인 이상 사망",
+  "accident_type": "떨어짐",
+  "region": "경기",
+  "attachments": [
+    {
+      "file_id": "20261000398",
+      "original_filename": "063_230516_(건설업, 사망, 떨어짐, 50억미만, 경기).pdf",
+      "source_url": "https://www.moel.go.kr/common/downloadFile.do?file_seq=20261000398&bbs_seq=20261000253&bbs_id=63&file_ext=pdf",
+      "sha256": "47d41499c260666a80b0a4417a888bef6bca99e14b20b0de58037f0bfd21e99c"
+    }
+  ]
+}

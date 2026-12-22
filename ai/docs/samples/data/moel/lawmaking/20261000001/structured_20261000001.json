@@ -1,0 +1,605 @@
+{
+  "source_file": "data/moel/lawmaking/attachments/20261000001/20261000001_산업안전보건법 시행령 입법예고문.hwpx",
+  "source_format": "hwpx",
+  "source_sha256": "c063a071f863a10927f1e5babde0deb5e9a796252a4828ddaeb8345629074d88",
+  "mime_type": "application/hwp+zip",
+  "extraction_version": "hwpx-v3",
+  "section_count": 1,
+  "sections": [
+    {
+      "section_index": 0,
+      "source_section": "Contents/section0.xml",
+      "elements": [
+        {
+          "type": "paragraph",
+          "text": "◉ 고용노동부공고제2026-466호",
+          "spans": [
+            {
+              "text": "◉ ",
+              "char_style_id": "6",
+              "bold": false,
+              "font_size": 10.0
+            },
+            {
+              "text": "고용노동부",
+              "char_style_id": "6",
+              "bold": false,
+              "font_size": 10.0
+            },
+            {
+              "text": "공고제",
+              "char_style_id": "6",
+              "bold": false,
+              "font_size": 10.0
+            },
+            {
+              "text": "2026",
+              "char_style_id": "6",
+              "bold": false,
+              "font_size": 10.0
+            },
+            {
+              "text": "-",
+              "char_style_id": "6",
+              "bold": false,
+              "font_size": 10.0
+            },
+            {
+              "text": "466",
+              "char_style_id": "6",
+              "bold": false,
+              "font_size": 10.0
+            },
+            {
+              "text": "호",
+              "char_style_id": "6",
+              "bold": false,
+              "font_size": 10.0
+            }
+          ],
+          "font_size": 10.0,
+          "bold": false,
+          "element_id": "s0_p0_e0",
+          "source_paragraph_id": "0",
+          "reading_order": 0,
+          "section_index": 0,
+          "source_section": "Contents/section0.xml"
+        },
+        {
+          "type": "paragraph",
+          "text": "「산업안전보건법 시행령」을 개정하는 데에 있어, 그 개정이유와 주요내용을 국민에게 미리 알려 이에 대한 의견을 듣기 위하여 「행정절차법」 제41조에 따라 다음과 같이 공고합니다.",
+          "spans": [
+            {
+              "text": "「",
+              "char_style_id": "1",
+              "bold": false,
+              "font_size": 10.0
+            },
+            {
+              "text": "산업안전보건법 시행령",
+              "char_style_id": "6",
+              "bold": false,
+              "font_size": 10.0
+            },
+            {
+              "text": "」을",
+              "char_style_id": "1",
+              "bold": false,
+              "font_size": 10.0
+            },
+            {
+              "text": " ",
+              "char_style_id": "6",
+              "bold": false,
+              "font_size": 10.0
+            },
+            {
+              "text": "개정",
+              "char_style_id": "6",
+              "bold": false,
+              "font_size": 10.0
+            },
+            {
+              "text": "하는 데에 있어, 그 ",
+              "char_style_id": "6",
+              "bold": false,
+              "font_size": 10.0
+            },
+            {
+              "text": "개정",
+              "char_style_id": "6",
+              "bold": false,
+              "font_size": 10.0
+            },
+            {
+              "text": "이유와 주요내용을 국민에게 미리 알려 이에 대한 의견을 듣기 위하여 ",
+              "char_style_id": "6",
+              "bold": false,
+              "font_size": 10.0
+            },
+            {
+              "text": "「",
+              "char_style_id": "1",
+              "bold": false,
+              "font_size": 10.0
+            },
+            {
+              "text": "행정절차법",
+              "char_style_id": "6",
+              "bold": false,
+              "font_size": 10.0
+            },
+            {
+              "text": "」",
+              "char_style_id": "1",
+              "bold": false,
+              "font_size": 10.0
+            },
+            {
+              "text": " 제41조에 따라 다음과 같이 공고합니다.",
+              "char_style_id": "6",
+              "bold": false,
+              "font_size": 10.0
+            }
+          ],
+          "font_size": 10.0,
+          "bold": false,
+          "element_id": "s0_p1_e0",
+          "source_paragraph_id": "2147483648",
+          "reading_order": 1,
+          "section_index": 0,
+          "source_section": "Contents/section0.xml"
+        },
+        {
+          "type": "paragraph",
+          "text": "2026년 10월 1일",
+          "spans": [
+            {
+              "text": "2026년 10월 1일",
+              "char_style_id": "6",
+              "bold": false,
+              "font_size": 10.0
+            }
+          ],
+          "font_size": 10.0,
+          "bold": false,
+          "element_id": "s0_p2_e0",
+          "source_paragraph_id": "2147483648",
+          "reading_order": 2,
+          "section_index": 0,
+          "source_section": "Contents/section0.xml"
+        },
+        {
+          "type": "paragraph",
+          "text": "고용노동부장관",
+          "spans": [
+            {
+              "text": "고용노동부장관",
+              "char_style_id": "6",
+              "bold": false,
+              "font_size": 10.0
+            }
+          ],
+          "font_size": 10.0,
+          "bold": false,
+          "element_id": "s0_p3_e0",
+          "source_paragraph_id": "2147483648",
+          "reading_order": 3,
+          "section_index": 0,
+          "source_section": "Contents/section0.xml"
+        },
+        {
+          "type": "paragraph",
+          "text": "「산업안전보건법 시행령」 일부개정령(안) 입법예고",
+          "spans": [
+            {
+              "text": "「",
+              "char_style_id": "7",
+              "bold": false,
+              "font_size": 13.0
+            },
+            {
+              "text": "산업안전보건법 시행령",
+              "char_style_id": "5",
+              "bold": false,
+              "font_size": 13.0
+            },
+            {
+              "text": "」",
+              "char_style_id": "7",
+              "bold": false,
+              "font_size": 13.0
+            },
+            {
+              "text": " ",
+              "char_style_id": "5",
+              "bold": false,
+              "font_size": 13.0
+            },
+            {
+              "text": "일부개정",
+              "char_style_id": "5",
+              "bold": false,
+              "font_size": 13.0
+            },
+            {
+              "text": "령",
+              "char_style_id": "5",
+              "bold": false,
+              "font_size": 13.0
+            },
+            {
+              "text": "(안) 입법예고",
+              "char_style_id": "5",
+              "bold": false,
+              "font_size": 13.0
+            }
+          ],
+          "font_size": 13.0,
+          "bold": false,
+          "element_id": "s0_p4_e0",
+          "source_paragraph_id": "0",
+          "reading_order": 4,
+          "section_index": 0,
+          "source_section": "Contents/section0.xml"
+        },
+        {
+          "type": "paragraph",
+          "text": "1. 개정이유 및 주요내용",
+          "spans": [
+            {
+              "text": "1. ",
+              "char_style_id": "9",
+              "bold": true,
+              "font_size": 10.0
+            },
+            {
+              "text": "개정",
+              "char_style_id": "9",
+              "bold": true,
+              "font_size": 10.0
+            },
+            {
+              "text": "이",
+              "char_style_id": "9",
+              "bold": true,
+              "font_size": 10.0
+            },
+            {
+              "text": "유 및 주요내용",
+              "char_style_id": "10",
+              "bold": true,
+              "font_size": 10.0
+            }
+          ],
+          "font_size": 10.0,
+          "bold": true,
+          "element_id": "s0_p5_e0",
+          "source_paragraph_id": "0",
+          "reading_order": 5,
+          "section_index": 0,
+          "source_section": "Contents/section0.xml"
+        },
+        {
+          "type": "paragraph",
+          "text": "거짓이나 부정한 방법 등으로 보조·지원을 받은 자가 조사를 받기 전에 자진신고하고 해당 금액 또는 지원에 상응하는 금액을 모두 반환한 경우에는 추가 환수를 면제함으로써 산업재해 예방사업의 보조·지원 취소 사유 은폐 억제 및 자발적 시정을 장려·유도하기 위한 것임.",
+          "spans": [
+            {
+              "text": "거짓이나 부정한 방법 등으로 보조·지원을 받은 자가 조사를 받기 전에 자진신고하고 해당 금액 또는 지원에 상응하는 금액을 모두 반환한 경우에는 추가 환수를 면제함으로써 산업재해 예방사업의 보조·지원 취소 사유 은폐 억제 및 자발적 시정을 장려·유도하기 위한 것임.",
+              "char_style_id": "1",
+              "bold": false,
+              "font_size": 10.0
+            }
+          ],
+          "font_size": 10.0,
+          "bold": false,
+          "element_id": "s0_p6_e0",
+          "source_paragraph_id": "2147483648",
+          "reading_order": 6,
+          "section_index": 0,
+          "source_section": "Contents/section0.xml"
+        },
+        {
+          "type": "paragraph",
+          "text": "2. 의견제출",
+          "spans": [
+            {
+              "text": "2. 의견제출",
+              "char_style_id": "9",
+              "bold": true,
+              "font_size": 10.0
+            }
+          ],
+          "font_size": 10.0,
+          "bold": true,
+          "element_id": "s0_p8_e0",
+          "source_paragraph_id": "2147483648",
+          "reading_order": 7,
+          "section_index": 0,
+          "source_section": "Contents/section0.xml"
+        },
+        {
+          "type": "paragraph",
+          "text": "이 개정안에 대해 의견이 있는 기관․단체 또는 개인은 2026년 11월 10일까지 국민참여입법센터(http://opinion.lawmaking.go.kr)를 통하여 온라인으로 의견을 제출하시거나, 다음 사항을 기재한 의견서를 고용노동부장관에게 제출하여 주시기 바랍니다.",
+          "spans": [
+            {
+              "text": "이 ",
+              "char_style_id": "6",
+              "bold": false,
+              "font_size": 10.0
+            },
+            {
+              "text": "개정",
+              "char_style_id": "6",
+              "bold": false,
+              "font_size": 10.0
+            },
+            {
+              "text": "안에 대해 의견이 있는 기관․단체 또는 개인은 ",
+              "char_style_id": "6",
+              "bold": false,
+              "font_size": 10.0
+            },
+            {
+              "text": "2026년 11월 10일",
+              "char_style_id": "6",
+              "bold": false,
+              "font_size": 10.0
+            },
+            {
+              "text": "까지 국민참여입법센터(http://opinion.lawmaking.go.kr)를 통하여 온라인으로 의견을 제출하시거나, 다음 사항을 기재한 의견서를 ",
+              "char_style_id": "6",
+              "bold": false,
+              "font_size": 10.0
+            },
+            {
+              "text": "고용노동부장관",
+              "char_style_id": "6",
+              "bold": false,
+              "font_size": 10.0
+            },
+            {
+              "text": "에게 제출하여 주시기 바랍니다.",
+              "char_style_id": "6",
+              "bold": false,
+              "font_size": 10.0
+            }
+          ],
+          "font_size": 10.0,
+          "bold": false,
+          "element_id": "s0_p9_e0",
+          "source_paragraph_id": "2147483648",
+          "reading_order": 8,
+          "section_index": 0,
+          "source_section": "Contents/section0.xml"
+        },
+        {
+          "type": "paragraph",
+          "text": "가. 예고 사항에 대한 찬성 또는 반대 의견(반대 시 이유 명시)",
+          "spans": [
+            {
+              "text": "가. 예고 사항에 대한 찬성 또는 반대 의견(반대 시 이유 명시)",
+              "char_style_id": "6",
+              "bold": false,
+              "font_size": 10.0
+            }
+          ],
+          "font_size": 10.0,
+          "bold": false,
+          "element_id": "s0_p10_e0",
+          "source_paragraph_id": "2147483648",
+          "reading_order": 9,
+          "section_index": 0,
+          "source_section": "Contents/section0.xml"
+        },
+        {
+          "type": "paragraph",
+          "text": "나. 성명(기관ㆍ단체의 경우 기관ㆍ단체명과 대표자명), 주소 및 전화번호",
+          "spans": [
+            {
+              "text": "나. 성명(기관ㆍ단체의 경우 기관ㆍ단체명과 대표자명), 주소 및 전화번호",
+              "char_style_id": "6",
+              "bold": false,
+              "font_size": 10.0
+            }
+          ],
+          "font_size": 10.0,
+          "bold": false,
+          "element_id": "s0_p11_e0",
+          "source_paragraph_id": "0",
+          "reading_order": 10,
+          "section_index": 0,
+          "source_section": "Contents/section0.xml"
+        },
+        {
+          "type": "paragraph",
+          "text": "다. 그 밖의 참고 사항 등",
+          "spans": [
+            {
+              "text": "다. 그 밖의 참고 사항 등",
+              "char_style_id": "6",
+              "bold": false,
+              "font_size": 10.0
+            }
+          ],
+          "font_size": 10.0,
+          "bold": false,
+          "element_id": "s0_p12_e0",
+          "source_paragraph_id": "2147483648",
+          "reading_order": 11,
+          "section_index": 0,
+          "source_section": "Contents/section0.xml"
+        },
+        {
+          "type": "paragraph",
+          "text": "※ 제출의견 보내실 곳",
+          "spans": [
+            {
+              "text": "※ 제출의견 보내실 곳",
+              "char_style_id": "8",
+              "bold": false,
+              "font_size": 10.0
+            }
+          ],
+          "font_size": 10.0,
+          "bold": false,
+          "element_id": "s0_p13_e0",
+          "source_paragraph_id": "2147483648",
+          "reading_order": 12,
+          "section_index": 0,
+          "source_section": "Contents/section0.xml"
+        },
+        {
+          "type": "paragraph",
+          "text": "- 일반우편 : (우편번호: 30148) 세종특별시 법원로 82 산업안전보건본부 산업안전정책과",
+          "spans": [
+            {
+              "text": "- 일반우편 : (우편번호: 30148) ",
+              "char_style_id": "8",
+              "bold": false,
+              "font_size": 10.0
+            },
+            {
+              "text": "세종특별시 법원로 82 산업안전보건본부 산업안전정책과",
+              "char_style_id": "8",
+              "bold": false,
+              "font_size": 10.0
+            }
+          ],
+          "font_size": 10.0,
+          "bold": false,
+          "element_id": "s0_p14_e0",
+          "source_paragraph_id": "2147483648",
+          "reading_order": 13,
+          "section_index": 0,
+          "source_section": "Contents/section0.xml"
+        },
+        {
+          "type": "paragraph",
+          "text": "- 전자우편 : lee064@korea.kr",
+          "spans": [
+            {
+              "text": "- 전자우편 : ",
+              "char_style_id": "8",
+              "bold": false,
+              "font_size": 10.0
+            },
+            {
+              "text": "lee064@korea.kr",
+              "char_style_id": "8",
+              "bold": false,
+              "font_size": 10.0
+            }
+          ],
+          "font_size": 10.0,
+          "bold": false,
+          "element_id": "s0_p15_e0",
+          "source_paragraph_id": "2147483648",
+          "reading_order": 14,
+          "section_index": 0,
+          "source_section": "Contents/section0.xml"
+        },
+        {
+          "type": "paragraph",
+          "text": "- 팩스: 044-202-8090",
+          "spans": [
+            {
+              "text": "- 팩스: 044-202-8090",
+              "char_style_id": "8",
+              "bold": false,
+              "font_size": 10.0
+            }
+          ],
+          "font_size": 10.0,
+          "bold": false,
+          "element_id": "s0_p16_e0",
+          "source_paragraph_id": "2147483648",
+          "reading_order": 15,
+          "section_index": 0,
+          "source_section": "Contents/section0.xml"
+        },
+        {
+          "type": "paragraph",
+          "text": "3. 그 밖의 사항",
+          "spans": [
+            {
+              "text": "3. 그 밖의 사항",
+              "char_style_id": "9",
+              "bold": true,
+              "font_size": 10.0
+            }
+          ],
+          "font_size": 10.0,
+          "bold": true,
+          "element_id": "s0_p18_e0",
+          "source_paragraph_id": "0",
+          "reading_order": 16,
+          "section_index": 0,
+          "source_section": "Contents/section0.xml"
+        },
+        {
+          "type": "paragraph",
+          "text": "개정안에 대한 자세한 사항은 고용노동부 홈페이지(www.moel.go.kr → 정보공개 → 법령정보 → 입법·행정예고)를 참조하시거나 고용노동부 산업안전보건본부 산업안전정책과(044-202-8997)로 문의하여 주시기 바랍니다.",
+          "spans": [
+            {
+              "text": "개정안에 대한 자세한 사항은 고용노동부 홈페이지(",
+              "char_style_id": "8",
+              "bold": false,
+              "font_size": 10.0
+            },
+            {
+              "text": "www.moel.go.kr",
+              "char_style_id": "8",
+              "bold": false,
+              "font_size": 10.0
+            },
+            {
+              "text": " → 정보공개 → 법령정보 → 입법·행정예고)를 참조하시거나 ",
+              "char_style_id": "8",
+              "bold": false,
+              "font_size": 10.0
+            },
+            {
+              "text": "고용노동부",
+              "char_style_id": "8",
+              "bold": false,
+              "font_size": 10.0
+            },
+            {
+              "text": " 산업안전보건본부 ",
+              "char_style_id": "8",
+              "bold": false,
+              "font_size": 10.0
+            },
+            {
+              "text": "산업안전정책과",
+              "char_style_id": "8",
+              "bold": false,
+              "font_size": 10.0
+            },
+            {
+              "text": "(044-202-8997)로 문의하여 주시기 바랍니다.",
+              "char_style_id": "8",
+              "bold": false,
+              "font_size": 10.0
+            }
+          ],
+          "font_size": 10.0,
+          "bold": false,
+          "element_id": "s0_p19_e0",
+          "source_paragraph_id": "2147483648",
+          "reading_order": 17,
+          "section_index": 0,
+          "source_section": "Contents/section0.xml"
+        }
+      ]
+    }
+  ],
+  "external_id": "20261000001",
+  "attachment_file_id": "20261000001",
+  "source_url": "https://www.moel.go.kr/info/lawinfo/lawmaking/view.do?bbs_seq=20261000001",
+  "attachment_source_url": "https://www.moel.go.kr/common/downloadFile.do?file_seq=20261000001&bbs_seq=20261000001&bbs_id=18&file_ext=hwpx",
+  "original_filename": "산업안전보건법 시행령 입법예고문.hwpx",
+  "title": "「산업안전보건법 시행령」 일부개정령(안) 입법예고",
+  "registered_at": "2026-10-01"
+}

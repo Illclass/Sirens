@@ -1,0 +1,244 @@
+{
+  "source_file": "data/moel/instruction/attachments/20261100718/20261101405_고용위기 선제대응지역 지정 고시(경상북도 포항시, 충청남도 서산시)(제2026-77호).hwpx",
+  "source_format": "hwpx",
+  "source_sha256": "0a7bae3b0cc1ef159b074d65ae369d7575e127bca96b5d2c55e93dcad46f34e7",
+  "mime_type": "application/hwp+zip",
+  "extraction_version": "hwpx-v3",
+  "section_count": 1,
+  "sections": [
+    {
+      "section_index": 0,
+      "source_section": "Contents/section0.xml",
+      "elements": [
+        {
+          "type": "paragraph",
+          "text": "고용노동부고시 제 2026-77 호",
+          "spans": [
+            {
+              "text": "고용노동부고시 ",
+              "char_style_id": "37",
+              "bold": false,
+              "font_size": 14.0
+            },
+            {
+              "text": "제 2026-77 호",
+              "char_style_id": "40",
+              "bold": false,
+              "font_size": 14.0
+            }
+          ],
+          "font_size": 14.0,
+          "bold": false,
+          "element_id": "s0_p0_e0",
+          "source_paragraph_id": "0",
+          "reading_order": 0,
+          "section_index": 0,
+          "source_section": "Contents/section0.xml"
+        },
+        {
+          "type": "paragraph",
+          "text": "고용위기 선제대응지역 지정 고시(경상북도 포항시, 충청남도 서산시)",
+          "spans": [
+            {
+              "text": "고용위기 선제대응지역 지정 고시(경상북도 포항시, 충청남도 서산시)",
+              "char_style_id": "32",
+              "bold": true,
+              "font_size": 14.0
+            }
+          ],
+          "font_size": 14.0,
+          "bold": true,
+          "element_id": "s0_p1_e0",
+          "source_paragraph_id": "2147483648",
+          "reading_order": 1,
+          "section_index": 0,
+          "source_section": "Contents/section0.xml"
+        },
+        {
+          "type": "paragraph",
+          "text": "1. 지정지역: 경상북도 포항시, 충청남도 서산시",
+          "spans": [
+            {
+              "text": "1. 지정지역: 경상북도 포항시, 충청남도 서산시",
+              "char_style_id": "31",
+              "bold": false,
+              "font_size": 14.0
+            }
+          ],
+          "font_size": 14.0,
+          "bold": false,
+          "element_id": "s0_p3_e0",
+          "source_paragraph_id": "2147483648",
+          "reading_order": 2,
+          "section_index": 0,
+          "source_section": "Contents/section0.xml"
+        },
+        {
+          "type": "paragraph",
+          "text": "2. 지정기간: 2025. 11. 21. ～ 2027. 11. 20.",
+          "spans": [
+            {
+              "text": "2. 지정기간: 2025. 11. 21. ～ 2027. 11. 20.",
+              "char_style_id": "31",
+              "bold": false,
+              "font_size": 14.0
+            }
+          ],
+          "font_size": 14.0,
+          "bold": false,
+          "element_id": "s0_p4_e0",
+          "source_paragraph_id": "2147483648",
+          "reading_order": 3,
+          "section_index": 0,
+          "source_section": "Contents/section0.xml"
+        },
+        {
+          "type": "paragraph",
+          "text": "3. 지정지역에 대한 특별지원 내용",
+          "spans": [
+            {
+              "text": "3. 지정지역에 대한 특별지원 내용",
+              "char_style_id": "31",
+              "bold": false,
+              "font_size": 14.0
+            }
+          ],
+          "font_size": 14.0,
+          "bold": false,
+          "element_id": "s0_p5_e0",
+          "source_paragraph_id": "2147483648",
+          "reading_order": 4,
+          "section_index": 0,
+          "source_section": "Contents/section0.xml"
+        },
+        {
+          "type": "paragraph",
+          "text": "지정지역에 대한 특별지원은 ｢고용위기 선제대응지역의 지정기준 등에 관한 고시｣ 제6조 및 [별표2]에 따른다.",
+          "spans": [
+            {
+              "text": "지정지역에 대한 특별지원은 ｢고용위기 선제대응지역의 지정기준 등에 관한 고시｣ 제6조 및 [별표2]에 따른다.",
+              "char_style_id": "31",
+              "bold": false,
+              "font_size": 14.0
+            }
+          ],
+          "font_size": 14.0,
+          "bold": false,
+          "element_id": "s0_p6_e0",
+          "source_paragraph_id": "0",
+          "reading_order": 5,
+          "section_index": 0,
+          "source_section": "Contents/section0.xml"
+        },
+        {
+          "type": "paragraph",
+          "text": "부      칙",
+          "spans": [
+            {
+              "text": "부      칙",
+              "char_style_id": "34",
+              "bold": true,
+              "font_size": 14.0
+            }
+          ],
+          "font_size": 14.0,
+          "bold": true,
+          "element_id": "s0_p8_e0",
+          "source_paragraph_id": "2147483648",
+          "reading_order": 6,
+          "section_index": 0,
+          "source_section": "Contents/section0.xml"
+        },
+        {
+          "type": "paragraph",
+          "text": "1. 시행일",
+          "spans": [
+            {
+              "text": "1. 시행일",
+              "char_style_id": "38",
+              "bold": false,
+              "font_size": 14.0
+            }
+          ],
+          "font_size": 14.0,
+          "bold": false,
+          "element_id": "s0_p10_e0",
+          "source_paragraph_id": "2147483648",
+          "reading_order": 7,
+          "section_index": 0,
+          "source_section": "Contents/section0.xml"
+        },
+        {
+          "type": "paragraph",
+          "text": "이 고시는 발령한 날부터 시행한다.",
+          "spans": [
+            {
+              "text": "이 고시는 발령한 날부터 시행한다.",
+              "char_style_id": "38",
+              "bold": false,
+              "font_size": 14.0
+            }
+          ],
+          "font_size": 14.0,
+          "bold": false,
+          "element_id": "s0_p11_e0",
+          "source_paragraph_id": "2147483648",
+          "reading_order": 8,
+          "section_index": 0,
+          "source_section": "Contents/section0.xml"
+        },
+        {
+          "type": "paragraph",
+          "text": "2. 유효기간",
+          "spans": [
+            {
+              "text": "2. 유효기간",
+              "char_style_id": "38",
+              "bold": false,
+              "font_size": 14.0
+            }
+          ],
+          "font_size": 14.0,
+          "bold": false,
+          "element_id": "s0_p12_e0",
+          "source_paragraph_id": "2147483648",
+          "reading_order": 9,
+          "section_index": 0,
+          "source_section": "Contents/section0.xml"
+        },
+        {
+          "type": "paragraph",
+          "text": "이 고시는 2028년 11월 20일까지 효력을 가진다.",
+          "spans": [
+            {
+              "text": "이 고시는 ",
+              "char_style_id": "39",
+              "bold": false,
+              "font_size": 14.0
+            },
+            {
+              "text": "2028년 11월 20일까지 효력을 가진다.",
+              "char_style_id": "38",
+              "bold": false,
+              "font_size": 14.0
+            }
+          ],
+          "font_size": 14.0,
+          "bold": false,
+          "element_id": "s0_p13_e0",
+          "source_paragraph_id": "2147483648",
+          "reading_order": 10,
+          "section_index": 0,
+          "source_section": "Contents/section0.xml"
+        }
+      ]
+    }
+  ],
+  "external_id": "20261100718",
+  "attachment_file_id": "20261101405",
+  "source_url": "https://www.moel.go.kr/info/lawinfo/instruction/view.do?bbs_seq=20261100718",
+  "attachment_source_url": "https://www.moel.go.kr/common/downloadFile.do?file_seq=20261101405&bbs_seq=20261100718&bbs_id=19&file_ext=hwpx",
+  "original_filename": "고용위기 선제대응지역 지정 고시(경상북도 포항시, 충청남도 서산시)(제2026-77호).hwpx",
+  "title": "고용위기 선제대응지역 지정 고시(경상북도 포항시, 충청남도 서산시)",
+  "registered_at": "2026-11-20"
+}

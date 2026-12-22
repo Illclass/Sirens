@@ -1,0 +1,385 @@
+@font-face {
+  font-family: "Pretendard Variable";
+  src: url("./fonts/PretendardVariable.woff2") format("woff2");
+  font-weight: 45 920;
+  font-display: swap;
+}
+
+.report-sheet {
+    --document-body: "Pretendard Variable", "Pretendard", "Apple SD Gothic Neo", "Malgun Gothic", sans-serif;
+    --document-gothic: var(--document-body);
+    /* 전사 브리핑(company_report.css)과 같은 색 */
+    --t-blue: #3617ce;
+    --t-red: #ff404e;
+    --t-line: #dfd9f2;
+    --t-soft-blue: #f3efff;
+    --t-muted: #50495f;
+    --section-ink: var(--t-blue);
+    --entry-label: 118px;
+    --entry-gap: 14px;
+    --paragraph-gap: 16px;
+    box-sizing: border-box;
+    width: 100%;
+    /* 좁은 화면용 유동 여백. 넓은 화면과 인쇄는 아래 A4 규칙이 폭·여백을 정합니다. */
+    padding-block: clamp(24px, 6vw, 46px) 40px;
+    padding-inline: max(clamp(18px, 6vw, 45px), calc((100% - 720px) / 2));
+    background: #fff;
+    color: #111;
+    font: 15px/1.72 var(--document-body);
+    color-scheme: light;
+    word-break: keep-all;
+    overflow-wrap: anywhere;
+  }
+  .report-sheet table {
+    width: 100%;
+    border-collapse: collapse;
+    background: #fff;
+    font-size: 13px;
+    line-height: 1.48;
+    font-variant-numeric: tabular-nums;
+  }
+  .report-sheet :is(th, td) {
+    padding: 5px 6px;
+    border: 1px solid #404040;
+    text-align: left;
+  }
+  .report-sheet th { font-weight: 400; text-align: center; }
+  .report-sheet th[scope="row"],
+  .report-sheet time { white-space: nowrap; }
+  .report-sheet time { font-variant-numeric: tabular-nums; }
+  .report-sheet h1,
+  .report-sheet h2 {
+    font-family: var(--document-gothic);
+    font-weight: 800;
+  }
+  .report-sheet h1 {
+    margin: 22px 0 4px;
+    font-size: clamp(23px, 4.6vw, 30px);
+    letter-spacing: -.045em;
+    line-height: 1.25;
+  }
+  .report-sheet .report-aside {
+    margin: 0 0 24px;
+    text-align: right;
+    font-size: 12px;
+    color: #333;
+  }
+  .report-sheet section + section { margin-top: 26px; }
+  .report-sheet h2 {
+    position: relative;
+    margin: 0 0 7px;
+    font-size: 17px;
+    line-height: 1.35;
+    color: var(--section-ink);
+  }
+  .report-sheet h2::before {
+    content: "";
+    position: absolute;
+    inset-inline-start: -18px;
+    inset-block-start: .45em;
+    box-sizing: border-box;
+    width: 9px;
+    height: 9px;
+    border: 1px solid currentColor;
+  }
+  .report-sheet .report-item + .report-item {
+    margin-top: 17px;
+    padding-top: 16px;
+    border-top: 1px solid #b8b8b8;
+  }
+  .report-sheet h3 {
+    margin: 0 0 5px;
+    color: inherit;
+    font: 700 15px/1.6 var(--document-body);
+  }
+  .report-sheet .report-priority {
+    border: 1px solid #333;
+    padding: 10px 13px;
+  }
+  .report-sheet .report-priority ul { margin: 0; padding-inline-start: 0; }
+  .report-sheet .report-priority li::marker { content: ""; }
+  .report-sheet .report-priority a { color: var(--section-ink); text-decoration: underline; }
+  .report-sheet .report-priority a:focus-visible { outline: 2px solid var(--section-ink); }
+  .report-sheet .report-entry-data {
+    margin: 0;
+    font-size: 14px;
+  }
+  .report-sheet .report-entry-data dd { margin: 0; }
+
+html, body { margin: 0; background: #fff; }
+.report-sheet :is(.report-source, .report-laws, table) a { color: var(--section-ink); }
+.report-sheet .report-date { color: #333; font-size: 13px; }
+.report-sheet .review-label { color: #333; font: 600 12px var(--document-body); }
+.report-sheet .deadline-date { text-align: right; }
+.report-sheet td[colspan] { text-align: left; }
+.report-sheet .report-item > p { margin: 0; }
+.report-sheet .report-item > p.report-date { margin-bottom: 6px; }
+.report-sheet .report-checks { margin: 5px 0 0; padding-inline-start: 0; }
+.report-sheet .report-findings { margin: 0; padding-inline-start: 0; }
+.report-sheet :is(.report-source, .report-laws) { margin-top: 12px; color: #333; font-size: 13px; }
+.report-sheet :is(.report-source, .report-laws) h4 { margin: 0 0 4px; font-size: 13px; }
+.report-sheet :is(.report-source, .report-laws) ul { margin: 0; padding-left: 1.35em; }
+.report-sheet .report-laws { margin-top: 15px; padding-top: 9px; border-top: 1px solid #ddd; }
+.report-sheet .report-law-heading { display: flex; flex-wrap: wrap; gap: 0 0.75em; margin: 0 0 3px; }
+.report-sheet .report-law-version { font-size: 12px; white-space: nowrap; }
+.report-sheet article, .report-sheet tr { scroll-margin-top: 12px; }
+.report-sheet th { min-width: 3em; }
+.report-sheet nav a { color: var(--section-ink); }
+
+/* 머리글: 왼쪽 기본 정보, 오른쪽 주요 마감일. 전사 종합은 두 표를 위아래로 둡니다. */
+.report-sheet .report-meta {
+  display: grid;
+  grid-template-columns: minmax(0, .92fr) minmax(0, 1.08fr);
+  align-items: start;
+  gap: clamp(16px, 9vw, 62px);
+}
+.report-sheet .report-meta.report-meta-stack { grid-template-columns: minmax(0, 1fr); gap: 10px; }
+.report-sheet thead th { font-weight: 400; }
+.report-sheet .report-ai-tag { display: inline-block; margin-left: 4px; vertical-align: middle; line-height: 0; position: relative; top: -1px; }
+.report-sheet .report-ai-tag svg { width: 12px; height: 12px; fill: var(--t-blue); }
+.report-sheet .report-domain-links { margin: 2px 0 0; color: #333; font-size: 13px; }
+.report-sheet :is(.report-domain-links, td, .report-priority) .report-domain-link { color: var(--section-ink); }
+.report-sheet h3 a { color: inherit; }
+.report-sheet .report-date a { color: var(--section-ink); }
+@media (max-width: 405px) {
+  .report-sheet .report-meta { grid-template-columns: 1fr; gap: 8px; }
+}
+
+/*
+ * 섹션 제목과 항목 제목은 왼쪽 선에 맞추고 세부 내용은 기존 두 열에 둡니다.
+ * 링크는 밑줄 없이 색으로만 구분하고, 마우스를 올리거나 키보드로 선택하면 밑줄을 보여줍니다.
+ */
+.report-sheet a,
+.report-sheet .report-priority a { text-decoration: none; }
+.report-sheet a:is(:hover, :focus-visible) { text-decoration: underline; }
+.report-sheet h3 a { color: var(--section-ink); }
+.report-sheet section + section { margin-top: 44px; }
+.report-sheet h2 { margin-bottom: 16px; }
+.report-sheet .report-item + .report-item { margin-top: 32px; padding-top: 26px; }
+.report-sheet .report-item > p.report-date { margin: 4px 0 14px; }
+.report-sheet .report-item > h3 + .report-entry-data { margin-top: 14px; }
+.report-sheet .report-item > p.report-domain-links + .report-entry-data { margin-top: 18px; }
+/* 박스는 표·제목 줄과 같은 본문 폭 안에 둡니다(왼쪽만 바깥으로 내밀면 비대칭으로 보입니다). */
+.report-sheet .report-priority { margin-inline: 0; padding: 14px 16px; }
+.report-sheet .report-priority p { margin: 0; }
+.report-sheet .report-entry-data {
+  display: grid;
+  grid-template-columns: var(--entry-label) minmax(0, 1fr);
+  column-gap: var(--entry-gap);
+  row-gap: 26px;
+  line-height: 1.85;
+}
+.report-sheet .report-entry-data dt { font: 400 12px/1.75 var(--document-body); color: #555; }
+.report-sheet :is(.report-source, .report-laws) { margin-top: 16px; }
+@media (max-width: 405px) {
+  .report-sheet .report-entry-data { grid-template-columns: minmax(0, 1fr); row-gap: 6px; }
+  .report-sheet .report-entry-data dd + dt { margin-top: 14px; }
+}
+
+/* 주요 마감일: 머리글 아래 전체 폭, 가로줄만 있는 간결한 표 */
+.report-sheet .report-deadline-table { font-size: 13px; line-height: 1.6; }
+.report-sheet .report-deadline-table td { border: 0; border-bottom: 1px solid #ddd; padding: 8px 6px; vertical-align: top; }
+.report-sheet .report-deadline-table tr:first-child td { border-top: 1px solid #404040; }
+.report-sheet .report-deadline-table tr:last-child td { border-bottom-color: #404040; }
+.report-sheet .report-deadline-table .deadline-date { width: 1%; padding-inline-start: 0; white-space: nowrap; text-align: left; font-variant-numeric: tabular-nums; }
+.report-sheet .report-deadline-table .deadline-dday { margin-left: 4px; color: var(--section-ink); font: 700 12px var(--document-body); }
+.report-sheet .report-deadline-table .deadline-links { width: 1%; white-space: nowrap; text-align: right; font-size: 12px; }
+.report-sheet .report-deadline-table .deadline-title a { color: inherit; }
+@media (max-width: 560px) {
+  .report-sheet .report-deadline-table .deadline-links { white-space: normal; }
+}
+
+/* 머리글: 전사 브리핑과 같은 그라데이션 줄·왼쪽 제목·오른쪽 로고 */
+.report-sheet .report-header {
+  position: relative;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 20px;
+  padding-top: 22px;
+  border-top: 5px solid transparent;
+  margin-bottom: 28px;
+}
+.report-sheet .report-header::before {
+  content: "";
+  position: absolute;
+  top: -5px;
+  inset-inline: 0;
+  height: 5px;
+  background: linear-gradient(100deg, var(--t-blue) 12%, #7622b1 56%, var(--t-red) 100%);
+}
+.report-sheet h1#report-title { margin: 0; font-size: 34px; font-weight: 800; letter-spacing: -.045em; line-height: 1.25; }
+.report-sheet .report-header p { margin: 8px 0 0; color: var(--t-muted); font-size: 13px; }
+.report-sheet .report-header p + p { margin-top: 2px; }
+.report-sheet .report-header p span { margin-inline: 5px; }
+.report-sheet .report-owner strong { color: var(--t-blue); font-weight: 700; }
+.report-sheet .report-logo { display: block; width: 112px; height: auto; flex: none; }
+
+/* 섹션: 전사 브리핑과 같은 둥근 테두리 카드, 보라색 제목과 밑줄, 오른쪽 건수 */
+.report-sheet > section { border: 1px solid var(--t-line); border-radius: 10px; padding: 20px 24px 24px; }
+.report-sheet > section + section { margin-top: 22px; }
+.report-sheet h2 {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin: 0 0 16px;
+  padding-bottom: 10px;
+  border-bottom: 2px solid var(--t-line);
+  color: var(--t-blue);
+  font-size: 18px;
+  line-height: 1.35;
+}
+.report-sheet h2::before { content: none; }
+.report-sheet h2 .report-count {
+  margin-left: auto;
+  padding: 2px 9px;
+  border-radius: 99px;
+  color: var(--t-blue);
+  background: var(--t-soft-blue);
+  font: 600 12px var(--document-body);
+  white-space: nowrap;
+}
+.report-sheet h2 .report-ai-tag { color: var(--t-muted); }
+.report-sheet .report-item + .report-item { border-top-color: var(--t-line); }
+.report-sheet .report-priority { border: 0; padding: 0; }
+.report-sheet :is(.report-date, .report-domain-links, .review-label, .report-ai-tag,
+                  .report-entry-data dt, .report-sub-label, .report-source, .report-laws) { color: var(--t-muted); }
+.report-sheet .report-laws { border-top-color: var(--t-line); }
+.report-sheet .report-deadline-table td { border-bottom-color: var(--t-line); }
+.report-sheet .report-deadline-table tr:first-child td { border-top: 0; }
+.report-sheet .report-deadline-table tr:last-child td { border-bottom: 0; }
+
+@media screen and (max-width: 540px) {
+  .report-sheet > section { padding: 16px 16px 18px; }
+  .report-sheet h1#report-title { font-size: 28px; }
+  .report-sheet .report-header { gap: 12px; align-items: flex-start; }
+  .report-sheet .report-logo { width: 76px; }
+}
+
+/* 뉴스·유사 사고도 본문과 같은 위치에서 시작합니다. */
+.report-sheet .report-news-group h3 { margin-bottom: 10px; }
+.report-sheet .report-news-list { margin: 0; padding-inline-start: 0; }
+.report-sheet .report-news-list a { color: var(--section-ink); }
+
+/* 근거·관련 법령은 핵심 내용과 같은 본문 열에 표시합니다. */
+.report-sheet .report-entry-data dd:is(.report-source, .report-laws) {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  font-size: 13px;
+  color: #333;
+}
+.report-sheet .report-entry-data dd ul { padding-inline-start: 1.2em; }
+.report-sheet .report-entry-data dd.report-laws ul { margin: 2px 0 0; }
+
+/* 심층 분석·개정 영향의 한 항목 안 줄: 머리(사례명·조문·조항) 한 줄, 그 아래 '공통점'·'현행' 같은 작은 표지와 내용.
+   표지와 내용은 모두 같은 왼쪽 선에 맞춥니다. 통계는 기간마다 한 줄입니다. */
+.report-sheet .report-entry-data dd p { margin: 0; }
+.report-sheet .report-entry-data .report-line-head { font-weight: 600; }
+/* '현행'·'개정'·'실무 의미' 같은 표지는 내용 위 한 줄에 두고, 내용은 표지와 같은 왼쪽 선에서 시작합니다. */
+.report-sheet .report-entry-data .report-sub-label {
+  display: block;
+  margin-bottom: 6px;
+  color: #555;
+  font: 600 11.5px/1.6 var(--document-body);
+}
+
+/* 문단·목록 항목·법령 묶음은 같은 간격을 사용합니다. */
+.report-sheet :is(.report-priority, .report-item) li + li,
+.report-sheet .report-entry-data dd p + p,
+.report-sheet .report-entry-data dd div.report-line-sub + div.report-line-sub,
+.report-sheet .report-law-group + .report-law-group {
+  margin-top: var(--paragraph-gap);
+}
+/* 조항 이름(굵게) 바로 아래 설명은 붙여서 둡니다(일반 문단 간격 대신 4px). */
+.report-sheet .report-entry-data dd p.report-line-head + p.report-line-sub { margin-top: 4px; }
+/* 작은 제목이 붙은 묶음(개정 이유·적용 대상 등): 글머리표 없이 제목 아래 본문, 묶음 사이는 문단보다 조금 넓게 둡니다. */
+.report-sheet .report-entry-data .report-block + .report-block { margin-top: 18px; }
+.report-sheet .report-entry-data .report-block > .report-sub-label { color: #333; font-size: 12.5px; }
+/* '바뀐 내용'의 조항별 개정 목록: 요약 문단 아래에 조항 이름(굵게)과 개정 내용을 한 항목씩 둡니다. */
+.report-sheet .report-entry-data dd ul.report-changes { margin: 10px 0 0; padding-inline-start: 1.2em; }
+.report-sheet .report-entry-data dd ul.report-changes li + li { margin-top: 8px; }
+.report-sheet .report-changes strong { display: block; font-weight: 600; }
+.report-sheet .report-changes .report-change-row { display: block; margin-top: 4px; }
+.report-sheet .report-changes .report-change-row .report-sub-label { display: inline-block; min-width: 2.6em; margin: 0 6px 0 0; }
+.report-sheet .report-changes .report-change-row { color: #333; }
+/* 입법·행정예고 '주요내용' 원문: 장(소제목)마다 바뀌는 사항을 한 줄씩. 신설·삭제는 작은 표시로 앞에 둡니다. */
+.report-sheet .report-original { margin-top: 12px; }
+.report-sheet .report-original > .report-sub-label { display: block; margin-bottom: 4px; }
+.report-sheet .report-original-list { margin: 0; padding: 0; list-style: none; }
+.report-sheet .report-original-list > li + li { margin-top: 10px; }
+.report-sheet .report-original-heading { display: block; font-weight: 600; margin-bottom: 2px; }
+.report-sheet .report-original-list ul { margin: 0; padding-inline-start: 1.2em; }
+.report-sheet .report-original-list ul li + li { margin-top: 3px; }
+.report-sheet .report-original-tag {
+  display: inline-block; margin-right: 6px; padding: 0 6px; border-radius: 4px; font-size: 11px; font-weight: 600;
+  line-height: 1.6; color: var(--t-blue); background: var(--t-soft-blue); vertical-align: 1px;
+}
+.report-sheet .report-original-list li.report-original-note { list-style: none; margin-left: -1.2em; color: #555; font-size: 12.5px; }
+/* 통계는 기간별 한 줄씩이라 줄 사이를 좁게 둡니다. */
+.report-sheet .report-entry-data .report-stats p + p { margin-top: 2px; }
+.report-sheet .report-entry-data .report-stats + .report-stats { margin-top: var(--paragraph-gap); }
+
+/*
+ * 인쇄·PDF: A4 세로. 브라우저 인쇄와 PDF 변환 엔진이 같은 규칙을 쓰도록 인쇄 규칙은 이 블록에만 둡니다.
+ * 화면용 clamp()·max() 여백은 여기서 고정값으로 덮어씁니다.
+ */
+@page {
+  size: A4;
+  margin: 15mm 15mm 16mm;
+  @top-left { content: string(report-title); font: 8pt "Pretendard Variable", sans-serif; color: #666; }
+  @bottom-center { content: counter(page) " / " counter(pages); font: 8pt "Pretendard Variable", sans-serif; color: #666; }
+}
+/*
+ * A4 글자 크기·간격: 인쇄와 넓은 화면(A4 폭 210mm + 양옆 여유)이 같은 값을 씁니다.
+ * 화면에서도 PDF와 같은 크기로 읽도록 하고, 휴대폰처럼 좁은 화면은 위의 유동 레이아웃을 그대로 씁니다.
+ */
+@media print {
+  .report-sheet { font-size: 10pt; line-height: 1.6; }
+  .report-sheet .report-meta { gap: 24px; }
+  .report-sheet h1 { font-size: 20pt; }
+  .report-sheet h2 { font-size: 12.5pt; }
+  .report-sheet h3 { font-size: 10.5pt; }
+  .report-sheet table { font-size: 8.5pt; }
+  .report-sheet :is(.report-entry-data, .report-source, .report-laws, .report-date, .report-domain-links) { font-size: 9pt; }
+  .report-sheet section + section { margin-top: 23px; }
+  .report-sheet .report-entry-data { line-height: 1.72; row-gap: 20px; }
+}
+
+/* 넓은 화면: 전사 브리핑과 같이 흰 바탕에 가운데 880px 폭 */
+@media screen and (min-width: 860px) {
+  .report-sheet { max-width: 880px; margin: 0 auto; padding: 40px 32px; }
+}
+
+@media print {
+  html, body { background: #fff; }
+  .report-sheet { padding: 0; }
+  .report-sheet h1 { string-set: report-title content(); }
+  .report-sheet h2 { break-after: avoid; }
+  .report-sheet h3 { break-after: avoid; }
+  /* 심층 분석이 붙은 긴 항목을 통째로 다음 쪽에 넘기면 앞 쪽에 큰 빈칸이 생기므로, 항목은 쪽을 넘어 이어 쓰고
+     제목·구분 행과 그 내용, 목록 한 줄만 떨어지지 않게 묶습니다. */
+  .report-sheet .report-item { break-inside: auto; }
+  .report-sheet :is(h3, .report-date, .report-entry-data dt) { break-after: avoid; }
+  /* 긴 목록(조문 여러 개 등)이 든 행을 통째로 넘기면 큰 빈칸이 생기므로 행은 나눌 수 있게 두고, 목록 한 항목과 한 줄만 묶습니다. */
+  .report-sheet :is(.report-entry-data li, .report-entry-data dd p) { break-inside: avoid; }
+  /* 합친 행 안의 작은 표지는 그 아래 내용과 떨어지지 않게 하고, 짧은 덩어리(평가·대책 등)는 통째로 넘깁니다. */
+  .report-sheet .report-entry-data .report-sub-label { break-after: avoid; }
+  .report-sheet .report-entry-data div.report-line-sub { break-inside: avoid; }
+  /* 인쇄 때 항목이 통째로 다음 쪽으로 밀리지 않게 두 열을 행 단위로 배치합니다. */
+  .report-sheet .report-entry-data { display: block; }
+  .report-sheet .report-entry-data::after { content: ""; display: block; clear: both; }
+  .report-sheet .report-entry-data dt { float: left; clear: left; width: var(--entry-label); }
+  .report-sheet .report-entry-data dd { margin: 0 0 20px calc(var(--entry-label) + var(--entry-gap)); }
+  .report-sheet .report-entry-data dd:is(.report-source, .report-laws) { margin: 0 0 20px calc(var(--entry-label) + var(--entry-gap)); }
+  .report-sheet .report-priority { break-inside: avoid; }
+  .report-sheet tr { break-inside: avoid; }
+  .report-sheet thead { display: table-header-group; }
+  .report-sheet a { color: inherit; }
+}
+
+/* 최근 동향: 글머리표 없이 인사이트마다 문단으로 둡니다. */
+.report-sheet .report-flow p + p { margin-top: var(--paragraph-gap); }
+
+/* 유사 사례 안의 최근 비슷한 사고는 링크 목록이라 인쇄에서도 링크 색으로 둡니다. */
+.report-sheet .report-entry-data .report-similar a { color: var(--section-ink); }
