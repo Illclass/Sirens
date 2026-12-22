@@ -1,0 +1,137 @@
+server:
+  port: ${SERVER_PORT}
+  shutdown: graceful
+  # Nginx Ingress 뒤에서 X-Forwarded-Proto(https)·X-Forwarded-For(실제 클라이언트 IP) 인식
+  forward-headers-strategy: native
+  tomcat:
+    threads:
+      max: 50
+  compression:
+    enabled: true
+    mime-types: application/json,application/javascript,text/javascript,text/html,text/css,text/plain
+    min-response-size: 2048
+
+spring:
+  application:
+    name: safesiren-backend
+  lifecycle:
+    timeout-per-shutdown-phase: 20s
+  config:
+    import: optional:file:.env[.properties]
+  profiles:
+    active: ${SPRING_PROFILES_ACTIVE}
+  mvc:
+    servlet:
+      load-on-startup: 1
+
+  # PostgreSQL 설정 (로컬 Docker -> 추후 AWS RDS 전환 시 환경변수만 변경)
+  datasource:
+    url: ${SPRING_DATASOURCE_URL}
+    username: ${SPRING_DATASOURCE_USERNAME}
+    password: ${SPRING_DATASOURCE_PASSWORD}
+    driver-class-name: org.postgresql.Driver
+    # 롤링 배포(파드 2대)·FastAPI·배치가 같은 RDS를 공유하므로 풀 크기 제한 및 빠른 실패 설정
+    hikari:
+      pool-name: safesiren-hikari
+      maximum-pool-size: 8
+      minimum-idle: 2
+      connection-timeout: 5000
+      keepalive-time: 300000
+      leak-detection-threshold: 15000   # 15초 이상 커넥션 미반환 시 스택트레이스 WARN 기록 (끊지는 않음)
+      data-source-properties:
+        connectTimeout: 5               # DB TCP 연결 타임아웃 (초)
+        socketTimeout: 30               # DB 응답 대기 타임아웃 (초) — 영구 멈춤 방지
+
+  jpa:
+    hibernate:
+      ddl-auto: ${JPA_DDL_AUTO}
+    properties:
+      hibernate:
+        dialect: org.hibernate.dialect.PostgreSQLDialect
+        format_sql: ${JPA_FORMAT_SQL}
+        default_batch_fetch_size: 100
+        jdbc:
+          time_zone: Asia/Seoul
+    open-in-view: false
+
+  jackson:
+    time-zone: Asia/Seoul
+
+  # Redis 설정 (로컬 Docker )
+  data:
+    redis:
+      host: ${REDIS_HOST}
+      port: ${REDIS_PORT}
+      password: ${REDIS_PASSWORD:}
+    # 이메일(Gmail SMTP) 설정
+  mail:
+    host: ${MAIL_HOST:smtp.gmail.com}
+    port: ${MAIL_PORT:587}
+    username: ${MAIL_USERNAME:}
+    password: ${MAIL_PASSWORD:}
+    properties:
+      mail:
+        smtp:
+          auth: true
+          starttls:
+            enable: true
+          connectiontimeout: 5000
+          timeout: 5000
+          writetimeout: 5000
+# JWT 설정
+jwt:
+  secret: ${JWT_SECRET}
+  access-expiration-ms: ${JWT_ACCESS_EXPIRATION_MS}
+  refresh-expiration-ms: ${JWT_REFRESH_EXPIRATION_MS}
+
+cors:
+  allowed-origins: ${CORS_ALLOWED_ORIGINS:http://localhost:5173,http://localhost:3000}
+
+# AWS S3 설정
+cloud:
+  aws:
+    region: ${AWS_REGION}
+    s3:
+      bucket: ${S3_BUCKET}
+
+# Swagger (Springdoc) 설정
+springdoc:
+  swagger-ui:
+    path: /api/swagger-ui.html
+    operations-sorter: alpha
+    tags-sorter: alpha
+  api-docs:
+    path: /api/v3/api-docs
+
+# Actuator / Prometheus 모니터링 설정
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,prometheus # info 는 내용이 없어 뺌. 허용 경로는 SecurityConfig 와 맞춤
+  endpoint:
+    health:
+      probes:
+        enabled: true
+  health:
+    mail:
+      enabled: false
+  metrics:
+    tags:
+      application: ${spring.application.name}
+    distribution:
+      percentiles-histogram:
+        http.server.requests: true
+
+# 정기 리포트 메일 배치 (값이 확정되면 여기만 바꾸면 됨)
+mail-batch:
+  enabled: ${MAIL_BATCH_ENABLED:false} # true 일 때만 배치가 돎 (로컬 기본은 꺼짐 → 실수로 메일 안 나감)
+  zone: Asia/Seoul # "오늘" 기준 시간대
+  report-cron: "${MAIL_BATCH_REPORT_CRON:0 20 8 * * *}" # 배치 A 실행 시각 (초 분 시 일 월 요일) → 매일 08:20 (임시)
+  send-interval-ms: 60000 # 배치 B 확인 간격 (1분)
+  pdf-wait-minutes: 60 # PDF 최대 대기 (명세: 1시간)
+  batch-size: 50 # 배치 B 가 한 번에 가져올 메일 수
+  max-attempts: 4 # 최대 발송 시도 횟수
+  retry-delays-minutes: [5, 15, 60] # 1번 실패 → 5분 뒤, 2번 → 15분 뒤, 3번 이상 → 60분 뒤
+  sending-timeout-minutes: 15 # SENDING 으로 이만큼 멈춰 있으면 "중단됨" 으로 보고 복구
+  report-link-base-url: ${MAIL_BATCH_REPORT_LINK:http://localhost:5173} # 프론트 첫 주소(경로 없이). 메일 버튼은 여기에 /#inbox/{notificationId}를 붙임
